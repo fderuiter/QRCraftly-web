@@ -23,3 +23,5 @@ jobs:
 
       - name: Setup Environment
         uses: ./.github/actions/setup
+        with:
+          ensure-wasm: 'true'

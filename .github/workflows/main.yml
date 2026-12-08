@@ -191,6 +191,8 @@ jobs:
 
       - name: Setup Environment
         uses: ./.github/actions/setup
+        with:
+          ensure-wasm: 'true'
 
       - name: Run this shard's tests
         env:
@@ -270,6 +272,8 @@ jobs:
 
       - name: Setup Environment
         uses: ./.github/actions/setup
+        with:
+          ensure-wasm: 'true'
 
       - name: Run the slow tests and benchmarks
         run: pnpm run test:slow
@@ -347,6 +351,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          ensure-wasm: 'true'
 
       - name: Download Build Output
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -410,6 +415,8 @@ jobs:
 
       - name: Setup Environment
         uses: ./.github/actions/setup
+        with:
+          ensure-wasm: 'true'
 
       - run: pnpm run build
 

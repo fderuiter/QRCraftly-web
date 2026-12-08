@@ -17,6 +17,7 @@
 */
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { utf8ToBase64 } from '@/packages/core/encoding';
 import { validateImageUpload, sanitizeSvg, parseInertMarkup } from '@/packages/core/security';
 import {
   isLowTierDevice,
@@ -105,7 +106,7 @@ export function useImageUpload(): UseImageUploadReturn {
             fail(UNDRAWABLE_SVG_MESSAGE);
             return;
           }
-          const base64 = btoa(unescape(encodeURIComponent(sanitizedSvg)));
+          const base64 = utf8ToBase64(sanitizedSvg);
           const dataUrl = `data:image/svg+xml;base64,${base64}`;
           succeed(dataUrl);
         };

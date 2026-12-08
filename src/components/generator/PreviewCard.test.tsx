@@ -15,7 +15,6 @@
     You should have received a copy of the GNU Affero General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
@@ -24,7 +23,6 @@ import { QRErrorCorrectionLevel, QRType, type QRConfig } from '@/packages/core/t
 import { QRProvider } from '@/context/QRContext';
 import type { GeneratorPreview } from '@/hooks/useGeneratorPreview';
 import { PreviewCard } from './PreviewCard';
-import { EMPTY_STATE_ID, REFUSED_STATE_ID } from './exportsOffNote';
 
 vi.mock('@/components/QRCanvas', () => ({
   default: (props: { config: { value: string } }) => <canvas data-testid="qr-canvas-mock" data-encoded-value={props.config.value} />,

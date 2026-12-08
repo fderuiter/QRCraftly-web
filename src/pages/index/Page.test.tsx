@@ -17,9 +17,7 @@
 */
 
 
-import { render } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import Page from './+Page';
 import { getPageSchema } from '@/data/pageContent';
 
 // Mock QRTool to avoid rendering complex children
