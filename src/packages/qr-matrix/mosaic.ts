@@ -18,6 +18,7 @@
 
 export {
   planMosaic,
+  getCachedMosaicPlan,
   renderMosaic,
   rasterizeMosaic,
   sampleMosaicGrid,
