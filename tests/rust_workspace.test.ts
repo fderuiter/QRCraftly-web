@@ -8,7 +8,7 @@ import {
   mismatchedHashes,
   parseLockPackages,
 } from '../scripts/rust_no_deps_check.js';
-import { compareWithCommitted, isModuleUpToDate, reproducibleRustFlags } from '../scripts/build_wasm.js';
+import { compareWithCommitted, isModuleUpToDate, reproducibleRustFlags, resolveCargoEnv } from '../scripts/build_wasm.js';
 import { committedModuleNames, foundryDefines, foundrySwitchName, hashLine, parseMembers, readCrates } from '../scripts/utils/rustWorkspace.js';
 
 const temps: string[] = [];
@@ -185,6 +185,28 @@ describe('scripts/build_wasm.js', () => {
 
     write(wasmDir, 'modem.wasm', bytes);
     expect(isModuleUpToDate('modem', wasmDir)).toBe(true);
+  });
+
+  it('resolves cargo from PATH, bootstraps in CI when missing, and errors clearly locally', () => {
+    const onPath = resolveCargoEnv({ PATH: '/usr/bin' }, { checkCargo: () => true });
+    expect(onPath.PATH).toBe('/usr/bin');
+
+    let bootstrappedEnv: NodeJS.ProcessEnv | undefined;
+    const ciEnv = resolveCargoEnv(
+      { PATH: '/usr/bin', WORKERS_CI: '1' },
+      {
+        checkCargo: () => false,
+        bootstrap: env => {
+          bootstrappedEnv = env;
+        },
+      },
+    );
+    expect(bootstrappedEnv).toBeDefined();
+    expect(ciEnv.CARGO_HOME).toContain('qrcraftly-rustup');
+    expect(ciEnv.RUSTUP_HOME).toContain('qrcraftly-rustup');
+    expect(ciEnv.PATH).toContain(path.join(ciEnv.CARGO_HOME ?? '', 'bin'));
+
+    expect(() => resolveCargoEnv({ PATH: '/usr/bin' }, { checkCargo: () => false })).toThrow('Rust toolchain (cargo) is not installed');
   });
 });
 

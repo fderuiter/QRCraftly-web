@@ -10,9 +10,10 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execBinary } from './utils/execHelper.js';
+import { execBinary, spawnBinary } from './utils/execHelper.js';
 import {
   CRATES_DIR,
   REPO_ROOT,
@@ -23,6 +24,91 @@ import {
   readCrates,
   sha256,
 } from './utils/rustWorkspace.js';
+
+const BOOTSTRAP_ROOT = path.join(os.tmpdir(), 'qrcraftly-rustup');
+const BOOTSTRAP_CARGO_HOME = path.join(BOOTSTRAP_ROOT, 'cargo');
+const BOOTSTRAP_RUSTUP_HOME = path.join(BOOTSTRAP_ROOT, 'rustup');
+const RUSTUP_INIT_URL = 'https://sh.rustup.rs';
+
+/**
+ * Checks whether `cargo` can be executed in the given environment.
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {boolean}
+ */
+function hasCargo(env) {
+  return spawnBinary('cargo', ['--version'], { env, stdio: 'ignore' }).status === 0;
+}
+
+/**
+ * Builds an environment with `binDir` prepended to `PATH` and optional Cargo/Rustup homes.
+ * @param {NodeJS.ProcessEnv} baseEnv
+ * @param {string} cargoHome
+ * @param {string} [rustupHome]
+ * @returns {NodeJS.ProcessEnv}
+ */
+function withCargoHome(baseEnv, cargoHome, rustupHome) {
+  const binDir = path.join(cargoHome, 'bin');
+  const nextEnv = {
+    ...baseEnv,
+    CARGO_HOME: cargoHome,
+    PATH: baseEnv.PATH ? `${binDir}${path.delimiter}${baseEnv.PATH}` : binDir,
+  };
+  if (rustupHome) nextEnv.RUSTUP_HOME = rustupHome;
+  return nextEnv;
+}
+
+/**
+ * Resolves an environment where `cargo` is runnable.
+ * Checks `PATH`, standard Cargo home locations, and (in CI / Cloudflare Workers Builds where
+ * Rust is not preinstalled) bootstraps `rustup` into a temporary directory so `crates/rust-toolchain.toml`
+ * can install the pinned toolchain automatically.
+ * @param {NodeJS.ProcessEnv} [baseEnv]
+ * @param {{ checkCargo?: (env: NodeJS.ProcessEnv) => boolean, bootstrap?: (env: NodeJS.ProcessEnv) => void }} [hooks]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function resolveCargoEnv(baseEnv = process.env, hooks = {}) {
+  const checkCargo = hooks.checkCargo ?? hasCargo;
+  if (checkCargo(baseEnv)) return { ...baseEnv };
+
+  const homeDir = os.homedir();
+  const candidates = [
+    baseEnv.CARGO_HOME ? { cargoHome: baseEnv.CARGO_HOME, rustupHome: baseEnv.RUSTUP_HOME } : null,
+    homeDir ? { cargoHome: path.join(homeDir, '.cargo'), rustupHome: baseEnv.RUSTUP_HOME || path.join(homeDir, '.rustup') } : null,
+    { cargoHome: BOOTSTRAP_CARGO_HOME, rustupHome: BOOTSTRAP_RUSTUP_HOME },
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    const candidateEnv = withCargoHome(baseEnv, candidate.cargoHome, candidate.rustupHome);
+    if (checkCargo(candidateEnv)) return candidateEnv;
+  }
+
+  if (!baseEnv.WORKERS_CI && !baseEnv.CI) {
+    throw new Error('Rust toolchain (cargo) is not installed. Install rustup from https://rustup.rs/ and re-run.');
+  }
+
+  const bootstrapEnv = withCargoHome(baseEnv, BOOTSTRAP_CARGO_HOME, BOOTSTRAP_RUSTUP_HOME);
+  if (hooks.bootstrap) {
+    hooks.bootstrap(bootstrapEnv);
+    return bootstrapEnv;
+  }
+
+  console.log('Cargo not found in CI environment; bootstrapping rustup to compile WebAssembly modules...');
+  fs.mkdirSync(BOOTSTRAP_ROOT, { recursive: true });
+  const installerPath = path.join(BOOTSTRAP_ROOT, 'rustup-init.sh');
+  try {
+    execBinary('curl', ['--proto', '=https', '--tlsv1.2', '-sSf', RUSTUP_INIT_URL, '-o', installerPath], {
+      env: bootstrapEnv,
+      stdio: 'inherit',
+    });
+    execBinary('sh', [installerPath, '-y', '--no-modify-path', '--profile', 'minimal', '--default-toolchain', 'none'], {
+      env: bootstrapEnv,
+      stdio: 'inherit',
+    });
+  } finally {
+    fs.rmSync(installerPath, { force: true });
+  }
+  return bootstrapEnv;
+}
 
 /**
  * Rust flags for a build that is the same on every machine. Passed through
@@ -64,7 +150,8 @@ function buildModules(onlyNames) {
     const unknown = onlyNames.filter(name => !known.has(name));
     throw new Error(`Unknown WebAssembly module(s): ${unknown.join(', ')}.`);
   }
-  const env = { ...process.env, CARGO_ENCODED_RUSTFLAGS: reproducibleRustFlags() };
+  const cargoEnv = resolveCargoEnv();
+  const env = { ...cargoEnv, CARGO_ENCODED_RUSTFLAGS: reproducibleRustFlags(REPO_ROOT, cargoEnv.CARGO_HOME ?? '') };
   delete env.RUSTFLAGS;
   const args = ['build', '--release', '--locked', '--target', WASM_TARGET];
   for (const mod of modules) args.push('-p', mod.name);
