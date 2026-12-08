@@ -1,12 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createRequire } from 'module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from './utils/execHelper';
-
-const require = createRequire(import.meta.url);
-const {
+import {
   buildSwContent,
   toPrecacheUrl,
   readRedirectSources,
@@ -16,17 +13,7 @@ const {
   readWorkerReferences,
   computeBuildHash,
   findDuplicateContent,
-} = require('../scripts/generate_sw.cjs') as {
-  buildSwContent: (manifest: Array<{ url: string; revision: string }>, hash: string) => string;
-  toPrecacheUrl: (relativePath: string) => string;
-  readRedirectSources: (redirectsFile: string) => Set<string>;
-  isRuntimeCached: (relativePath: string) => boolean;
-  selectShell: (files: string[], readText: (relativePath: string) => string) => Set<string>;
-  readAssetReferences: (relativePath: string, source: string) => string[];
-  readWorkerReferences: (relativePath: string, source: string) => string[];
-  computeBuildHash: (manifest: Array<{ url: string; revision: string }>, readRuleFile: (name: string) => string) => string;
-  findDuplicateContent: (manifest: Array<{ url: string; revision: string }>) => string[][];
-};
+} from '../scripts/generate_sw.js';
 
 type Listener = (event: FakeEvent) => void;
 
@@ -487,7 +474,7 @@ describe('service worker precache manifest', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     const steps = pkg.scripts.postbuild.split('&&').map((step) => step.trim());
     const position = (script: string) => steps.findIndex((step) => step.includes(script));
-    const sw = position('generate_sw.cjs');
+    const sw = position('generate_sw.js');
     expect(sw).toBeGreaterThan(-1);
     for (const rewriter of ['defer_page_scripts.js', 'csp_hash_injector.js', 'generate_social_images.ts', 'generate_sitemap.ts', 'write_build_info.js']) {
       expect(position(rewriter)).toBeGreaterThan(-1);
@@ -550,7 +537,7 @@ describe('service worker precache manifest', () => {
         let status = 0;
         let stderr = '';
         try {
-          execFile(process.execPath, [path.join(__dirname, '../scripts/generate_sw.cjs')], { env: { ...process.env, SW_DIST_DIR: dir }, stdio: 'pipe' });
+          execFile(process.execPath, [path.join(__dirname, '../scripts/generate_sw.js')], { env: { ...process.env, SW_DIST_DIR: dir }, stdio: 'pipe' });
         } catch (error) {
           const failed = error as { status?: number; stderr?: Buffer | string };
           status = failed.status ?? 1;

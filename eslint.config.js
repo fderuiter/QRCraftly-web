@@ -4,7 +4,7 @@ import reactPlugin from "eslint-plugin-react";
 import reactHooksPlugin from "eslint-plugin-react-hooks";
 import jsdoc from "eslint-plugin-jsdoc";
 import jsxA11y from "eslint-plugin-jsx-a11y";
-import { NODE_GLOBALS, COMMONJS_GLOBALS } from "./eslint/node-globals.js";
+import { NODE_GLOBALS } from "./eslint/node-globals.js";
 import qrcraftly from "./eslint/rules/index.js";
 import { LEGACY_TYPE_ASSERTION_FILES } from "./eslint/legacy-type-assertions.js";
 
@@ -28,7 +28,7 @@ export const LEGACY_PALETTE_FILES = [
   "src/components/transfer/receive/ReceiveViewport.tsx"
 ];
 
-const NODE_FILES = ["scripts/**/*.{js,ts,cjs}", "*.config.{js,ts}"];
+const NODE_FILES = ["scripts/**/*.{js,ts}", "*.config.{js,ts}"];
 
 // JSDoc rules that catch real documentation bugs. The stylistic "require-*" rules are deliberately
 // not enabled: they generated hundreds of empty `/** */` and `@param x` stubs (#982, #992).
@@ -187,16 +187,6 @@ export default tseslint.config(
     files: NODE_FILES,
     languageOptions: {
       globals: NODE_GLOBALS
-    }
-  },
-  {
-    files: ["**/*.cjs"],
-    languageOptions: {
-      sourceType: "commonjs",
-      globals: { ...NODE_GLOBALS, ...COMMONJS_GLOBALS }
-    },
-    rules: {
-      "@typescript-eslint/no-require-imports": "off"
     }
   },
   {

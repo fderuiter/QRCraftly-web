@@ -4,14 +4,14 @@
     "src/pages/**/+*.{ts,tsx}!",
     "src/packages/*/worker*.ts!",
     "src/utils/imageResizeWorker.ts!",
-    "scripts/**/*.{js,cjs,ts}!",
+    "scripts/**/*.{js,ts}!",
     "tests/fixtures/echoWorker.ts"
   ],
   "project": [
     "src/**/*.{ts,tsx}!",
     "!src/packages/*/tests/**!",
-    "scripts/**/*.{js,cjs,ts}!",
-    "eslint/**/*.{js,cjs}!",
+    "scripts/**/*.{js,ts}!",
+    "eslint/**/*.js!",
     "!eslint/*.js!",
     "tests/**/*.{ts,tsx}",
     "e2e/**/*.ts"
