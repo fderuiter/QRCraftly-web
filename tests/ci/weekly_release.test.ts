@@ -209,6 +209,9 @@ describe('weekly-release.yml structural invariants', () => {
 
     const prepareJob = WORKFLOW.slice(prepareStart, deployStart);
     expect(prepareJob).toContain('needs: [plan, verify]');
+    expect(prepareJob).toContain('persist-credentials: false');
+    expect(prepareJob).toContain('echo "::add-mask::$auth"');
+    expect(prepareJob).toContain('http.https://github.com/.extraheader=AUTHORIZATION: basic $auth');
     expect(prepareJob).toContain('node scripts/release_engine.js --generate-changelog');
     expect(prepareJob).toContain('chore(release): ${RELEASE_TAG}');
 

@@ -41,3 +41,8 @@
 *.zip binary
 *.tar.gz binary
 
+# Generated lockfiles and checksums - collapse noisy diffs in PR reviews
+pnpm-lock.yaml text eol=lf linguist-generated=true
+crates/Cargo.lock text eol=lf linguist-generated=true
+src/wasm/*.wasm.sha256 text eol=lf linguist-generated=true
+
