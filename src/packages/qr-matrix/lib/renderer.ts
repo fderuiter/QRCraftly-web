@@ -23,7 +23,7 @@ import { createModuleGradient, renderModules, type ModuleRenderOptions } from '.
 import { renderEyes } from './eyes';
 import { renderLogo } from './logo';
 import { renderMaze, type MazeData } from './maze';
-import { planMosaic, renderMosaic, DEFAULT_MOSAIC_OPTIONS } from './mosaic';
+import { getCachedMosaicPlan, renderMosaic, DEFAULT_MOSAIC_OPTIONS } from './mosaic';
 import { getMosaicSource } from './mosaicSource';
 import { renderFrame } from './frame';
 import type { RenderSurface } from './surface';
@@ -155,7 +155,7 @@ export const drawQRInternal = (
   const mosaicSource = getMosaicSource(config.mosaicImageUrl);
   let sharedRenderOptions: ModuleRenderOptions | undefined = options;
   if (mosaicSource) {
-    const plan = planMosaic(modules, mosaicSource, {
+    const plan = getCachedMosaicPlan(modules, mosaicSource, {
       mode: config.mosaicMode ?? DEFAULT_MOSAIC_OPTIONS.mode,
       contrast: config.mosaicContrast ?? DEFAULT_MOSAIC_OPTIONS.contrast,
     });
