@@ -55,6 +55,8 @@ interface QRCanvasProps {
   isAnimating?: boolean;
   /** Playback rate in frames per second. If omitted, falls back to config.animationFps. */
   animationFps?: number;
+  /** Optional ref forwarded to the underlying canvas element. */
+  ref?: React.Ref<HTMLCanvasElement>;
 }
 
 /**
@@ -71,7 +73,7 @@ interface QRCanvasProps {
 // Stable fallback so the precompute effect does not re-run on every render when there are no values.
 const NO_ANIMATION_VALUES: string[] = [];
 
-const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
+function QRCanvas({
   config,
   size = 1024,
   className,
@@ -79,8 +81,9 @@ const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
   onRenderFailed,
   animationValues,
   isAnimating,
-  animationFps
-}, ref) => {
+  animationFps,
+  ref,
+}: QRCanvasProps) {
   const activeIsAnimating = isAnimating !== undefined ? isAnimating : (config.isAnimating || false);
   const activeAnimationValues = animationValues !== undefined ? animationValues : (config.animationValues || NO_ANIMATION_VALUES);
   const activeAnimationFps = animationFps !== undefined ? animationFps : (config.animationFps || 30);
@@ -513,6 +516,6 @@ const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
       />
     </div>
   );
-});
+}
 
 export default React.memo(QRCanvas);
