@@ -41,3 +41,6 @@
 *.zip binary
 *.tar.gz binary
 
+# Generated lockfiles - collapse noisy diffs on GitHub
+pnpm-lock.yaml linguist-generated=true
+crates/Cargo.lock linguist-generated=true
