@@ -23,6 +23,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   planMosaic,
+  getCachedMosaicPlan,
   renderMosaic,
   rasterizeMosaic,
   sampleMosaicGrid,
@@ -260,6 +261,63 @@ describe('planMosaic', () => {
   it('uses the defaults when no options are given', () => {
     expect(planMosaic(modules, makeImage('white')).subdivisions).toBe(3);
   });
+
+  it('stays pure and returns a fresh plan on each direct call', () => {
+    const source = makeImage('gradient');
+    const first = planMosaic(modules, source, DEFAULT_MOSAIC_OPTIONS);
+    const second = planMosaic(modules, source, DEFAULT_MOSAIC_OPTIONS);
+    expect(second).not.toBe(first);
+    expect(second.colors).toEqual(first.colors);
+  });
+});
+
+describe('getCachedMosaicPlan', () => {
+  const modules = encode('https://qrcraftly.com/mosaic-cache', 'H');
+
+  it('returns the same plan instance on cache hits and normalizes out-of-range contrast', () => {
+    const source = makeImage('gradient');
+    const first = getCachedMosaicPlan(modules, source, { mode: 'halftone', contrast: 0.5 });
+    const second = getCachedMosaicPlan(modules, source, { mode: 'halftone', contrast: 0.5 });
+    expect(second).toBe(first);
+
+    const lowZero = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0 });
+    const lowClamped = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: -2 });
+    expect(lowClamped).toBe(lowZero);
+
+    const highOne = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 1 });
+    const highClamped = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 3 });
+    expect(highClamped).toBe(highOne);
+  });
+
+  it('invalidates when modules, source, mode, or contrast changes', () => {
+    const sourceA = makeImage('gradient');
+    const sourceB = makeImage('gradient');
+    const otherModules = encode('https://qrcraftly.com/other', 'H');
+
+    const base = getCachedMosaicPlan(modules, sourceA, { mode: 'halftone', contrast: 0.5 });
+    expect(getCachedMosaicPlan(otherModules, sourceA, { mode: 'halftone', contrast: 0.5 })).not.toBe(base);
+    expect(getCachedMosaicPlan(modules, sourceB, { mode: 'halftone', contrast: 0.5 })).not.toBe(base);
+    expect(getCachedMosaicPlan(modules, sourceA, { mode: 'tiles', contrast: 0.5 })).not.toBe(base);
+    expect(getCachedMosaicPlan(modules, sourceA, { mode: 'halftone', contrast: 0.75 })).not.toBe(base);
+  });
+
+  it('evicts the oldest option entry when dragging contrast past the per-source limit', () => {
+    const source = makeImage('stripes');
+    const first = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.01 });
+
+    // Insert 8 more distinct contrast values to exceed the bounded per-source cap (8).
+    const recent: MosaicPlan[] = [];
+    for (let i = 1; i <= 8; i++) {
+      recent.push(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: (i + 1) * 0.1 }));
+    }
+
+    // The 8 most recent entries are still cached.
+    expect(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.9 })).toBe(recent[7]);
+    // The first entry was evicted and must be recomputed.
+    const recomputed = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.01 });
+    expect(recomputed).not.toBe(first);
+    expect(recomputed.colors).toEqual(first.colors);
+  });
 });
 
 describe('renderMosaic', () => {
@@ -358,6 +416,27 @@ describe('drawQRInternal with a mosaic', () => {
     drawQRInternal(svg, modules, config, null, null, 300, modules.size, true);
     const fills = new Set(Array.from(svg.serialize().matchAll(/fill="(#[0-9a-f]{6})"/g), (m) => m[1]));
     expect(fills.size).toBeLessThanOrEqual(3);
+  });
+
+  it('reuses the cached mosaic plan across repaints and invalidates when the source is replaced', () => {
+    const source = makeImage('stripes');
+    storeMosaicSource(url, source);
+
+    const svg1 = new SvgContext(300, 300);
+    drawQRInternal(svg1, modules, config, null, null, 300, modules.size, false);
+    const firstOut = svg1.serialize();
+
+    // Mutate source pixels in place without replacing the source object: a cache hit ignores the mutation.
+    source.data.fill(0);
+    const svg2 = new SvgContext(300, 300);
+    drawQRInternal(svg2, modules, config, null, null, 300, modules.size, true);
+    expect(svg2.serialize()).toBe(firstOut);
+
+    // Replacing the source via storeMosaicSource invalidates the cache by object identity.
+    storeMosaicSource(url, makeImage('black'));
+    const svg3 = new SvgContext(300, 300);
+    drawQRInternal(svg3, modules, config, null, null, 300, modules.size, false);
+    expect(svg3.serialize()).not.toBe(firstOut);
   });
 });
 
