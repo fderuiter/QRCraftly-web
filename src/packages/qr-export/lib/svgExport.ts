@@ -22,6 +22,7 @@ import { drawWithTemplate, SOCIAL_DIMENSIONS } from './templateRenderer';
 import { getQrTypeLabel, getQrTypeDescription } from '@/packages/qr-payload';
 
 import { SafeUrlPipeline, normalizeUrl } from '@/packages/core/url';
+import { base64ToUtf8, utf8ToBase64 } from '@/packages/core/encoding';
 import { getCachedAsset, setCachedAsset } from './assetCache';
 import { sanitizeSvg } from '@/packages/core/security';
 
@@ -60,12 +61,12 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
               const rawContent = url.substring(commaIndex + 1);
               let decoded = '';
               if (isBase64) {
-                decoded = decodeURIComponent(escape(atob(rawContent)));
+                decoded = base64ToUtf8(rawContent);
               } else {
                 decoded = decodeURIComponent(rawContent);
               }
               const sanitized = sanitizeSvg(decoded);
-              const base64 = btoa(unescape(encodeURIComponent(sanitized)));
+              const base64 = utf8ToBase64(sanitized);
               return `data:image/svg+xml;base64,${base64}`;
             }
           } catch {
@@ -97,7 +98,7 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
     if (isSvg) {
       const text = await blob.text();
       const sanitized = sanitizeSvg(text);
-      const base64 = btoa(unescape(encodeURIComponent(sanitized)));
+      const base64 = utf8ToBase64(sanitized);
       const result = `data:image/svg+xml;base64,${base64}`;
       if (signal?.aborted) return null;
       setCachedAsset(url, result);

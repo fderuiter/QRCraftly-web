@@ -1,6 +1,7 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useImageUpload, UNDRAWABLE_SVG_MESSAGE } from './useImageUpload';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { utf8ToBase64 } from '@/packages/core/encoding';
 import * as security from '@/packages/core/security';
 import * as imageResizeHelper from '../utils/imageResizeHelper';
 
@@ -75,7 +76,7 @@ describe('useImageUpload', () => {
     });
 
     expect(spySanitize).toHaveBeenCalledWith('<svg><script>alert(1)</script></svg>');
-    const expectedBase64 = btoa(unescape(encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" />')));
+    const expectedBase64 = utf8ToBase64('<svg xmlns="http://www.w3.org/2000/svg" />');
     expect(onSuccess).toHaveBeenCalledWith(`data:image/svg+xml;base64,${expectedBase64}`);
     expect(result.current.error).toBeNull();
 
