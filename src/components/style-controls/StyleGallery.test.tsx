@@ -1,4 +1,3 @@
-import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from '../../../tests/utils/axe';
@@ -219,7 +218,7 @@ describe('StyleGallery', () => {
       return <StyleGallery config={config} onChange={store.updateConfig} />;
     }
 
-    const { container } = render(
+    render(
       <ToastProvider>
         <QRProvider>
           <MatrixHarness onStore={(s) => { storeHandle = s; }} />

@@ -121,11 +121,19 @@ export class RasterContext {
   private subpaths: Point[][] = [];
   private current: Point[] | null = null;
   private offset: Point = { x: 0, y: 0 };
-  private readonly offsets: Point[] = [];
+  private scaleFactor: Point = { x: 1, y: 1 };
+  private readonly states: Array<{ offset: Point; scaleFactor: Point }> = [];
 
   constructor(width: number, height: number) {
     this.canvas = { width, height };
     this.data = new Uint8ClampedArray(width * height * 4).fill(255);
+  }
+
+  private toCanvasPoint(x: number, y: number): Point {
+    return {
+      x: x * this.scaleFactor.x + this.offset.x,
+      y: y * this.scaleFactor.y + this.offset.y,
+    };
   }
 
   beginPath(): void {
@@ -134,7 +142,7 @@ export class RasterContext {
   }
 
   moveTo(x: number, y: number): void {
-    this.current = [{ x: x + this.offset.x, y: y + this.offset.y }];
+    this.current = [this.toCanvasPoint(x, y)];
     this.subpaths.push(this.current);
   }
 
@@ -143,13 +151,14 @@ export class RasterContext {
       this.moveTo(x, y);
       return;
     }
-    this.current.push({ x: x + this.offset.x, y: y + this.offset.y });
+    this.current.push(this.toCanvasPoint(x, y));
   }
 
   closePath(): void {
     if (this.current && this.current.length > 0) {
       const start = this.current[0];
-      this.moveTo(start.x - this.offset.x, start.y - this.offset.y);
+      this.current = [{ x: start.x, y: start.y }];
+      this.subpaths.push(this.current);
     }
   }
 
@@ -216,22 +225,26 @@ export class RasterContext {
   }
 
   createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient {
+    const p0 = this.toCanvasPoint(x0, y0);
+    const p1 = this.toCanvasPoint(x1, y1);
     return new RasterGradient({
       kind: 'linear',
-      x0: x0 + this.offset.x,
-      y0: y0 + this.offset.y,
-      x1: x1 + this.offset.x,
-      y1: y1 + this.offset.y,
+      x0: p0.x,
+      y0: p0.y,
+      x1: p1.x,
+      y1: p1.y,
     });
   }
 
   createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): CanvasGradient {
+    const c = this.toCanvasPoint((x0 + x1) / 2, (y0 + y1) / 2);
+    const s = Math.max(Math.abs(this.scaleFactor.x), Math.abs(this.scaleFactor.y));
     return new RasterGradient({
       kind: 'radial',
-      cx: (x0 + x1) / 2 + this.offset.x,
-      cy: (y0 + y1) / 2 + this.offset.y,
-      r0,
-      r1,
+      cx: c.x,
+      cy: c.y,
+      r0: r0 * s,
+      r1: r1 * s,
     });
   }
 
@@ -252,11 +265,14 @@ export class RasterContext {
     this.rasterize(op);
   }
 
-  /** The current point, in user (translated) coordinates. */
+  /** The current point, in user (translated/scaled) coordinates. */
   private lastPoint(): Point | null {
     if (!this.current || this.current.length === 0) return null;
     const last = this.current[this.current.length - 1];
-    return { x: last.x - this.offset.x, y: last.y - this.offset.y };
+    return {
+      x: (last.x - this.offset.x) / this.scaleFactor.x,
+      y: (last.y - this.offset.y) / this.scaleFactor.y,
+    };
   }
 
   private rasterize(op: FillOp): void {
@@ -314,19 +330,56 @@ export class RasterContext {
   }
 
   save(): void {
-    this.offsets.push({ ...this.offset });
+    this.states.push({ offset: { ...this.offset }, scaleFactor: { ...this.scaleFactor } });
   }
 
   restore(): void {
-    this.offset = this.offsets.pop() ?? { x: 0, y: 0 };
+    const prev = this.states.pop();
+    this.offset = prev ? prev.offset : { x: 0, y: 0 };
+    this.scaleFactor = prev ? prev.scaleFactor : { x: 1, y: 1 };
   }
 
   translate(x: number, y: number): void {
-    this.offset = { x: this.offset.x + x, y: this.offset.y + y };
+    this.offset = {
+      x: this.offset.x + x * this.scaleFactor.x,
+      y: this.offset.y + y * this.scaleFactor.y,
+    };
+  }
+
+  scale(x: number, y: number): void {
+    this.scaleFactor = {
+      x: this.scaleFactor.x * x,
+      y: this.scaleFactor.y * y,
+    };
+  }
+
+  clearRect(x = 0, y = 0, w = this.canvas.width, h = this.canvas.height): void {
+    const p0 = this.toCanvasPoint(x, y);
+    const p1 = this.toCanvasPoint(x + w, y + h);
+    const fromX = Math.max(0, Math.floor(Math.min(p0.x, p1.x)));
+    const toX = Math.min(this.canvas.width, Math.ceil(Math.max(p0.x, p1.x)));
+    const fromY = Math.max(0, Math.floor(Math.min(p0.y, p1.y)));
+    const toY = Math.min(this.canvas.height, Math.ceil(Math.max(p0.y, p1.y)));
+    if (fromX === 0 && fromY === 0 && toX === this.canvas.width && toY === this.canvas.height) {
+      this.data.fill(255);
+      this.fills.length = 0;
+      return;
+    }
+    const width = this.canvas.width;
+    for (let py = fromY; py < toY; py++) {
+      const row = py * width;
+      for (let px = fromX; px < toX; px++) {
+        const idx = (row + px) * 4;
+        this.data[idx] = 255;
+        this.data[idx + 1] = 255;
+        this.data[idx + 2] = 255;
+        this.data[idx + 3] = 255;
+      }
+    }
   }
 
   // Unused state and text calls: kept as no-ops so the renderer runs unchanged.
-  // Text is not rasterised, and rotation or scaling only reaches badge text and icons.
+  // Text is not rasterised, and rotation only reaches badge text and icons.
   font = '';
   textAlign = 'start';
   textBaseline = 'alphabetic';
@@ -337,12 +390,10 @@ export class RasterContext {
     return { width: text.length * 6 };
   }
   rotate(): void {}
-  scale(): void {}
   setLineDash(): void {}
   strokeRect(): void {}
   stroke(): void {}
   clip(): void {}
-  clearRect(): void {}
   setTransform(): void {}
   resetTransform(): void {}
 }

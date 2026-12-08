@@ -1060,19 +1060,19 @@ console.log(\`Matrix size: \${matrix.size}x\${matrix.size} modules\`);`,
           },
           {
             type: 'p',
-            text: 'To keep heavy matrix encoding off the UI thread, spawn the background worker with `createMatrixWorker()`. Handle `success`, `validationFailed` (rejected configuration fields) and `error` (encoding failures such as `QrEncodeError` capacity limits).',
+            text: 'To keep heavy matrix encoding off the UI thread, validate the configuration with `validateConfig` from `@/packages/qr-payload` first, then spawn the background worker with `createMatrixWorker()`. Handle `success` and `error` (encoding failures such as `QrEncodeError` capacity limits).',
           },
           {
             type: 'code',
             language: 'typescript',
             title: 'matrix-worker.ts',
             code: `import { createMatrixWorker, type QrEncodeError } from '@/packages/qr-matrix';
+import { validateConfig } from '@/packages/qr-payload';
 import { QRType, type QRConfig } from '@/packages/core/types';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 
 type MatrixWorkerReply =
   | { status: 'success'; sequenceId: number; size: number; matrix: Uint8Array }
-  | { status: 'validationFailed'; sequenceId: number; violations: string[] }
   | { status: 'error'; sequenceId: number; error: string; kind?: QrEncodeError['kind'] };
 
 const worker = createMatrixWorker();
@@ -1082,8 +1082,6 @@ if (worker) {
     const reply = event.data;
     if (reply.status === 'success') {
       console.log(\`Background matrix ready: \${reply.size}x\${reply.size} modules\`);
-    } else if (reply.status === 'validationFailed') {
-      console.error('Configuration failed validation:', reply.violations.join('; '));
     } else if (reply.status === 'error') {
       console.error(\`Matrix worker error (\${reply.kind ?? 'general'}): \${reply.error}\`);
     }
@@ -1096,7 +1094,12 @@ if (worker) {
     errorCorrectionLevel: 'M',
   };
 
-  worker.postMessage({ config, sequenceId: 1 });
+  const violations = validateConfig(config);
+  if (violations.length > 0) {
+    console.error('Configuration failed validation:', violations.join('; '));
+  } else {
+    worker.postMessage({ config, sequenceId: 1 });
+  }
 }`,
           },
         ],

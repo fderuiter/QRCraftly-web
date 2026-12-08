@@ -19,7 +19,6 @@
 // @vitest-environment jsdom
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import React from 'react';
 import Page from './+Page';
 
 // The first-frame scannability gate runs on the main thread with a passing verdict, so the test
@@ -33,7 +32,7 @@ vi.mock('@/packages/scannability/scan', () => ({ isFrameScannable: async () => m
 
 // Mock the crypto APIs if missing in test environment
 const mockSubtle = {
-  digest: async (algorithm: string, data: ArrayBuffer) => {
+  digest: async (_algorithm: string, _data: ArrayBuffer) => {
     // Return a mock SHA-256 hash value that is verified in tests
     return new Uint8Array([
       0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14,
@@ -234,10 +233,8 @@ describe('File Transfer Page & Pipeline', () => {
 
     // Set up worker interceptor to mock file transfer events
     const startTriggered = vi.fn();
-    let interceptedWorker: any = null;
 
     globalThis.mockWorkerControl.setInterceptor((message: any, worker: any) => {
-      interceptedWorker = worker;
       if (message.type === 'START') {
         startTriggered();
         

@@ -18,8 +18,10 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MAX_VIDEO_FILE_MB, SITE_VIDEOS, videoSrc } from './videos';
+import { SITE_VIDEOS, videoSrc } from './videos';
 
+/** Largest video file allowed in public/media/, in MB. Past about 50 MB in total, move them to R2. */
+const MAX_VIDEO_FILE_MB = 5;
 const MEDIA_DIR = 'public/media';
 
 describe('site videos', () => {

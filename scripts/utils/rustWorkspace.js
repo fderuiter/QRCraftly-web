@@ -16,6 +16,13 @@ export const WASM_DIR = path.join(REPO_ROOT, 'src', 'wasm');
 export const WASM_TARGET = 'wasm32-unknown-unknown';
 
 /**
+ * Modules built from `crates/` on demand instead of committed as `.wasm` binaries in git.
+ * Their `.wasm.sha256` sidecars stay committed so `wasm:check` still verifies byte-for-byte
+ * reproducibility.
+ */
+export const UNCOMMITTED_MODULES = new Set(['modem']);
+
+/**
  * The `members = [...]` list of a workspace manifest.
  * @param {string} manifest
  * @returns {string[]}
@@ -86,17 +93,19 @@ export function hashLine(moduleName, bytes) {
 }
 
 /**
- * Every committed module in `src/wasm/`, by name.
+ * Every known module in `src/wasm/`, by name (from `.wasm` binaries and `.wasm.sha256` sidecars,
+ * so modules built from source on demand are still recognized before their `.wasm` is generated).
  * @param {string} [wasmDir]
  * @returns {string[]}
  */
 export function committedModuleNames(wasmDir = WASM_DIR) {
   if (!fs.existsSync(wasmDir)) return [];
-  return fs
-    .readdirSync(wasmDir)
-    .filter(file => file.endsWith('.wasm'))
-    .map(file => file.slice(0, -'.wasm'.length))
-    .sort();
+  const names = new Set();
+  for (const file of fs.readdirSync(wasmDir)) {
+    if (file.endsWith('.wasm')) names.add(file.slice(0, -'.wasm'.length));
+    else if (file.endsWith('.wasm.sha256')) names.add(file.slice(0, -'.wasm.sha256'.length));
+  }
+  return [...names].sort();
 }
 
 /**

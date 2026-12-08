@@ -28,9 +28,9 @@ import { clearRetainedInputStates } from './inputs/retainedDrafts';
 // The preview canvas reports the config it was given and has a painted size, so the mockup
 // scene can copy it.
 vi.mock('./QRCanvas', () => ({
-  default: React.forwardRef<HTMLCanvasElement, { config: QRConfig }>(function QRCanvasMock({ config }, ref) {
+  default: function QRCanvasMock({ config, ref }: { config: QRConfig; ref?: React.Ref<HTMLCanvasElement> }) {
     return <canvas ref={ref} width={200} height={200} data-testid="qr-canvas-mock" data-encoded-value={config.value} />;
-  }),
+  },
 }));
 
 const triggerFileDownload = vi.hoisted(() => vi.fn());
