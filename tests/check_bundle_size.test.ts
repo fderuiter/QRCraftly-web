@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { randomBytes } from 'node:crypto';
-import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
+import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -193,6 +193,27 @@ describe('Bundle Size Verification Script Tests', () => {
     fs.writeFileSync(path.join(TEMP_TEST_DIR, 'assets', 'modem.Ab12Cd34.wasm'), randomBytes(100));
 
     expect(readStartupWasm(TEMP_TEST_DIR, page).size).toBe(0);
+  });
+
+  it('leaves out optional worker modules a page skips at runtime', () => {
+    const [page, skipped] = Object.entries(PAGE_SKIPPED_WASM_MODULES)[0];
+    const skippedModule = skipped[0];
+    fs.mkdirSync(path.join(TEMP_TEST_DIR, path.dirname(page)), { recursive: true });
+    fs.mkdirSync(path.join(TEMP_TEST_DIR, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(TEMP_TEST_DIR, page), '<script src="/assets/arcade.js"></script>');
+    fs.writeFileSync(
+      path.join(TEMP_TEST_DIR, 'assets', 'arcade.js'),
+      'new URL("/assets/qr-encode.Ab12Cd34.wasm",import.meta.url);new Worker(new URL("/assets/worker-Ef56Gh78.js",import.meta.url));'
+    );
+    fs.writeFileSync(
+      path.join(TEMP_TEST_DIR, 'assets', 'worker-Ef56Gh78.js'),
+      `new URL("/assets/qr-decode-Ij90Kl12.wasm",self.location.href);new URL("/assets/${skippedModule}-Mn34Op56.wasm",self.location.href);`
+    );
+    for (const file of ['qr-encode.Ab12Cd34.wasm', 'qr-decode-Ij90Kl12.wasm', `${skippedModule}-Mn34Op56.wasm`]) {
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'assets', file), randomBytes(100));
+    }
+
+    expect([...readStartupWasm(TEMP_TEST_DIR, page).keys()].sort()).toEqual(['qr-decode', 'qr-encode']);
   });
 
   it('names a built module whatever hash it carries', () => {
