@@ -54,6 +54,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve the release to publish
         id: resolve
@@ -114,6 +115,7 @@ jobs:
         if: steps.resolve.outputs.published == 'true' && inputs.tag == ''
         env:
           RELEASE_TAG: ${{ steps.resolve.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
@@ -121,7 +123,11 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
           fi
-          git push origin "refs/tags/$RELEASE_TAG"
+          # The token is used for this one command and never written to git config.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push "https://github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$RELEASE_TAG"
 
       - name: Setup Environment
         if: steps.resolve.outputs.published == 'true'
@@ -181,6 +187,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -241,6 +248,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
