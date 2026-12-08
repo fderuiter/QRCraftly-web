@@ -497,4 +497,82 @@ describe('Encoder that fails to load (#1711)', () => {
       restore();
     }
   });
+
+  it('triggers a fresh empirical scan when the encoder finishes loading', async () => {
+    const detect = stubDetector([['ARCADE']]);
+    stageArcadeTarget({ payload: 'ARCADE', ecc: 'H', fgColor: '#000000', bgColor: '#ffffff', eyeColor: '#000000' });
+    const realEncoder = await Promise.resolve(getQrCanvasRuntime().loadEncoder());
+    let resolveEncoder!: (encoder: typeof realEncoder) => void;
+    const pendingEncoder = new Promise<typeof realEncoder>((resolve) => {
+      resolveEncoder = resolve;
+    });
+    const restore = setQrCanvasRuntime({ loadEncoder: () => pendingEncoder });
+    try {
+      render(<ArcadeApp />);
+      expect(screen.getByTestId('arcade-loading')).toHaveAttribute('aria-busy', 'true');
+      const callsWhileBlank = detect.mock.calls.length;
+
+      await act(async () => {
+        resolveEncoder(realEncoder);
+        await pendingEncoder;
+      });
+
+      await waitFor(() => expect(screen.queryByTestId('arcade-loading')).not.toBeInTheDocument());
+      await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThan(callsWhileBlank));
+      await waitFor(() => expect(screen.getByText('Still scans')).toBeInTheDocument());
+      expect(screen.getByTestId('arcade-readout')).toHaveTextContent('ARCADE');
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('Shared matrix memoization and StatsCard', () => {
+  it('encodes the target matrix once per target update across both modes', async () => {
+    const realEncoder = await Promise.resolve(getQrCanvasRuntime().loadEncoder());
+    const createSpy = vi.fn((...args: Parameters<typeof realEncoder.create>) => realEncoder.create(...args));
+    const spiedEncoder = { ...realEncoder, create: createSpy };
+    const restore = setQrCanvasRuntime({ loadEncoder: () => spiedEncoder });
+    try {
+      render(<ArcadeApp />);
+      expect(createSpy).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(payloadField(), { target: { value: 'SINGLE_ENCODE' } });
+      expect(createSpy).toHaveBeenCalledTimes(2);
+
+      fireEvent.click(screen.getByRole('radio', { name: /Level M/ }));
+      expect(createSpy).toHaveBeenCalledTimes(3);
+
+      // Switching modes reuses the memoized matrix without re-encoding.
+      fireEvent.click(screen.getByRole('tab', { name: 'Damage Simulator' }));
+      expect(createSpy).toHaveBeenCalledTimes(3);
+
+      fireEvent.change(payloadField(), { target: { value: 'SIMULATOR_UPDATE' } });
+      expect(createSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      restore();
+    }
+  });
+
+  it('renders all Stats items in both BlasterMode and SimulatorMode', () => {
+    stageArcadeTarget({ payload: 'ARCADE', ecc: 'H', fgColor: '#000000', bgColor: '#ffffff', eyeColor: '#000000' });
+    render(<ArcadeApp />);
+
+    const verification = screen.getByRole('complementary', { name: 'Live verification' });
+    const blasterStats = within(verification).getByRole('heading', { level: 2, name: 'Stats' }).parentElement!;
+    expect(within(blasterStats).getByText('QR grid')).toBeInTheDocument();
+    expect(within(blasterStats).getByText('Cell grid')).toBeInTheDocument();
+    expect(within(blasterStats).getByText('Damaged modules')).toBeInTheDocument();
+    expect(within(blasterStats).getByText('Decoder')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Damage Simulator' }));
+    const simulatorVerification = screen.getByRole('complementary', { name: 'Live verification' });
+    const simulatorStats = within(simulatorVerification).getByRole('heading', { level: 2, name: 'Stats' }).parentElement!;
+    expect(within(simulatorStats).getByText('QR grid')).toBeInTheDocument();
+    expect(within(simulatorStats).getByText('Total modules')).toBeInTheDocument();
+    expect(within(simulatorStats).getByText('Damage budget')).toBeInTheDocument();
+    expect(within(simulatorStats).getByText('Destroyed')).toBeInTheDocument();
+    expect(within(simulatorStats).getByText('Block damage')).toBeInTheDocument();
+    expect(within(simulatorStats).getByText('Blast math')).toBeInTheDocument();
+  });
 });
