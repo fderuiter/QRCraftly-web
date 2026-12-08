@@ -41,7 +41,7 @@ if (typeof globalThis.DOMParser === 'undefined') {
           this._mockCtx = {
             canvas: this,
             drawImage: vi.fn(),
-            getImageData: vi.fn().mockImplementation((x: number, y: number, w: number, h: number) => {
+            getImageData: vi.fn().mockImplementation((_x: number, _y: number, w: number, h: number) => {
               const data = new Uint8ClampedArray((w || width) * (h || height) * 4);
               return { data, width: w || width, height: h || height };
             }),

@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { QRProvider, useQRStore, clearRetainedAppearance, type QRStore } from '../../context/QRContext';

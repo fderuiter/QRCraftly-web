@@ -17,9 +17,8 @@
 */
 
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import React from 'react';
 import { useOpticalSender, useOpticalReceiver } from '../client';
 import { FountainReassembler, PrismStream, crc32 } from '../protocol';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '../index';

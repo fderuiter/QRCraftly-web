@@ -72,7 +72,7 @@ describe('useQRDownload', () => {
           canvas: this,
           drawImage: vi.fn(),
           fillRect: vi.fn(),
-          getImageData: vi.fn().mockImplementation((x: number, y: number, w: number, h: number) => {
+          getImageData: vi.fn().mockImplementation((_x: number, _y: number, w: number, h: number) => {
             const width = w || this.width || 100;
             const height = h || this.height || 100;
             return { data: new Uint8ClampedArray(width * height * 4), width, height };
@@ -446,7 +446,6 @@ describe('useQRDownload', () => {
     });
 
     it('returns unsuccessful status if canvas is not found', async () => {
-      const emptyRef = { current: { querySelector: vi.fn(() => null) } } as any;
       const { result } = renderHook(() => useQRDownload(DEFAULT_CONFIG as QRConfig), { wrapper: ToastProvider });
 
       const status = await result.current.handleCopy();
