@@ -61,7 +61,8 @@ import { useToast } from '../ui/Toast';
 import { useQRStoreSelector } from '@/context/QRContext';
 import {
   generateQRSvg,
-  rasterizeSvgToCanvas,
+  renderQRRaster,
+  preloadRasterAssets,
   preflightLogoCheck,
   SOCIAL_DIMENSIONS,
   MissingImageError,
@@ -522,17 +523,20 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
     setCompletedCount(0);
     setTotalCount(report.validRows.length);
 
+    const abortIfCancelled = (): boolean => {
+      if (!run.cancelled) return false;
+      // Canceled before the batch loop opened: close the progress dialog.
+      if (runRef.current === run) {
+        runRef.current = null;
+        setIsGenerating(false);
+      }
+      if (!run.unmounted) addToast({ type: 'info', message: 'Batch canceled. No ZIP was made.', duration: 4000 });
+      return true;
+    };
+
     if (exportFormat === 'png' && (currentConfig.logoUrl || (currentConfig.isBorderEnabled && currentConfig.borderLogoUrl))) {
       const logoCheck = await preflightLogoCheck(currentConfig, { timeoutMs: 3000 });
-      if (run.cancelled) {
-        // Canceled while the logo was checked: close the progress dialog, which the loop below never opened.
-        if (runRef.current === run) {
-          runRef.current = null;
-          setIsGenerating(false);
-        }
-        if (!run.unmounted) addToast({ type: 'info', message: 'Batch canceled. No ZIP was made.', duration: 4000 });
-        return;
-      }
+      if (abortIfCancelled()) return;
       if (!logoCheck.ok) {
         setIsGenerating(false);
         runRef.current = null;
@@ -547,18 +551,32 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
 
     // PNGs keep the design's shape: the chosen resolution is the width, the height follows the format.
     const png = batchPngSize(data.exportResolution || 1000, SOCIAL_DIMENSIONS[currentConfig.socialFormat] ?? { width: 1, height: 1 });
+    let pngCanvas: HTMLCanvasElement | undefined;
+    let rasterAssets: Awaited<ReturnType<typeof preloadRasterAssets>> | undefined;
+    if (exportFormat === 'png') {
+      pngCanvas = document.createElement('canvas');
+      pngCanvas.width = png.width;
+      pngCanvas.height = png.height;
+      rasterAssets = await preloadRasterAssets(currentConfig);
+      if (abortIfCancelled()) return;
+    }
+
     let remoteLogoOmitted = false;
     // Each row encodes its checked, previewed string as is (the Text type adds no further rewriting).
     const render = async (payload: string) => {
-      const svgString = await generateQRSvg(
-        { ...currentConfig, value: payload, type: QRType.TEXT },
-        {
-          onLogoOmitted: () => {
-            remoteLogoOmitted = true;
-          },
-        }
-      );
-      if (exportFormat === 'png') return canvasToPngBytes(await rasterizeSvgToCanvas(svgString, png.width, png.height));
+      const rowConfig: QRConfig = { ...currentConfig, value: payload, type: QRType.TEXT };
+      if (exportFormat === 'png') {
+        const canvas = await renderQRRaster(rowConfig, png.width, {
+          canvas: pngCanvas,
+          ...rasterAssets,
+        });
+        return canvasToPngBytes(canvas);
+      }
+      const svgString = await generateQRSvg(rowConfig, {
+        onLogoOmitted: () => {
+          remoteLogoOmitted = true;
+        },
+      });
       if (exportFormat === 'eps') return convertSvgToEps(svgString);
       if (exportFormat === 'pdf') return convertSvgToPdf(svgString);
       return svgString;
