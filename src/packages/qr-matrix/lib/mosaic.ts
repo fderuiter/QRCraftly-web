@@ -33,7 +33,7 @@
  */
 
 import type { QRModules, MosaicMode } from '@/packages/core/types';
-import { srgbToLinear, linearToSrgb, getLuminanceFromLinearRgb } from '@/packages/core/encoding';
+import { SRGB_TO_LINEAR_LUT, getLuminanceFromLinearRgb } from '@/packages/core/encoding';
 import { isAlignmentPatternZone } from './utils';
 import type { RenderSurface } from './surface';
 
@@ -172,6 +172,50 @@ export function sampleMosaicGrid(source: MosaicSource, grid: number): Uint8Array
 
 /** Quantisation step for output channels; keeps the number of distinct fills (and SVG size) down. */
 const QUANT = 8;
+const QUANT_MASK = ~(QUANT - 1);
+const QUANT_STEPS = 32; // 0, 8, 16, ..., 248
+
+/**
+ * Precomputed linear-light thresholds for each multiple of {@link QUANT} in 0..248.
+ * Because `linearToSrgb` is strictly monotonic, quantising in linear light avoids `Math.pow`.
+ */
+const QUANT_LINEAR_THRESHOLDS = new Float64Array(QUANT_STEPS);
+for (let i = 0; i < QUANT_STEPS; i++) {
+  QUANT_LINEAR_THRESHOLDS[i] = SRGB_TO_LINEAR_LUT[i * QUANT];
+}
+
+/** Quantises a linear-light channel down to the nearest multiple of {@link QUANT} (0..248). */
+function quantizeDarkLinear(v: number): number {
+  if (v <= 0) return 0;
+  let lo = 0;
+  let hi = QUANT_STEPS - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (v >= QUANT_LINEAR_THRESHOLDS[mid]) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo * QUANT;
+}
+
+/** Quantises a linear-light channel up to the nearest multiple of {@link QUANT} (0..255). */
+function quantizeLightLinear(v: number): number {
+  if (v <= 0) return 0;
+  if (v > QUANT_LINEAR_THRESHOLDS[QUANT_STEPS - 1]) return 255;
+  let lo = 0;
+  let hi = QUANT_STEPS - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (v <= QUANT_LINEAR_THRESHOLDS[mid]) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return lo * QUANT;
+}
 
 /**
  * Pushes an sRGB colour (0..255 channels) to a luminance limit while keeping its hue.
@@ -182,35 +226,40 @@ const QUANT = 8;
  * @param limit - Luminance ceiling (dark) or floor (light).
  */
 function clampColor(rgb: Uint8Array, offset: number, dark: boolean, limit: number): void {
-  const rl = srgbToLinear(rgb[offset] / 255);
-  const gl = srgbToLinear(rgb[offset + 1] / 255);
-  const bl = srgbToLinear(rgb[offset + 2] / 255);
+  const r0 = rgb[offset];
+  const g0 = rgb[offset + 1];
+  const b0 = rgb[offset + 2];
+  const rl = SRGB_TO_LINEAR_LUT[r0];
+  const gl = SRGB_TO_LINEAR_LUT[g0];
+  const bl = SRGB_TO_LINEAR_LUT[b0];
   const lum = getLuminanceFromLinearRgb(rl, gl, bl);
 
-  let r = rl;
-  let g = gl;
-  let b = bl;
   if (dark && lum > limit) {
     const k = limit / lum;
-    r *= k;
-    g *= k;
-    b *= k;
-  } else if (!dark && lum < limit) {
-    const t = (limit - lum) / (1 - lum);
-    r += t * (1 - r);
-    g += t * (1 - g);
-    b += t * (1 - b);
+    rgb[offset] = quantizeDarkLinear(rl * k);
+    rgb[offset + 1] = quantizeDarkLinear(gl * k);
+    rgb[offset + 2] = quantizeDarkLinear(bl * k);
+    return;
   }
 
-  // Quantise away from the limit so it still holds afterwards.
-  const q = (v: number) => {
-    const s = linearToSrgb(clamp01(v)) * 255;
-    const stepped = dark ? Math.floor(s / QUANT) * QUANT : Math.ceil(s / QUANT) * QUANT;
-    return Math.min(255, Math.max(0, stepped));
-  };
-  rgb[offset] = q(r);
-  rgb[offset + 1] = q(g);
-  rgb[offset + 2] = q(b);
+  if (!dark && lum < limit) {
+    const t = (limit - lum) / (1 - lum);
+    rgb[offset] = quantizeLightLinear(rl + t * (1 - rl));
+    rgb[offset + 1] = quantizeLightLinear(gl + t * (1 - gl));
+    rgb[offset + 2] = quantizeLightLinear(bl + t * (1 - bl));
+    return;
+  }
+
+  // Fast path: no luminance shift needed, quantise away from the limit directly.
+  if (dark) {
+    rgb[offset] = r0 & QUANT_MASK;
+    rgb[offset + 1] = g0 & QUANT_MASK;
+    rgb[offset + 2] = b0 & QUANT_MASK;
+  } else {
+    rgb[offset] = Math.min(255, (r0 + (QUANT - 1)) & QUANT_MASK);
+    rgb[offset + 1] = Math.min(255, (g0 + (QUANT - 1)) & QUANT_MASK);
+    rgb[offset + 2] = Math.min(255, (b0 + (QUANT - 1)) & QUANT_MASK);
+  }
 }
 
 /**
@@ -236,26 +285,31 @@ export function planMosaic(
     for (let c = 0; c < n; c++) {
       const dark = !!modules.get(r, c);
       const whole = s === 1 || isMosaicFunctionModule(r, c, n);
+      const coreLimit = dark ? th.darkMax : th.lightMin;
 
-      for (let i = 0; i < s; i++) {
-        for (let j = 0; j < s; j++) {
-          const isCore = whole || (i === core && j === core);
-          const limit = isCore
-            ? (dark ? th.darkMax : th.lightMin)
-            : (dark ? th.softDarkMax : th.softLightMin);
-          clampColor(colors, ((r * s + i) * grid + (c * s + j)) * 3, dark, limit);
-        }
-      }
-
-      // Function patterns are solid: repeat the core colour across the module.
+      // Function patterns are solid: clamp only the core sub-cell and copy it across the module.
       if (whole && s > 1) {
         const src = ((r * s + core) * grid + (c * s + core)) * 3;
+        clampColor(colors, src, dark, coreLimit);
+        const cr = colors[src];
+        const cg = colors[src + 1];
+        const cb = colors[src + 2];
         for (let i = 0; i < s; i++) {
+          const rowBase = (r * s + i) * grid + c * s;
           for (let j = 0; j < s; j++) {
-            const dst = ((r * s + i) * grid + (c * s + j)) * 3;
-            colors[dst] = colors[src];
-            colors[dst + 1] = colors[src + 1];
-            colors[dst + 2] = colors[src + 2];
+            const dst = (rowBase + j) * 3;
+            colors[dst] = cr;
+            colors[dst + 1] = cg;
+            colors[dst + 2] = cb;
+          }
+        }
+      } else {
+        const softLimit = dark ? th.softDarkMax : th.softLightMin;
+        for (let i = 0; i < s; i++) {
+          const rowBase = (r * s + i) * grid + c * s;
+          for (let j = 0; j < s; j++) {
+            const limit = whole || (i === core && j === core) ? coreLimit : softLimit;
+            clampColor(colors, (rowBase + j) * 3, dark, limit);
           }
         }
       }
@@ -263,6 +317,57 @@ export function planMosaic(
   }
 
   return { moduleCount: n, subdivisions: s, colors };
+}
+
+/** Maximum number of distinct `(mode, contrast)` plans retained per `(modules, source)` pair. */
+const MAX_CACHED_PLANS_PER_SOURCE = 8;
+
+const mosaicPlanCache = new WeakMap<QRModules, WeakMap<MosaicSource, Map<string, MosaicPlan>>>();
+
+/**
+ * Returns a cached {@link MosaicPlan} for `(modules, source, options)`, computing and storing
+ * one on a miss. Cache entries are held weakly by `modules` and `source`, and bounded per source
+ * so dragging contrast never grows memory unboundedly.
+ * @param modules - The QR module matrix.
+ * @param source - The decoded image.
+ * @param options - Engine options.
+ * @returns The cached or newly computed mosaic plan.
+ */
+export function getCachedMosaicPlan(
+  modules: QRModules,
+  source: MosaicSource,
+  options: MosaicOptions = DEFAULT_MOSAIC_OPTIONS
+): MosaicPlan {
+  let bySource = mosaicPlanCache.get(modules);
+  if (!bySource) {
+    bySource = new WeakMap();
+    mosaicPlanCache.set(modules, bySource);
+  }
+
+  let byOptions = bySource.get(source);
+  if (!byOptions) {
+    byOptions = new Map();
+    bySource.set(source, byOptions);
+  }
+
+  const key = `${options.mode}:${clamp01(options.contrast)}`;
+  const cached = byOptions.get(key);
+  if (cached) {
+    // Refresh recency for LRU eviction.
+    byOptions.delete(key);
+    byOptions.set(key, cached);
+    return cached;
+  }
+
+  const plan = planMosaic(modules, source, options);
+  byOptions.set(key, plan);
+  if (byOptions.size > MAX_CACHED_PLANS_PER_SOURCE) {
+    const oldest = byOptions.keys().next().value;
+    if (oldest !== undefined) {
+      byOptions.delete(oldest);
+    }
+  }
+  return plan;
 }
 
 const hex2 = (v: number) => v.toString(16).padStart(2, '0');
