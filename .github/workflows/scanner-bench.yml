@@ -39,7 +39,8 @@ jobs:
         env:
           COMPARE_REF: ${{ inputs.compare_ref }}
         run: |
-          if [ -n "$COMPARE_REF" ]; then
+          set -euo pipefail
+          if [ -n "${COMPARE_REF:-}" ]; then
             pnpm run bench:scanner --by-category --ref WORKTREE --ref "$COMPARE_REF" | tee bench.txt
           else
             pnpm run bench:scanner --by-category | tee bench.txt
