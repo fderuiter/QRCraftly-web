@@ -53,16 +53,6 @@ export function createMulberry32(seed: number): Mulberry32Generator {
 }
 
 /**
- * Factory for a generator producing unsigned 32-bit integers directly.
- *
- * @param seed - 32-bit integer seed.
- * @returns A function returning the next unsigned 32-bit integer.
- */
-export function createMulberry32Uint32(seed: number): () => number {
-  return createMulberry32(seed).nextUint32;
-}
-
-/**
  * 32-bit FNV-1a non-cryptographic string hash.
  * Maps arbitrary strings to a 32-bit unsigned integer suitable as a PRNG seed.
  *

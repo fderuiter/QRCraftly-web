@@ -1,3 +1,4 @@
+import { createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
@@ -155,5 +156,40 @@ describe('Button icon-only and shape', () => {
     );
     expect(screen.getByRole('link', { name: 'How to use' })).toHaveClass('size-11', 'rounded-full');
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('Button and ButtonLink ref forwarding', () => {
+  it('forwards a RefObject to the underlying HTMLButtonElement', () => {
+    const ref = createRef<HTMLButtonElement>();
+    render(<Button ref={ref}>Save</Button>);
+    expect(ref.current).toBeInstanceOf(HTMLButtonElement);
+    expect(ref.current).toBe(screen.getByRole('button', { name: 'Save' }));
+  });
+
+  it('forwards a callback ref to the underlying HTMLButtonElement', () => {
+    let node: HTMLButtonElement | null = null;
+    render(
+      <Button
+        ref={(el) => {
+          node = el;
+        }}
+      >
+        Cancel
+      </Button>,
+    );
+    expect(node).toBeInstanceOf(HTMLButtonElement);
+    expect(node).toBe(screen.getByRole('button', { name: 'Cancel' }));
+  });
+
+  it('forwards a RefObject to the underlying HTMLAnchorElement', () => {
+    const ref = createRef<HTMLAnchorElement>();
+    render(
+      <ButtonLink ref={ref} href="/about">
+        About
+      </ButtonLink>,
+    );
+    expect(ref.current).toBeInstanceOf(HTMLAnchorElement);
+    expect(ref.current).toBe(screen.getByRole('link', { name: 'About' }));
   });
 });
