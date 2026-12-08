@@ -18,6 +18,7 @@ export function isWorkerRequest(data: unknown): data is {
   configId?: string | null;
   moduleCount?: number;
   quietZoneModules?: number;
+  mode?: 'full' | 'digital';
 } {
   if (typeof data !== 'object' || data === null) return false;
   const d = data as Record<string, unknown>;
@@ -37,6 +38,7 @@ export function isWorkerRequest(data: unknown): data is {
   if (d.configId !== undefined && d.configId !== null && typeof d.configId !== 'string') return false;
   if (d.moduleCount !== undefined && d.moduleCount !== null && (typeof d.moduleCount !== 'number' || isNaN(d.moduleCount) || d.moduleCount <= 0)) return false;
   if (d.quietZoneModules !== undefined && d.quietZoneModules !== null && (typeof d.quietZoneModules !== 'number' || isNaN(d.quietZoneModules) || d.quietZoneModules < 0)) return false;
+  if (d.mode !== undefined && d.mode !== 'full' && d.mode !== 'digital') return false;
   return true;
 }
 
@@ -86,6 +88,9 @@ export function assertWorkerRequest(data: unknown): asserts data is WorkerReques
   }
   if (d.quietZoneModules !== undefined && d.quietZoneModules !== null && (typeof d.quietZoneModules !== 'number' || isNaN(d.quietZoneModules) || d.quietZoneModules < 0)) {
     throw new Error('Worker request quietZoneModules must be a non-negative number');
+  }
+  if (d.mode !== undefined && d.mode !== 'full' && d.mode !== 'digital') {
+    throw new Error("Worker request mode must be 'full' or 'digital'");
   }
 }
 

@@ -4,7 +4,28 @@
  * The Scannability Worker and the main-thread fallback run one shared step sequence, so real QR
  * frames (including a dangerous-URL payload) must produce identical results on both paths.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+
+const { kernelSpy, printSpy, contrastSpy } = vi.hoisted(() => ({
+  kernelSpy: vi.fn().mockResolvedValue(true),
+  printSpy: vi.fn(),
+  contrastSpy: vi.fn(),
+}));
+
+vi.mock('../lib/opticalSimKernel', () => ({ enablePrintKernel: kernelSpy }));
+
+vi.mock('../lib/printKernel', async (importOriginal) => {
+  const actual = await importOriginal<{ runPrintSimulation: (...args: unknown[]) => unknown }>();
+  printSpy.mockImplementation(actual.runPrintSimulation);
+  return { ...actual, runPrintSimulation: printSpy };
+});
+
+vi.mock('../lib/contrastAudit', async (importOriginal) => {
+  const actual = await importOriginal<{ auditModuleContrast: (...args: unknown[]) => unknown }>();
+  contrastSpy.mockImplementation(actual.auditModuleContrast);
+  return { ...actual, auditModuleContrast: contrastSpy };
+});
+
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { performScannabilityCheck, type PixelFrame } from '../checker';
@@ -33,6 +54,25 @@ function renderQr(text: string, scale = 4): PixelFrame {
   return { data, width: size, height: size };
 }
 
+function invertFrame(frame: PixelFrame): PixelFrame {
+  const data = frame.data.slice();
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 255 - data[i];
+    data[i + 1] = 255 - data[i + 1];
+    data[i + 2] = 255 - data[i + 2];
+  }
+  return { data, width: frame.width, height: frame.height };
+}
+
+function transparentFrame(frame: PixelFrame): PixelFrame {
+  const data = frame.data.slice();
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] > 128) data.set([0, 0, 0, 0], i);
+    else if (data[i] < 128) data.set([0, 0, 0, 255], i);
+  }
+  return { data, width: frame.width, height: frame.height };
+}
+
 const blankFrame = (): PixelFrame => ({
   data: new Uint8ClampedArray(40 * 40 * 4).fill(255),
   width: 40,
@@ -54,7 +94,7 @@ const scope: FakeWorkerScope = {
   },
 };
 
-async function runInWorker(frame: PixelFrame, configId: string, moduleCount?: number) {
+async function runInWorker(frame: PixelFrame, configId: string, moduleCount?: number, mode?: unknown) {
   posted.length = 0;
   const handler = scope.onmessage;
   if (!handler) throw new Error('Worker did not install a message handler');
@@ -65,6 +105,7 @@ async function runInWorker(frame: PixelFrame, configId: string, moduleCount?: nu
       height: frame.height,
       configId,
       moduleCount,
+      ...(mode !== undefined ? { mode } : {}),
     },
   });
   return posted[0];
@@ -76,20 +117,72 @@ describe('Scannability Worker parity with the main-thread check', () => {
     await import('../worker');
   });
 
+  afterEach(() => {
+    kernelSpy.mockClear();
+    printSpy.mockClear();
+    contrastSpy.mockClear();
+  });
+
   afterAll(() => {
     Reflect.deleteProperty(globalThis, 'self');
   });
 
   it.each([
     ['a safe URL', () => renderQr('https://qrcraftly.com'), 'SAFE'],
+    ['an inverted safe URL', () => invertFrame(renderQr('https://qrcraftly.com')), 'INVERTED'],
+    ['a transparent safe URL', () => transparentFrame(renderQr('https://qrcraftly.com')), 'TRANSPARENT'],
     ['a dangerous javascript: URL', () => renderQr('javascript:alert(1)'), 'DANGEROUS'],
     ['a frame without a code', blankFrame, 'BLANK'],
-  ])('matches for %s', async (_label, makeFrame, configId) => {
+  ])('matches in full mode for %s', async (_label, makeFrame, configId) => {
     const frame = makeFrame();
     const mainThread = performScannabilityCheck(qrReader, frame, frame.width, frame.height, 25);
     const worker = await runInWorker(frame, configId, 25);
 
     expect(worker).toEqual({ ...mainThread, configId, sequenceId: undefined, buffer: undefined });
+  });
+
+  it.each([
+    ['a safe URL', () => renderQr('https://qrcraftly.com'), 'SAFE-DIG'],
+    ['an inverted safe URL', () => invertFrame(renderQr('https://qrcraftly.com')), 'INVERTED-DIG'],
+    ['a transparent safe URL', () => transparentFrame(renderQr('https://qrcraftly.com')), 'TRANSPARENT-DIG'],
+    ['a dangerous javascript: URL', () => renderQr('javascript:alert(1)'), 'DANGEROUS-DIG'],
+    ['a frame without a code', blankFrame, 'BLANK-DIG'],
+  ])('matches in digital mode for %s', async (_label, makeFrame, configId) => {
+    const frame = makeFrame();
+    const mainThread = performScannabilityCheck(qrReader, frame, frame.width, frame.height, 25, undefined, 'digital');
+    const worker = await runInWorker(frame, configId, 25, 'digital');
+
+    expect(worker).toEqual({ ...mainThread, configId, sequenceId: undefined, buffer: undefined });
+  });
+
+  it('skips enablePrintKernel, auditModuleContrast, and runPrintSimulation when mode is digital', async () => {
+    const frame = renderQr('https://qrcraftly.com');
+    kernelSpy.mockClear();
+    printSpy.mockClear();
+    contrastSpy.mockClear();
+
+    const digitalRes = await runInWorker(frame, 'DIG-SKIP', 25, 'digital');
+    expect(digitalRes).toMatchObject({ success: true, physicalReady: false, configId: 'DIG-SKIP' });
+    expect(kernelSpy).not.toHaveBeenCalled();
+    expect(printSpy).not.toHaveBeenCalled();
+    expect(contrastSpy).not.toHaveBeenCalled();
+
+    const fullRes = await runInWorker(frame, 'FULL-RUN', 25, 'full');
+    expect(fullRes).toMatchObject({ success: true, physicalReady: true, configId: 'FULL-RUN' });
+    expect(kernelSpy).toHaveBeenCalledTimes(1);
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    expect(contrastSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an invalid mode with VALIDATION_ERROR', async () => {
+    const frame = renderQr('https://qrcraftly.com');
+    const res = await runInWorker(frame, 'BAD-MODE', 25, 'fast');
+    expect(res).toMatchObject({
+      success: false,
+      physicalReady: false,
+      error: 'VALIDATION_ERROR',
+      configId: 'BAD-MODE',
+    });
   });
 
   it('flags a dangerous payload as a security violation on both paths', async () => {

@@ -200,7 +200,7 @@ export function useQRDownload(config: QRConfig): UseQRDownloadReturn {
   useEffect(() => warmScannabilityCheck(), []);
 
   /**
-   * Validates the canvas readability against simulated optical noise.
+   * Validates digital QR decodability and URL safety on the rendered canvas.
    * Social templates and decorative poster frames bypass full-canvas matrix decode.
    */
   const validateScannability = useCallback(async (canvas: HTMLCanvasElement): Promise<boolean> => {
