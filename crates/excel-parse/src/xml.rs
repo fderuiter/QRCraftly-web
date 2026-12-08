@@ -50,9 +50,11 @@ pub fn unescape_xml(input: &str) -> String {
                     "quot" => out.push('"'),
                     "apos" => out.push('\''),
                     s if s.starts_with('#') => {
-                        let num_str = &s[1..];
+                        let num_str = s.get(1..).unwrap_or("");
                         let code = if num_str.starts_with('x') || num_str.starts_with('X') {
-                            u32::from_str_radix(&num_str[1..], 16).ok()
+                            num_str
+                                .get(1..)
+                                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
                         } else {
                             num_str.parse::<u32>().ok()
                         };
@@ -85,35 +87,58 @@ pub fn parse_shared_strings(xml: &str) -> Vec<String> {
     let mut strings = Vec::new();
     let mut pos = 0;
 
-    while let Some(si_start) = xml[pos..].find("<si") {
+    while let Some(si_start) = xml.get(pos..).and_then(|s| s.find("<si")) {
         let abs_start = pos + si_start;
-        if let Some(si_end) = xml[abs_start..].find("</si>") {
-            let abs_end = abs_start + si_end + 5;
-            let block = &xml[abs_start..abs_end];
-
-            let mut val = String::new();
-            let mut t_pos = 0;
-            while let Some(t_open) = block[t_pos..].find("<t") {
-                let open_idx = t_pos + t_open;
-                if let Some(tag_close) = block[open_idx..].find('>') {
-                    let content_start = open_idx + tag_close + 1;
-                    if let Some(t_end) = block[content_start..].find("</t>") {
-                        let text = &block[content_start..content_start + t_end];
-                        val.push_str(&unescape_xml(text));
-                        t_pos = content_start + t_end + 4;
-                    } else {
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-
-            strings.push(val);
-            pos = abs_end;
-        } else {
+        let Some(si_tag_close) = xml.get(abs_start..).and_then(|s| s.find('>')) else {
             break;
+        };
+        let si_tag_end = abs_start + si_tag_close + 1;
+        let Some(si_tag) = xml.get(abs_start..si_tag_end) else {
+            break;
+        };
+        if si_tag.ends_with("/>") {
+            strings.push(String::new());
+            pos = si_tag_end;
+            continue;
         }
+
+        let Some(si_end_rel) = xml.get(si_tag_end..).and_then(|s| s.find("</si>")) else {
+            break;
+        };
+        let body_end = si_tag_end + si_end_rel;
+        let abs_end = body_end + 5;
+        let Some(block) = xml.get(si_tag_end..body_end) else {
+            break;
+        };
+
+        let mut val = String::new();
+        let mut t_pos = 0;
+        while let Some(t_open) = block.get(t_pos..).and_then(|s| s.find("<t")) {
+            let open_idx = t_pos + t_open;
+            let Some(tag_close) = block.get(open_idx..).and_then(|s| s.find('>')) else {
+                break;
+            };
+            let content_start = open_idx + tag_close + 1;
+            if block
+                .get(open_idx..content_start)
+                .is_some_and(|tag| tag.ends_with("/>"))
+            {
+                t_pos = content_start;
+                continue;
+            }
+            let Some(t_end_rel) = block.get(content_start..).and_then(|s| s.find("</t>")) else {
+                break;
+            };
+            let content_end = content_start + t_end_rel;
+            let Some(text) = block.get(content_start..content_end) else {
+                break;
+            };
+            val.push_str(&unescape_xml(text));
+            t_pos = content_end + 4;
+        }
+
+        strings.push(val);
+        pos = abs_end;
     }
 
     strings
@@ -184,34 +209,66 @@ pub fn parse_cell_ref(r_attr: &str) -> (usize, usize) {
 fn get_attribute<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
     let pattern = alloc::format!("{}=", attr);
     if let Some(idx) = tag.find(&pattern) {
-        let val_part = &tag[idx + pattern.len()..];
+        let val_part = tag.get(idx + pattern.len()..)?;
         let quote = val_part.chars().next()?;
         if quote == '"' || quote == '\'' {
-            let end_quote = val_part[1..].find(quote)?;
-            return Some(&val_part[1..1 + end_quote]);
+            let rest = val_part.get(1..)?;
+            let end_quote = rest.find(quote)?;
+            return rest.get(..end_quote);
         }
     }
     None
+}
+
+fn extract_v_text(cell_inner: &str) -> Option<&str> {
+    let v_start = cell_inner.find("<v>")?;
+    let val_start = v_start + 3;
+    let v_end = cell_inner.get(val_start..)?.find("</v>")?;
+    cell_inner.get(val_start..val_start + v_end)
+}
+
+fn extract_t_text(cell_inner: &str) -> Option<&str> {
+    let t_start = cell_inner.find("<t")?;
+    let tag_close = cell_inner.get(t_start..)?.find('>')?;
+    let val_start = t_start + tag_close + 1;
+    if cell_inner
+        .get(t_start..val_start)
+        .is_some_and(|tag| tag.ends_with("/>"))
+    {
+        return Some("");
+    }
+    let t_end = cell_inner.get(val_start..)?.find("</t>")?;
+    cell_inner.get(val_start..val_start + t_end)
 }
 
 pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>> {
     let mut rows: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
     let mut pos = 0;
 
-    while let Some(row_start) = xml[pos..].find("<row") {
+    while let Some(row_start) = xml.get(pos..).and_then(|s| s.find("<row")) {
         let abs_row_start = pos + row_start;
-        let row_tag_end = match xml[abs_row_start..].find('>') {
+        let row_tag_end = match xml.get(abs_row_start..).and_then(|s| s.find('>')) {
             Some(idx) => abs_row_start + idx + 1,
             None => break,
         };
 
-        let row_end = match xml[abs_row_start..].find("</row>") {
-            Some(idx) => abs_row_start + idx + 6,
+        let Some(row_tag) = xml.get(abs_row_start..row_tag_end) else {
+            break;
+        };
+        if row_tag.ends_with("/>") {
+            pos = row_tag_end;
+            continue;
+        }
+
+        let row_body_end = match xml.get(row_tag_end..).and_then(|s| s.find("</row>")) {
+            Some(idx) => row_tag_end + idx,
             None => break,
         };
+        let row_end = row_body_end + 6;
 
-        let row_tag = &xml[abs_row_start..row_tag_end];
-        let row_body = &xml[row_tag_end..row_end];
+        let Some(row_body) = xml.get(row_tag_end..row_body_end) else {
+            break;
+        };
 
         let row_num = get_attribute(row_tag, "r")
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
@@ -225,14 +282,16 @@ pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>>
         let mut cell_pos = 0;
         let mut curr_col = 0;
 
-        while let Some(c_start) = row_body[cell_pos..].find("<c") {
+        while let Some(c_start) = row_body.get(cell_pos..).and_then(|s| s.find("<c")) {
             let abs_c_start = cell_pos + c_start;
-            let c_tag_end = match row_body[abs_c_start..].find('>') {
+            let c_tag_end = match row_body.get(abs_c_start..).and_then(|s| s.find('>')) {
                 Some(idx) => abs_c_start + idx + 1,
                 None => break,
             };
 
-            let c_tag = &row_body[abs_c_start..c_tag_end];
+            let Some(c_tag) = row_body.get(abs_c_start..c_tag_end) else {
+                break;
+            };
             let is_self_closing = c_tag.ends_with("/>");
 
             let (col_idx, derived_row) = if let Some(r_attr) = get_attribute(c_tag, "r") {
@@ -251,79 +310,42 @@ pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>>
                 cell_pos = c_tag_end;
                 String::new()
             } else {
-                let c_end = match row_body[abs_c_start..].find("</c>") {
-                    Some(idx) => abs_c_start + idx + 4,
+                let c_close_start = match row_body.get(c_tag_end..).and_then(|s| s.find("</c>")) {
+                    Some(idx) => c_tag_end + idx,
                     None => break,
                 };
-                let cell_inner = &row_body[c_tag_end..c_end - 4];
+                let c_end = c_close_start + 4;
+                let Some(cell_inner) = row_body.get(c_tag_end..c_close_start) else {
+                    break;
+                };
                 cell_pos = c_end;
 
                 if cell_type == "s" {
-                    if let Some(v_start) = cell_inner.find("<v>") {
-                        let val_start = v_start + 3;
-                        if let Some(v_end) = cell_inner[val_start..].find("</v>") {
-                            let idx_str = &cell_inner[val_start..val_start + v_end];
-                            if let Ok(s_idx) = idx_str.trim().parse::<usize>() {
-                                shared_strings.get(s_idx).cloned().unwrap_or_default()
-                            } else {
-                                String::new()
-                            }
-                        } else {
-                            String::new()
-                        }
-                    } else {
-                        String::new()
-                    }
+                    extract_v_text(cell_inner)
+                        .and_then(|idx_str| idx_str.trim().parse::<usize>().ok())
+                        .and_then(|s_idx| shared_strings.get(s_idx).cloned())
+                        .unwrap_or_default()
                 } else if cell_type == "inlineStr" || cell_type == "str" {
-                    if let Some(t_start) = cell_inner.find("<t") {
-                        if let Some(tag_close) = cell_inner[t_start..].find('>') {
-                            let val_start = t_start + tag_close + 1;
-                            if let Some(t_end) = cell_inner[val_start..].find("</t>") {
-                                unescape_xml(&cell_inner[val_start..val_start + t_end])
-                            } else {
-                                String::new()
-                            }
-                        } else {
-                            String::new()
-                        }
-                    } else if let Some(v_start) = cell_inner.find("<v>") {
-                        let val_start = v_start + 3;
-                        if let Some(v_end) = cell_inner[val_start..].find("</v>") {
-                            unescape_xml(&cell_inner[val_start..val_start + v_end])
-                        } else {
-                            String::new()
-                        }
-                    } else {
-                        String::new()
-                    }
+                    extract_t_text(cell_inner)
+                        .or_else(|| extract_v_text(cell_inner))
+                        .map(unescape_xml)
+                        .unwrap_or_default()
                 } else if cell_type == "b" {
-                    if let Some(v_start) = cell_inner.find("<v>") {
-                        let val_start = v_start + 3;
-                        if let Some(v_end) = cell_inner[val_start..].find("</v>") {
-                            let b_val = cell_inner[val_start..val_start + v_end].trim();
+                    extract_v_text(cell_inner)
+                        .map(|raw| {
+                            let b_val = raw.trim();
                             if b_val == "1" || b_val.eq_ignore_ascii_case("true") {
                                 "TRUE".to_owned()
                             } else {
                                 "FALSE".to_owned()
                             }
-                        } else {
-                            String::new()
-                        }
-                    } else {
-                        String::new()
-                    }
+                        })
+                        .unwrap_or_default()
                 } else {
                     // Default numeric / formula cached value
-                    if let Some(v_start) = cell_inner.find("<v>") {
-                        let val_start = v_start + 3;
-                        if let Some(v_end) = cell_inner[val_start..].find("</v>") {
-                            unescape_xml(cell_inner[val_start..val_start + v_end].trim())
-                        } else {
-                            String::new()
-                        }
-                    } else {
-                        String::new()
-                    }
+                    extract_v_text(cell_inner)
+                        .map(|raw| unescape_xml(raw.trim()))
+                        .unwrap_or_default()
                 }
             };
 
@@ -369,7 +391,7 @@ pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>>
 
 pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
     let mut matrix = Vec::new();
-    let lower = text.to_lowercase();
+    let lower = text.to_ascii_lowercase();
     let is_html = lower.contains("<table") || lower.contains("<tr");
 
     let row_tag_open = if is_html { "<tr" } else { "<row" };
@@ -378,31 +400,64 @@ pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
     let cell_tag_close = if is_html { "</td>" } else { "</cell>" };
 
     let mut pos = 0;
-    while let Some(r_start) = lower[pos..].find(row_tag_open) {
+    while let Some(r_start) = lower.get(pos..).and_then(|s| s.find(row_tag_open)) {
         let abs_r_start = pos + r_start;
-        let r_end = match lower[abs_r_start..].find(row_tag_close) {
-            Some(idx) => abs_r_start + idx + row_tag_close.len(),
+        let r_open_end = match lower.get(abs_r_start..).and_then(|s| s.find('>')) {
+            Some(idx) => abs_r_start + idx + 1,
             None => break,
         };
+        if lower
+            .get(abs_r_start..r_open_end)
+            .is_some_and(|tag| tag.ends_with("/>"))
+        {
+            pos = r_open_end;
+            continue;
+        }
 
-        let row_body = &text[abs_r_start..r_end];
+        let r_body_end = match lower.get(r_open_end..).and_then(|s| s.find(row_tag_close)) {
+            Some(idx) => r_open_end + idx,
+            None => break,
+        };
+        let r_end = r_body_end + row_tag_close.len();
+
+        let (Some(row_body), Some(lower_body)) = (
+            text.get(r_open_end..r_body_end),
+            lower.get(r_open_end..r_body_end),
+        ) else {
+            break;
+        };
         let mut row_cells = Vec::new();
         let mut cell_pos = 0;
 
-        let lower_body = row_body.to_lowercase();
-        while let Some(c_start) = lower_body[cell_pos..].find(cell_tag_open) {
+        while let Some(c_start) = lower_body
+            .get(cell_pos..)
+            .and_then(|s| s.find(cell_tag_open))
+        {
             let abs_c_start = cell_pos + c_start;
-            let c_open_end = match lower_body[abs_c_start..].find('>') {
+            let c_open_end = match lower_body.get(abs_c_start..).and_then(|s| s.find('>')) {
                 Some(idx) => abs_c_start + idx + 1,
                 None => break,
             };
+            if lower_body
+                .get(abs_c_start..c_open_end)
+                .is_some_and(|tag| tag.ends_with("/>"))
+            {
+                cell_pos = c_open_end;
+                continue;
+            }
 
-            let c_end = match lower_body[abs_c_start..].find(cell_tag_close) {
-                Some(idx) => abs_c_start + idx + cell_tag_close.len(),
+            let c_close_start = match lower_body
+                .get(c_open_end..)
+                .and_then(|s| s.find(cell_tag_close))
+            {
+                Some(idx) => c_open_end + idx,
                 None => break,
             };
+            let c_end = c_close_start + cell_tag_close.len();
 
-            let cell_inner = &row_body[c_open_end..c_end - cell_tag_close.len()];
+            let Some(cell_inner) = row_body.get(c_open_end..c_close_start) else {
+                break;
+            };
 
             // Extract plain text inside cell, stripping inner tags
             let mut val = String::new();
@@ -534,6 +589,65 @@ mod tests {
         assert_eq!(
             csv,
             "\"Header,1\",\"Header \"\"2\"\"\"\n\"Line 1\nLine 2\",Normal"
+        );
+    }
+
+    #[test]
+    fn handles_unicode_case_folding_in_html_and_spreadsheetml() {
+        // U+0130 (İ), U+1E9E (ẞ), and U+212A (K) change UTF-8 byte length under to_lowercase().
+        let html = "<table>\u{0130}<tr><td>\u{0130}stanbul</td><td>\u{1E9E}</td><td>\u{212A}elvin</td></tr></table>";
+        let matrix = parse_spreadsheetml_or_html(html);
+        assert_eq!(
+            matrix,
+            vec![vec![
+                String::from("\u{0130}stanbul"),
+                String::from("\u{1E9E}"),
+                String::from("\u{212A}elvin"),
+            ]]
+        );
+
+        let sml = "<Workbook><Row>\u{0130}<Cell><Data>\u{0130}nput</Data></Cell></Row></Workbook>";
+        let sml_matrix = parse_spreadsheetml_or_html(sml);
+        assert_eq!(sml_matrix, vec![vec![String::from("\u{0130}nput")]]);
+    }
+
+    #[test]
+    fn handles_closing_tags_inside_attributes_without_panicking() {
+        let html = r#"<table><tr><td a="</td>">marker</td></tr></table>"#;
+        let html_matrix = parse_spreadsheetml_or_html(html);
+        assert_eq!(html_matrix.len(), 1);
+        assert_eq!(html_matrix[0].len(), 1);
+        assert!(html_matrix[0][0].contains("marker"));
+
+        let sheet = r#"<worksheet><sheetData><row r="1"><c r="A1" a="</c>"><v>1</v></c></row></sheetData></worksheet>"#;
+        let sheet_matrix = parse_sheet_xml(sheet, &[]);
+        assert_eq!(sheet_matrix, vec![vec![String::from("1")]]);
+
+        let sheet_row_attr = r#"<worksheet><sheetData><row r="1" a="</row>"><c r="A1"><v>2</v></c></row></sheetData></worksheet>"#;
+        let sheet_row_matrix = parse_sheet_xml(sheet_row_attr, &[]);
+        assert_eq!(sheet_row_matrix, vec![vec![String::from("2")]]);
+
+        let shared = r#"<sst><si a="</si>"><t>ok</t></si></sst>"#;
+        let strings = parse_shared_strings(shared);
+        assert_eq!(strings, vec![String::from("ok")]);
+    }
+
+    #[test]
+    fn handles_self_closing_and_unclosed_tags_cleanly() {
+        let html = "<table><tr/><tr><td/><td>kept</td><td unclosed></tr><tr unclosed></table>";
+        let html_matrix = parse_spreadsheetml_or_html(html);
+        assert_eq!(html_matrix, vec![vec![String::from("kept")]]);
+
+        let sheet = r#"<worksheet><sheetData><row r="1"/><row r="2"><c r="A2"/><c r="B2"><v>9</v></c><c r="C2"></row></sheetData></worksheet>"#;
+        let sheet_matrix = parse_sheet_xml(sheet, &[]);
+        assert_eq!(sheet_matrix.len(), 2);
+        assert_eq!(sheet_matrix[1], vec![String::from(""), String::from("9")]);
+
+        let shared = "<sst><si/><si><t/><t>hi</t></si><si><t>unclosed</si></sst>";
+        let strings = parse_shared_strings(shared);
+        assert_eq!(
+            strings,
+            vec![String::from(""), String::from("hi"), String::from("")]
         );
     }
 }

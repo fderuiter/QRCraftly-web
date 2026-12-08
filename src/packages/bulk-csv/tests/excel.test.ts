@@ -190,4 +190,31 @@ describe('Excel WebAssembly Parser', () => {
       ].join('\n'),
     );
   });
+
+  it('handles Unicode case-folding characters in HTML tables without trapping', async () => {
+    const html = '<table>\u0130<tr><td>marker</td></tr>';
+    const result = await parseExcelToCsv(new TextEncoder().encode(html));
+    expect(result).toBe('marker');
+
+    const multiUnicode = '<table>\u0130<tr><td>\u0130stanbul</td><td>\u1e9e</td><td>\u212aelvin</td></tr></table>';
+    const multiResult = await parseExcelToCsv(new TextEncoder().encode(multiUnicode));
+    expect(multiResult).toBe('\u0130stanbul,\u1e9e,\u212aelvin');
+  });
+
+  it('handles closing tags inside HTML <td> attributes without trapping', async () => {
+    const html = '<table><tr><td a="</td>">marker</td></tr></table>';
+    const result = await parseExcelToCsv(new TextEncoder().encode(html));
+    expect(result).toContain('marker');
+  });
+
+  it('handles closing tags inside XLSX <c> attributes without trapping', async () => {
+    const zip = createStoredZip([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: '<worksheet><sheetData><row r="1"><c r="A1" a="</c>"><v>1</v></c></row></sheetData></worksheet>',
+      },
+    ]);
+    const result = await parseExcelToCsv(zip);
+    expect(result).toBe('1');
+  });
 });

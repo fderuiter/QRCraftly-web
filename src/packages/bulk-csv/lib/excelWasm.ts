@@ -16,7 +16,14 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { checkStatus, compileWasmUrl, instantiateWasm, type WasmInstance, wasmModuleUrl } from '@/packages/wasm-runtime';
+import {
+  checkStatus,
+  compileWasmUrl,
+  instantiateWasm,
+  WasmModuleError,
+  type WasmInstance,
+  wasmModuleUrl,
+} from '@/packages/wasm-runtime';
 
 const EXCEL_PARSE_WASM_URL = new URL('../../../wasm/excel-parse.wasm', import.meta.url);
 
@@ -41,27 +48,34 @@ async function getExcelParser(): Promise<WasmInstance> {
 export async function parseExcelToCsv(fileBytes: Uint8Array): Promise<string> {
   const instance = await getExcelParser();
 
-  return instance.withBytes(fileBytes, (inPtr, inLen) => {
-    const lenPtr = instance.alloc(4);
-    try {
-      let status = instance.fn('excel_parse_to_csv')(inPtr, inLen, 0, 0, lenPtr);
-      const neededLen = new Uint32Array(instance.memory.buffer, lenPtr, 1)[0] ?? 0;
-
-      if (neededLen === 0) {
-        return '';
-      }
-
-      const outPtr = instance.alloc(neededLen);
+  try {
+    return instance.withBytes(fileBytes, (inPtr, inLen) => {
+      const lenPtr = instance.alloc(4);
       try {
-        status = instance.fn('excel_parse_to_csv')(inPtr, inLen, outPtr, neededLen, lenPtr);
-        checkStatus(status, 'excel_parse_to_csv');
-        const csvBytes = instance.read(outPtr, neededLen);
-        return new TextDecoder('utf-8').decode(csvBytes);
+        let status = instance.fn('excel_parse_to_csv')(inPtr, inLen, 0, 0, lenPtr);
+        const neededLen = new Uint32Array(instance.memory.buffer, lenPtr, 1)[0] ?? 0;
+
+        if (neededLen === 0) {
+          return '';
+        }
+
+        const outPtr = instance.alloc(neededLen);
+        try {
+          status = instance.fn('excel_parse_to_csv')(inPtr, inLen, outPtr, neededLen, lenPtr);
+          checkStatus(status, 'excel_parse_to_csv');
+          const csvBytes = instance.read(outPtr, neededLen);
+          return new TextDecoder('utf-8').decode(csvBytes);
+        } finally {
+          instance.free(outPtr, neededLen);
+        }
       } finally {
-        instance.free(outPtr, neededLen);
+        instance.free(lenPtr, 4);
       }
-    } finally {
-      instance.free(lenPtr, 4);
+    });
+  } catch (error: unknown) {
+    if (error instanceof WasmModuleError && error.kind === 'trap') {
+      loadedInstance = null;
     }
-  });
+    throw error;
+  }
 }
