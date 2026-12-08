@@ -187,9 +187,17 @@ describe('scripts/build_wasm.js', () => {
     expect(isModuleUpToDate('modem', wasmDir)).toBe(true);
   });
 
-  it('resolves cargo from PATH, bootstraps in CI when missing, and errors clearly locally', () => {
+  it('resolves cargo from PATH or CARGO_HOME, bootstraps in CI when missing, and errors clearly locally', () => {
     const onPath = resolveCargoEnv({ PATH: '/usr/bin' }, { checkCargo: () => true });
     expect(onPath.PATH).toBe('/usr/bin');
+
+    const fromCargoHome = resolveCargoEnv(
+      { PATH: '/usr/bin', CARGO_HOME: '/custom/cargo', RUSTUP_HOME: '/custom/rustup' },
+      { checkCargo: env => Boolean(env.PATH?.includes(path.join('/custom/cargo', 'bin'))) },
+    );
+    expect(fromCargoHome.CARGO_HOME).toBe('/custom/cargo');
+    expect(fromCargoHome.RUSTUP_HOME).toBe('/custom/rustup');
+    expect(fromCargoHome.PATH).toContain(path.join('/custom/cargo', 'bin'));
 
     let bootstrappedEnv: NodeJS.ProcessEnv | undefined;
     const ciEnv = resolveCargoEnv(
@@ -205,6 +213,17 @@ describe('scripts/build_wasm.js', () => {
     expect(ciEnv.CARGO_HOME).toContain('qrcraftly-rustup');
     expect(ciEnv.RUSTUP_HOME).toContain('qrcraftly-rustup');
     expect(ciEnv.PATH).toContain(path.join(ciEnv.CARGO_HOME ?? '', 'bin'));
+
+    const customCiEnv = resolveCargoEnv(
+      { PATH: '/usr/bin', CI: 'true', CARGO_HOME: '/cache/cargo', RUSTUP_HOME: '/cache/rustup' },
+      {
+        checkCargo: () => false,
+        bootstrap: () => {},
+      },
+    );
+    expect(customCiEnv.CARGO_HOME).toBe('/cache/cargo');
+    expect(customCiEnv.RUSTUP_HOME).toBe('/cache/rustup');
+    expect(customCiEnv.PATH).toContain(path.join('/cache/cargo', 'bin'));
 
     expect(() => resolveCargoEnv({ PATH: '/usr/bin' }, { checkCargo: () => false })).toThrow('Rust toolchain (cargo) is not installed');
   });

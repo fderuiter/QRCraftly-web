@@ -32,11 +32,16 @@ const RUSTUP_INIT_URL = 'https://sh.rustup.rs';
 
 /**
  * Checks whether `cargo` can be executed in the given environment.
+ * Also returns `true` when `rustup`'s `cargo` shim is present with `--default-toolchain none`
+ * (where `cargo --version` exits non-zero outside `crates/`, while `rustup --version` succeeds
+ * and running `cargo` inside `crates/` resolves `crates/rust-toolchain.toml`).
  * @param {NodeJS.ProcessEnv} env
  * @returns {boolean}
  */
 function hasCargo(env) {
-  return spawnBinary('cargo', ['--version'], { env, stdio: 'ignore' }).status === 0;
+  const cargoCheck = spawnBinary('cargo', ['--version'], { env, stdio: 'ignore' });
+  if (cargoCheck.status === 0) return true;
+  return !cargoCheck.error && spawnBinary('rustup', ['--version'], { env, stdio: 'ignore' }).status === 0;
 }
 
 /**
@@ -60,8 +65,8 @@ function withCargoHome(baseEnv, cargoHome, rustupHome) {
 /**
  * Resolves an environment where `cargo` is runnable.
  * Checks `PATH`, standard Cargo home locations, and (in CI / Cloudflare Workers Builds where
- * Rust is not preinstalled) bootstraps `rustup` into a temporary directory so `crates/rust-toolchain.toml`
- * can install the pinned toolchain automatically.
+ * Rust is not preinstalled) bootstraps `rustup` into `CARGO_HOME`/`RUSTUP_HOME` (or a temporary
+ * directory) so `crates/rust-toolchain.toml` can install the pinned toolchain automatically.
  * @param {NodeJS.ProcessEnv} [baseEnv]
  * @param {{ checkCargo?: (env: NodeJS.ProcessEnv) => boolean, bootstrap?: (env: NodeJS.ProcessEnv) => void }} [hooks]
  * @returns {NodeJS.ProcessEnv}
@@ -86,7 +91,9 @@ export function resolveCargoEnv(baseEnv = process.env, hooks = {}) {
     throw new Error('Rust toolchain (cargo) is not installed. Install rustup from https://rustup.rs/ and re-run.');
   }
 
-  const bootstrapEnv = withCargoHome(baseEnv, BOOTSTRAP_CARGO_HOME, BOOTSTRAP_RUSTUP_HOME);
+  const bootstrapCargoHome = baseEnv.CARGO_HOME || BOOTSTRAP_CARGO_HOME;
+  const bootstrapRustupHome = baseEnv.RUSTUP_HOME || BOOTSTRAP_RUSTUP_HOME;
+  const bootstrapEnv = withCargoHome(baseEnv, bootstrapCargoHome, bootstrapRustupHome);
   if (hooks.bootstrap) {
     hooks.bootstrap(bootstrapEnv);
     return bootstrapEnv;

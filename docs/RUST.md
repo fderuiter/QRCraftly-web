@@ -7,7 +7,7 @@ You only need Rust to change something in `crates/` or to build uncommitted modu
 ## Setup
 
 1. Install [rustup](https://rustup.rs/).
-2. Run any `cargo` command inside `crates/`. rustup reads `crates/rust-toolchain.toml` and installs the pinned version, the `wasm32-unknown-unknown` target, rustfmt and Clippy. In CI, `rustup toolchain install` does the same.
+2. Run any `cargo` command inside `crates/`. rustup reads `crates/rust-toolchain.toml` and installs the pinned version, the `wasm32-unknown-unknown` target, rustfmt and Clippy. In GitHub Actions, `rustup toolchain install` does the same; in clean CI containers without Rust preinstalled (such as Cloudflare Workers Builds, where `WORKERS_CI` or `CI` is set), `scripts/build_wasm.js` automatically checks `$CARGO_HOME/bin` / `~/.cargo/bin` and bootstraps `rustup` non-interactively so `crates/rust-toolchain.toml` installs the pinned toolchain.
 
 ## Commands
 
