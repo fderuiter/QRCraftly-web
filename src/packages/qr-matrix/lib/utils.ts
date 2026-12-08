@@ -247,14 +247,34 @@ export function getAlignmentPatternCenters(version: number): { r: number; c: num
 
 export function isAlignmentPatternZone(r: number, c: number, size: number): boolean {
   const version = (size - 17) / 4;
-  if (version < 2) return false;
+  if (!Number.isInteger(version) || version < 2 || version > 40) return false;
 
-  const centers = getAlignmentPatternCenters(version);
-  for (const center of centers) {
-    if (Math.abs(r - center.r) <= 3 && Math.abs(c - center.c) <= 3) {
-      return true;
+  const coords = ALIGNMENT_PATTERN_COORDINATES[version];
+  if (!coords) return false;
+  const len = coords.length;
+
+  let rowIdx = -1;
+  for (let i = 0; i < len; i++) {
+    if (Math.abs(r - coords[i]) <= 3) {
+      rowIdx = i;
+      break;
     }
   }
+  if (rowIdx === -1) return false;
 
-  return false;
+  let colIdx = -1;
+  for (let j = 0; j < len; j++) {
+    if (Math.abs(c - coords[j]) <= 3) {
+      colIdx = j;
+      break;
+    }
+  }
+  if (colIdx === -1) return false;
+
+  // Exclude the 3 corners that contain finder patterns
+  if (rowIdx === 0 && colIdx === 0) return false;
+  if (rowIdx === 0 && colIdx === len - 1) return false;
+  if (rowIdx === len - 1 && colIdx === 0) return false;
+
+  return true;
 }
