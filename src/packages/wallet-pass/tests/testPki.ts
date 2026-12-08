@@ -16,7 +16,31 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { algorithm, bitString, contextTag, integer, oid, readChildren, readDerAll, sequence, setOf, time, utf8String } from '../index';
+import { algorithm, contextTag, integer, oid, readChildren, readDerAll, sequence, setOf, time } from '../index';
+
+function encodeDer(tag: number, ...contents: Uint8Array[]): Uint8Array {
+  let length = 0;
+  for (const part of contents) length += part.length;
+  const lenBytes: number[] = [];
+  if (length < 0x80) {
+    lenBytes.push(length);
+  } else {
+    for (let rest = length; rest > 0; rest = Math.floor(rest / 256)) lenBytes.unshift(rest & 0xff);
+    lenBytes.unshift(0x80 | lenBytes.length);
+  }
+  const out = new Uint8Array(1 + lenBytes.length + length);
+  out[0] = tag;
+  out.set(lenBytes, 1);
+  let offset = 1 + lenBytes.length;
+  for (const part of contents) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+const bitString = (bytes: Uint8Array): Uint8Array => encodeDer(0x03, Uint8Array.of(0), bytes);
+const utf8String = (text: string): Uint8Array => encodeDer(0x0c, new TextEncoder().encode(text));
 
 /**
  * A throwaway certificate authority for tests, made fresh with WebCrypto on every run so no

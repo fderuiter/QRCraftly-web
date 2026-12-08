@@ -54,9 +54,7 @@ export {
   renderFluidModules,
   clearFluidCache,
   extractFluidContours,
-  drawFluidContours,
   isFinderPattern,
-  isFinderSeparatorZone,
   isFinderProtected,
   type Contour,
 } from './lib/fluid';

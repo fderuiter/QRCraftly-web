@@ -30,7 +30,6 @@ export const LEGACY_TYPE_ASSERTION_FILES = Object.freeze([
   "src/components/ui/PrimaryNav.tsx",
   "src/components/ui/Toast.tsx",
   "src/context/QRContext.tsx",
-  "src/data/contentRegistry.ts",
   "src/hooks/useDynamicFocus.ts",
   "src/hooks/useFocusTrap.ts",
   "src/hooks/useImageUpload.ts",

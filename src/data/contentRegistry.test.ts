@@ -1,7 +1,29 @@
 import { describe, it, expect } from 'vitest';
-import { contentRegistry, auxiliaryRegistry, SchemaType, SchemaCategory, TargetPersona, StrategicValueCategory, hasValidOgImage, isToolContent, getMetadataForPath, getMetadataForPageContext, legacyRouteRegistry } from './contentRegistry';
+import { contentRegistry, auxiliaryRegistry, SchemaType, SchemaCategory, TargetPersona, StrategicValueCategory, getMetadataForPath, getMetadataForPageContext, legacyRouteRegistry, type ToolContent } from './contentRegistry';
 import { CONTAINMENT_PROFILES } from '@/packages/qr-payload';
 import { pageCopy } from '../../tests/utils/pageCopy';
+
+function hasValidOgImage<T extends { image?: string; imageAlt?: string; ogImage?: string; ogImageAlt?: string }>(
+  item: T
+): item is T & { image: string; imageAlt: string } {
+  const img = item.image || item.ogImage;
+  const alt = item.imageAlt || item.ogImageAlt;
+  return typeof img === 'string' && img.trim().length > 0 && typeof alt === 'string' && alt.trim().length > 0;
+}
+
+function isToolContent(item: unknown): item is ToolContent {
+  if (!item || typeof item !== 'object') return false;
+  const tool = item as Partial<ToolContent>;
+  return (
+    typeof tool.id === 'string' &&
+    typeof tool.name === 'string' &&
+    typeof tool.description === 'string' &&
+    typeof tool.image === 'string' &&
+    tool.image.trim().length > 0 &&
+    typeof tool.imageAlt === 'string' &&
+    tool.imageAlt.trim().length > 0
+  );
+}
 
 describe('Content Registry Validation', () => {
   const STRICT_NO_CONTROL = CONTAINMENT_PROFILES.STRICT_NO_CONTROL;

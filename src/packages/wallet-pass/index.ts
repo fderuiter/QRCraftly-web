@@ -56,7 +56,6 @@ export { parsePem, type PemBlock } from './lib/pem';
 // throwaway certificate authority with it, so no private key is ever committed.
 export {
   algorithm,
-  bitString,
   childAt,
   contextTag,
   integer,
@@ -67,6 +66,5 @@ export {
   sequence,
   setOf,
   time,
-  utf8String,
   type DerNode,
 } from './lib/der';

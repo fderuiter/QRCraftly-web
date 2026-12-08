@@ -147,43 +147,6 @@ export interface ScanOptions {
   maxDimension?: number;
 }
 
-/**
- * Type-guard function for validating ScanOptions.
- */
-export function isValidScanOptions(options: unknown): options is ScanOptions {
-  if (options === undefined || options === null) return true;
-  if (!isRecord(options)) return false;
-  const o = options;
-  if (o.signal !== undefined && !(o.signal instanceof AbortSignal)) return false;
-  if (
-    o.maxDimension !== undefined &&
-    (typeof o.maxDimension !== 'number' || !Number.isFinite(o.maxDimension) || o.maxDimension <= 0)
-  ) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * Assertion function for ScanOptions.
- */
-export function assertScanOptions(options: unknown): asserts options is ScanOptions {
-  if (options === undefined || options === null) return;
-  if (!isRecord(options)) {
-    throw new Error('ScanOptions must be an object');
-  }
-  const o = options;
-  if (o.signal !== undefined && !(o.signal instanceof AbortSignal)) {
-    throw new Error('ScanOptions signal must be an AbortSignal instance');
-  }
-  if (
-    o.maxDimension !== undefined &&
-    (typeof o.maxDimension !== 'number' || !Number.isFinite(o.maxDimension) || o.maxDimension <= 0)
-  ) {
-    throw new Error('ScanOptions maxDimension must be a positive finite number');
-  }
-}
-
 export type ScannerStatus = 'idle' | 'checking' | 'pass' | 'fail';
 
 /**
@@ -234,34 +197,6 @@ function isScanRegion(value: unknown): value is ScanRegion {
   if (!isRecord(value)) return false;
   const { x, y, width, height } = value;
   return isFiniteNumber(x) && isFiniteNumber(y) && isFiniteNumber(width) && isFiniteNumber(height) && width > 0 && height > 0;
-}
-
-/**
- * Assertion function for Scanner Worker Request.
- */
-export function assertScannerRequest(data: unknown): asserts data is ScannerRequest {
-  if (!isRecord(data)) {
-    throw new Error('Scanner request must be a non-null object');
-  }
-  const d = data;
-  if (typeof ImageBitmap === 'undefined' || !(d.image instanceof ImageBitmap)) {
-    throw new Error('Scanner request must contain a valid ImageBitmap');
-  }
-  if (typeof d.width !== 'number' || !Number.isFinite(d.width) || d.width <= 0) {
-    throw new Error('Scanner request width must be a positive number');
-  }
-  if (typeof d.height !== 'number' || !Number.isFinite(d.height) || d.height <= 0) {
-    throw new Error('Scanner request height must be a positive number');
-  }
-  if (typeof d.sequenceId !== 'number' || !Number.isFinite(d.sequenceId)) {
-    throw new Error('Scanner request sequenceId must be a valid number');
-  }
-  if (d.epochId !== undefined && (typeof d.epochId !== 'number' || !Number.isFinite(d.epochId))) {
-    throw new Error('Scanner request epochId must be a valid number');
-  }
-  if (d.region !== undefined && !isScanRegion(d.region)) {
-    throw new Error('Scanner request region must have finite coordinates and a positive size');
-  }
 }
 
 /**

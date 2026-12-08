@@ -89,9 +89,6 @@ export {
   type ScannerResponse,
   getDownscaledDimensions,
   isValidScannerRequest,
-  assertScannerRequest,
   isValidScannerResponse,
   assertScannerResponse,
-  isValidScanOptions,
-  assertScanOptions,
 } from './lib/contracts';
