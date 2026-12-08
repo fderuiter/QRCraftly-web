@@ -24,8 +24,6 @@ import {
   analyzeDamage,
   applyBlast,
   BARRAGE_STRIKES,
-  blankTargetMatrix,
-  buildTargetMatrix,
   finderAt,
   isDarkModule,
   paintScanFrame,
@@ -37,11 +35,11 @@ import {
 } from '@/packages/arcade';
 import { useEmpiricalScan, useLatestRef, useReducedMotion } from '@/packages/arcade/client';
 import type { ArcadeTarget } from '@/packages/arcade/handoff';
-import type { QrEncoder } from '@/packages/qr-matrix';
 import { ArcadeCockpit } from './ArcadeCockpit';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { DefeatModal } from './DefeatModal';
 import { ScanHud } from './ScanHud';
+import { StatsCard } from './StatsCard';
 import { type ArenaPalette, useArenaCanvas, useArenaPalette } from './useArenaCanvas';
 import { type Announce, useArcadeStatus } from './useArcadeStatus';
 import { useScanFrameCapture } from './useScanFrameCapture';
@@ -61,8 +59,10 @@ interface Ring {
 export interface ModeProps {
   /** Target under test. */
   target: ArcadeTarget;
-  /** The QR encoder that builds the target's matrix, or null while it loads (the board is blank). */
-  encoder: QrEncoder | null;
+  /** Target QR matrix, memoized by ArcadeApp (blank while the encoder loads). */
+  matrix: TargetMatrix;
+  /** Whether the QR encoder has finished loading. */
+  isEncoderReady: boolean;
   /** Target settings panel. */
   settings: React.ReactNode;
   /** Screen-reader announcements. */
@@ -122,11 +122,7 @@ function drawBoard(
  * @param props - Mode properties.
  * @returns The simulator.
  */
-export function SimulatorMode({ target, encoder, settings, announce }: ModeProps) {
-  const matrix = useMemo(
-    () => (encoder ? buildTargetMatrix(target.payload, target.ecc, encoder) : blankTargetMatrix(target.payload, target.ecc)),
-    [target.payload, target.ecc, encoder]
-  );
+export function SimulatorMode({ target, matrix, isEncoderReady, settings, announce }: ModeProps) {
   const [damage, setDamage] = useState<ReadonlySet<number>>(() => new Set());
   const [weaponId, setWeaponId] = useState<SimulatorWeaponId>('pinpoint');
   const [latency, setLatency] = useState(0);
@@ -159,7 +155,7 @@ export function SimulatorMode({ target, encoder, settings, announce }: ModeProps
     captureFrame: capture,
     expectedPayload: () => matrix.payload,
     isInputActive: () => drawingRef.current,
-    boardKey: `${matrix.payload}|${matrix.ecc}|${target.fgColor}|${target.bgColor}|${rebuilds}|${encoder ? 'ready' : 'blank'}`,
+    boardKey: `${matrix.payload}|${matrix.ecc}|${target.fgColor}|${target.bgColor}|${rebuilds}|${isEncoderReady ? 'ready' : 'blank'}`,
   });
   const { defeatOpen, closeDefeat } = useArcadeStatus(analysis, scan.state, announce);
   const requestScan = scan.request;
@@ -373,17 +369,16 @@ export function SimulatorMode({ target, encoder, settings, announce }: ModeProps
           </div>
         }
         telemetry={
-          <Card variant="control">
-            <h2 className="mb-3 text-sm font-bold text-fg">Stats</h2>
-            <dl className="grid grid-cols-2 gap-3 text-xs text-fg-muted">
-              <div><dt>QR grid</dt><dd className="font-bold text-fg">{matrix.size} × {matrix.size}</dd></div>
-              <div><dt>Total modules</dt><dd className="font-bold text-fg">{analysis.totalModules}</dd></div>
-              <div><dt>Damage budget</dt><dd className="font-bold text-fg">{analysis.budget} modules</dd></div>
-              <div><dt>Destroyed</dt><dd className="font-bold text-fg">{analysis.damagedCount} modules</dd></div>
-              <div><dt>Block damage</dt><dd className="font-bold text-fg">{analysis.blockDamage.join(' · ')}</dd></div>
-              <div><dt>Blast math</dt><dd className="font-bold text-fg">{latency} ms</dd></div>
-            </dl>
-          </Card>
+          <StatsCard
+            items={[
+              { label: 'QR grid', value: `${matrix.size} × ${matrix.size}` },
+              { label: 'Total modules', value: analysis.totalModules },
+              { label: 'Damage budget', value: `${analysis.budget} modules` },
+              { label: 'Destroyed', value: `${analysis.damagedCount} modules` },
+              { label: 'Block damage', value: analysis.blockDamage.join(' · ') },
+              { label: 'Blast math', value: `${latency} ms` },
+            ]}
+          />
         }
       />
       <DefeatModal isOpen={defeatOpen} analysis={analysis} onRebuild={rebuild} onClose={closeDefeat} />

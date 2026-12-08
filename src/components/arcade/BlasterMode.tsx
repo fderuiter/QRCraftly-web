@@ -16,12 +16,12 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { HeartPulse } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
-import { useMediaQuery } from '@/packages/arcade/client';
 import {
   addParticles,
   addShake,
@@ -31,8 +31,6 @@ import {
   BLASTER_WEAPONS,
   type BlasterWeaponId,
   blasterWeaponForKey,
-  blankTargetMatrix,
-  buildTargetMatrix,
   burnLaser,
   burst,
   decayShake,
@@ -51,13 +49,13 @@ import {
   stepParticles,
   stepProjectiles,
 } from '@/packages/arcade';
-import { useEmpiricalScan, useLatestRef, useReducedMotion } from '@/packages/arcade/client';
+import { useEmpiricalScan, useLatestRef, useMediaQuery, useReducedMotion } from '@/packages/arcade/client';
 import type { ArcadeTarget } from '@/packages/arcade/handoff';
 import { ArcadeCockpit } from './ArcadeCockpit';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { DefeatModal } from './DefeatModal';
 import { ScanHud } from './ScanHud';
 import type { ModeProps } from './SimulatorMode';
+import { StatsCard } from './StatsCard';
 import { type ArenaPalette, useArenaCanvas, useArenaPalette } from './useArenaCanvas';
 import { useArcadeStatus } from './useArcadeStatus';
 import { useScanFrameCapture } from './useScanFrameCapture';
@@ -217,12 +215,8 @@ function drawScene(ctx: CanvasRenderingContext2D, s: Scene) {
  * @param props - Mode properties.
  * @returns The blaster.
  */
-export function BlasterMode({ target, encoder, settings, announce }: ModeProps) {
+export function BlasterMode({ target, matrix, isEncoderReady, settings, announce }: ModeProps) {
   const instructionsId = useId();
-  const matrix = useMemo(
-    () => (encoder ? buildTargetMatrix(target.payload, target.ecc, encoder) : blankTargetMatrix(target.payload, target.ecc)),
-    [target.payload, target.ecc, encoder]
-  );
   const grid = useMemo(() => new MicroGrid(matrix), [matrix]);
   const [weapon, setWeapon] = useState<BlasterWeaponId>('plasma');
   const isCoarsePointer = useMediaQuery('(pointer: coarse)');
@@ -254,7 +248,7 @@ export function BlasterMode({ target, encoder, settings, announce }: ModeProps) 
     captureFrame: capture,
     expectedPayload: () => matrix.payload,
     isInputActive: () => pointerDownRef.current || spaceHeldRef.current || live.current.autoFire,
-    boardKey: `${matrix.payload}|${matrix.ecc}|${target.fgColor}|${target.bgColor}|${heals}|${encoder ? 'ready' : 'blank'}`,
+    boardKey: `${matrix.payload}|${matrix.ecc}|${target.fgColor}|${target.bgColor}|${heals}|${isEncoderReady ? 'ready' : 'blank'}`,
   });
   const { defeatOpen, closeDefeat } = useArcadeStatus(analysis, scan.state, announce);
   const scanRef = useLatestRef(scan);
@@ -569,15 +563,14 @@ export function BlasterMode({ target, encoder, settings, announce }: ModeProps) 
           </Card>
         }
         telemetry={
-          <Card variant="control">
-            <h2 className="mb-3 text-sm font-bold text-fg">Stats</h2>
-            <dl className="grid grid-cols-2 gap-3 text-xs text-fg-muted">
-              <div><dt>QR grid</dt><dd className="font-bold text-fg">{matrix.size} × {matrix.size}</dd></div>
-              <div><dt>Cell grid</dt><dd className="font-bold text-fg">{grid.size} × {grid.size}</dd></div>
-              <div><dt>Damaged modules</dt><dd className="font-bold text-fg">{analysis.damagedCount}</dd></div>
-              <div><dt>Decoder</dt><dd className="font-bold text-fg">{scan.isNative ? 'BarcodeDetector' : 'Web Worker'}</dd></div>
-            </dl>
-          </Card>
+          <StatsCard
+            items={[
+              { label: 'QR grid', value: `${matrix.size} × ${matrix.size}` },
+              { label: 'Cell grid', value: `${grid.size} × ${grid.size}` },
+              { label: 'Damaged modules', value: analysis.damagedCount },
+              { label: 'Decoder', value: scan.isNative ? 'BarcodeDetector' : 'Web Worker' },
+            ]}
+          />
         }
       />
       <DefeatModal isOpen={defeatOpen} analysis={analysis} onRebuild={heal} onClose={closeDefeat} />

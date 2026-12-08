@@ -62,6 +62,19 @@ describe('Built workers (#1172)', () => {
     const scripts = assets().filter((file) => file.endsWith('.js'));
     expect(scripts.filter((file) => readBuilt(`assets/${file}`).includes('data:video/mp2t'))).toEqual([]);
   });
+
+  it('keeps qr-payload generators out of the matrix worker bundle', () => {
+    const matrixWorker = assets().find((file) => path.basename(file).startsWith('worker-matrix-') && file.endsWith('.js'));
+    expect(matrixWorker).toBeDefined();
+    if (!matrixWorker) return;
+
+    const workerPath = path.join(DIST_DIR, 'assets', matrixWorker);
+    const content = fs.readFileSync(workerPath, 'utf8');
+    expect(content).not.toContain('URI_INJECTION_VIOLATION');
+    expect(content).not.toContain('BEGIN:VCARD');
+    expect(content).not.toContain('EPC_SEPA');
+    expect(fs.statSync(workerPath).size).toBeLessThanOrEqual(15 * 1024);
+  });
 });
 
 describe('Built service worker', () => {

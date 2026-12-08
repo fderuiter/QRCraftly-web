@@ -205,6 +205,7 @@ export class SvgContext {
   private readonly _height: number;
   private _elements: string[] = [];
   private _pathData: string = '';
+  private _isNewSubpath: boolean = true;
   private _transform: Matrix = identityMatrix();
   private _stateStack: ContextState[] = [];
   private _dashArray: number[] = [];
@@ -309,26 +310,32 @@ export class SvgContext {
 
   beginPath(): void {
     this._pathData = '';
+    this._isNewSubpath = true;
   }
 
   closePath(): void {
     this._pathData += 'Z ';
+    this._isNewSubpath = true;
   }
 
   moveTo(x: number, y: number): void {
     this._pathData += `M ${this._pt(x, y)} `;
+    this._isNewSubpath = false;
   }
 
   lineTo(x: number, y: number): void {
     this._pathData += `L ${this._pt(x, y)} `;
+    this._isNewSubpath = false;
   }
 
   quadraticCurveTo(cpx: number, cpy: number, x: number, y: number): void {
     this._pathData += `Q ${this._pt(cpx, cpy)} ${this._pt(x, y)} `;
+    this._isNewSubpath = false;
   }
 
   bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number): void {
     this._pathData += `C ${this._pt(cp1x, cp1y)}, ${this._pt(cp2x, cp2y)}, ${this._pt(x, y)} `;
+    this._isNewSubpath = false;
   }
 
   /**
@@ -340,6 +347,7 @@ export class SvgContext {
     this._pathData += `L ${this._pt(x + w, y)} `;
     this._pathData += `L ${this._pt(x + w, y + h)} `;
     this._pathData += `L ${this._pt(x, y + h)} Z `;
+    this._isNewSubpath = true;
   }
 
   /**
@@ -391,9 +399,9 @@ export class SvgContext {
 
       if (i === 0) {
         // First segment start point
-        const isNewSubpath = !this._pathData.trim() || this._pathData.trim().endsWith('Z');
-        if (isNewSubpath) {
+        if (this._isNewSubpath) {
           this._pathData += `M ${this._pt(p0x, p0y)} `;
+          this._isNewSubpath = false;
         } else {
           this._pathData += `L ${this._pt(p0x, p0y)} `;
         }

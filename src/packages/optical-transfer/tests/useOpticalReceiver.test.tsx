@@ -19,7 +19,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import React from 'react';
 import { useOpticalReceiver } from '../client';
 import { PrismStream, crc32, crc32c, decodeBase45, encodeBase45, encodeDataFrame, createPrismBundleSession, createPrng, keyQrText, parseKeyCode } from '../protocol';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '../index';

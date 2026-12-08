@@ -18,18 +18,39 @@
 
 import { type QRConfig, SocialFormat, TemplateStyle } from '@/packages/core/types';
 import { validateConfig } from '@/packages/qr-payload';
-import { buildMatrix, drawQRInternal, loadQrEncoder } from '@/packages/qr-matrix';
+import { buildMatrix, drawQRInternal, loadQrEncoder, type QrEncoder } from '@/packages/qr-matrix';
 import { generateMaze, getCachedMaze, getMazeCacheKey, storeMaze, type MazeData } from '@/packages/qr-matrix/maze';
-import { loadMosaicSource } from '@/packages/qr-matrix/mosaic';
+import { getMosaicSource, loadMosaicSource } from '@/packages/qr-matrix/mosaic';
+import { getCachedAsset } from './assetCache';
 import { drawWithTemplate, SOCIAL_DIMENSIONS } from './templateRenderer';
 import { PayloadRejectedError } from './svgExport';
 
 /** How long an export waits for a logo image before drawing without it. */
 const IMAGE_LOAD_TIMEOUT_MS = 5000;
 
+/** Optional pre-allocated resources reused across repeated `renderQRRaster` calls. */
+export interface RenderQRRasterOptions {
+  /** Canvas to draw onto and return instead of allocating a fresh one per call. */
+  canvas?: HTMLCanvasElement;
+  /** Pre-decoded center logo image; when defined (including `null`), skips loading `config.logoUrl`. */
+  logoImg?: HTMLImageElement | null;
+  /** Pre-decoded border logo image; when defined (including `null`), skips loading `config.borderLogoUrl`. */
+  borderLogoImg?: HTMLImageElement | null;
+  /** Pre-loaded QR encoder; avoids awaiting `loadQrEncoder()` on every call. */
+  encoder?: QrEncoder;
+}
+
+/** Batch-preloaded encoder and decoded logo images for `renderQRRaster`. */
+export interface PreloadedRasterAssets {
+  encoder: QrEncoder;
+  logoImg: HTMLImageElement | null;
+  borderLogoImg: HTMLImageElement | null;
+}
+
 /** Loads an image for drawing, or resolves `null` when it cannot be loaded in time. */
 function loadImage(url: string | null | undefined): Promise<HTMLImageElement | null> {
   if (!url) return Promise.resolve(null);
+  const src = getCachedAsset(url) ?? url;
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'Anonymous';
@@ -45,33 +66,66 @@ function loadImage(url: string | null | undefined): Promise<HTMLImageElement | n
     const timer = setTimeout(() => finish(null), IMAGE_LOAD_TIMEOUT_MS);
     img.onload = () => finish(img.naturalWidth > 0 ? img : null);
     img.onerror = () => finish(null);
-    img.src = url;
+    img.src = src;
     if (img.complete && img.naturalWidth > 0) finish(img);
   });
 }
 
 /**
- * Renders the code for `config` onto a new canvas `width` pixels wide, with the same renderer
+ * Preloads the QR encoder, decoded center and border logo images (preferring cached
+ * preflight data URIs), and any Mosaic source image once per batch.
+ *
+ * @param config - Shared styling configuration for the batch.
+ */
+export async function preloadRasterAssets(config: QRConfig): Promise<PreloadedRasterAssets> {
+  const [encoder, logoImg, borderLogoImg] = await Promise.all([
+    loadQrEncoder(),
+    loadImage(config.logoUrl),
+    loadImage(config.isBorderEnabled ? config.borderLogoUrl : null),
+    config.mosaicImageUrl ? loadMosaicSource(config.mosaicImageUrl) : null,
+  ]);
+  return { encoder, logoImg, borderLogoImg };
+}
+
+/**
+ * Renders the code for `config` onto a canvas `width` pixels wide, with the same renderer
  * as the preview. Raster exports use this instead of copying the preview canvas, so a file
  * always encodes the current content (#1252) and is drawn at its full size (#1256).
  *
  * @param config - The configuration to draw.
  * @param width - Output width in pixels; the height follows the social format.
+ * @param options - Optional reused canvas and preloaded encoder/logo assets for batch exports.
  * @throws PayloadRejectedError when the content fails validation, and the encoder's
  *   `QrEncodeError` when it cannot be encoded (for example when it is too long).
  */
-export async function renderQRRaster(config: QRConfig, width: number): Promise<HTMLCanvasElement> {
+export async function renderQRRaster(
+  config: QRConfig,
+  width: number,
+  options?: RenderQRRasterOptions
+): Promise<HTMLCanvasElement> {
   const violations = validateConfig(config);
   if (violations.length > 0) throw new PayloadRejectedError(violations);
 
-  const modules = buildMatrix(config, await loadQrEncoder());
+  const encoder = options?.encoder ?? (await loadQrEncoder());
+  const modules = buildMatrix(config, encoder);
   const moduleCount = modules.size;
 
-  const [logoImg, borderLogoImg] = await Promise.all([
-    loadImage(config.logoUrl),
-    loadImage(config.isBorderEnabled ? config.borderLogoUrl : null),
-    config.mosaicImageUrl ? loadMosaicSource(config.mosaicImageUrl) : null,
-  ]);
+  const needsLogo = options?.logoImg === undefined && Boolean(config.logoUrl);
+  const needsBorderLogo = options?.borderLogoImg === undefined && Boolean(config.isBorderEnabled && config.borderLogoUrl);
+  const needsMosaic = Boolean(config.mosaicImageUrl && !getMosaicSource(config.mosaicImageUrl));
+
+  let logoImg: HTMLImageElement | null = options?.logoImg ?? null;
+  let borderLogoImg: HTMLImageElement | null = options?.borderLogoImg ?? null;
+
+  if (needsLogo || needsBorderLogo || needsMosaic) {
+    const [loadedLogo, loadedBorderLogo] = await Promise.all([
+      needsLogo ? loadImage(config.logoUrl) : logoImg,
+      needsBorderLogo ? loadImage(config.borderLogoUrl) : borderLogoImg,
+      needsMosaic && config.mosaicImageUrl ? loadMosaicSource(config.mosaicImageUrl) : null,
+    ]);
+    logoImg = loadedLogo;
+    borderLogoImg = loadedBorderLogo;
+  }
 
   let mazeData: MazeData | null = null;
   if (config.isMazeEnabled) {
@@ -88,9 +142,9 @@ export async function renderQRRaster(config: QRConfig, width: number): Promise<H
   const outWidth = Math.max(1, Math.round(width));
   const outHeight = useTemplate ? Math.max(1, Math.round((outWidth * frameHeight) / frameWidth)) : outWidth;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = outWidth;
-  canvas.height = outHeight;
+  const canvas = options?.canvas ?? document.createElement('canvas');
+  if (canvas.width !== outWidth) canvas.width = outWidth;
+  if (canvas.height !== outHeight) canvas.height = outHeight;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is not available in this browser.');
 

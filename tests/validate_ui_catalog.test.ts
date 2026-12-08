@@ -1,8 +1,18 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { validateCatalog, checkLineage, parseGitStatus, parseArgs, decodeGitPath } from '../scripts/validate_ui_catalog.js';
+import { execBinary } from './utils/execHelper';
+import {
+  validateCatalog,
+  checkLineage,
+  parseGitStatus,
+  parseGitDiffNul,
+  parseArgs,
+  decodeGitPath,
+  runValidator,
+} from '../scripts/validate_ui_catalog.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -329,6 +339,190 @@ describe('UI Catalog Validator and Lineage Sync Checks', () => {
       const encoded = '"src/components/ui/sh\\303\\251.tsx"';
       const decoded = decodeGitPath(encoded);
       expect(decoded).toBe('src/components/ui/shé.tsx');
+    });
+
+    it('should parse NUL-delimited staged output with spaces, non-ASCII characters, and Windows separators', () => {
+      const parsed = parseGitDiffNul('src\\components\\ui\\Button.tsx\0src/components/ui/my file é.tsx\0');
+      expect(parsed.has('src/components/ui/Button.tsx')).toBe(true);
+      expect(parsed.has('src/components/ui/my file é.tsx')).toBe(true);
+      expect(parseGitDiffNul('').size).toBe(0);
+    });
+  });
+
+  describe('--staged index mode in runValidator()', () => {
+    const inheritedGitEnv = Object.keys(process.env).filter((key) => key.startsWith('GIT_'));
+    const savedGitEnv = new Map(inheritedGitEnv.map((key) => [key, process.env[key]]));
+    let tmpDir: string;
+
+    beforeAll(() => {
+      for (const key of inheritedGitEnv) delete process.env[key];
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-catalog-staged-'));
+    });
+
+    afterAll(() => {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      for (const [key, value] of savedGitEnv) process.env[key] = value;
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    function createTempRepo() {
+      const repo = fs.mkdtempSync(path.join(tmpDir, 'repo-'));
+      const git = (...args: string[]) => execBinary('git', args, { cwd: repo, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+      git('init', '--quiet');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      git('config', 'commit.gpgsign', 'false');
+      git('config', 'core.autocrlf', 'false');
+
+      const uiDir = path.join(repo, 'src', 'components', 'ui');
+      const catalogPath = path.join(repo, 'docs', 'public', 'UI_CATALOG.md');
+      fs.mkdirSync(uiDir, { recursive: true });
+      fs.mkdirSync(path.dirname(catalogPath), { recursive: true });
+      fs.mkdirSync(path.join(repo, 'src', 'utils'), { recursive: true });
+
+      fs.writeFileSync(path.join(uiDir, 'Button.tsx'), 'export const Button = () => null;\n', 'utf8');
+      fs.writeFileSync(path.join(uiDir, 'OldWidget.tsx'), 'export const OldWidget = () => null;\n', 'utf8');
+      fs.writeFileSync(
+        catalogPath,
+        [
+          '# UI Catalog',
+          '## 1. Core Shared UI Elements (`src/components/ui/`)',
+          '- **Button** (`Button.tsx`): A reusable button primitive component.',
+          '- **OldWidget** (`OldWidget.tsx`): A legacy widget component pending removal.',
+          '',
+        ].join('\n'),
+        'utf8'
+      );
+      fs.writeFileSync(path.join(repo, 'src', 'utils', 'format.ts'), 'export const format = () => "";\n', 'utf8');
+      git('add', '-A');
+      git('commit', '--quiet', '-m', 'init');
+      return { repo, uiDir, catalogPath, git };
+    }
+
+    it('fails with exit code 1 when a UI component is staged and UI_CATALOG.md is only modified in the working tree', () => {
+      const { repo, uiDir, catalogPath, git } = createTempRepo();
+      fs.writeFileSync(path.join(uiDir, 'Button.tsx'), 'export const Button = () => <button />;\n', 'utf8');
+      fs.appendFileSync(catalogPath, '\n<!-- unstaged catalog edit -->\n', 'utf8');
+      git('add', 'src/components/ui/Button.tsx');
+
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runValidator({
+        env: {},
+        argv: ['node', 'scripts/validate_ui_catalog.js', '--staged'],
+        repoRoot: repo,
+        uiDir,
+        catalogPath,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(exitCode).toBe(1);
+    });
+
+    it('fails with exit code 1 when a UI component is staged for deletion without UI_CATALOG.md staged', () => {
+      const { repo, uiDir, catalogPath, git } = createTempRepo();
+      git('rm', '--quiet', 'src/components/ui/OldWidget.tsx');
+      // Update UI_CATALOG.md on disk so validateCatalog() passes, but leave it unstaged.
+      fs.writeFileSync(
+        catalogPath,
+        [
+          '# UI Catalog',
+          '## 1. Core Shared UI Elements (`src/components/ui/`)',
+          '- **Button** (`Button.tsx`): A reusable button primitive component.',
+          '',
+        ].join('\n'),
+        'utf8'
+      );
+
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runValidator({
+        env: {},
+        argv: ['node', 'scripts/validate_ui_catalog.js', '--staged'],
+        repoRoot: repo,
+        uiDir,
+        catalogPath,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(exitCode).toBe(1);
+    });
+
+    it('exits 0 when a tracked UI component has only unstaged edits and an unrelated file is staged', () => {
+      const { repo, uiDir, catalogPath, git } = createTempRepo();
+      fs.writeFileSync(path.join(uiDir, 'Button.tsx'), 'export const Button = () => <button />;\n', 'utf8');
+      fs.writeFileSync(path.join(repo, 'src', 'utils', 'format.ts'), 'export const format = () => "ok";\n', 'utf8');
+      git('add', 'src/utils/format.ts');
+
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runValidator({
+        env: {},
+        argv: ['node', 'scripts/validate_ui_catalog.js', '--staged'],
+        repoRoot: repo,
+        uiDir,
+        catalogPath,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(exitCode).toBeNull();
+    });
+
+    it('fails closed with exit code 1 and a fix hint when .git is missing or git fails in --staged mode', () => {
+      const { repo, uiDir, catalogPath } = createTempRepo();
+
+      const runWithMocks = (overrides: Parameters<typeof runValidator>[0]) => {
+        const errors: string[] = [];
+        let exitCode: number | null = null;
+        vi.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.join(' ')));
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        runValidator({
+          env: {},
+          argv: ['node', 'scripts/validate_ui_catalog.js', '--staged'],
+          repoRoot: repo,
+          uiDir,
+          catalogPath,
+          exit: (code) => { exitCode = code ?? 0; },
+          ...overrides,
+        });
+        return { exitCode, fixes: errors.filter((line) => line.startsWith('Fix:')) };
+      };
+
+      const missingGit = runWithMocks({ existsSync: (p) => !String(p).endsWith('.git') });
+      expect(missingGit.exitCode).toBe(1);
+      expect(missingGit.fixes).toEqual([expect.stringContaining('SKIP_GIT_VALIDATION=1')]);
+
+      const gitFailure = runWithMocks({
+        existsSync: () => true,
+        execSync: () => { throw new Error('git diff --cached failed'); },
+      });
+      expect(gitFailure.exitCode).toBe(1);
+      expect(gitFailure.fixes).toEqual([expect.stringContaining('git diff --cached --name-only')]);
+    });
+
+    it('preserves CI target-branch diff even when --staged is passed', () => {
+      const { repo, uiDir, catalogPath } = createTempRepo();
+      const calls: string[] = [];
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runValidator({
+        env: { CI: 'true', GITHUB_ACTIONS: 'true' },
+        argv: ['node', 'scripts/validate_ui_catalog.js', '--staged'],
+        repoRoot: repo,
+        uiDir,
+        catalogPath,
+        existsSync: () => true,
+        execSync: (file, args = []) => {
+          calls.push(`${file} ${args.join(' ')}`);
+          return 'src/components/ui/Button.tsx\ndocs/public/UI_CATALOG.md';
+        },
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(calls).toEqual(['git diff --name-only origin/main...HEAD']);
+      expect(exitCode).toBeNull();
     });
   });
 });

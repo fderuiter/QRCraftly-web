@@ -17,7 +17,7 @@ describe('DoubleBufferPool', () => {
   it('should acquire and release buffers', () => {
     const pool = new DoubleBufferPool(10, 10, 4);
     const buf1 = pool.acquire();
-    const buf2 = pool.acquire();
+    pool.acquire();
     expect(pool.getPoolSize()).toBe(0);
 
     const buf3 = pool.acquire(); // Dynamic replenishment allocation

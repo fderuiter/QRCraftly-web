@@ -67,32 +67,6 @@ export interface AuxiliaryContent {
 }
 
 /**
- * Type guard enforcing mandatory Open Graph image attributes on a content definition.
- */
-export function hasValidOgImage<T extends { image?: string; imageAlt?: string; ogImage?: string; ogImageAlt?: string }>(
-  item: T
-): item is T & { image: string; imageAlt: string } {
-  const img = item.image || item.ogImage;
-  const alt = item.imageAlt || item.ogImageAlt;
-  return typeof img === 'string' && img.trim().length > 0 && typeof alt === 'string' && alt.trim().length > 0;
-}
-
-/**
- * Type guard checking if an unknown object is a valid ToolContent with mandatory OG image attributes.
- */
-export function isToolContent(item: unknown): item is ToolContent {
-  if (!item || typeof item !== 'object') return false;
-  const tool = item as Partial<ToolContent>;
-  return (
-    typeof tool.id === 'string' &&
-    typeof tool.name === 'string' &&
-    typeof tool.description === 'string' &&
-    typeof tool.image === 'string' && tool.image.trim().length > 0 &&
-    typeof tool.imageAlt === 'string' && tool.imageAlt.trim().length > 0
-  );
-}
-
-/**
  * Builds the registry entry of a landing page from its copy (#1035, #1036, #1037). The page's
  * share image, address and schema.org type come from here, so each page needs one copy block.
  */

@@ -20,10 +20,8 @@
  * The short videos on `/videos`. Each file is a screen recording of the live site, served from
  * `public/media/` on our own domain: no video host and no embed, so playing one sends nothing to
  * another site. Keep each file small (about 1 to 2 MB): git keeps every version forever, and
- * `videos.test.ts` fails when a file passes MAX_VIDEO_FILE_MB or is not listed here.
+ * `videos.test.ts` fails when a file exceeds the size limit or is not listed here.
  */
-/** Largest video file allowed in public/media/, in MB. Past about 50 MB in total, move them to R2. */
-export const MAX_VIDEO_FILE_MB = 5;
 
 export interface SiteVideo {
   /** Stable id, also the file name under /media/. */

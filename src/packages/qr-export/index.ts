@@ -38,7 +38,12 @@ export {
 } from './lib/vectorImages';
 export { SvgContext } from './lib/svgContext';
 export { drawWithTemplate, SOCIAL_DIMENSIONS } from './lib/templateRenderer';
-export { renderQRRaster } from './lib/rasterExport';
+export {
+  renderQRRaster,
+  preloadRasterAssets,
+  type RenderQRRasterOptions,
+  type PreloadedRasterAssets,
+} from './lib/rasterExport';
 export { parseSvgPath, type PathCommandVisitor } from './lib/pathParser';
 export {
   cleanCardText,
