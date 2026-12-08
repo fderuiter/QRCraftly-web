@@ -52,7 +52,7 @@ export const SHORTCUT_LIST: { keys: string[]; label: string }[] = [
   { keys: ['mod', 'Shift', 'Z'], label: 'Redo' },
   { keys: ['mod', 'S'], label: 'Download in the last chosen format' },
   { keys: ['mod', 'C'], label: 'Copy the image (while the preview has focus)' },
-  { keys: ['?'], label: 'Show this list' },
+  { keys: ['mod', '/'], label: 'Show this list' },
 ];
 
 /**
@@ -164,7 +164,7 @@ export function buildCommands(host: CommandHost): Command[] {
     { id: 'export-style', label: 'Save style to a file', group: 'Edit', keywords: 'export json', run: host.exportStyleFile },
     { id: 'import-style', label: 'Load style from a file', group: 'Edit', keywords: 'import json', run: host.importStyleFile },
     { id: 'jump-preview', label: 'Go to the preview', group: 'Help', keywords: 'focus qr', run: actions.jumpToPreview },
-    { id: 'shortcuts', label: 'Show keyboard shortcuts', group: 'Help', keywords: 'keys help cheat sheet', shortcut: ['?'], run: host.showShortcuts }
+    { id: 'shortcuts', label: 'Show keyboard shortcuts', group: 'Help', keywords: 'keys help cheat sheet', shortcut: [modLabel, '/'], run: host.showShortcuts }
   );
   return commands;
 }
