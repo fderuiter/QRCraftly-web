@@ -2,7 +2,9 @@
  * Runs the pre-commit checks on the staged files (ADR 0044). It replaced
  * the old staged-file runner; the rules live in `scripts/hooks/staged.config.js`.
  *
- * - Reads the staged files (added, copied, modified, renamed) from git, NUL-split.
+ * - Reads all staged paths (including deletions) for whole-repo (`files: false`)
+ *   rules and existing staged files (added, copied, modified, renamed) for
+ *   per-file commands from git, NUL-split.
  * - Fully staged files go to each command as they are; a fixer that changes
  *   one is followed by `git add -- <file>` so the commit gets the fix.
  * - Partly staged files (staged and unstaged changes in the same file) are
@@ -161,11 +163,12 @@ function runCommand(args, files, { root, maxArgLength }) {
  * @returns {number} The exit code: 0 when every command passed.
  */
 export function runStaged({ root, rules, maxArgLength = DEFAULT_MAX_ARG_LENGTH, log = console.log, error = console.error }) {
-  const staged = splitNul(git(['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR'], root));
-  if (staged.length === 0) {
+  const allStaged = splitNul(git(['diff', '--cached', '--name-only', '-z'], root));
+  if (allStaged.length === 0) {
     log('pre-commit: no staged files to check.');
     return 0;
   }
+  const staged = splitNul(git(['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR'], root));
   const unstaged = new Set(splitNul(git(['diff', '--name-only', '-z'], root)));
   const partly = new Set(staged.filter(file => unstaged.has(file)));
   const runOptions = { root, maxArgLength };
@@ -191,11 +194,14 @@ export function runStaged({ root, rules, maxArgLength = DEFAULT_MAX_ARG_LENGTH, 
   };
 
   for (const rule of rules) {
+    const matchedAll = allStaged.filter(file => rule.match(file));
+    if (matchedAll.length === 0) continue;
     const files = staged.filter(file => rule.match(file));
-    if (files.length === 0) continue;
-    log(`pre-commit: ${rule.name} (${files.length} file${files.length === 1 ? '' : 's'})`);
+    const runnableCommands = rule.commands.filter(command => command.files === false || files.length > 0);
+    if (runnableCommands.length === 0) continue;
+    log(`pre-commit: ${rule.name} (${matchedAll.length} file${matchedAll.length === 1 ? '' : 's'})`);
 
-    for (const command of rule.commands) {
+    for (const command of runnableCommands) {
       log(`  > ${command.label}`);
       if (command.files === false) {
         const result = runCommand(command.run, null, runOptions);
