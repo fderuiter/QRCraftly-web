@@ -23,18 +23,26 @@ const distDir = path.join(repoRoot, 'dist', 'client');
 
 /**
  * Resolves the commit being built. Workers Builds exposes WORKERS_CI_COMMIT_SHA,
- * GitHub Actions exposes GITHUB_SHA, and local builds fall back to git.
+ * otherwise the checked-out commit from git wins over GITHUB_SHA (which points to
+ * the workflow trigger commit rather than a checked-out tag), and GITHUB_SHA is
+ * used only as a fallback if git metadata is unavailable.
  *
+ * @param {NodeJS.ProcessEnv} [env=process.env]
+ * @param {{ cwd?: string; exec?: typeof execBinary }} [options={}]
  * @returns {string}
  */
-function resolveCommit(env = process.env) {
-  const fromEnv = env.WORKERS_CI_COMMIT_SHA || env.GITHUB_SHA;
-  if (fromEnv) return fromEnv.trim();
+export function resolveCommit(env = process.env, { cwd = repoRoot, exec = execBinary } = {}) {
+  const workersSha = env.WORKERS_CI_COMMIT_SHA?.trim();
+  if (workersSha) return workersSha;
   try {
-    return execBinary('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }).trim();
+    const gitSha = exec('git', ['rev-parse', 'HEAD'], { cwd, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (gitSha) return gitSha;
   } catch {
-    return 'unknown';
+    // Fall back to GITHUB_SHA when git metadata is unavailable.
   }
+  const githubSha = env.GITHUB_SHA?.trim();
+  if (githubSha) return githubSha;
+  return 'unknown';
 }
 
 const isMain =

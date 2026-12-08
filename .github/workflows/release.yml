@@ -48,6 +48,7 @@ jobs:
       published: ${{ steps.resolve.outputs.published }}
       tag: ${{ steps.resolve.outputs.tag }}
       latest: ${{ steps.resolve.outputs.latest }}
+      commit: ${{ steps.resolve.outputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,8 +65,10 @@ jobs:
           set -euo pipefail
           VERSION=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
           TAG="v$VERSION"
+          COMMIT=$(git rev-parse HEAD)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
 
           if [ -n "$INPUT_TAG" ] && [ "$INPUT_TAG" != "$TAG" ]; then
             echo "::error::Tag $INPUT_TAG does not match package.json version $VERSION at that tag."
@@ -84,6 +87,13 @@ jobs:
               echo "$TAG has a draft release from an earlier run; finishing it."
             elif ! grep -qi "release not found" <<<"$VIEW_OUTPUT"; then
               echo "::error::Could not check for an existing $TAG release: $VIEW_OUTPUT"
+              exit 1
+            fi
+          fi
+
+          if TAG_COMMIT=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" 2>/dev/null); then
+            if [ "$TAG_COMMIT" != "$COMMIT" ]; then
+              echo "::error::Tag $TAG already exists at commit $TAG_COMMIT, which differs from checked-out HEAD $COMMIT. Re-run the release on $TAG via workflow_dispatch (inputs.tag=$TAG), cut a new patch release, or delete the draft release and protected tag as an admin before retrying."
               exit 1
             fi
           fi
@@ -180,7 +190,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.sha }}
+          ref: ${{ needs.publish.outputs.commit }}
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -192,6 +202,7 @@ jobs:
       - name: Wait for workers.dev to serve this release
         env:
           EXPECTED_VERSION: ${{ needs.publish.outputs.version }}
+          EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}
           TIMEOUT_SECONDS: '900'
         run: bash scripts/ci/wait_for_deploy.sh
 
@@ -199,6 +210,7 @@ jobs:
         env:
           PLAYWRIGHT_TEST_BASE_URL: ${{ env.BASE_URL }}
           EXPECTED_VERSION: ${{ needs.publish.outputs.version }}
+          EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}
         run: bash scripts/ci/run_smoke_tests.sh
 
   # Also part of the gate: the custom domain must serve this version too, so the release
@@ -214,7 +226,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.sha }}
+          ref: ${{ needs.publish.outputs.commit }}
           sparse-checkout: scripts/ci
           persist-credentials: false
 
@@ -222,6 +234,7 @@ jobs:
         env:
           BASE_URL: https://qrcraftly.com
           EXPECTED_VERSION: ${{ needs.publish.outputs.version }}
+          EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}
           TIMEOUT_SECONDS: '1800'
         run: bash scripts/ci/wait_for_deploy.sh
 
@@ -240,7 +253,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.sha }}
+          ref: ${{ needs.publish.outputs.commit }}
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -251,6 +264,7 @@ jobs:
         env:
           PLAYWRIGHT_TEST_BASE_URL: https://qrcraftly.com
           EXPECTED_VERSION: ${{ needs.publish.outputs.version }}
+          EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}
         run: |
           if bash scripts/ci/run_smoke_tests.sh; then
             echo "qrcraftly.com passed the full smoke suite." >> "$GITHUB_STEP_SUMMARY"
