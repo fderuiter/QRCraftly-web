@@ -39,6 +39,8 @@ export interface SendDropZoneProps {
   several: boolean;
   /** The browser can pick a folder. */
   folderSupported: boolean;
+  /** Opens the file picker when the drop zone button is activated. */
+  onBrowse?: () => void;
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   /** Shown under the folder button, such as the development-only simulate button. */
   children?: React.ReactNode;
@@ -49,35 +51,53 @@ export interface SendDropZoneProps {
  * one, and the name and size of what is chosen.
  * @returns The file choice section's body.
  */
-export function SendDropZone({ dropProps, isDragging, inputRef, disabled, selectedLabel, selectedSize, several, folderSupported, onChange, children }: SendDropZoneProps) {
+export function SendDropZone({ dropProps, isDragging, inputRef, disabled, selectedLabel, selectedSize, several, folderSupported, onBrowse, onChange, children }: SendDropZoneProps) {
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const folderInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const setFileInputRef = (node: HTMLInputElement | null) => {
+    fileInputRef.current = node;
+    if (typeof inputRef === 'function') {
+      inputRef(node);
+    } else if (inputRef) {
+      inputRef.current = node;
+    }
+  };
+
+  const handleBrowse = () => {
+    if (onBrowse) {
+      onBrowse();
+    } else {
+      fileInputRef.current?.click();
+    }
+  };
+
   return (
     <>
       <div className="flex flex-col gap-3">
-        <label
+        <Button
+          variant="dropzone"
+          fullWidth
+          disabled={disabled}
+          data-dragover={isDragging || undefined}
           {...dropProps}
-          className={`flex min-h-24 w-full min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed p-3 transition-colors ${
-            disabled
-              ? 'cursor-not-allowed border-line bg-surface-sunken opacity-60'
-              : isDragging
-                ? 'cursor-copy border-accent bg-accent-soft'
-                : 'cursor-pointer border-line bg-surface-sunken hover:bg-surface-hover'
-          }`}
+          onClick={handleBrowse}
+          className={`min-h-24 min-w-0 gap-1.5 p-3! ${isDragging ? 'cursor-copy' : 'cursor-pointer'}`}
         >
           <FileUp className="size-6 text-fg-muted" aria-hidden="true" />
           <span className="max-w-full truncate text-xs font-medium text-fg-muted">
             {selectedSize !== null ? selectedLabel : 'Choose files or drag & drop'}
           </span>
-          <input
-            ref={inputRef}
-            type="file"
-            className="hidden"
-            aria-label="Choose a file to send"
-            multiple
-            onChange={onChange}
-            disabled={disabled}
-          />
-        </label>
+        </Button>
+        <input
+          ref={setFileInputRef}
+          type="file"
+          className="hidden"
+          aria-label="Choose a file to send"
+          multiple
+          onChange={onChange}
+          disabled={disabled}
+        />
 
         {folderSupported && (
           <>
