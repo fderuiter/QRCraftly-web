@@ -187,6 +187,22 @@ export function parseGitDiff(stdout) {
   return modifiedFiles;
 }
 
+/**
+ * Parses NUL-delimited output from `git diff --cached --name-only -z` into
+ * POSIX-normalized relative paths.
+ * @param {string} stdout
+ * @returns {Set<string>}
+ */
+export function parseGitDiffNul(stdout) {
+  const modifiedFiles = new Set();
+  if (!stdout) return modifiedFiles;
+  for (const entry of stdout.split('\0')) {
+    if (!entry) continue;
+    modifiedFiles.add(entry.replace(/\\/g, '/'));
+  }
+  return modifiedFiles;
+}
+
 /** The next step when there is no usable .git folder. */
 const FIX_NO_GIT =
   'Fix: run the check from a git clone of the repository. SKIP_GIT_VALIDATION=1 skips it, for local use only; CI must run it.';
@@ -205,6 +221,7 @@ export function runAuditor(options = {}) {
   const customExecSync = options.execSync || execBinary;
   const customExistsSync = options.existsSync || fs.existsSync;
   const exit = options.exit || process.exit;
+  const root = options.repoRoot || repoRoot;
 
   try {
     const isCloudflare = !!env.CF_PAGES || Object.keys(env).some(key => key.startsWith('CF_') || key.startsWith('CLOUDFLARE_'));
@@ -222,7 +239,7 @@ export function runAuditor(options = {}) {
     if (isCI) {
       console.log('[Lineage Auditor] CI environment detected. Resolving modified files via Git history...');
       
-      const gitDir = path.join(repoRoot, '.git');
+      const gitDir = path.join(root, '.git');
       if (!customExistsSync(gitDir)) {
         console.error('❌ [Lineage Auditor] Missing Git directory! Failed closed in CI environment.');
         console.error(FIX_NO_GIT);
@@ -238,7 +255,7 @@ export function runAuditor(options = {}) {
 
       console.log(`[Lineage Auditor] Attempting target branch comparison against: ${targetBranch}`);
       try {
-        diffStdout = customExecSync('git', ['diff', '--name-only', `${targetBranch}...HEAD`], { encoding: 'utf8', cwd: repoRoot });
+        diffStdout = customExecSync('git', ['diff', '--name-only', `${targetBranch}...HEAD`], { encoding: 'utf8', cwd: root });
         console.log(`[Lineage Auditor] Successfully resolved files via target branch diff.`);
       } catch (err) {
         console.warn(`[Lineage Auditor] Initial target branch comparison failed, attempting to fetch and retry...`);
@@ -248,19 +265,19 @@ export function runAuditor(options = {}) {
           const branch = targetBranch.substring(slashIndex + 1);
           console.log(`[Lineage Auditor] Fetching '${branch}' from remote '${remote}' to refs/remotes/${targetBranch}...`);
           try {
-            customExecSync('git', ['fetch', remote, `${branch}:refs/remotes/${targetBranch}`], { encoding: 'utf8', cwd: repoRoot });
+            customExecSync('git', ['fetch', remote, `${branch}:refs/remotes/${targetBranch}`], { encoding: 'utf8', cwd: root });
             console.log(`[Lineage Auditor] Successfully fetched target branch ref. Retrying diff...`);
             try {
-              diffStdout = customExecSync('git', ['diff', '--name-only', `${targetBranch}...HEAD`], { encoding: 'utf8', cwd: repoRoot });
+              diffStdout = customExecSync('git', ['diff', '--name-only', `${targetBranch}...HEAD`], { encoding: 'utf8', cwd: root });
               console.log(`[Lineage Auditor] Successfully resolved files via target branch diff after fetch.`);
             } catch (diffErr) {
               console.warn(`[Lineage Auditor] Triple-dot diff failed: ${diffErr.message}. Falling back to double-dot diff...`);
               try {
-                diffStdout = customExecSync('git', ['diff', '--name-only', `${targetBranch}..HEAD`], { encoding: 'utf8', cwd: repoRoot });
+                diffStdout = customExecSync('git', ['diff', '--name-only', `${targetBranch}..HEAD`], { encoding: 'utf8', cwd: root });
                 console.log(`[Lineage Auditor] Successfully resolved files via double-dot diff.`);
               } catch (doubleDotErr) {
                 console.warn(`[Lineage Auditor] Double-dot diff failed: ${doubleDotErr.message}. Falling back to direct diff...`);
-                diffStdout = customExecSync('git', ['diff', '--name-only', targetBranch, 'HEAD'], { encoding: 'utf8', cwd: repoRoot });
+                diffStdout = customExecSync('git', ['diff', '--name-only', targetBranch, 'HEAD'], { encoding: 'utf8', cwd: root });
                 console.log(`[Lineage Auditor] Successfully resolved files via direct diff.`);
               }
             }
@@ -285,37 +302,61 @@ export function runAuditor(options = {}) {
       // Local execution
       const args = argv.slice(2);
       const explicitFiles = parseArgs(args);
+      const stagedOnly = args.includes('--staged');
 
       if (explicitFiles.length > 0) {
         console.log(`[Lineage Auditor] Running check on ${explicitFiles.length} explicit file(s):`);
         explicitFiles.forEach(f => console.log(`  - ${f}`));
         modifiedFiles = new Set(explicitFiles);
       } else {
-        console.log('[Lineage Auditor] No explicit file list provided. Falling back to local git status check...');
-        if (!customExistsSync(path.join(repoRoot, '.git'))) {
+        if (!customExistsSync(path.join(root, '.git'))) {
           console.error('❌ [Lineage Auditor] Not a git repository or .git folder missing. Failed closed.');
           console.error(FIX_NO_GIT);
           exit(1);
           return;
         }
 
-        let stdout;
-        try {
-          stdout = customExecSync('git', ['status', '--porcelain'], { encoding: 'utf8', cwd: repoRoot });
-        } catch (err) {
-          console.error('❌ [Lineage Auditor] Failed to query git status. Failed closed.', err.message);
-          console.error('Fix: run `git status` in the repository root and fix what it reports, or pass the changed files as arguments: node scripts/git_lineage_auditor.js <file>...');
-          exit(1);
-          return;
-        }
+        if (stagedOnly) {
+          console.log('[Lineage Auditor] Checking staged files in the git index...');
+          let stdout;
+          try {
+            stdout = customExecSync('git', ['diff', '--cached', '--name-only', '-z'], {
+              encoding: 'utf8',
+              cwd: root,
+              shell: false,
+            });
+          } catch (err) {
+            console.error('❌ [Lineage Auditor] Failed to query staged git files. Failed closed.', err.message);
+            console.error('Fix: run `git diff --cached --name-only` in the repository root and fix what it reports, or pass the changed files as arguments: node scripts/git_lineage_auditor.js <file>...');
+            exit(1);
+            return;
+          }
 
-        const trimmed = stdout.trim();
-        if (!trimmed) {
-          console.log('[Lineage Auditor] No uncommitted local changes detected. Skipping lineage check.');
-          return;
-        }
+          modifiedFiles = parseGitDiffNul(stdout);
+          if (modifiedFiles.size === 0) {
+            console.log('[Lineage Auditor] No staged changes detected. Skipping lineage check.');
+            return;
+          }
+        } else {
+          console.log('[Lineage Auditor] No explicit file list provided. Falling back to local git status check...');
+          let stdout;
+          try {
+            stdout = customExecSync('git', ['status', '--porcelain'], { encoding: 'utf8', cwd: root, shell: false });
+          } catch (err) {
+            console.error('❌ [Lineage Auditor] Failed to query git status. Failed closed.', err.message);
+            console.error('Fix: run `git status` in the repository root and fix what it reports, or pass the changed files as arguments: node scripts/git_lineage_auditor.js <file>...');
+            exit(1);
+            return;
+          }
 
-        modifiedFiles = parseGitStatus(stdout);
+          const trimmed = stdout.trim();
+          if (!trimmed) {
+            console.log('[Lineage Auditor] No uncommitted local changes detected. Skipping lineage check.');
+            return;
+          }
+
+          modifiedFiles = parseGitStatus(stdout);
+        }
       }
     }
 

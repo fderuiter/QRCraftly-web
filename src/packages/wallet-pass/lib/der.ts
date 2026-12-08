@@ -199,14 +199,8 @@ export function integer(value: number | Uint8Array): Uint8Array {
 /** An OCTET STRING. */
 export const octetString = (bytes: Uint8Array): Uint8Array => der(TAG.OCTET_STRING, bytes);
 
-/** A BIT STRING with no unused bits. */
-export const bitString = (bytes: Uint8Array): Uint8Array => der(TAG.BIT_STRING, Uint8Array.of(0), bytes);
-
 /** NULL. */
 export const nullValue = (): Uint8Array => Uint8Array.of(TAG.NULL, 0);
-
-/** A UTF8String. */
-export const utf8String = (text: string): Uint8Array => der(TAG.UTF8_STRING, new TextEncoder().encode(text));
 
 /** A UTCTime (years 1950 to 2049), as CMS signing time requires; GeneralizedTime outside them. */
 export function time(date: Date): Uint8Array {

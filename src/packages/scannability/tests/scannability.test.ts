@@ -39,7 +39,6 @@ import { calculateScannabilityHealth, getExportRiskPolicy, auditModuleContrast }
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { evaluateScannability, performScannabilityCheck } from '../checker';
 import { type QRConfig, QRType, QRErrorCorrectionLevel, QRStyle, SocialFormat, TemplateStyle } from '@/packages/core/types';
-import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { renderCorpusFrame } from '../../../../tests/utils/scannerCorpus';
 
 const getBaseConfig = (): QRConfig => ({

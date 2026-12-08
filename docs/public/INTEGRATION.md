@@ -30,7 +30,7 @@ The `@/packages/qr-matrix` package owns the canonical pipeline turning a configu
 
 ### Synchronous Matrix Building and Worker Error Handling
 
-When using `createMatrixWorker()`, callers must handle `'success'`, `'validationFailed'`, and `'error'` worker status messages so rejected configurations and payload capacity errors never hang pending UI states.
+When using `createMatrixWorker()`, callers must validate configurations with `validateConfig` from `@/packages/qr-payload` before posting a message, and handle `'success'` and `'error'` worker status messages so payload capacity errors never hang pending UI states.
 
 ```typescript
 import {
@@ -41,12 +41,12 @@ import {
   type MatrixSource,
   type QrEncodeError,
 } from '@/packages/qr-matrix';
+import { validateConfig } from '@/packages/qr-payload';
 import { QRType, type QRModules, type QRConfig } from '@/packages/core/types';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 
 type MatrixWorkerMessage =
   | { status: 'success'; sequenceId: number; size: number; matrix: Uint8Array }
-  | { status: 'validationFailed'; sequenceId: number; violations: string[] }
   | {
       status: 'error';
       sequenceId: number;
@@ -70,6 +70,19 @@ export async function generateMatrixSnippet(): Promise<QRModules> {
 }
 
 export function runMatrixWorkerSnippet(): void {
+  const config: QRConfig = {
+    ...DEFAULT_CONFIG,
+    type: QRType.URL,
+    value: 'https://qrcraftly.com',
+    errorCorrectionLevel: 'M',
+  };
+
+  const violations = validateConfig(config);
+  if (violations.length > 0) {
+    console.error('Configuration rejected:', violations.join('; '));
+    return;
+  }
+
   const worker = createMatrixWorker();
   if (!worker) return;
 
@@ -78,22 +91,12 @@ export function runMatrixWorkerSnippet(): void {
     if (message.status === 'success') {
       console.log(`Matrix generated: ${message.size}x${message.size} modules`);
       worker.terminate();
-    } else if (message.status === 'validationFailed') {
-      console.error('Configuration rejected:', message.violations.join('; '));
-      worker.terminate();
     } else if (message.status === 'error') {
       console.error(
         `Encoding failed (${message.kind ?? 'unknown'}): ${message.error}`
       );
       worker.terminate();
     }
-  };
-
-  const config: QRConfig = {
-    ...DEFAULT_CONFIG,
-    type: QRType.URL,
-    value: 'https://qrcraftly.com',
-    errorCorrectionLevel: 'M',
   };
 
   worker.postMessage({ config, sequenceId: 1 });

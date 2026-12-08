@@ -55,9 +55,9 @@ export default [
         run: ['node', 'scripts/storage_privacy_ast_auditor.js'],
       },
       {
-        // Runs once on the git status: component changes and UI_CATALOG.md can land in different chunks of a large commit.
+        // Runs once on the git index: component changes and UI_CATALOG.md can land in different chunks of a large commit.
         label: 'UI catalog validator',
-        run: ['node', 'scripts/validate_ui_catalog.js'],
+        run: ['node', 'scripts/validate_ui_catalog.js', '--staged'],
         files: false,
       },
       {
@@ -65,9 +65,9 @@ export default [
         run: ['node', 'scripts/static-path-tracker.js'],
       },
       {
-        // Runs once on the git status: a code file and the doc it maps to can land in different chunks of a large commit.
+        // Runs once on the git index: a code file and the doc it maps to can land in different chunks of a large commit.
         label: 'git lineage auditor',
-        run: ['node', 'scripts/git_lineage_auditor.js'],
+        run: ['node', 'scripts/git_lineage_auditor.js', '--staged'],
         files: false,
       },
     ],

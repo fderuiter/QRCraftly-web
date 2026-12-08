@@ -17,7 +17,6 @@
 */
 
 import { Eyebrow } from '@/components/ui/SectionHeading';
-import React from 'react';
 import { ShieldAlert, ShieldCheck, ScanLine, AlertTriangle } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { type DamageAnalysis, FALLBACK_PAYLOAD, type FailureCause, healthTone, type HealthTone } from '@/packages/arcade';

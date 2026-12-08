@@ -621,8 +621,8 @@ describe('BulkCsvInput Component', () => {
     expect(onChange).toHaveBeenCalledWith({ exportFormat: 'pdf' });
   });
 
-  it('passes configured resolution to rasterizeSvgToCanvas during PNG batch generation', async () => {
-    const rasterizeSpy = vi.spyOn(qrExport, 'rasterizeSvgToCanvas');
+  it('passes configured resolution to renderQRRaster during PNG batch generation', async () => {
+    const rasterSpy = vi.spyOn(qrExport, 'renderQRRaster');
     const csvContent = 'URL,Name\nhttps://example.com/1,Code1';
 
     const data: BulkCsvData = {
@@ -641,14 +641,21 @@ describe('BulkCsvInput Component', () => {
     fireEvent.click(generateBtn);
 
     await waitFor(() => {
-      expect(rasterizeSpy).toHaveBeenCalledWith(expect.any(String), 2000, 2000);
+      expect(rasterSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ value: 'https://example.com/1' }),
+        2000,
+        expect.objectContaining({ canvas: expect.any(HTMLCanvasElement) })
+      );
     });
+    const renderedCanvas = await rasterSpy.mock.results[0].value;
+    expect(renderedCanvas.width).toBe(2000);
+    expect(renderedCanvas.height).toBe(2000);
 
-    rasterizeSpy.mockRestore();
+    rasterSpy.mockRestore();
   });
 
   it('keeps the design shape for Story and Portrait PNGs (#1289)', async () => {
-    const rasterizeSpy = vi.spyOn(qrExport, 'rasterizeSvgToCanvas');
+    const rasterSpy = vi.spyOn(qrExport, 'renderQRRaster');
     const data: BulkCsvData = {
       ...initialData,
       csvContent: 'URL,Name\nhttps://example.com/1,Code1',
@@ -660,7 +667,52 @@ describe('BulkCsvInput Component', () => {
       </QRProvider>
     );
     fireEvent.click(screen.getByRole('button', { name: 'Generate Batch' }));
-    await waitFor(() => expect(rasterizeSpy).toHaveBeenCalledWith(expect.any(String), 1080, 1920));
+    await waitFor(() =>
+      expect(rasterSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ value: 'https://example.com/1' }),
+        1080,
+        expect.objectContaining({ canvas: expect.any(HTMLCanvasElement) })
+      )
+    );
+    const renderedCanvas = await rasterSpy.mock.results[0].value;
+    expect(renderedCanvas.width).toBe(1080);
+    expect(renderedCanvas.height).toBe(1920);
+    rasterSpy.mockRestore();
+  });
+
+  it('renders bulk PNG rows directly with renderQRRaster, reuses one canvas, and skips SVG serialization', async () => {
+    const rasterSpy = vi.spyOn(qrExport, 'renderQRRaster');
+    const svgSpy = vi.spyOn(qrExport, 'generateQRSvg');
+    const rasterizeSpy = vi.spyOn(qrExport, 'rasterizeSvgToCanvas');
+
+    const data: BulkCsvData = {
+      ...initialData,
+      csvContent: 'URL,Name\nhttps://example.com/1,Code1\nhttps://example.com/2,Code2\nhttps://example.com/3,Code3',
+      exportFormat: 'png',
+      exportResolution: 512,
+    };
+
+    renderWithProvider(<BulkCsvInput data={data} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Batch' }));
+
+    await waitFor(() => expect(downloadManager.triggerFileDownload).toHaveBeenCalled());
+
+    expect(rasterSpy).toHaveBeenCalledTimes(3);
+    expect(svgSpy).not.toHaveBeenCalled();
+    expect(rasterizeSpy).not.toHaveBeenCalled();
+
+    const canvases = rasterSpy.mock.calls.map((call) => call[2]?.canvas);
+    expect(canvases[0]).toBeInstanceOf(HTMLCanvasElement);
+    expect(canvases[1]).toBe(canvases[0]);
+    expect(canvases[2]).toBe(canvases[0]);
+
+    const encoders = rasterSpy.mock.calls.map((call) => call[2]?.encoder);
+    expect(encoders[0]).toBeDefined();
+    expect(encoders[1]).toBe(encoders[0]);
+    expect(encoders[2]).toBe(encoders[0]);
+
+    rasterSpy.mockRestore();
+    svgSpy.mockRestore();
     rasterizeSpy.mockRestore();
   });
 
@@ -869,7 +921,7 @@ describe('BulkCsvInput Component', () => {
           exportFormat: 'png',
         };
 
-        const renderResult = renderWithToasts(
+        renderWithToasts(
           <QRProvider
             initialConfig={{
               logoUrl: 'https://example.com/unreachable-logo.png',
