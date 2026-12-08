@@ -10,7 +10,8 @@ feat/*, fix/*, …  ──PR (squash, required checks green)──►  main ─�
                                                                      qrcraftly.fpderuiter.workers.dev
 
 release/vX.Y.Z    ──release PR (chore(release): vX.Y.Z)──►  main ──► Release workflow:
-                                                                     tag vX.Y.Z → draft GitHub Release
+                                                                     build & package (read-only)
+                                                                     → tag vX.Y.Z → draft GitHub Release
                                                                      → wait for deploy → smoke tests
                                                                      → publish the GitHub Release
 ```
@@ -111,17 +112,21 @@ A release names what is already running in production: it bumps the version, wri
 
    `release:prepare` refuses to run unless you are on a clean `main` that matches `origin/main`. It creates `release/vX.Y.Z`, updates `package.json` and `CHANGELOG.md`, and commits `chore(release): vX.Y.Z`. Edit the changelog on the branch if you want to reword entries, then open a PR into `main` titled `chore(release): vX.Y.Z`.
 
-3. Squash-merge it by hand once `CI` passes (don't use auto-merge here). The **Release** workflow then:
-   - verifies whether a GitHub Release already exists for the `package.json` version using `gh release view`
-   - extracts release notes from `CHANGELOG.md` before creating or pushing tags, preventing orphaned tags if note extraction fails
-   - creates the annotated tag `vX.Y.Z` idempotently and pushes it to origin
-   - compiles the production client (`pnpm run build`), compresses `dist/client/` into `qrcraftly-vX.Y.Z.tar.gz` (excluding source maps and temporary build caches), and calculates `SHA256SUMS`
-   - generates a cryptographic build provenance attestation signed by the GitHub Actions OIDC issuer using `actions/attest-build-provenance`
-   - creates the GitHub Release as a **draft** with the extracted release notes, uploading the archive and `SHA256SUMS`
-   - waits until both production URLs serve the new `/version.json` (15 minutes for workers.dev, 30 for `qrcraftly.com`). Neither wait is retried automatically, so a stale production fails the release.
-   - runs the smoke tests against workers.dev. They must pass.
-   - publishes the draft and marks it **Latest** (only when it is the newest version) once both URLs serve it and workers.dev passes.
-   - runs the same smoke tests against `qrcraftly.com` as an advisory job. A failure there adds a warning to the run but does not hold the release back (see below).
+3. Squash-merge it by hand once `CI` passes (don't use auto-merge here). The **Release** workflow then runs in separated jobs:
+   - **Build (`build`, `contents: read` only)**:
+     - verifies whether a GitHub Release already exists for the `package.json` version using `gh release view`
+     - extracts release notes from `CHANGELOG.md` before any tag is created, preventing orphaned tags if note extraction fails
+     - compiles the production client (`pnpm run build`), compresses `dist/client/` into `qrcraftly-vX.Y.Z.tar.gz` (excluding source maps and temporary build caches), calculates `SHA256SUMS`, and uploads the archive, checksums, and release notes as a short-lived workflow artifact
+   - **Tag & Draft Release (`publish`, `contents: write`, `id-token: write`, `attestations: write`)**:
+     - downloads the built artifact without running `pnpm install` or build scripts, and verifies `sha256sum -c SHA256SUMS` before tagging, attesting, or uploading
+     - creates the annotated tag `vX.Y.Z` idempotently and pushes it using a step-scoped authentication header (without persisting credentials in `.git/config`)
+     - generates a cryptographic build provenance attestation signed by the GitHub Actions OIDC issuer using `actions/attest-build-provenance`
+     - creates the GitHub Release as a **draft** with the extracted release notes, uploading the archive and `SHA256SUMS`
+   - **Production verification & promotion**:
+     - waits until both production URLs serve the new `/version.json` (15 minutes for workers.dev, 30 for `qrcraftly.com`). Neither wait is retried automatically, so a stale production fails the release.
+     - runs the smoke tests against workers.dev. They must pass.
+     - publishes the draft and marks it **Latest** (only when it is the newest version) once both URLs serve it and workers.dev passes.
+     - runs the same smoke tests against `qrcraftly.com` as an advisory job. A failure there adds a warning to the run but does not hold the release back (see below).
 
 ### Verifying release archives and build provenance
 
