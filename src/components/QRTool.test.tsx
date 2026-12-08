@@ -15,14 +15,12 @@
     You should have received a copy of the GNU Affero General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import React, { useEffect } from 'react';
 import { ToastProvider } from './ui/Toast';
 import { render, screen, fireEvent, waitFor, cleanup, within, act } from '@testing-library/react';
 import QRTool from './QRTool';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { fakeQrRead } from '../../tests/utils/fakeQrRead';
 import { renderToString } from 'react-dom/server';
-import { contentRegistry } from '@/data/contentRegistry';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { pageCopy } from '../../tests/utils/pageCopy';
 import { axe } from '../../tests/utils/axe';

@@ -16,9 +16,9 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { SvgContext } from '../index';
-import { drawRoundRect } from '@/packages/qr-matrix/canvas';
+import { drawCircularModule, drawRoundRect } from '@/packages/qr-matrix/canvas';
 
 /** Draws a rounded rect the way production does: the shared helper, on the SVG context. */
 const roundRect = (ctx: SvgContext, x: number, y: number, w: number, h: number, r: number) =>
@@ -161,6 +161,144 @@ describe('SvgContext', () => {
       ctx.fill();
       const svg = ctx.serialize();
       expect(svg).toContain('Q');
+    });
+
+    describe('arc subpath state tracking', () => {
+      const extractPathD = (ctx: SvgContext): string => {
+        ctx.fill();
+        const match = /<path d="([^"]*)"/.exec(ctx.serialize());
+        return match?.[1] ?? '';
+      };
+
+      it('emits M when arc starts a fresh subpath after beginPath', () => {
+        const ctx = new SvgContext(200, 200);
+        ctx.beginPath();
+        ctx.arc(50, 50, 10, 0, Math.PI / 2);
+        const d = extractPathD(ctx);
+        expect(d.startsWith('M 60 50 C ')).toBe(true);
+      });
+
+      it('emits L when arc follows moveTo, lineTo, quadraticCurveTo, or bezierCurveTo', () => {
+        const afterMove = new SvgContext(200, 200);
+        afterMove.beginPath();
+        afterMove.moveTo(10, 10);
+        afterMove.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterMove)).toMatch(/^M 10 10 L 60 50 C /);
+
+        const afterLine = new SvgContext(200, 200);
+        afterLine.beginPath();
+        afterLine.moveTo(0, 0);
+        afterLine.lineTo(10, 10);
+        afterLine.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterLine)).toMatch(/^M 0 0 L 10 10 L 60 50 C /);
+
+        const afterQuad = new SvgContext(200, 200);
+        afterQuad.beginPath();
+        afterQuad.moveTo(0, 0);
+        afterQuad.quadraticCurveTo(10, 0, 10, 10);
+        afterQuad.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterQuad)).toMatch(/^M 0 0 Q 10 0 10 10 L 60 50 C /);
+
+        const afterBezier = new SvgContext(200, 200);
+        afterBezier.beginPath();
+        afterBezier.moveTo(0, 0);
+        afterBezier.bezierCurveTo(5, 0, 10, 5, 10, 10);
+        afterBezier.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterBezier)).toMatch(/^M 0 0 C 5 0, 10 5, 10 10 L 60 50 C /);
+      });
+
+      it('emits M when arc follows closePath or rect, including closePath on an empty path', () => {
+        const afterClose = new SvgContext(200, 200);
+        afterClose.beginPath();
+        afterClose.moveTo(0, 0);
+        afterClose.lineTo(10, 0);
+        afterClose.closePath();
+        afterClose.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterClose)).toMatch(/^M 0 0 L 10 0 Z M 60 50 C /);
+
+        const afterEmptyClose = new SvgContext(200, 200);
+        afterEmptyClose.beginPath();
+        afterEmptyClose.closePath();
+        afterEmptyClose.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterEmptyClose)).toMatch(/^Z M 60 50 C /);
+
+        const afterRect = new SvgContext(200, 200);
+        afterRect.beginPath();
+        afterRect.rect(0, 0, 10, 10);
+        afterRect.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterRect)).toMatch(/^M 0 0 L 10 0 L 10 10 L 0 10 Z M 60 50 C /);
+      });
+
+      it('emits M on first arc and L on consecutive arc calls', () => {
+        const ctx = new SvgContext(200, 200);
+        ctx.beginPath();
+        ctx.arc(20, 20, 10, 0, Math.PI / 2);
+        ctx.arc(80, 20, 10, 0, Math.PI / 2);
+        const d = extractPathD(ctx);
+        expect(d).toMatch(/^M 30 20 C [^L]* L 90 20 C /);
+      });
+
+      it('does not alter subpath state on zero-sweep arc calls', () => {
+        const afterBegin = new SvgContext(200, 200);
+        afterBegin.beginPath();
+        afterBegin.arc(10, 10, 5, 0, 0, false);
+        afterBegin.arc(10, 10, 5, Math.PI, Math.PI, true);
+        afterBegin.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterBegin)).toMatch(/^M 60 50 C /);
+
+        const afterMove = new SvgContext(200, 200);
+        afterMove.beginPath();
+        afterMove.moveTo(10, 10);
+        afterMove.arc(20, 20, 5, 0, 0, false);
+        afterMove.arc(20, 20, 5, 1, 1, true);
+        afterMove.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(afterMove)).toMatch(/^M 10 10 L 60 50 C /);
+      });
+
+      it('does not save or restore subpath state across save() and restore()', () => {
+        const openInsideSave = new SvgContext(200, 200);
+        openInsideSave.beginPath();
+        openInsideSave.save();
+        openInsideSave.moveTo(10, 10);
+        openInsideSave.restore();
+        openInsideSave.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(openInsideSave)).toMatch(/^M 10 10 L 60 50 C /);
+
+        const closeInsideSave = new SvgContext(200, 200);
+        closeInsideSave.beginPath();
+        closeInsideSave.moveTo(10, 10);
+        closeInsideSave.save();
+        closeInsideSave.closePath();
+        closeInsideSave.restore();
+        closeInsideSave.arc(50, 50, 10, 0, Math.PI / 2);
+        expect(extractPathD(closeInsideSave)).toMatch(/^M 10 10 Z M 60 50 C /);
+      });
+
+      it('batches dense drawCircularModule calls without calling String.prototype.trim in arc and scales linearly', () => {
+        const trimSpy = vi.spyOn(String.prototype, 'trim');
+        try {
+          const runBatch = (moduleCount: number): number => {
+            const ctx = new SvgContext(1080, 1080);
+            ctx.beginPath();
+            const t0 = performance.now();
+            for (let i = 0; i < moduleCount; i++) {
+              const cx = (i % 100) * 10 + 5;
+              const cy = Math.floor(i / 100) * 10 + 5;
+              drawCircularModule(ctx, cx, cy, 10, 1.05);
+            }
+            return performance.now() - t0;
+          };
+
+          const smallMs = runBatch(500);
+          const largeMs = runBatch(2000);
+
+          expect(trimSpy).not.toHaveBeenCalled();
+          // 4x more modules should stay well below quadratic (16x) scaling
+          expect(largeMs).toBeLessThan(Math.max(smallMs * 10, 250));
+        } finally {
+          trimSpy.mockRestore();
+        }
+      });
     });
   });
 

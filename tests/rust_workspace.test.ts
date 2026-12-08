@@ -8,7 +8,7 @@ import {
   mismatchedHashes,
   parseLockPackages,
 } from '../scripts/rust_no_deps_check.js';
-import { compareWithCommitted, reproducibleRustFlags } from '../scripts/build_wasm.js';
+import { compareWithCommitted, isModuleUpToDate, reproducibleRustFlags, resolveCargoEnv } from '../scripts/build_wasm.js';
 import { committedModuleNames, foundryDefines, foundrySwitchName, hashLine, parseMembers, readCrates } from '../scripts/utils/rustWorkspace.js';
 
 const temps: string[] = [];
@@ -154,6 +154,78 @@ describe('scripts/build_wasm.js', () => {
     expect(problems).toContain('src/wasm/mod-a.wasm.sha256 does not match a fresh build.');
     expect(problems).toContain('src/wasm/mod-b.wasm is missing.');
     expect(problems).toContain('src/wasm/gone.wasm has no crate in crates/.');
+  });
+
+  it('verifies uncommitted modules against their .sha256 sidecar even when .wasm is absent', () => {
+    const { wasmDir } = makeWorkspace();
+    const bytes = Buffer.from('modem bytes');
+    write(wasmDir, 'modem.wasm.sha256', hashLine('modem', bytes));
+    expect(compareWithCommitted(new Map([['modem', bytes]]), wasmDir)).toEqual([]);
+    expect(committedModuleNames(wasmDir)).toEqual(['modem']);
+
+    // Stale sidecar fails even when .wasm is absent.
+    expect(compareWithCommitted(new Map([['modem', Buffer.from('changed')]]), wasmDir)).toEqual([
+      'src/wasm/modem.wasm.sha256 does not match a fresh build.',
+    ]);
+
+    // Stale local .wasm on disk is also caught.
+    write(wasmDir, 'modem.wasm', Buffer.from('stale local'));
+    const problems = compareWithCommitted(new Map([['modem', bytes]]), wasmDir);
+    expect(problems.some(p => p.startsWith('src/wasm/modem.wasm differs from a fresh build'))).toBe(true);
+  });
+
+  it('checks whether an uncommitted module on disk is up to date', () => {
+    const { wasmDir } = makeWorkspace();
+    const bytes = Buffer.from('modem bytes');
+    write(wasmDir, 'modem.wasm.sha256', hashLine('modem', bytes));
+    expect(isModuleUpToDate('modem', wasmDir)).toBe(false);
+
+    write(wasmDir, 'modem.wasm', Buffer.from('old bytes'));
+    expect(isModuleUpToDate('modem', wasmDir)).toBe(false);
+
+    write(wasmDir, 'modem.wasm', bytes);
+    expect(isModuleUpToDate('modem', wasmDir)).toBe(true);
+  });
+
+  it('resolves cargo from PATH or CARGO_HOME, bootstraps in CI when missing, and errors clearly locally', () => {
+    const onPath = resolveCargoEnv({ PATH: '/usr/bin' }, { checkCargo: () => true });
+    expect(onPath.PATH).toBe('/usr/bin');
+
+    const fromCargoHome = resolveCargoEnv(
+      { PATH: '/usr/bin', CARGO_HOME: '/custom/cargo', RUSTUP_HOME: '/custom/rustup' },
+      { checkCargo: env => Boolean(env.PATH?.includes(path.join('/custom/cargo', 'bin'))) },
+    );
+    expect(fromCargoHome.CARGO_HOME).toBe('/custom/cargo');
+    expect(fromCargoHome.RUSTUP_HOME).toBe('/custom/rustup');
+    expect(fromCargoHome.PATH).toContain(path.join('/custom/cargo', 'bin'));
+
+    let bootstrappedEnv: NodeJS.ProcessEnv | undefined;
+    const ciEnv = resolveCargoEnv(
+      { PATH: '/usr/bin', WORKERS_CI: '1' },
+      {
+        checkCargo: () => false,
+        bootstrap: env => {
+          bootstrappedEnv = env;
+        },
+      },
+    );
+    expect(bootstrappedEnv).toBeDefined();
+    expect(ciEnv.CARGO_HOME).toContain('qrcraftly-rustup');
+    expect(ciEnv.RUSTUP_HOME).toContain('qrcraftly-rustup');
+    expect(ciEnv.PATH).toContain(path.join(ciEnv.CARGO_HOME ?? '', 'bin'));
+
+    const customCiEnv = resolveCargoEnv(
+      { PATH: '/usr/bin', CI: 'true', CARGO_HOME: '/cache/cargo', RUSTUP_HOME: '/cache/rustup' },
+      {
+        checkCargo: () => false,
+        bootstrap: () => {},
+      },
+    );
+    expect(customCiEnv.CARGO_HOME).toBe('/cache/cargo');
+    expect(customCiEnv.RUSTUP_HOME).toBe('/cache/rustup');
+    expect(customCiEnv.PATH).toContain(path.join('/cache/cargo', 'bin'));
+
+    expect(() => resolveCargoEnv({ PATH: '/usr/bin' }, { checkCargo: () => false })).toThrow('Rust toolchain (cargo) is not installed');
   });
 });
 

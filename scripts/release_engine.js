@@ -160,6 +160,25 @@ export function groupCommits(commits) {
 }
 
 /**
+ * Returns true when the commit list contains at least one user-visible or
+ * releasable change (breaking change, feature, bug fix, or performance
+ * improvement). Used by automated weekly releases to avoid empty or
+ * maintenance-only releases.
+ *
+ * @param {Commit[]} commits
+ * @returns {boolean}
+ */
+export function hasReleasableChanges(commits) {
+  const groups = groupCommits(commits);
+  return (
+    groups.breaking.length > 0 ||
+    groups.features.length > 0 ||
+    groups.fixes.length > 0 ||
+    groups.performance.length > 0
+  );
+}
+
+/**
  * Format a changelog section for a single version.
  *
  * @param {string} version
@@ -263,7 +282,7 @@ function getCommitsSince(fromRef) {
  * @param {'major'|'minor'|'patch'|null} [bumpOverride]
  * @returns {{ latestTag: string|null; currentVersion: {major:number,minor:number,patch:number}; bump: string|null; nextVersion: string; commits: Commit[]; groups: ReturnType<typeof groupCommits>; date: string }}
  */
-function computeRelease(bumpOverride = null) {
+export function computeRelease(bumpOverride = null) {
   const latestTag = getLatestTag();
   const currentVersion = latestTag
     ? parseTagVersion(latestTag)

@@ -22,7 +22,7 @@
  * path the generator uses, and expects exactly what the generator constructs from those fields.
  * A field read from the wrong key, or a default that changes the payload, fails that type's case.
  */
-import React, { useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type QRConfig, QRType } from '@/packages/core/types';

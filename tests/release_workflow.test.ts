@@ -2,9 +2,28 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 
-describe('Release Workflow Structural Invariants Audit', () => {
-  const workflowPath = path.resolve(process.cwd(), '.github/workflows/release.yml');
+const workflowPath = path.resolve(process.cwd(), '.github/workflows/release.yml');
 
+function getJobBlock(content: string, name: string): string {
+  const start = content.indexOf(`\n  ${name}:`);
+  expect(start, `expected job "${name}" in release.yml`).toBeGreaterThan(-1);
+  const next = content.slice(start + 1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
+  return next === -1 ? content.slice(start) : content.slice(start, start + 1 + next);
+}
+
+function getAllJobBlocks(content: string): Array<{ name: string; body: string }> {
+  const jobsStart = content.indexOf('\njobs:\n');
+  expect(jobsStart).toBeGreaterThan(-1);
+  const jobsSection = content.slice(jobsStart);
+  const matches = [...jobsSection.matchAll(/\n {2}([a-z][a-z0-9-]*):\n/g)];
+  return matches.map((match, idx) => {
+    const start = match.index!;
+    const end = idx + 1 < matches.length ? matches[idx + 1].index! : jobsSection.length;
+    return { name: match[1], body: jobsSection.slice(start, end) };
+  });
+}
+
+describe('Release Workflow Structural Invariants Audit', () => {
   it('ensures release.yml exists and can be read', () => {
     expect(fs.existsSync(workflowPath)).toBe(true);
   });
@@ -33,7 +52,7 @@ describe('Release Workflow Structural Invariants Audit', () => {
     expect(extractIndex).toBeLessThan(tagIndex);
   });
 
-  it('verifies that tag creation checks tag existence idempotently before git tag -a', () => {
+  it('verifies that tag creation checks tag existence idempotently and pushes with a step-scoped auth header', () => {
     const content = fs.readFileSync(workflowPath, 'utf8');
 
     const tagStepMatch = content.match(/name:\s*Create annotated tag[\s\S]*?(?=\n\s*-\s*name:|\n\s*smoke-tests:|$)/);
@@ -42,39 +61,101 @@ describe('Release Workflow Structural Invariants Audit', () => {
 
     expect(tagStep).toContain('git rev-parse -q --verify "refs/tags/$RELEASE_TAG"');
     expect(tagStep).toContain('git tag -a');
-    expect(tagStep).toContain('git push origin "refs/tags/$RELEASE_TAG"');
+    expect(tagStep).toContain('echo "::add-mask::$auth"');
+    expect(tagStep).toContain('git -c "http.https://github.com/.extraheader=');
+    expect(tagStep).toContain('push origin "refs/tags/$RELEASE_TAG"');
+    expect(tagStep).not.toMatch(/git config[^\n]*extraheader/);
   });
 
-  it('verifies that the publish job has id-token and attestations write permissions', () => {
+  it('keeps build read-only and isolates dependency install, build, and packaging from write/OIDC credentials', () => {
     const content = fs.readFileSync(workflowPath, 'utf8');
-    const publishJob = content.slice(content.indexOf('  publish:'), content.indexOf('  smoke-tests:'));
+    const buildJob = getJobBlock(content, 'build');
+    const publishJob = getJobBlock(content, 'publish');
+
+    // Top-level workflow permissions stay read-only; build declares no write permissions.
+    expect(content).toMatch(/^permissions:\n {2}contents: read\n/m);
+    expect(buildJob).not.toMatch(/:\s*write\b/);
+    expect(buildJob).not.toContain('id-token:');
+    expect(buildJob).not.toContain('attestations:');
+
+    // Build job handles setup, compilation, packaging, checksums, and artifact upload.
+    expect(buildJob).toContain('uses: ./.github/actions/setup');
+    expect(buildJob).toContain('pnpm run build');
+    expect(buildJob).toContain('qrcraftly-v${VERSION}.tar.gz');
+    expect(buildJob).toContain('sha256sum "$ARCHIVE_NAME" > SHA256SUMS');
+    expect(buildJob).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40}/);
+    expect(buildJob).toContain('release_notes.md');
+    expect(buildJob).toContain('retention-days: 1');
+
+    // Publish job depends on build, holds write/OIDC permissions, and never installs or builds.
+    expect(publishJob).toContain('needs: build');
+    expect(publishJob).toContain("if: needs.build.outputs.published == 'true'");
+    expect(publishJob).toContain('contents: write');
     expect(publishJob).toContain('id-token: write');
     expect(publishJob).toContain('attestations: write');
-    expect(publishJob).toContain('contents: write');
+    expect(publishJob).not.toContain('./.github/actions/setup');
+    expect(publishJob).not.toContain('pnpm install');
+    expect(publishJob).not.toContain('pnpm run build');
+
+    // Publish job re-exports build outputs for downstream jobs.
+    expect(publishJob).toContain('version: ${{ needs.build.outputs.version }}');
+    expect(publishJob).toContain('published: ${{ needs.build.outputs.published }}');
+    expect(publishJob).toContain('tag: ${{ needs.build.outputs.tag }}');
+    expect(publishJob).toContain('latest: ${{ needs.build.outputs.latest }}');
   });
 
-  it('verifies client build, packaging, checksum, attestation, and upload in the publish job', () => {
+  it('verifies no job combines dependency install or build execution with write or OIDC permissions', () => {
     const content = fs.readFileSync(workflowPath, 'utf8');
-    const publishJob = content.slice(content.indexOf('  publish:'), content.indexOf('  smoke-tests:'));
-    expect(publishJob).toContain('pnpm run build');
-    expect(publishJob).toContain('qrcraftly-v${VERSION}.tar.gz');
-    expect(publishJob).toContain('sha256sum "$ARCHIVE_NAME" > SHA256SUMS');
-    expect(publishJob).toContain('actions/attest-build-provenance');
-    expect(publishJob).toContain('gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS --clobber');
+    const jobs = getAllJobBlocks(content);
+    expect(jobs.length).toBeGreaterThanOrEqual(6);
+
+    for (const { name, body } of jobs) {
+      const hasPrivilegedPerms = /:\s*write\b/.test(body) || /id-token:\s*write/.test(body) || /attestations:\s*write/.test(body);
+      const runsInstallOrBuild =
+        body.includes('pnpm install') || body.includes('pnpm run build') || body.includes('./.github/actions/setup');
+      expect(
+        hasPrivilegedPerms && runsInstallOrBuild,
+        `job "${name}" must not combine write/OIDC permissions with dependency install or build execution`
+      ).toBe(false);
+    }
+  });
+
+  it('verifies every actions/checkout step in release.yml sets persist-credentials: false', () => {
+    const content = fs.readFileSync(workflowPath, 'utf8');
+    const checkoutSteps = content.match(/- name: Checkout[\s\S]*?(?=\n {6}- name:|\n {2}[a-z][a-z0-9-]*:\n|$)/g) ?? [];
+    const checkoutUsesCount = (content.match(/uses:\s*actions\/checkout@/g) ?? []).length;
+
+    expect(checkoutUsesCount).toBeGreaterThan(0);
+    expect(checkoutSteps).toHaveLength(checkoutUsesCount);
+    for (const step of checkoutSteps) {
+      expect(step).toMatch(/uses:\s*actions\/checkout@[0-9a-f]{40}/);
+      expect(step).toContain('persist-credentials: false');
+    }
+  });
+
+  it('downloads and verifies SHA256SUMS in publish before attestation and release upload', () => {
+    const content = fs.readFileSync(workflowPath, 'utf8');
+    const publishJob = getJobBlock(content, 'publish');
+
+    expect(publishJob).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}/);
+    const downloadIdx = publishJob.indexOf('actions/download-artifact@');
+    const verifyIdx = publishJob.indexOf('sha256sum -c SHA256SUMS');
+    const attestIdx = publishJob.indexOf('actions/attest-build-provenance@');
+    const uploadIdx = publishJob.indexOf('gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS --clobber');
+
+    expect(downloadIdx).toBeGreaterThan(-1);
+    expect(verifyIdx).toBeGreaterThan(downloadIdx);
+    expect(attestIdx).toBeGreaterThan(verifyIdx);
+    expect(uploadIdx).toBeGreaterThan(verifyIdx);
   });
 });
 
 describe('Release production checks (#1217, #1394)', () => {
-  const content = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/release.yml'), 'utf8');
-  const job = (name: string) => {
-    const start = content.indexOf(`\n  ${name}:`);
-    const next = content.slice(start + 1).search(/\n {2}[a-z-]+:\n/);
-    return next === -1 ? content.slice(start) : content.slice(start, start + 1 + next);
-  };
-  const strict = job('smoke-tests');
-  const customDomain = job('custom-domain-version');
-  const advisory = job('custom-domain-smoke');
-  const gate = job('publish-release');
+  const content = fs.readFileSync(workflowPath, 'utf8');
+  const strict = getJobBlock(content, 'smoke-tests');
+  const customDomain = getJobBlock(content, 'custom-domain-version');
+  const advisory = getJobBlock(content, 'custom-domain-smoke');
+  const gate = getJobBlock(content, 'publish-release');
 
   it('runs the strict smoke suite on workers.dev, without a blind retry', () => {
     expect(strict).toContain('BASE_URL: https://qrcraftly.fpderuiter.workers.dev');
@@ -103,9 +184,10 @@ describe('Release production checks (#1217, #1394)', () => {
 });
 
 describe('GitHub Releases follow the Cloudflare deploy', () => {
-  const content = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/release.yml'), 'utf8');
-  const publishJob = content.slice(content.indexOf('  publish:'), content.indexOf('  smoke-tests:'));
-  const releaseJob = content.slice(content.indexOf('  publish-release:'));
+  const content = fs.readFileSync(workflowPath, 'utf8');
+  const buildJob = getJobBlock(content, 'build');
+  const publishJob = getJobBlock(content, 'publish');
+  const releaseJob = getJobBlock(content, 'publish-release');
 
   it('creates the release as a draft before production is checked', () => {
     expect(publishJob).toContain('gh release create "$RELEASE_TAG" --verify-tag --draft');
@@ -114,7 +196,7 @@ describe('GitHub Releases follow the Cloudflare deploy', () => {
   });
 
   it('finishes a draft left by an earlier run instead of treating it as published', () => {
-    expect(publishJob).toContain('gh release view "$TAG" --json isDraft --jq .isDraft');
+    expect(buildJob).toContain('gh release view "$TAG" --json isDraft --jq .isDraft');
   });
 
   it('publishes only after both production legs and their smoke tests pass', () => {
@@ -124,27 +206,25 @@ describe('GitHub Releases follow the Cloudflare deploy', () => {
   });
 
   it('gives the Latest badge only to the newest version', () => {
-    expect(publishJob).toContain("sort -uV | tail -n 1");
-    expect(publishJob).toContain("grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$'");
-    expect(publishJob).toContain('latest=false');
+    expect(buildJob).toContain('sort -uV | tail -n 1');
+    expect(buildJob).toContain("grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$'");
+    expect(buildJob).toContain('latest=false');
+    expect(publishJob).toContain('latest: ${{ needs.build.outputs.latest }}');
   });
 });
 
 describe('Release tag-commit pinning', () => {
-  const content = fs.readFileSync(path.resolve(process.cwd(), '.github/workflows/release.yml'), 'utf8');
-  const job = (name: string) => {
-    const start = content.indexOf(`\n  ${name}:`);
-    const next = content.slice(start + 1).search(/\n {2}[a-z-]+:\n/);
-    return next === -1 ? content.slice(start) : content.slice(start, start + 1 + next);
-  };
-  const publishJob = job('publish');
-  const smokeTests = job('smoke-tests');
-  const customDomainVersion = job('custom-domain-version');
-  const customDomainSmoke = job('custom-domain-smoke');
+  const content = fs.readFileSync(workflowPath, 'utf8');
+  const buildJob = getJobBlock(content, 'build');
+  const publishJob = getJobBlock(content, 'publish');
+  const smokeTests = getJobBlock(content, 'smoke-tests');
+  const customDomainVersion = getJobBlock(content, 'custom-domain-version');
+  const customDomainSmoke = getJobBlock(content, 'custom-domain-smoke');
 
-  it('resolves HEAD commit in resolve and exports outputs.commit from publish', () => {
-    expect(publishJob).toContain('commit: ${{ steps.resolve.outputs.commit }}');
-    const resolveStepMatch = publishJob.match(/id:\s*resolve[\s\S]*?(?=\n\s*-\s*name:|$)/);
+  it('resolves HEAD commit in build resolve and re-exports outputs.commit from publish', () => {
+    expect(buildJob).toContain('commit: ${{ steps.resolve.outputs.commit }}');
+    expect(publishJob).toContain('commit: ${{ needs.build.outputs.commit }}');
+    const resolveStepMatch = buildJob.match(/id:\s*resolve[\s\S]*?(?=\n\s*-\s*name:|$)/);
     expect(resolveStepMatch).not.toBeNull();
     const resolveStep = resolveStepMatch![0];
 
@@ -153,7 +233,7 @@ describe('Release tag-commit pinning', () => {
   });
 
   it('fails fast in resolve when an existing tag points to a different commit than HEAD', () => {
-    const resolveStepMatch = publishJob.match(/id:\s*resolve[\s\S]*?(?=\n\s*-\s*name:|$)/);
+    const resolveStepMatch = buildJob.match(/id:\s*resolve[\s\S]*?(?=\n\s*-\s*name:|$)/);
     expect(resolveStepMatch).not.toBeNull();
     const resolveStep = resolveStepMatch![0];
 

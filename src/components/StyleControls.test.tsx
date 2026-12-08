@@ -512,7 +512,6 @@ describe('StyleControls Accessibility', () => {
   });
 
   it('logo upload trigger is a drop zone with aria-describedby, and handles accessibility correctly', async () => {
-    const user = userEvent.setup();
     const { container } = render(<StyleControls config={DEFAULT_CONFIG} onChange={mockOnChange} />);
     expandAppearanceSections();
 

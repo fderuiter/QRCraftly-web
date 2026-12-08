@@ -17,7 +17,7 @@
 */
 
 import { renderHook, act } from '@testing-library/react';
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { useImage } from './useImage';
 
 describe('useImage', () => {

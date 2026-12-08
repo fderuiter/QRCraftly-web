@@ -55,6 +55,8 @@ interface QRCanvasProps {
   isAnimating?: boolean;
   /** Playback rate in frames per second. If omitted, falls back to config.animationFps. */
   animationFps?: number;
+  /** Optional ref forwarded to the underlying canvas element. */
+  ref?: React.Ref<HTMLCanvasElement>;
 }
 
 /**
@@ -71,7 +73,7 @@ interface QRCanvasProps {
 // Stable fallback so the precompute effect does not re-run on every render when there are no values.
 const NO_ANIMATION_VALUES: string[] = [];
 
-const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
+function QRCanvas({
   config,
   size = 1024,
   className,
@@ -79,8 +81,9 @@ const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
   onRenderFailed,
   animationValues,
   isAnimating,
-  animationFps
-}, ref) => {
+  animationFps,
+  ref,
+}: QRCanvasProps) {
   const activeIsAnimating = isAnimating !== undefined ? isAnimating : (config.isAnimating || false);
   const activeAnimationValues = animationValues !== undefined ? animationValues : (config.animationValues || NO_ANIMATION_VALUES);
   const activeAnimationFps = animationFps !== undefined ? animationFps : (config.animationFps || 30);
@@ -264,6 +267,20 @@ const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
       return;
     }
 
+    /** Clears the preview and reports why, so it never shows an older code than the config (#1586). */
+    const fail = (reason: PreviewFailure) => {
+      lastModulesRef.current = null;
+      clearCanvasAndResize();
+      setIsTooLong(reason === 'too-long');
+      onRenderFailedRef.current?.(reason);
+    };
+
+    const violations = validateConfig(currentConfig);
+    if (violations.length > 0) {
+      fail('blocked');
+      return;
+    }
+
     if (workerRef.current && !isWorkerFallbackRef.current) {
       workerRef.current.postMessage({
         config: currentConfig,
@@ -271,22 +288,9 @@ const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
       });
     } else {
       // Main-thread fallback when no matrix worker is available (blocked or unsupported)
-      /** Clears the preview and reports why, so it never shows an older code than the config (#1586). */
-      const fail = (reason: PreviewFailure) => {
-        lastModulesRef.current = null;
-        clearCanvasAndResize();
-        setIsTooLong(reason === 'too-long');
-        onRenderFailedRef.current?.(reason);
-      };
       const encodeOnMainThread = (QRCode: QrEncoder) => {
         if (currentSeqId !== sequenceIdRef.current) return;
         try {
-          const violations = validateConfig(currentConfig);
-          if (violations.length > 0) {
-            fail('blocked');
-            return;
-          }
-
           const modules = buildMatrix(currentConfig, QRCode);
           lastModulesRef.current = modules;
           setIsTooLong(false);
@@ -513,6 +517,6 @@ const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
       />
     </div>
   );
-});
+}
 
 export default React.memo(QRCanvas);

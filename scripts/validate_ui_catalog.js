@@ -427,47 +427,91 @@ export function parseArgs(args) {
   return files;
 }
 
-function runValidator() {
+/**
+ * Parses NUL-delimited output from `git diff --cached --name-only -z` into
+ * POSIX-normalized relative paths.
+ * @param {string} stdout
+ * @returns {Set<string>}
+ */
+export function parseGitDiffNul(stdout) {
+  const modifiedFiles = new Set();
+  if (!stdout) return modifiedFiles;
+  for (const entry of stdout.split('\0')) {
+    if (!entry) continue;
+    modifiedFiles.add(entry.replace(/\\/g, '/'));
+  }
+  return modifiedFiles;
+}
+
+/** The next step when there is no usable .git folder. */
+const FIX_NO_GIT =
+  'Fix: run the check from a git clone of the repository. SKIP_GIT_VALIDATION=1 skips it, for local use only; CI must run it.';
+
+/**
+ * Runs catalog integrity validation and git lineage verification.
+ * @param {{
+ *   env?: NodeJS.ProcessEnv,
+ *   argv?: string[],
+ *   execSync?: typeof execBinary,
+ *   existsSync?: typeof fs.existsSync,
+ *   exit?: (code?: number) => void,
+ *   repoRoot?: string,
+ *   uiDir?: string | string[],
+ *   catalogPath?: string,
+ * }} [options]
+ */
+export function runValidator(options = {}) {
+  const env = options.env || process.env;
+  const argv = options.argv || process.argv;
+  const customExecSync = options.execSync || execBinary;
+  const customExistsSync = options.existsSync || fs.existsSync;
+  const exit = options.exit || process.exit;
+  const root = options.repoRoot || repoRoot;
+  const uiDir = options.uiDir || DEFAULT_UI_DIR;
+  const catalogPath = options.catalogPath || DEFAULT_CATALOG_PATH;
+
   console.log('🔄 Running Automated UI Component Catalog Synchronization Validation...');
   const startTime = Date.now();
 
   try {
     // 0. Optional Auto-Fix Flag (--fix)
-    const hasFixFlag = process.argv.includes('--fix');
+    const hasFixFlag = argv.includes('--fix');
     if (hasFixFlag) {
       console.log('🛠️ Auto-fix flag (--fix) detected. Synchronizing UI catalog entries...');
       syncUICatalog(
-        TRACKED_DIRS.map(dir => path.join(repoRoot, dir)),
-        DEFAULT_CATALOG_PATH,
-        repoRoot
+        TRACKED_DIRS.map(dir => path.join(root, dir)),
+        catalogPath,
+        root
       );
     }
 
     // 1. Run Catalog Integrity Verification
-    const validationErrors = validateCatalog(DEFAULT_UI_DIR, DEFAULT_CATALOG_PATH);
+    const validationErrors = validateCatalog(uiDir, catalogPath);
     if (validationErrors.length > 0) {
       console.error('\n❌ [UI Catalog Sync] Catalog Integrity Validation Failed:');
       for (const err of validationErrors) {
         console.error(`  - ${err}`);
       }
       console.error('\nPlease register/update your UI components and companion test files in docs/public/UI_CATALOG.md.');
-      process.exit(1);
+      exit(1);
+      return;
     }
     console.log('✅ UI Catalog Integrity matches shared components perfectly.');
 
     // 2. Run Git Lineage / Change Set verification
-    const isCloudflare = !!process.env.CF_PAGES || Object.keys(process.env).some(key => key.startsWith('CF_') || key.startsWith('CLOUDFLARE_'));
-    const isGHA = !!process.env.GITHUB_ACTIONS || (!!process.env.CI && !isCloudflare && !process.env.SKIP_GIT_VALIDATION);
-    const isOtherCI = !!process.env.CI && !isGHA;
+    const isCloudflare = !!env.CF_PAGES || Object.keys(env).some(key => key.startsWith('CF_') || key.startsWith('CLOUDFLARE_'));
+    const isGHA = !!env.GITHUB_ACTIONS || (!!env.CI && !isCloudflare && !env.SKIP_GIT_VALIDATION);
+    const isOtherCI = !!env.CI && !isGHA;
 
-    if (process.env.SKIP_GIT_VALIDATION || isOtherCI) {
+    if (env.SKIP_GIT_VALIDATION || isOtherCI) {
       console.log('[UI Catalog Sync] SKIP_GIT_VALIDATION or non-GHA CI environment detected. Skipping git lineage check.');
       console.log(`\n🎉 All catalog synchronization validations passed in ${Date.now() - startTime}ms.`);
       return;
     }
 
-    const args = process.argv.slice(2);
+    const args = argv.slice(2);
     const explicitFiles = parseArgs(args);
+    const stagedOnly = args.includes('--staged');
     let modifiedFiles = new Set();
 
     if (explicitFiles.length > 0) {
@@ -475,40 +519,61 @@ function runValidator() {
       modifiedFiles = new Set(explicitFiles);
     } else {
       console.log('[UI Catalog Sync] No explicit file list provided. Querying git repository state...');
-      if (!fs.existsSync(path.join(repoRoot, '.git'))) {
+      if (!customExistsSync(path.join(root, '.git'))) {
         console.error('❌ [UI Catalog Sync] Not a git repository or .git folder missing. Failed closed.');
-        process.exit(1);
+        console.error(FIX_NO_GIT);
+        exit(1);
+        return;
+      }
+
+      let stdout = '';
+      if (env.CI && !env.SKIP_GIT_VALIDATION) {
+        // CI Pipeline check: inspect files changed in this branch/PR
+        const target = env.GITHUB_BASE_REF ? `origin/${env.GITHUB_BASE_REF}` : 'origin/main';
+        console.log(`[UI Catalog Sync] CI Context detected. Querying diff against target ${target}...`);
+        try {
+          stdout = customExecSync('git', ['diff', '--name-only', `${target}...HEAD`], { cwd: root, shell: false });
+        } catch (err) {
+          console.error(`❌ [UI Catalog Sync] Target branch comparison failed: ${err.message}`);
+          exit(1);
+          return;
+        }
+        // Normalize git diff line endings and filter non-empty lines
+        if (stdout) {
+          const filesList = stdout
+            .split(/\r?\n/)
+            .map(f => f.trim())
+            .filter(Boolean);
+          modifiedFiles = new Set(filesList);
+        }
+      } else if (stagedOnly) {
+        // Staged index mode (e.g. pre-commit hook)
+        console.log('[UI Catalog Sync] Checking staged files in the git index...');
+        try {
+          stdout = customExecSync('git', ['diff', '--cached', '--name-only', '-z'], {
+            encoding: 'utf8',
+            cwd: root,
+            shell: false,
+          });
+        } catch (err) {
+          console.error(`❌ [UI Catalog Sync] Failed to query staged git files: ${err.message}`);
+          console.error('Fix: run `git diff --cached --name-only` in the repository root and fix what it reports, or pass the changed files as arguments: node scripts/validate_ui_catalog.js <file>...');
+          exit(1);
+          return;
+        }
+        modifiedFiles = parseGitDiffNul(stdout);
       } else {
-        let stdout = '';
-        if (process.env.CI && !process.env.SKIP_GIT_VALIDATION) {
-          // CI Pipeline check: inspect files changed in this branch/PR
-          const target = process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : 'origin/main';
-          console.log(`[UI Catalog Sync] CI Context detected. Querying diff against target ${target}...`);
-          try {
-            stdout = execBinary('git', ['diff', '--name-only', `${target}...HEAD`], { cwd: repoRoot });
-          } catch (err) {
-            console.error(`❌ [UI Catalog Sync] Target branch comparison failed: ${err.message}`);
-            process.exit(1);
+        // Local/dev: check uncommitted staged and unstaged files
+        try {
+          stdout = customExecSync('git', ['status', '--porcelain'], { cwd: root, shell: false });
+          if (stdout.trim()) {
+            modifiedFiles = parseGitStatus(stdout);
           }
-          // Normalize git diff line endings and filter non-empty lines
-          if (stdout) {
-            const filesList = stdout
-              .split(/\r?\n/)
-              .map(f => f.trim())
-              .filter(Boolean);
-            modifiedFiles = new Set(filesList);
-          }
-        } else {
-          // Local/dev: check uncommitted staged and unstaged files
-          try {
-            stdout = execBinary('git', ['status', '--porcelain'], { cwd: repoRoot });
-            if (stdout.trim()) {
-              modifiedFiles = parseGitStatus(stdout);
-            }
-          } catch (err) {
-            console.error(`❌ [UI Catalog Sync] Failed to query git status: ${err.message}`);
-            process.exit(1);
-          }
+        } catch (err) {
+          console.error(`❌ [UI Catalog Sync] Failed to query git status: ${err.message}`);
+          console.error('Fix: run `git status` in the repository root and fix what it reports, or pass the changed files as arguments: node scripts/validate_ui_catalog.js <file>...');
+          exit(1);
+          return;
         }
       }
     }
@@ -519,15 +584,18 @@ function runValidator() {
       for (const { codeFile, catalogFile } of lineageErrors) {
         console.error(`  - UI component file '${codeFile}' was modified, but the central catalog '${catalogFile}' was not in the same change set.`);
       }
-      console.error(`\nTo resolve this, please update and commit a change to '${DEFAULT_CATALOG_PATH}' detailing your component changes.`);
-      process.exit(1);
+      console.error(`\nTo resolve this, please update and commit a change to '${catalogPath}' detailing your component changes.`);
+      console.error('Fix: update docs/public/UI_CATALOG.md (or run `pnpm run docs:sync`) and stage it with your component changes.');
+      exit(1);
+      return;
     }
 
     console.log('✅ UI Catalog change set lineage is fully synchronized.');
     console.log(`\n🎉 All catalog synchronization validations passed in ${Date.now() - startTime}ms.`);
   } catch (error) {
     console.error('[UI Catalog Sync] Unexpected fatal error during validation:', error);
-    process.exit(1);
+    exit(1);
+    return;
   }
 }
 

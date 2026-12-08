@@ -10,21 +10,23 @@ feat/*, fix/*, …  ──PR (squash, required checks green)──►  main ─�
                                                                      qrcraftly.fpderuiter.workers.dev
 
 release/vX.Y.Z    ──release PR (chore(release): vX.Y.Z)──►  main ──► Release workflow:
-                                                                     tag vX.Y.Z → draft GitHub Release
+                                                                     build & package (read-only)
+                                                                     → tag vX.Y.Z → draft GitHub Release
                                                                      → wait for deploy → smoke tests
                                                                      → publish the GitHub Release
 ```
 
-| Piece                                    | Owner                     | What it does                                                                                                                      |
-| ---------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `main`                                   | Pull requests only        | The trunk and repository default. Every commit on it passed CI through a squash-merged PR.                                        |
-| Deploys                                  | Cloudflare Workers Builds | Builds every push. `main` deploys to production; every other branch uploads a preview version with its own URL.                   |
-| `package.json` `version`, `CHANGELOG.md` | Release PR                | Written by `pnpm run release:prepare`, reviewed and merged like any other change.                                                 |
-| `vX.Y.Z` tags                            | Release workflow          | Created on the release commit when the release PR merges. Protected from being moved or deleted.                                  |
-| `.github/workflows/main.yml`             | GitHub Actions            | Quality gate on PRs, plus the nightly full tier on `main` (see [CI tiers](#ci-tiers)). The `CI` job aggregates every quality job. |
-| `.github/workflows/deploy-verify.yml`    | GitHub Actions            | After each push to `main`, waits for the deploy and smoke tests production.                                                       |
-| `.github/workflows/release.yml`          | GitHub Actions            | Tags a new `package.json` version, smoke tests production for it, and publishes the GitHub Release once Cloudflare serves it.     |
-| `.github/workflows/release-preview.yml`  | GitHub Actions            | Weekly read-only preview of the next version and changelog. Opens no PR and creates no tag.                                       |
+| Piece                                    | Owner                     | What it does                                                                                                                                                                  |
+| ---------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main`                                   | Pull requests only        | The trunk and repository default. Every commit on it passed CI through a squash-merged PR.                                                                                    |
+| Deploys                                  | Cloudflare Workers Builds | Builds every push. `main` deploys to production; every other branch uploads a preview version with its own URL.                                                               |
+| `package.json` `version`, `CHANGELOG.md` | Release PR                | Written by `pnpm run release:prepare`, reviewed and merged like any other change.                                                                                             |
+| `vX.Y.Z` tags                            | Release workflow          | Created on the release commit when the release PR merges. Protected from being moved or deleted.                                                                              |
+| `.github/workflows/main.yml`             | GitHub Actions            | Quality gate on PRs, plus the nightly full tier on `main` (see [CI tiers](#ci-tiers)). The `CI` job aggregates every quality job.                                             |
+| `.github/workflows/deploy-verify.yml`    | GitHub Actions            | After each push to `main`, waits for the deploy and smoke tests production.                                                                                                   |
+| `.github/workflows/release.yml`          | GitHub Actions            | Tags a new `package.json` version, smoke tests production for it, and publishes the GitHub Release once Cloudflare serves it.                                                 |
+| `.github/workflows/release-preview.yml`  | GitHub Actions            | Weekly read-only preview of the next version and changelog. Opens no PR and creates no tag.                                                                                   |
+| `.github/workflows/weekly-release.yml`   | GitHub Actions            | Weekly automated release workflow (Tuesdays 10:00 UTC + manual): checks releasable changes, runs CI gates, opens/updates the release PR, and optionally deploys via Wrangler. |
 
 ## Environments
 
@@ -91,6 +93,13 @@ Release whenever `main` has user-visible changes (`feat`, `fix` or breaking) sin
 
 The **Release Preview** workflow (`.github/workflows/release-preview.yml`) shows whether one is due. Every Monday at 08:00 UTC, and on demand from **Actions → Release Preview → Run workflow**, it runs `pnpm run release:dry-run` on `main` and writes the next version, the commit count, whether a release is due and the changelog section it would add to the run summary. It has only `contents: read`: it changes no file, opens no PR and creates no tag.
 
+The **Weekly Release** workflow (`.github/workflows/weekly-release.yml`) automates the weekly release cadence every **Tuesday at 10:00 UTC** (mid-week morning to avoid Friday/weekend deployments and leave business hours to monitor and roll back) and supports manual dispatch (**Actions → Weekly Release → Run workflow**) for ad-hoc or hotfix releases:
+
+1. **Plan & empty-release guard (`scripts/ci/weekly_release_plan.js`)**: inspects commits since the latest SemVer tag using `scripts/release_engine.js`. Skips cleanly when zero commits or only maintenance commits (`docs`, `chore`, `ci`, `refactor`, `test`, `build`) have landed since the last tag, unless `force: true` is passed on manual dispatch. Also skips if the computed `vX.Y.Z` tag already exists.
+2. **Pre-release CI gate**: runs `pnpm audit --audit-level=high`, `pnpm run lint`, `pnpm exec vitest run`, `pnpm run build`, `node scripts/check-bundle-size.js`, and `pnpm run test:build` on `main` before opening a release PR or deploying.
+3. **Automated release PR**: bumps `package.json` and updates `CHANGELOG.md` via `scripts/release_engine.js --generate-changelog`, pushes `release/vX.Y.Z`, and opens or updates a `chore(release): vX.Y.Z` PR into `main`. Merging that PR deploys to Cloudflare via Workers Builds and triggers `.github/workflows/release.yml` to create the annotated tag `vX.Y.Z`, upload the SLSA-attested archive, verify production smoke tests, and publish the GitHub Release.
+4. **Optional direct Cloudflare Wrangler deploy**: when `deploy_to_cloudflare: true` is passed on manual dispatch or the repository variable `CLOUDFLARE_DEPLOY_VIA_ACTIONS` is set to `true`, the workflow also builds with the bumped version, deploys directly with `pnpm exec wrangler deploy` (using `wrangler.jsonc`), waits for `/version.json`, and runs `scripts/ci/run_smoke_tests.sh`.
+
 ## Cutting a release
 
 A release names what is already running in production: it bumps the version, writes the changelog, tags the commit, and publishes release notes. Anyone who can open a PR can prepare one; merging it is the release.
@@ -111,17 +120,21 @@ A release names what is already running in production: it bumps the version, wri
 
    `release:prepare` refuses to run unless you are on a clean `main` that matches `origin/main`. It creates `release/vX.Y.Z`, updates `package.json` and `CHANGELOG.md`, and commits `chore(release): vX.Y.Z`. Edit the changelog on the branch if you want to reword entries, then open a PR into `main` titled `chore(release): vX.Y.Z`.
 
-3. Squash-merge it by hand once `CI` passes (don't use auto-merge here). The **Release** workflow then:
-   - verifies whether a GitHub Release already exists for the `package.json` version using `gh release view`
-   - extracts release notes from `CHANGELOG.md` before creating or pushing tags, preventing orphaned tags if note extraction fails
-   - creates the annotated tag `vX.Y.Z` idempotently and pushes it to origin
-   - compiles the production client (`pnpm run build`), compresses `dist/client/` into `qrcraftly-vX.Y.Z.tar.gz` (excluding source maps and temporary build caches), and calculates `SHA256SUMS`
-   - generates a cryptographic build provenance attestation signed by the GitHub Actions OIDC issuer using `actions/attest-build-provenance`
-   - creates the GitHub Release as a **draft** with the extracted release notes, uploading the archive and `SHA256SUMS`
-   - waits until both production URLs serve the new `/version.json` (15 minutes for workers.dev, 30 for `qrcraftly.com`). Neither wait is retried automatically, so a stale production fails the release.
-   - runs the smoke tests against workers.dev. They must pass.
-   - publishes the draft and marks it **Latest** (only when it is the newest version) once both URLs serve it and workers.dev passes.
-   - runs the same smoke tests against `qrcraftly.com` as an advisory job. A failure there adds a warning to the run but does not hold the release back (see below).
+3. Squash-merge it by hand once `CI` passes (don't use auto-merge here). The **Release** workflow then runs in separated jobs:
+   - **Build (`build`, `contents: read` only)**:
+     - verifies whether a GitHub Release already exists for the `package.json` version using `gh release view`
+     - extracts release notes from `CHANGELOG.md` before any tag is created, preventing orphaned tags if note extraction fails
+     - compiles the production client (`pnpm run build`), compresses `dist/client/` into `qrcraftly-vX.Y.Z.tar.gz` (excluding source maps and temporary build caches), calculates `SHA256SUMS`, and uploads the archive, checksums, and release notes as a short-lived workflow artifact
+   - **Tag & Draft Release (`publish`, `contents: write`, `id-token: write`, `attestations: write`)**:
+     - downloads the built artifact without running `pnpm install` or build scripts, and verifies `sha256sum -c SHA256SUMS` before tagging, attesting, or uploading
+     - creates the annotated tag `vX.Y.Z` idempotently and pushes it using a step-scoped authentication header (without persisting credentials in `.git/config`)
+     - generates a cryptographic build provenance attestation signed by the GitHub Actions OIDC issuer using `actions/attest-build-provenance`
+     - creates the GitHub Release as a **draft** with the extracted release notes, uploading the archive and `SHA256SUMS`
+   - **Production verification & promotion**:
+     - waits until both production URLs serve the new `/version.json` (15 minutes for workers.dev, 30 for `qrcraftly.com`). Neither wait is retried automatically, so a stale production fails the release.
+     - runs the smoke tests against workers.dev. They must pass.
+     - publishes the draft and marks it **Latest** (only when it is the newest version) once both URLs serve it and workers.dev passes.
+     - runs the same smoke tests against `qrcraftly.com` as an advisory job. A failure there adds a warning to the run but does not hold the release back (see below).
 
 ### Verifying release archives and build provenance
 
@@ -180,3 +193,6 @@ These settings live in GitHub and Cloudflare, not in the repository, so an admin
 - **Rulesets** (Settings → Rules → Rulesets → New ruleset → Import a ruleset): import `.github/rulesets/main.json` and `.github/rulesets/tags.json`, and delete any older ruleset they replace. See [.github/rulesets/README.md](.github/rulesets/README.md).
 - **Merge button** (Settings → General → Pull Requests): allow squash merging, with the default commit message set to **Pull request title**. Enable **Automatically delete head branches**. Enable **Allow auto-merge**, but only after the `main` ruleset is imported: auto-merge waits for required checks, and without them it merges straight away.
 - **Cloudflare Workers Builds** (Workers & Pages → qrcraftly → Settings → Build): check that the production branch is `main`, **Builds for non-production branches** is on (this is what serves PR previews), the build command is `pnpm run build`, and the deploy command is `npx wrangler deploy`.
+- **Optional Weekly Release Secrets & Variables** (Settings → Secrets and variables → Actions):
+  - `RELEASE_PR_TOKEN` (Secret, recommended): fine-grained PAT or GitHub App token with `contents: write` and `pull-requests: write` so release PRs opened by `weekly-release.yml` automatically trigger `CI` and `Workers Builds: qrcraftly` checks (falls back to `GITHUB_TOKEN` when unset).
+  - `CLOUDFLARE_DEPLOY_VIA_ACTIONS` (Variable, optional, default unset/`false`): set to `true` only if you want `weekly-release.yml` to run `pnpm exec wrangler deploy` directly in addition to or instead of Cloudflare Workers Builds. Requires `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` Secrets.
