@@ -2,7 +2,7 @@
 
 QRCraftly's compute kernels (QR encoding and decoding, transfer error correction and similar codecs) are written in plain Rust and compiled to WebAssembly. Everything else stays in TypeScript. The rules and the reasoning are in [ADR 0033](./adr/0033-rust-webassembly-modules.md).
 
-You only need Rust to change something in `crates/`. The built modules are committed in `src/wasm/`, so `pnpm build`, `pnpm test` and Cloudflare Workers Builds work without it.
+You only need Rust to change something in `crates/` or to build uncommitted modules such as `src/wasm/modem.wasm` (which `pnpm dev`, `pnpm build` and `pnpm test` compile from `crates/modem` on demand via `pnpm run wasm:ensure`). The other built modules are committed in `src/wasm/` alongside every module's `.wasm.sha256` sidecar.
 
 ## Setup
 
@@ -14,7 +14,8 @@ You only need Rust to change something in `crates/`. The built modules are commi
 | Command                                                                          | What it does                                                                                                                      |
 | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm run wasm:build`                                                            | Builds every module and writes `src/wasm/<module>.wasm` and `src/wasm/<module>.wasm.sha256`.                                      |
-| `pnpm run wasm:check`                                                            | Builds every module and fails if any committed file differs. The `wasm-reproducible` CI job runs it.                              |
+| `pnpm run wasm:check`                                                            | Builds every module and fails if any committed file or sidecar differs. The `wasm-reproducible` CI job runs it.                   |
+| `pnpm run wasm:ensure`                                                           | Builds uncommitted modules (such as `src/wasm/modem.wasm`) from `crates/` when missing or out of date.                            |
 | `cargo test` (in `crates/`)                                                      | Runs the Rust unit tests on your machine.                                                                                         |
 | `cargo fmt --all` and `cargo clippy --all-targets -- -D warnings` (in `crates/`) | Format and lint, as CI does.                                                                                                      |
 | `node scripts/rust_no_deps_check.js`                                             | Part of `pnpm run lint`. Fails on any crate from outside the workspace, or a committed `.wasm` that does not match its `.sha256`. |

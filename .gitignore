@@ -43,6 +43,7 @@ verification/
 quota-report.md
 .lighthouseci/
 
-# Rust build output (the committed modules live in src/wasm/)
+# Rust build output (most modules live in src/wasm/; modem.wasm is built from crates/modem on demand)
 crates/target/
+src/wasm/modem.wasm
 .vitest-reports

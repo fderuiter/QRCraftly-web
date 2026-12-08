@@ -8,7 +8,7 @@ import {
   mismatchedHashes,
   parseLockPackages,
 } from '../scripts/rust_no_deps_check.js';
-import { compareWithCommitted, reproducibleRustFlags } from '../scripts/build_wasm.js';
+import { compareWithCommitted, isModuleUpToDate, reproducibleRustFlags } from '../scripts/build_wasm.js';
 import { committedModuleNames, foundryDefines, foundrySwitchName, hashLine, parseMembers, readCrates } from '../scripts/utils/rustWorkspace.js';
 
 const temps: string[] = [];
@@ -154,6 +154,37 @@ describe('scripts/build_wasm.js', () => {
     expect(problems).toContain('src/wasm/mod-a.wasm.sha256 does not match a fresh build.');
     expect(problems).toContain('src/wasm/mod-b.wasm is missing.');
     expect(problems).toContain('src/wasm/gone.wasm has no crate in crates/.');
+  });
+
+  it('verifies uncommitted modules against their .sha256 sidecar even when .wasm is absent', () => {
+    const { wasmDir } = makeWorkspace();
+    const bytes = Buffer.from('modem bytes');
+    write(wasmDir, 'modem.wasm.sha256', hashLine('modem', bytes));
+    expect(compareWithCommitted(new Map([['modem', bytes]]), wasmDir)).toEqual([]);
+    expect(committedModuleNames(wasmDir)).toEqual(['modem']);
+
+    // Stale sidecar fails even when .wasm is absent.
+    expect(compareWithCommitted(new Map([['modem', Buffer.from('changed')]]), wasmDir)).toEqual([
+      'src/wasm/modem.wasm.sha256 does not match a fresh build.',
+    ]);
+
+    // Stale local .wasm on disk is also caught.
+    write(wasmDir, 'modem.wasm', Buffer.from('stale local'));
+    const problems = compareWithCommitted(new Map([['modem', bytes]]), wasmDir);
+    expect(problems.some(p => p.startsWith('src/wasm/modem.wasm differs from a fresh build'))).toBe(true);
+  });
+
+  it('checks whether an uncommitted module on disk is up to date', () => {
+    const { wasmDir } = makeWorkspace();
+    const bytes = Buffer.from('modem bytes');
+    write(wasmDir, 'modem.wasm.sha256', hashLine('modem', bytes));
+    expect(isModuleUpToDate('modem', wasmDir)).toBe(false);
+
+    write(wasmDir, 'modem.wasm', Buffer.from('old bytes'));
+    expect(isModuleUpToDate('modem', wasmDir)).toBe(false);
+
+    write(wasmDir, 'modem.wasm', bytes);
+    expect(isModuleUpToDate('modem', wasmDir)).toBe(true);
   });
 });
 
