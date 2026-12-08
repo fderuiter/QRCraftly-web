@@ -921,7 +921,7 @@ describe('BulkCsvInput Component', () => {
           exportFormat: 'png',
         };
 
-        const renderResult = renderWithToasts(
+        renderWithToasts(
           <QRProvider
             initialConfig={{
               logoUrl: 'https://example.com/unreachable-logo.png',

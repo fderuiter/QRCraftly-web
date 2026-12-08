@@ -18,7 +18,7 @@
 
 import React from 'react';
 import { renderHook, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { useScannability } from './useScannability';
 import { QRProvider, useQRStore } from '@/context/QRContext';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
