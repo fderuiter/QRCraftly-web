@@ -265,6 +265,35 @@ describe('QR Renderer Utils', () => {
       expect(isAlignmentPatternZone(18, 22, size)).toBe(false);
       expect(isAlignmentPatternZone(6, 18, size)).toBe(false);
     });
+
+    it('matches getAlignmentPatternCenters across all QR versions 1 to 40', () => {
+      const mismatches: string[] = [];
+      for (let version = 1; version <= 40; version++) {
+        const size = 17 + 4 * version;
+        const centers = getAlignmentPatternCenters(version);
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            const expected = centers.some(
+              (center) => Math.abs(r - center.r) <= 3 && Math.abs(c - center.c) <= 3
+            );
+            const actual = isAlignmentPatternZone(r, c, size);
+            if (actual !== expected) {
+              mismatches.push(`v${version} (${r},${c}): got ${actual}, expected ${expected}`);
+            }
+          }
+        }
+      }
+      expect(mismatches).toEqual([]);
+    });
+
+    it('returns false for non-integer or out-of-range QR versions', () => {
+      expect(isAlignmentPatternZone(6, 6, 21)).toBe(false); // version 1
+      expect(isAlignmentPatternZone(6, 6, 17)).toBe(false); // version 0
+      expect(isAlignmentPatternZone(6, 6, 0)).toBe(false); // negative version
+      expect(isAlignmentPatternZone(18, 18, 26)).toBe(false); // non-integer version (2.25)
+      expect(isAlignmentPatternZone(18, 18, 24)).toBe(false); // non-integer version (1.75)
+      expect(isAlignmentPatternZone(30, 30, 181)).toBe(false); // version 41 (> 40)
+    });
   });
 });
 
