@@ -9,7 +9,7 @@ import {
   TemplateStyle,
   type QRConfig,
 } from '@/packages/core/types';
-import { isStyleAtBaseline, resetStylePatch, STYLE_BASELINE } from './styleFields';
+import { isStyleAtBaseline, pickStyle, resetStylePatch, STYLE_BASELINE } from './styleFields';
 
 describe('resetStylePatch and isStyleAtBaseline', () => {
   it('treats DEFAULT_CONFIG and custom content payloads as baseline style', () => {
@@ -116,5 +116,31 @@ describe('resetStylePatch and isStyleAtBaseline', () => {
     expect(reset.borderText).toBe('Guest Wi-Fi');
     expect(reset.templateHeadline).toBe('Welcome');
     expect(reset.templateSubtext).toBe('Scan to connect');
+  });
+});
+
+describe('pickStyle transparent template background', () => {
+  it('preserves templateBgColor: "transparent" without skipping it', () => {
+    const result = pickStyle({
+      bgColor: 'transparent',
+      templateBgColor: 'transparent',
+      templateTextColor: '#112233',
+    });
+
+    expect(result.skipped).toBe(0);
+    expect(result.style).toEqual({
+      bgColor: 'transparent',
+      templateBgColor: 'transparent',
+      templateTextColor: '#112233',
+    });
+  });
+
+  it('rejects invalid templateBgColor strings while keeping valid transparent or hex values', () => {
+    const result = pickStyle({
+      templateBgColor: 'not-a-color',
+    });
+
+    expect(result.skipped).toBe(1);
+    expect(result.style.templateBgColor).toBeUndefined();
   });
 });

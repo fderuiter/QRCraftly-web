@@ -84,8 +84,10 @@ function drawMinimalistBackground(
   const fg = resolveTemplateText(config);
 
   // Background
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
+  if (bg !== 'transparent') {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+  }
 
   // Outer decorative frame (stroke only, no fill)
   const frameInset = width * 0.03;
@@ -114,8 +116,10 @@ function drawGradientBlurBackground(
   const fg = resolveTemplateText(config);
 
   // Base fill
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
+  if (bg !== 'transparent') {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+  }
 
   // Draw soft radial blobs using fg colour at low opacity
   const blobRadius = width * 0.55;
@@ -147,14 +151,23 @@ function drawSolidFrameBackground(
   const bg = resolveTemplateBg(config);
   const fg = resolveTemplateText(config);
 
-  // Outer solid band
+  // Outer solid frame drawn as four non-overlapping border bands so the
+  // inner recessed area remains transparent on both Canvas2D and SvgContext.
+  const inset = width * 0.06;
+  const innerWidth = width - 2 * inset;
+  const innerHeight = height - 2 * inset;
+
   ctx.fillStyle = fg;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, width, inset); // top
+  ctx.fillRect(0, height - inset, width, inset); // bottom
+  ctx.fillRect(0, inset, inset, innerHeight); // left
+  ctx.fillRect(width - inset, inset, inset, innerHeight); // right
 
   // Inner recessed area
-  const inset = width * 0.06;
-  ctx.fillStyle = bg;
-  ctx.fillRect(inset, inset, width - 2 * inset, height - 2 * inset);
+  if (bg !== 'transparent') {
+    ctx.fillStyle = bg;
+    ctx.fillRect(inset, inset, innerWidth, innerHeight);
+  }
 }
 
 /**

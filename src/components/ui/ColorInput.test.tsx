@@ -345,5 +345,30 @@ describe('ColorInput Component Accessibility', () => {
 
       expect(handleBlur).toHaveBeenCalledTimes(1);
     });
+
+    it('sanitizes invalid or transparent color values on the native swatch to #ffffff', () => {
+      const handleChange = vi.fn();
+      const { rerender } = render(
+        <ColorInput
+          id="test-transparent-swatch"
+          label="Background"
+          value="transparent"
+          onChange={handleChange}
+        />
+      );
+
+      const colorInput = screen.getByLabelText(/^Background$/i) as HTMLInputElement;
+      expect(colorInput.value).toBe('#ffffff');
+
+      rerender(
+        <ColorInput
+          id="test-transparent-swatch"
+          label="Background"
+          value="#abc"
+          onChange={handleChange}
+        />
+      );
+      expect(colorInput.value).toBe('#aabbcc');
+    });
   });
 });
