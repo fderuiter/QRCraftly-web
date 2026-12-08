@@ -763,4 +763,72 @@ describe('QRStore appearance history', () => {
     });
     expect(next.result.current.getState().config.fgColor).toBe(DEFAULT_CONFIG.fgColor);
   });
+
+  it('captures previewBase and clears active preview when undoing during a preview', () => {
+    const store = setup();
+    store.updateConfig({ fgColor: '#112233' });
+    store.preview({ fgColor: '#abcdef' });
+    expect(store.getState().config.fgColor).toBe('#abcdef');
+
+    expect(store.undo()).toBe(true);
+    expect(store.getState().config.fgColor).toBe(DEFAULT_CONFIG.fgColor);
+    expect(store.getState().canUndo).toBe(false);
+    expect(store.getState().canRedo).toBe(true);
+
+    // previewBase was cleared on undo, so clearing preview does not revert to the pre-preview colour
+    store.preview(null);
+    expect(store.getState().config.fgColor).toBe(DEFAULT_CONFIG.fgColor);
+
+    // Redo restores the pre-preview committed colour, not the hovered preview
+    expect(store.redo()).toBe(true);
+    expect(store.getState().config.fgColor).toBe('#112233');
+  });
+
+  it('captures previewBase and clears active preview when redoing during a preview', () => {
+    const store = setup();
+    store.updateConfig({ fgColor: '#112233' });
+    store.undo();
+    store.preview({ fgColor: '#abcdef' });
+    expect(store.getState().config.fgColor).toBe('#abcdef');
+
+    expect(store.redo()).toBe(true);
+    expect(store.getState().config.fgColor).toBe('#112233');
+    expect(store.getState().canUndo).toBe(true);
+    expect(store.getState().canRedo).toBe(false);
+
+    // previewBase was cleared on redo, so clearing preview is a no-op
+    store.preview(null);
+    expect(store.getState().config.fgColor).toBe('#112233');
+
+    // Undo restores the pre-preview baseline, not the hovered preview
+    expect(store.undo()).toBe(true);
+    expect(store.getState().config.fgColor).toBe(DEFAULT_CONFIG.fgColor);
+  });
+
+  it('resets scannability fallback when undo or redo changes errorCorrectionLevel, and keeps it for colour-only steps', () => {
+    const store = setup();
+
+    store.updateConfig({ errorCorrectionLevel: QRErrorCorrectionLevel.L });
+    store.emitSignal('scannability-fail', { errorType: 'LOW_CONTRAST' });
+    expect(store.getState().isScannabilityFallbackActive).toBe(true);
+
+    expect(store.undo()).toBe(true);
+    expect(store.getState().config.errorCorrectionLevel).toBe(DEFAULT_CONFIG.errorCorrectionLevel);
+    expect(store.getState().isScannabilityFallbackActive).toBe(false);
+
+    store.emitSignal('scannability-fail', { errorType: 'LOW_CONTRAST' });
+    expect(store.getState().isScannabilityFallbackActive).toBe(true);
+
+    expect(store.redo()).toBe(true);
+    expect(store.getState().config.errorCorrectionLevel).toBe(QRErrorCorrectionLevel.L);
+    expect(store.getState().isScannabilityFallbackActive).toBe(false);
+
+    // Colour-only undo/redo preserves an active scannability fallback
+    store.updateConfig({ fgColor: '#112233' });
+    store.emitSignal('scannability-fail', { errorType: 'LOW_CONTRAST' });
+    expect(store.undo()).toBe(true);
+    expect(store.getState().isScannabilityFallbackActive).toBe(true);
+    expect(store.redo()).toBe(true);
+    expect(store.getState().isScannabilityFallbackActive).toBe(true);
+  });
 });
