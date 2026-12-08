@@ -2,7 +2,7 @@ import { getPublicDomain } from "@/packages/core/site";
 import type { ComponentType } from "react";
 import { CryptoNetwork, SocialPlatform, type UrlData, type TextData, type EmailData, type VCardData, type PhoneData, type SmsData, type PaymentData, type EventData, CalendarProvider, type LocationData, type MeetingData, type SocialData, type BulkCsvData } from "@/packages/qr-payload";
 import { QRType, WifiEncryption, type WifiData } from "@/packages/core/types";
-import { QR_GENERATORS, CONTAINMENT_PROFILES, emailListError, cardFieldsFor, vCardFieldError, paymentRefusal, hasChronologicalViolation } from "@/packages/qr-payload";
+import { QR_GENERATORS, CONTAINMENT_PROFILES, emailListError, cardFieldsFor, vCardFieldError, paymentRefusal, hasChronologicalViolation, socialInputError } from "@/packages/qr-payload";
 import { isDangerousUrl } from "@/packages/core/security";
 import { findBlockingViolation } from "./linkViolations";
 
@@ -95,6 +95,11 @@ const validatePayment = (payment: PaymentData): string | null => {
 /** Refuses inverted event timestamps where the end time precedes the start time. */
 const validateEvent = (event: EventData): string | null => {
   return hasChronologicalViolation(event.startDate, event.endDate) ? 'EVENT_CHRONOLOGICAL_VIOLATION' : null;
+};
+
+/** Refuses an invalid, mismatched, or unsafe social handle or profile link. */
+const validateSocial = (social: SocialData): string | null => {
+  return socialInputError(social) ?? null;
 };
 
 export const INPUT_REGISTRY: Registry = {
@@ -245,7 +250,7 @@ export const INPUT_REGISTRY: Registry = {
       platform: SocialPlatform.INSTAGRAM,
       handle: "",
     },
-    validate: acceptAll,
+    validate: validateSocial,
     construct: QR_GENERATORS[QRType.SOCIAL].construct,
     hydrate: QR_GENERATORS[QRType.SOCIAL].hydrate,
     canHydrate: QR_GENERATORS[QRType.SOCIAL].matches,

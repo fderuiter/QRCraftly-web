@@ -18,18 +18,19 @@
 
 import { type SocialData, SocialPlatform, type QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { parseProtocol, parseSocialProfile, identifyProtocol } from '../protocol';
-import { sanitizeSocialHandle } from '@/packages/core/security';
+import { parseProtocol, parseSocialProfile, identifyProtocol, CONTAINMENT_PROFILES } from '../protocol';
+import { validateUrlAndInject } from '@/packages/core/security';
+import { resolveSocialProfileUrl, socialPlatformForHost } from '../vcardSocial';
 
-const SOCIAL_PLATFORM_URLS: Record<SocialPlatform, (handle: string) => string> = {
-  [SocialPlatform.INSTAGRAM]: (handle) => `https://instagram.com/${handle}`,
-  [SocialPlatform.TWITTER]: (handle) => `https://x.com/${handle}`,
-  [SocialPlatform.TIKTOK]: (handle) => `https://tiktok.com/@${handle}`,
-  [SocialPlatform.LINKEDIN]: (handle) => `https://linkedin.com/in/${handle}`,
-  [SocialPlatform.YOUTUBE]: (handle) => `https://youtube.com/@${handle}`,
-  [SocialPlatform.FACEBOOK]: (handle) => `https://facebook.com/${handle}`,
-  [SocialPlatform.WHATSAPP]: (handle) => `https://wa.me/${handle}`,
-  [SocialPlatform.GITHUB]: (handle) => `https://github.com/${handle}`,
+/**
+ * Validates a Social form's handle or pasted profile URL for the selected platform.
+ *
+ * @param data - The social data containing the platform and handle.
+ * @returns A plain-language error message if invalid, or `undefined` when blank or valid.
+ */
+export const socialInputError = (data: SocialData): string | undefined => {
+  if (!data || !data.handle.trim()) return undefined;
+  return resolveSocialProfileUrl(data.platform, data.handle)?.error;
 };
 
 /**
@@ -39,22 +40,18 @@ const SOCIAL_PLATFORM_URLS: Record<SocialPlatform, (handle: string) => string> =
  * route to the installed native app when available, with a web browser fallback.
  *
  * @param data - The social data containing the platform and handle.
- * @returns A full HTTPS profile URL, or an empty string if the handle is empty.
+ * @returns A full HTTPS profile URL, or an empty string if the handle is blank or invalid.
  */
 export const constructSocialString = (data: SocialData): string => {
   if (!data) return '';
-  if (data.platform === SocialPlatform.YOUTUBE && /^https?:\/\//i.test(data.handle.trim())) {
-    return data.handle.trim();
-  }
-  const cleanHandle = sanitizeSocialHandle(data.handle);
-  if (!cleanHandle) return '';
+  const resolved = resolveSocialProfileUrl(data.platform, data.handle);
+  if (!resolved?.url) return '';
 
   if (data.platform === SocialPlatform.WHATSAPP && data.message && data.message.trim()) {
-    return `https://wa.me/${cleanHandle}?text=${encodeURIComponent(data.message.trim())}`;
+    return `${resolved.url}?text=${encodeURIComponent(data.message.trim())}`;
   }
 
-  const constructUrl = SOCIAL_PLATFORM_URLS[data.platform];
-  return constructUrl ? constructUrl(cleanHandle) : '';
+  return resolved.url;
 };
 
 /**
@@ -84,5 +81,24 @@ export const SocialContract: QRGeneratorContract<SocialData> = {
   construct: constructSocialString,
   hydrate: hydrateSocialData,
   matches: (raw: string) => identifyProtocol(raw) === QRType.SOCIAL,
-  validate: () => [],
+  validate: (raw: string) => {
+    if (!raw) return [];
+    const urlViolations = validateUrlAndInject(raw, CONTAINMENT_PROFILES.URL);
+    if (urlViolations.length > 0) return urlViolations;
+
+    let parsed: URL;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      return ['URL_STRUCTURE_VIOLATION'];
+    }
+
+    const platform = socialPlatformForHost(parsed.hostname);
+    if (!platform) {
+      return ['This link is not on a supported social platform.'];
+    }
+
+    const error = socialInputError({ platform, handle: raw });
+    return error ? [error] : [];
+  },
 };
