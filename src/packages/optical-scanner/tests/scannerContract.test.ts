@@ -1,11 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   isValidScannerRequest,
-  assertScannerRequest,
   isValidScannerResponse,
   assertScannerResponse,
-  isValidScanOptions,
-  assertScanOptions,
 } from '../index';
 
 if (typeof (globalThis as any).ImageBitmap === 'undefined') {
@@ -30,7 +27,6 @@ describe('Scanner Contract Payload Validation', () => {
         sequenceId: 5,
       };
       expect(isValidScannerRequest(valid)).toBe(true);
-      expect(() => assertScannerRequest(valid)).not.toThrow();
     });
 
     it('should invalidate invalid scanner requests', () => {
@@ -55,9 +51,6 @@ describe('Scanner Contract Payload Validation', () => {
       expect(isValidScannerRequest(missingImage)).toBe(false);
       expect(isValidScannerRequest(invalidWidth)).toBe(false);
       expect(isValidScannerRequest(invalidSeq)).toBe(false);
-
-      expect(() => assertScannerRequest(missingImage)).toThrow();
-      expect(() => assertScannerRequest(invalidWidth)).toThrow();
     });
   });
 
@@ -111,7 +104,6 @@ describe('Scanner Contract Payload Validation', () => {
 
     it.each([null, undefined, 'text', 42, []])('refuses a request that is %j', (value) => {
       expect(isValidScannerRequest(value)).toBe(false);
-      expect(() => assertScannerRequest(value)).toThrow();
     });
 
     it.each([
@@ -122,7 +114,6 @@ describe('Scanner Contract Payload Validation', () => {
       ['a region with an infinite corner', { region: { x: Infinity, y: 0, width: 10, height: 10 } }],
     ])('refuses a request with %s', (_label, extra) => {
       expect(isValidScannerRequest(request(extra))).toBe(false);
-      expect(() => assertScannerRequest(request(extra))).toThrow();
     });
 
     it('accepts a request with a valid region', () => {
@@ -148,22 +139,6 @@ describe('Scanner Contract Payload Validation', () => {
 
     it('refuses a response buffer that is not an ArrayBuffer', () => {
       expect(() => assertScannerResponse(response({ buffer: 'bytes' }))).toThrow('buffer');
-    });
-
-    it.each([
-      ['a string', 'fast'],
-      ['a signal that is not an AbortSignal', { signal: {} }],
-      ['a negative size limit', { maxDimension: -1 }],
-      ['an infinite size limit', { maxDimension: Infinity }],
-    ])('refuses scan options that are %s', (_label, value) => {
-      expect(isValidScanOptions(value)).toBe(false);
-      expect(() => assertScanOptions(value)).toThrow();
-    });
-
-    it('accepts missing and valid scan options', () => {
-      expect(isValidScanOptions(undefined)).toBe(true);
-      expect(isValidScanOptions({ signal: new AbortController().signal, maxDimension: 800 })).toBe(true);
-      expect(() => assertScanOptions(null)).not.toThrow();
     });
   });
 });

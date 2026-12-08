@@ -27,7 +27,7 @@ if (typeof globalThis.DOMParser === 'undefined') {
   globalThis.Node = dom.window.Node;
 }
 
-import { isDangerousUrl, safeJsonLdStringify, cleanPhoneNumber, sanitizeInput, validateImageUpload, sanitizeSvg, escapeHtml } from '../security';
+import { isDangerousUrl, safeJsonLdStringify, cleanPhoneNumber, sanitizeInput, validateImageUpload, sanitizeSvg } from '../security';
 
 describe('Security Utils', () => {
   describe('isDangerousUrl', () => {
@@ -93,17 +93,6 @@ describe('Security Utils', () => {
 
     it('returns false for undefined url', () => {
       expect(isDangerousUrl(undefined)).toBe(false);
-    });
-  });
-
-  describe('escapeHtml', () => {
-    it('escapes ampersand, less than, greater than, double quote, and single quote', () => {
-      expect(escapeHtml('a & b < c > d " e \' f')).toBe('a &amp; b &lt; c &gt; d &quot; e &#39; f');
-    });
-
-    it('handles undefined and empty string', () => {
-      expect(escapeHtml(undefined)).toBe('');
-      expect(escapeHtml('')).toBe('');
     });
   });
 

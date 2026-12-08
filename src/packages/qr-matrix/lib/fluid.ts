@@ -72,27 +72,6 @@ export function isFinderPattern(r: number, c: number, moduleCount: number): bool
 }
 
 /**
- * Determines if a module coordinate lies within the 1-module quiet separator zone surrounding the finder patterns.
- *
- * @param r Row coordinate in QR grid.
- * @param c Column coordinate in QR grid.
- * @param moduleCount Total number of modules along one dimension.
- * @returns True if inside the 1-module separator zone, false otherwise.
- */
-export function isFinderSeparatorZone(r: number, c: number, moduleCount: number): boolean {
-  // Top-Left Separator (row 7 cols 0..7 or col 7 rows 0..7)
-  if ((r === 7 && c <= 7) || (c === 7 && r <= 7)) return true;
-
-  // Top-Right Separator (row 7 cols N-8..N-1 or col N-8 rows 0..7)
-  if ((r === 7 && c >= moduleCount - 8) || (c === moduleCount - 8 && r <= 7)) return true;
-
-  // Bottom-Left Separator (row N-8 cols 0..7 or col 7 rows N-8..N-1)
-  if ((r === moduleCount - 8 && c <= 7) || (c === 7 && r >= moduleCount - 8)) return true;
-
-  return false;
-}
-
-/**
  * Checks if a cell is protected from fluid bleeding/bridging (finder eye or separator buffer).
  */
 export function isFinderProtected(r: number, c: number, moduleCount: number): boolean {
@@ -540,22 +519,6 @@ function drawFluidPaths(
     }
     ctx.closePath();
   }
-}
-
-/**
- * Draws smooth Bezier-filleted fluid paths for each contour onto the 2D canvas context.
- *
- * @param ctx Target CanvasRenderingContext2D (or SvgContext).
- * @param contours Array of closed polygon loops.
- * @param cellSize Physical size of a single QR module.
- */
-export function drawFluidContours(
-  ctx: RenderSurface,
-  contours: Contour[],
-  cellSize: number
-): void {
-  const paths = buildFluidContourPaths(contours, cellSize);
-  drawFluidPaths(ctx, paths);
 }
 
 /**

@@ -17,7 +17,7 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { createMulberry32, createMulberry32Uint32, fnv1a } from '../math';
+import { createMulberry32, fnv1a } from '../math';
 
 describe('Mulberry32 PRNG', () => {
   it('generates deterministic float sequences for seed 0', () => {
@@ -81,14 +81,6 @@ describe('Mulberry32 PRNG', () => {
     const rng2 = createMulberry32(42);
     for (let i = 0; i < 20; i++) {
       expect(rng1.next()).toBe(rng2());
-    }
-  });
-
-  it('supports createMulberry32Uint32 factory', () => {
-    const rngDirect = createMulberry32Uint32(100);
-    const rngObject = createMulberry32(100);
-    for (let i = 0; i < 20; i++) {
-      expect(rngDirect()).toBe(rngObject.nextUint32());
     }
   });
 

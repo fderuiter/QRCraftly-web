@@ -75,7 +75,6 @@ export {
   encodeDataFrame,
   encodeManifestFrame,
   encodeFeedbackFrame,
-  createReceiverNonce,
   decodeFrame,
   looksLikePrismFrame,
   type PrismFrame,
@@ -143,7 +142,7 @@ export {
   type HandshakeCheckRequest,
   type HandshakeFrameVerifier,
 } from './lib/handshake';
-export { PreallocatedFramePool, shuffleInPlace } from './lib/framePool';
+export { PreallocatedFramePool } from './lib/framePool';
 export type { HandshakeInfo, TransferStats } from './lib/contracts';
 export type { DurationStyle } from './lib/format';
 export { transferProgress, fountainStatsFrom, type TransferProgress } from './lib/progress';
