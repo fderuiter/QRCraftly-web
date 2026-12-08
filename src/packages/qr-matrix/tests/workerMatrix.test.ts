@@ -71,27 +71,47 @@ describe('Matrix Worker', () => {
     expect(lastCall.matrix).toBeInstanceOf(Uint8Array);
   });
 
-  it('fails validation and returns validationFailed message', async () => {
+  it('encodes valid payloads without running qr-payload validation and rejects empty payloads', async () => {
     const postMessageSpy = vi.fn();
     scope.postMessage = postMessageSpy;
 
-    // Border Text contains strict control char
-    const invalidConfig = createDummyConfig();
-    invalidConfig.borderText = '\x00ControlChar';
+    // Callers validate non-encoding fields like borderText before dispatch; the worker encodes the payload directly.
+    const configWithControlBorderText = createDummyConfig();
+    configWithControlBorderText.borderText = '\x00ControlChar';
 
     await workerHandler({
       data: {
-        config: invalidConfig,
+        config: configWithControlBorderText,
         sequenceId: 2,
       },
     } as MessageEvent);
 
     await new Promise((resolve) => setTimeout(resolve, 50));
 
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'success',
+        sequenceId: 2,
+      })
+    );
+
+    postMessageSpy.mockClear();
+
+    // Direct callers sending an empty payload still receive an encoder error with kind 'empty'.
+    await workerHandler({
+      data: {
+        config: createDummyConfig(''),
+        sequenceId: 3,
+      },
+    } as MessageEvent);
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
     expect(postMessageSpy).toHaveBeenCalledWith({
-      status: 'validationFailed',
-      sequenceId: 2,
-      violations: expect.arrayContaining([expect.stringContaining('Border Text')]),
+      status: 'error',
+      sequenceId: 3,
+      error: expect.any(String),
+      kind: 'empty',
     });
   });
 

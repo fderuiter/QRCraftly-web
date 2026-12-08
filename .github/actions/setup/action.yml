@@ -13,6 +13,10 @@ inputs:
     description: "Whether to cache Playwright browser binaries in ~/.cache/ms-playwright"
     required: false
     default: "false"
+  ensure-wasm:
+    description: "Whether to install the pinned Rust toolchain and build uncommitted WASM modules (src/wasm/modem.wasm)"
+    required: false
+    default: "false"
 outputs:
   cache-hit:
     description: "Whether the pnpm store cache was restored from an exact key match."
@@ -46,4 +50,21 @@ runs:
     - name: Install Dependencies
       if: ${{ inputs.install == 'true' }}
       run: timeout 600 pnpm install --frozen-lockfile
+      shell: bash
+
+    - name: Install the pinned Rust toolchain
+      if: ${{ inputs.ensure-wasm == 'true' }}
+      working-directory: crates
+      run: rustup toolchain install
+      shell: bash
+
+    - name: Cache Cargo dependencies and build outputs
+      if: ${{ inputs.ensure-wasm == 'true' }}
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: crates
+
+    - name: Build uncommitted WebAssembly modules
+      if: ${{ inputs.ensure-wasm == 'true' }}
+      run: pnpm run wasm:ensure
       shell: bash

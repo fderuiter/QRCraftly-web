@@ -1930,6 +1930,41 @@ describe('QRCanvas matrix worker failure', () => {
       restoreRuntime();
     }
   });
+
+  it('clears the canvas, reports blocked, and skips worker dispatch when config validation fails', async () => {
+    const mockContext = createMockContext();
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(((id: string) => (id === '2d' ? mockContext : null)) as unknown as HTMLCanvasElement['getContext']);
+    const encoder = createFakeQrEncoder();
+    const worker = { onmessage: null, onerror: null, postMessage: vi.fn(), terminate: vi.fn() };
+    const restoreRuntime = setQrCanvasRuntime({
+      loadEncoder: () => encoder,
+      createMatrixWorker: () => worker as unknown as Worker,
+    });
+    const onRenderFailed = vi.fn();
+
+    try {
+      const { rerender } = render(
+        <QRCanvas config={{ ...DEFAULT_CONFIG, value: 'https://qrcraftly.com' }} size={100} onRenderFailed={onRenderFailed} />
+      );
+      await waitFor(() => expect(worker.postMessage).toHaveBeenCalledTimes(1));
+      worker.postMessage.mockClear();
+      mockContext.clearRect.mockClear();
+
+      rerender(
+        <QRCanvas config={{ ...DEFAULT_CONFIG, value: 'javascript:alert(1)' }} size={100} onRenderFailed={onRenderFailed} />
+      );
+
+      await waitFor(() => expect(onRenderFailed).toHaveBeenCalledWith('blocked'));
+      expect(mockContext.clearRect).toHaveBeenCalled();
+      expect(worker.postMessage).not.toHaveBeenCalled();
+      expect(encoder.create).not.toHaveBeenCalled();
+    } finally {
+      restoreRuntime();
+      getContextSpy.mockRestore();
+    }
+  });
 });
 
 describe('QRCanvas encoder load failure (#1586)', () => {

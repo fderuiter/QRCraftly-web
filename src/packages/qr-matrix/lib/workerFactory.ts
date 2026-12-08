@@ -21,8 +21,9 @@ import { sameOriginWorker } from '@/packages/core/security';
 const hasWorker = (): boolean => typeof window !== 'undefined' && typeof globalThis.Worker !== 'undefined';
 
 /**
- * Spawns the Matrix Worker, which validates a configuration and encodes its module matrix
- * off the main thread. This is the only place the worker script is referenced by path.
+ * Spawns the Matrix Worker, which encodes a configuration's module matrix off the main thread.
+ * Callers must validate the configuration with `validateConfig` from `@/packages/qr-payload`
+ * before posting a message. This is the only place the worker script is referenced by path.
  * @returns The worker, or null where Web Workers are unavailable (SSR, jsdom, old browsers).
  */
 export function createMatrixWorker(): Worker | null {
