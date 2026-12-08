@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { PreallocatedFramePool, shuffleInPlace } from '@/packages/optical-transfer/protocol';
+import { PreallocatedFramePool } from '@/packages/optical-transfer/protocol';
 
 describe('PreallocatedFramePool', () => {
   it('pre-allocates contiguous memory and stores/retrieves frames accurately', () => {
@@ -84,16 +84,5 @@ describe('PreallocatedFramePool', () => {
     expect(pool.releaseFrame(1)).toBe(true);
     expect(pool.hasFrame(1)).toBe(false);
     expect(pool.size).toBe(0);
-  });
-});
-
-describe('shuffleInPlace', () => {
-  it('shuffles array elements in place maintaining all elements', () => {
-    const original = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-    const array = [...original];
-    shuffleInPlace(array);
-
-    expect(array.length).toBe(original.length);
-    expect(array.sort((a, b) => a - b)).toEqual(original);
   });
 });

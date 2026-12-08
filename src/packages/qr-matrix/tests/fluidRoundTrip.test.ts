@@ -29,8 +29,15 @@ import { describe, it, expect } from 'vitest';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { type QRConfig, QRStyle, QRType, QRErrorCorrectionLevel, SocialFormat, TemplateStyle } from '@/packages/core/types';
-import { drawQRInternal, calculateLayout, clearFluidCache, isFinderSeparatorZone } from '../index';
+import { drawQRInternal, calculateLayout, clearFluidCache } from '../index';
 import { RasterContext, toContext } from '../../../../tests/fixtures/rasterContext';
+
+function isFinderSeparatorZone(r: number, c: number, moduleCount: number): boolean {
+  if ((r === 7 && c <= 7) || (c === 7 && r <= 7)) return true;
+  if ((r === 7 && c >= moduleCount - 8) || (c === moduleCount - 8 && r <= 7)) return true;
+  if ((r === moduleCount - 8 && c <= 7) || (c === 7 && r >= moduleCount - 8)) return true;
+  return false;
+}
 
 const baseConfig: QRConfig = {
   value: '',

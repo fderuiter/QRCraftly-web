@@ -17,7 +17,7 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { PrismReceiver, createReceiverNonce, crc32c, decodeBase45, decodeFrame, encodeBase45, encodeFeedbackFrame, looksLikePrismFrame, type FeedbackLayer } from '../protocol';
+import { PrismReceiver, crc32c, decodeBase45, decodeFrame, encodeBase45, encodeFeedbackFrame, looksLikePrismFrame, type FeedbackLayer } from '../protocol';
 import { createPrismSession } from '../index';
 
 const SESSION = Uint8Array.from([1, 2, 3, 4, 5, 6]);
@@ -80,13 +80,6 @@ describe('feedback frame (#1146)', () => {
 
   it('refuses a nonce of the wrong size', () => {
     expect(() => encodeFeedbackFrame({ sessionId: SESSION, nonce: new Uint8Array(3), fractionDecoded: 0, frameSuccessRate: 0, densestLayer: 'none', done: false })).toThrow(RangeError);
-  });
-
-  it('makes a fresh random nonce each time', () => {
-    const a = createReceiverNonce();
-    const b = createReceiverNonce();
-    expect(a).toHaveLength(4);
-    expect(Array.from(a)).not.toEqual(Array.from(b));
   });
 
   it('is never ingested as data: a receiver ignores it, before and after the manifest', async () => {

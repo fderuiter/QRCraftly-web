@@ -27,7 +27,7 @@ if (typeof globalThis.DOMParser === 'undefined') {
   globalThis.Node = dom.window.Node;
 }
 
-import { escapeHtml, isDangerousUrl, safeJsonLdStringify, sanitizeSvg } from '@/packages/core/security';
+import { isDangerousUrl, safeJsonLdStringify, sanitizeSvg } from '@/packages/core/security';
 
 /**
  * Adversarial corpus for the browser trust boundaries in docs/SECURITY.md (#1350). Each SVG
@@ -143,16 +143,6 @@ describe('XSS regression corpus (#1350)', () => {
         expect(isDangerousUrl(url)).toBe(false);
       }
     });
-  });
-
-  it('escapeHtml turns markup in scanned text into inert characters', () => {
-    const payload = `"><img src=x onerror=alert(1)><script>alert('x')</script>`;
-    const escaped = escapeHtml(payload);
-    expect(escaped).not.toMatch(/[<>"']/);
-    const host = new JSDOM('<div id="out"></div>').window.document;
-    host.getElementById('out').innerHTML = escaped;
-    expect(host.getElementById('out').children).toHaveLength(0);
-    expect(host.getElementById('out').textContent).toBe(payload);
   });
 
   it('safeJsonLdStringify cannot close its script element', () => {

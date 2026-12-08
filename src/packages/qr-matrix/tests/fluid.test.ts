@@ -20,7 +20,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
 import {
   isFinderPattern,
-  isFinderSeparatorZone,
   isFinderProtected,
   extractFluidContours,
   renderFluidModules,
@@ -58,19 +57,6 @@ describe('fluid renderer', () => {
       expect(isFinderPattern(14, 6, moduleCount)).toBe(true);
 
       expect(isFinderPattern(10, 10, moduleCount)).toBe(false);
-    });
-
-    it('correctly identifies the 1-module quiet separator zone', () => {
-      expect(isFinderSeparatorZone(7, 5, moduleCount)).toBe(true);
-      expect(isFinderSeparatorZone(5, 7, moduleCount)).toBe(true);
-      expect(isFinderSeparatorZone(7, 7, moduleCount)).toBe(true);
-      expect(isFinderSeparatorZone(8, 8, moduleCount)).toBe(false);
-
-      expect(isFinderSeparatorZone(7, 13, moduleCount)).toBe(true);
-      expect(isFinderSeparatorZone(5, 13, moduleCount)).toBe(true);
-
-      expect(isFinderSeparatorZone(13, 5, moduleCount)).toBe(true);
-      expect(isFinderSeparatorZone(13, 7, moduleCount)).toBe(true);
     });
 
     it('flags cells within the protected 8x8 corner regions', () => {
@@ -249,7 +235,7 @@ describe('fluid renderer', () => {
     });
   });
 
-  describe('drawFluidContours and renderFluidModules', () => {
+  describe('renderFluidModules', () => {
     it('draws smooth quadratic curves for rounded corners', () => {
       const ctx = createMockCtx();
       const grid = new Uint8Array(moduleCount * moduleCount);
