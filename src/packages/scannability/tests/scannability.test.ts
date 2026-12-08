@@ -16,7 +16,25 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+
+const { printSpy, contrastSpy } = vi.hoisted(() => ({
+  printSpy: vi.fn(),
+  contrastSpy: vi.fn(),
+}));
+
+vi.mock('../lib/printKernel', async (importOriginal) => {
+  const actual = await importOriginal<{ runPrintSimulation: (...args: unknown[]) => unknown }>();
+  printSpy.mockImplementation(actual.runPrintSimulation);
+  return { ...actual, runPrintSimulation: printSpy };
+});
+
+vi.mock('../lib/contrastAudit', async (importOriginal) => {
+  const actual = await importOriginal<{ auditModuleContrast: (...args: unknown[]) => unknown }>();
+  contrastSpy.mockImplementation(actual.auditModuleContrast);
+  return { ...actual, auditModuleContrast: contrastSpy };
+});
+
 import { calculateScannabilityHealth, getExportRiskPolicy, auditModuleContrast } from '../index';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { evaluateScannability, performScannabilityCheck } from '../checker';
@@ -445,6 +463,83 @@ describe('Scannability Deep Module (Public Entry Points)', () => {
 
       expect(typedSorted).toBeInstanceOf(Float64Array);
       expect(Array.from(typedSorted)).toEqual(boxedSorted);
+    });
+  });
+
+  describe('performScannabilityCheck digital mode', () => {
+    afterEach(() => {
+      printSpy.mockClear();
+      contrastSpy.mockClear();
+      vi.restoreAllMocks();
+    });
+
+    it('skips auditModuleContrast, runPrintSimulation, and CAMERA_READ physical decode in digital mode', () => {
+      const frame = renderCorpusFrame({ text: 'https://qrcraftly.com', width: 400, height: 400, modulePx: 8 });
+      const readSpy = vi.spyOn(qrReader, 'read');
+      printSpy.mockClear();
+      contrastSpy.mockClear();
+
+      const result = performScannabilityCheck(qrReader, { data: frame.data, width: 400, height: 400 }, 400, 400, 25, 4, 'digital');
+
+      expect(result).toEqual({ success: true, physicalReady: false });
+      expect(printSpy).not.toHaveBeenCalled();
+      expect(contrastSpy).not.toHaveBeenCalled();
+      expect(readSpy).toHaveBeenCalledTimes(1);
+      expect(readSpy).toHaveBeenCalledWith(expect.any(Uint8ClampedArray), 400, 400, { inverted: false });
+    });
+
+    it('matches full-mode boolean outcomes for valid, inverted, transparent, blank, and dangerous-URL frames', () => {
+      const valid = renderCorpusFrame({ text: 'https://qrcraftly.com', width: 400, height: 400, modulePx: 8 });
+      const invertedData = valid.data.slice();
+      for (let i = 0; i < invertedData.length; i += 4) {
+        invertedData[i] = 255 - invertedData[i];
+        invertedData[i + 1] = 255 - invertedData[i + 1];
+        invertedData[i + 2] = 255 - invertedData[i + 2];
+      }
+      const transparentData = valid.data.slice();
+      for (let i = 0; i < transparentData.length; i += 4) {
+        if (transparentData[i] > 128) transparentData.set([0, 0, 0, 0], i);
+        else if (transparentData[i] < 128) transparentData.set([0, 0, 0, 255], i);
+      }
+      const blankData = new Uint8ClampedArray(64 * 64 * 4).fill(255);
+      const dangerous = renderCorpusFrame({ text: 'javascript:alert(1)', width: 400, height: 400, modulePx: 8 });
+
+      printSpy.mockClear();
+      contrastSpy.mockClear();
+
+      expect(performScannabilityCheck(qrReader, { data: valid.data, width: 400, height: 400 }, 400, 400, 25, 4, 'digital')).toEqual({
+        success: true,
+        physicalReady: false,
+      });
+      expect(performScannabilityCheck(qrReader, { data: invertedData, width: 400, height: 400 }, 400, 400, 25, 4, 'digital')).toEqual({
+        success: true,
+        physicalReady: false,
+      });
+      expect(performScannabilityCheck(qrReader, { data: transparentData, width: 400, height: 400 }, 400, 400, 25, 4, 'digital')).toEqual({
+        success: true,
+        physicalReady: false,
+      });
+      expect(performScannabilityCheck(qrReader, { data: blankData, width: 64, height: 64 }, 64, 64, 21, 4, 'digital')).toEqual({
+        success: false,
+        physicalReady: false,
+        error: 'NOT_FOUND',
+      });
+      expect(performScannabilityCheck(qrReader, { data: dangerous.data, width: 400, height: 400 }, 400, 400, 25, 4, 'digital')).toEqual({
+        success: false,
+        physicalReady: false,
+        error: 'SECURITY_VIOLATION',
+      });
+      expect(printSpy).not.toHaveBeenCalled();
+      expect(contrastSpy).not.toHaveBeenCalled();
+
+      // Default full mode still runs contrast audit and print simulation
+      const fullResult = performScannabilityCheck(qrReader, { data: valid.data, width: 400, height: 400 }, 400, 400, 25, 4);
+      expect(fullResult.success).toBe(true);
+      expect(fullResult.physicalReady).toBe(true);
+      expect(fullResult.localContrastViolations).toBeTypeOf('number');
+      expect(fullResult.minLocalContrast).toBeTypeOf('number');
+      expect(printSpy).toHaveBeenCalledTimes(1);
+      expect(contrastSpy).toHaveBeenCalledTimes(1);
     });
   });
 });
