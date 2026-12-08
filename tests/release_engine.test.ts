@@ -12,6 +12,7 @@ import {
   applyBump,
   computeNextBump,
   groupCommits,
+  hasReleasableChanges,
   formatChangelogSection,
   compareVersions,
   parseGitLog,
@@ -186,6 +187,34 @@ describe('groupCommits', () => {
     const c = commit('wip: experimenting');
     const groups = groupCommits([c]);
     expect(groups.other).toContain(c);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// hasReleasableChanges
+// ---------------------------------------------------------------------------
+describe('hasReleasableChanges', () => {
+  const commit = (subject: string, body = '') => ({ subject, body, hash: 'abc1234', author: 'test' });
+
+  it('returns false for empty or maintenance-only commit lists', () => {
+    expect(hasReleasableChanges([])).toBe(false);
+    expect(
+      hasReleasableChanges([
+        commit('docs(readme): update'),
+        commit('chore(deps): bump eslint'),
+        commit('ci: tweak cache'),
+        commit('refactor: extract helper'),
+        commit('test: add unit test'),
+      ])
+    ).toBe(false);
+  });
+
+  it('returns true for breaking, feat, fix, or perf commits', () => {
+    expect(hasReleasableChanges([commit('feat: new feature')])).toBe(true);
+    expect(hasReleasableChanges([commit('fix(qr): contrast check')])).toBe(true);
+    expect(hasReleasableChanges([commit('perf: faster decode')])).toBe(true);
+    expect(hasReleasableChanges([commit('feat!: breaking change')])).toBe(true);
+    expect(hasReleasableChanges([commit('chore: cleanup', 'BREAKING CHANGE: drop old flag')])).toBe(true);
   });
 });
 
