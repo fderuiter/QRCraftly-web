@@ -138,9 +138,9 @@ export function ArcadeApp() {
             the encoder loads: after a failed load the alert above says why it waits. */}
         <div inert={!encoder} aria-busy={encoderLoad.status === 'loading'} data-testid={encoder ? undefined : 'arcade-loading'}>
           {mode === 'blaster' ? (
-            <BlasterMode target={target} encoder={encoder} settings={settings} announce={encoder ? announce : ignore} />
+            <BlasterMode target={target} matrix={matrix} isEncoderReady={encoder !== null} settings={settings} announce={encoder ? announce : ignore} />
           ) : (
-            <SimulatorMode target={target} encoder={encoder} settings={settings} announce={encoder ? announce : ignore} />
+            <SimulatorMode target={target} matrix={matrix} isEncoderReady={encoder !== null} settings={settings} announce={encoder ? announce : ignore} />
           )}
         </div>
       </div>
