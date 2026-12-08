@@ -42,7 +42,8 @@ vi.mock('./QRCanvas', () => ({
 }));
 
 const exportAsset = vi.fn();
-vi.mock('@/hooks/useQRDownload', () => ({
+vi.mock('@/hooks/useQRDownload', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useQRDownload')>()),
   useQRDownload: () => ({ exportAsset }),
 }));
 
