@@ -264,6 +264,20 @@ const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
       return;
     }
 
+    /** Clears the preview and reports why, so it never shows an older code than the config (#1586). */
+    const fail = (reason: PreviewFailure) => {
+      lastModulesRef.current = null;
+      clearCanvasAndResize();
+      setIsTooLong(reason === 'too-long');
+      onRenderFailedRef.current?.(reason);
+    };
+
+    const violations = validateConfig(currentConfig);
+    if (violations.length > 0) {
+      fail('blocked');
+      return;
+    }
+
     if (workerRef.current && !isWorkerFallbackRef.current) {
       workerRef.current.postMessage({
         config: currentConfig,
@@ -271,22 +285,9 @@ const QRCanvas = React.forwardRef<HTMLCanvasElement, QRCanvasProps>(({
       });
     } else {
       // Main-thread fallback when no matrix worker is available (blocked or unsupported)
-      /** Clears the preview and reports why, so it never shows an older code than the config (#1586). */
-      const fail = (reason: PreviewFailure) => {
-        lastModulesRef.current = null;
-        clearCanvasAndResize();
-        setIsTooLong(reason === 'too-long');
-        onRenderFailedRef.current?.(reason);
-      };
       const encodeOnMainThread = (QRCode: QrEncoder) => {
         if (currentSeqId !== sequenceIdRef.current) return;
         try {
-          const violations = validateConfig(currentConfig);
-          if (violations.length > 0) {
-            fail('blocked');
-            return;
-          }
-
           const modules = buildMatrix(currentConfig, QRCode);
           lastModulesRef.current = modules;
           setIsTooLong(false);

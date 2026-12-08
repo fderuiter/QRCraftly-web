@@ -1,4 +1,3 @@
-import { validateConfig } from '@/packages/qr-payload';
 import type { QRConfig } from '@/packages/core/types';
 import { buildMatrix } from './lib/buildMatrix';
 import { loadQrEncoder, QrEncodeError } from './lib/encoder';
@@ -28,20 +27,7 @@ self.onmessage = async (e: MessageEvent<{ config: QRConfig; sequenceId: number }
   }
 
   try {
-    // 1. Validate the configuration profile
-    const violations = validateConfig(config);
-    if (violations.length > 0) {
-      if (sequenceId === latestSequenceId) {
-        self.postMessage({
-          status: 'validationFailed',
-          sequenceId,
-          violations,
-        });
-      }
-      return;
-    }
-
-    // 2. Perform QR calculations (Reed-Solomon & module layout)
+    // Perform QR calculations (Reed-Solomon & module layout)
     const encoder = await loadQrEncoder();
     if (sequenceId < latestSequenceId) {
       return;
