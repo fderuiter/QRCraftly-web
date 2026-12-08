@@ -126,6 +126,8 @@ jobs:
       - name: Setup Environment
         if: steps.resolve.outputs.published == 'true'
         uses: ./.github/actions/setup
+        with:
+          ensure-wasm: 'true'
 
       - name: Build production client
         if: steps.resolve.outputs.published == 'true'
