@@ -165,9 +165,9 @@ describe('Release tag-commit pinning', () => {
     expect(resolveStep).toContain('::error::Tag $TAG already exists at commit $TAG_COMMIT');
   });
 
-  it('checks out needs.publish.outputs.commit in all verification jobs', () => {
+  it('checks out refs/tags/needs.publish.outputs.tag in all verification jobs', () => {
     for (const verifyJob of [smokeTests, customDomainVersion, customDomainSmoke]) {
-      expect(verifyJob).toContain('ref: ${{ needs.publish.outputs.commit }}');
+      expect(verifyJob).toContain('ref: refs/tags/${{ needs.publish.outputs.tag }}');
       expect(verifyJob).not.toContain('ref: ${{ inputs.tag || github.sha }}');
     }
   });
