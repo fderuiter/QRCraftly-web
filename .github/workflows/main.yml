@@ -140,9 +140,8 @@ jobs:
           cache-dependency-path: 'requirements.txt'
 
       - name: Audit Python Dependencies
-        # Upstream Semgrep 1.185.0 pins mcp==1.29.0, opentelemetry-api~=1.37.0, and wcmatch~=8.5.0,
-        # and cachecontrol pins filelock==4.2.12 in requirements.txt (see .github/dependabot.yml);
-        # ignore known CVEs in those pinned versions until upstream upgrades them.
+        # Upstream Semgrep 1.185.0 pins mcp==1.29.0, opentelemetry-api~=1.37.0, and wcmatch~=8.3 (see .github/dependabot.yml);
+        # ignore known CVEs in those pinned versions until Semgrep upgrades them upstream.
         run: |
           pip install --require-hashes -r requirements.txt
           pip-audit -r requirements.txt \
@@ -153,37 +152,7 @@ jobs:
             --ignore-vuln CVE-2026-115563 \
             --ignore-vuln CVE-2026-114603 \
             --ignore-vuln CVE-2026-126360 \
-            --ignore-vuln CVE-2026-132276 \
-            --ignore-vuln CVE-2026-144333 \
-            --ignore-vuln CVE-2026-144334 \
-            --ignore-vuln CVE-2026-144335 \
-            --ignore-vuln CVE-2026-144336 \
-            --ignore-vuln CVE-2026-144338 \
-            --ignore-vuln CVE-2026-144339 \
-            --ignore-vuln CVE-2026-144340 \
-            --ignore-vuln CVE-2026-144341 \
-            --ignore-vuln CVE-2026-144342 \
-            --ignore-vuln CVE-2026-144349 \
-            --ignore-vuln CVE-2026-144350 \
-            --ignore-vuln CVE-2026-144351 \
-            --ignore-vuln CVE-2026-144352 \
-            --ignore-vuln CVE-2026-144353 \
-            --ignore-vuln CVE-2026-144381 \
-            --ignore-vuln CVE-2026-144382 \
-            --ignore-vuln CVE-2026-144383 \
-            --ignore-vuln CVE-2026-144384 \
-            --ignore-vuln CVE-2026-144385 \
-            --ignore-vuln CVE-2026-144386 \
-            --ignore-vuln CVE-2026-144387 \
-            --ignore-vuln CVE-2026-144388 \
-            --ignore-vuln CVE-2026-144389 \
-            --ignore-vuln CVE-2026-144391 \
-            --ignore-vuln CVE-2026-144392 \
-            --ignore-vuln CVE-2026-144393 \
-            --ignore-vuln CVE-2026-144394 \
-            --ignore-vuln CVE-2026-144395 \
-            --ignore-vuln CVE-2026-144403 \
-            --ignore-vuln CVE-2026-144404
+            --ignore-vuln CVE-2026-132276
 
       - name: Install Semgrep
         # requirements.txt is a pip-compile lock with hashes (source: requirements.in).
