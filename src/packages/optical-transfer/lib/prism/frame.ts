@@ -186,7 +186,7 @@ export function encodeManifestFrame(options: { sessionId: Uint8Array; manifest: 
  * Builds a feedback frame: the receiver's report to the sender, shown as a small QR code. It holds
  * no file data and a receiver never ingests one.
  * @param options.sessionId - The 6-byte ID of the session being received.
- * @param options.nonce - A random per-session receiver nonce (see {@link createReceiverNonce}).
+ * @param options.nonce - A random 4-byte per-session receiver nonce.
  * @returns The Base45 text to put in a QR code.
  */
 export function encodeFeedbackFrame(options: { sessionId: Uint8Array; nonce: Uint8Array; fractionDecoded: number; frameSuccessRate: number; densestLayer: FeedbackLayer; done: boolean }): string {
@@ -199,14 +199,6 @@ export function encodeFeedbackFrame(options: { sessionId: Uint8Array; nonce: Uin
   payload[FEEDBACK_NONCE_BYTES + 3] = FEEDBACK_LAYERS.indexOf(options.densestLayer);
   payload[FEEDBACK_NONCE_BYTES + 4] = options.done ? 1 : 0;
   return build(FRAME_FEEDBACK, 0, options.sessionId, 0, 1, undefined, payload);
-}
-
-/**
- * A fresh random receiver nonce. It lives in memory for one receive and is never stored.
- * @returns 4 random bytes.
- */
-export function createReceiverNonce(): Uint8Array {
-  return crypto.getRandomValues(new Uint8Array(FEEDBACK_NONCE_BYTES));
 }
 
 function readFeedback(payload: Uint8Array): FeedbackReport | null {

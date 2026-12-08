@@ -17,8 +17,9 @@
 */
 
 /**
- * Byte, hex, SHA-256 and colour helpers shared by the packages and the app (ADR 0052).
+ * Byte, base64, hex, SHA-256 and colour helpers shared by the packages and the app (ADR 0052).
  */
+export { base64ToUtf8, utf8ToBase64 } from './lib/base64';
 export { concatBytes } from './lib/bytes';
 export { sha256Digest, sha256Hex } from './lib/digest';
 export { bytesToHex, hexToBytes } from './lib/hex';

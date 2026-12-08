@@ -16,7 +16,6 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React from 'react';
 import { Gamepad2 } from 'lucide-react';
 import { navigate } from 'vike/client/router';
 import { Button } from '@/components/ui/Button';

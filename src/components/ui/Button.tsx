@@ -1,4 +1,4 @@
-import { type AnchorHTMLAttributes, type ButtonHTMLAttributes, forwardRef, type MouseEvent } from 'react';
+import { type AnchorHTMLAttributes, type ButtonHTMLAttributes, type MouseEvent, type Ref } from 'react';
 import { isDangerousUrl } from '@/packages/core/security';
 
 type ButtonVariant =
@@ -55,6 +55,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
      * such as encoding an export.
      */
     loading?: boolean;
+    ref?: Ref<HTMLButtonElement>;
   };
 
 /**
@@ -166,67 +167,62 @@ function buttonClassName({
     .trim();
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  (
-    {
-      className = '',
-      variant = 'secondary',
-      size = 'md',
-      fullWidth = false,
-      shape,
-      iconOnly,
-      type = 'button',
-      pressed,
-      loading,
-      onClick,
-      children,
-      ...props
-    },
-    ref
-  ) => {
-    const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
-      if (loading) {
-        event.preventDefault();
-        return;
-      }
-      onClick?.(event);
-    };
-    return (
-      <button
-        ref={ref}
-        type={type}
-        className={buttonClassName({
-          variant,
-          size,
-          fullWidth,
-          shape,
-          iconOnly,
-          pressed,
-          // A transparent label (and currentColor icons) keeps the width and the accessible name.
-          className: loading ? `relative text-transparent! ${className}` : loading === false ? `relative ${className}` : className,
-        })}
-        aria-pressed={pressed}
-        aria-busy={loading || undefined}
-        onClick={handleClick}
-        {...props}
-      >
-        {children}
-        {loading && (
-          <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
-            <span className={`size-4 rounded-full border-2 border-t-transparent motion-safe:animate-spin ${SPINNER_COLOR[variant]}`} />
-          </span>
-        )}
-      </button>
-    );
-  }
-);
-
-Button.displayName = 'Button';
+export function Button({
+  className = '',
+  variant = 'secondary',
+  size = 'md',
+  fullWidth = false,
+  shape,
+  iconOnly,
+  type = 'button',
+  pressed,
+  loading,
+  onClick,
+  children,
+  ref,
+  ...props
+}: ButtonProps) {
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (loading) {
+      event.preventDefault();
+      return;
+    }
+    onClick?.(event);
+  };
+  return (
+    <button
+      ref={ref}
+      type={type}
+      className={buttonClassName({
+        variant,
+        size,
+        fullWidth,
+        shape,
+        iconOnly,
+        pressed,
+        // A transparent label (and currentColor icons) keeps the width and the accessible name.
+        className: loading ? `relative text-transparent! ${className}` : loading === false ? `relative ${className}` : className,
+      })}
+      aria-pressed={pressed}
+      aria-busy={loading || undefined}
+      onClick={handleClick}
+      {...props}
+    >
+      {children}
+      {loading && (
+        <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
+          <span className={`size-4 rounded-full border-2 border-t-transparent motion-safe:animate-spin ${SPINNER_COLOR[variant]}`} />
+        </span>
+      )}
+    </button>
+  );
+}
 
 type ButtonLinkProps = AnchorHTMLAttributes<HTMLAnchorElement> &
   ButtonStyleProps &
   IconOnlyProps & {
     href: string;
+    ref?: Ref<HTMLAnchorElement>;
   };
 
 /**
@@ -235,17 +231,24 @@ type ButtonLinkProps = AnchorHTMLAttributes<HTMLAnchorElement> &
  * `shape`, `iconOnly` and `fullWidth` props and renders a real `<a>`, so it keeps link
  * semantics, middle-click and prefetching. Unsafe URLs render nothing.
  */
-export const ButtonLink = forwardRef<HTMLAnchorElement, ButtonLinkProps>(
-  ({ className = '', variant = 'secondary', size = 'md', fullWidth = false, shape, iconOnly, href, children, ...props }, ref) => {
-    if (!isDangerousUrl(href)) {
-      return (
-        <a ref={ref} href={href} className={buttonClassName({ variant, size, fullWidth, shape, iconOnly, className })} {...props}>
-          {children}
-        </a>
-      );
-    }
-    return null;
+export function ButtonLink({
+  className = '',
+  variant = 'secondary',
+  size = 'md',
+  fullWidth = false,
+  shape,
+  iconOnly,
+  href,
+  children,
+  ref,
+  ...props
+}: ButtonLinkProps) {
+  if (!isDangerousUrl(href)) {
+    return (
+      <a ref={ref} href={href} className={buttonClassName({ variant, size, fullWidth, shape, iconOnly, className })} {...props}>
+        {children}
+      </a>
+    );
   }
-);
-
-ButtonLink.displayName = 'ButtonLink';
+  return null;
+}

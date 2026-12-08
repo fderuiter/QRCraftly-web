@@ -99,7 +99,7 @@ const QRStoreContext = createContext<QRStore | undefined>(undefined);
 /** Config fields whose change invalidates a scannability fallback decision. */
 const FALLBACK_RESET_FIELDS: ReadonlyArray<keyof QRConfig> = ['type', 'value', 'errorCorrectionLevel'];
 
-function shallowEqualConfig(a: QRConfig, b: QRConfig): boolean {
+function shallowEqualConfig(a: Partial<QRConfig>, b: Partial<QRConfig>): boolean {
   if (a === b) return true;
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof QRConfig)[]);
   for (const key of keys) {
@@ -174,14 +174,6 @@ export const MAX_HISTORY_STEPS = 50;
 /** Changes to the same fields within this window merge into one undo step (slider drags, typing a colour). */
 const COALESCE_MS = 600;
 
-function sameAppearance(a: Partial<QRConfig>, b: Partial<QRConfig>): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof QRConfig)[]);
-  for (const key of keys) {
-    if (!Object.is(a[key], b[key])) return false;
-  }
-  return true;
-}
-
 function applyAppearance(current: QRConfig, appearance: Partial<QRConfig>): QRConfig {
   const next: QRConfig = {
     ...DEFAULT_CONFIG,
@@ -229,6 +221,44 @@ function createQRStore(initialConfig?: Partial<QRConfig>, retainAppearance = fal
     listeners.forEach(l => l());
   };
 
+  const commitConfig = (sanitized: QRConfig) => {
+    const resetsFallback = FALLBACK_RESET_FIELDS.some(key => !Object.is(sanitized[key], state.config[key]));
+    setState({
+      ...state,
+      config: sanitized,
+      isScannabilityFallbackActive: resetsFallback ? false : state.isScannabilityFallbackActive,
+      canUndo: past.length > 0,
+      canRedo: future.length > 0,
+    });
+  };
+
+  const stepHistory = (direction: 'undo' | 'redo'): boolean => {
+    const isUndo = direction === 'undo';
+    const source = isUndo ? past : future;
+    const target = source[source.length - 1];
+    if (!target) return false;
+    const currentAppearance = previewBase ?? pickAppearance(state.config);
+    previewBase = null;
+    const nextSource = source.slice(0, -1);
+    const nextDestination = [...(isUndo ? future : past).slice(-(MAX_HISTORY_STEPS - 1)), currentAppearance];
+    if (isUndo) {
+      past = nextSource;
+      future = nextDestination;
+    } else {
+      future = nextSource;
+      past = nextDestination;
+    }
+    lastPush = null;
+    const sanitized = applyAppearance(state.config, target);
+    if (retainAppearance) {
+      retainedAppearance = pickAppearance(sanitized);
+      retainedPast = past;
+      retainedFuture = future;
+    }
+    commitConfig(sanitized);
+    return true;
+  };
+
   const store: QRStore = {
     getState: () => state,
     subscribe: (listener) => {
@@ -242,7 +272,7 @@ function createQRStore(initialConfig?: Partial<QRConfig>, retainAppearance = fal
       if (shallowEqualConfig(sanitized, state.config)) return;
       const before = pickAppearance(state.config);
       const after = pickAppearance(sanitized);
-      const appearanceChanged = !sameAppearance(before, after);
+      const appearanceChanged = !shallowEqualConfig(before, after);
       const recording = appearanceChanged && options?.history !== 'skip' && previewBase === null;
       if (recording) {
         const keys = Object.keys(updates).sort().join(',');
@@ -259,63 +289,10 @@ function createQRStore(initialConfig?: Partial<QRConfig>, retainAppearance = fal
         }
       }
       if (retainAppearance && previewBase === null) retainedAppearance = after;
-      const resetsFallback = FALLBACK_RESET_FIELDS.some(key => !Object.is(sanitized[key], state.config[key]));
-      setState({
-        ...state,
-        config: sanitized,
-        isScannabilityFallbackActive: resetsFallback ? false : state.isScannabilityFallbackActive,
-        canUndo: past.length > 0,
-        canRedo: future.length > 0,
-      });
+      commitConfig(sanitized);
     },
-    undo: () => {
-      const target = past[past.length - 1];
-      if (!target) return false;
-      const currentAppearance = previewBase ?? pickAppearance(state.config);
-      previewBase = null;
-      past = past.slice(0, -1);
-      future = [...future.slice(-(MAX_HISTORY_STEPS - 1)), currentAppearance];
-      lastPush = null;
-      const sanitized = applyAppearance(state.config, target);
-      if (retainAppearance) {
-        retainedAppearance = pickAppearance(sanitized);
-        retainedPast = past;
-        retainedFuture = future;
-      }
-      const resetsFallback = FALLBACK_RESET_FIELDS.some(key => !Object.is(sanitized[key], state.config[key]));
-      setState({
-        ...state,
-        config: sanitized,
-        isScannabilityFallbackActive: resetsFallback ? false : state.isScannabilityFallbackActive,
-        canUndo: past.length > 0,
-        canRedo: true,
-      });
-      return true;
-    },
-    redo: () => {
-      const target = future[future.length - 1];
-      if (!target) return false;
-      const currentAppearance = previewBase ?? pickAppearance(state.config);
-      previewBase = null;
-      future = future.slice(0, -1);
-      past = [...past.slice(-(MAX_HISTORY_STEPS - 1)), currentAppearance];
-      lastPush = null;
-      const sanitized = applyAppearance(state.config, target);
-      if (retainAppearance) {
-        retainedAppearance = pickAppearance(sanitized);
-        retainedPast = past;
-        retainedFuture = future;
-      }
-      const resetsFallback = FALLBACK_RESET_FIELDS.some(key => !Object.is(sanitized[key], state.config[key]));
-      setState({
-        ...state,
-        config: sanitized,
-        isScannabilityFallbackActive: resetsFallback ? false : state.isScannabilityFallbackActive,
-        canUndo: true,
-        canRedo: future.length > 0,
-      });
-      return true;
-    },
+    undo: () => stepHistory('undo'),
+    redo: () => stepHistory('redo'),
     preview: (updates) => {
       if (updates === null) {
         if (previewBase === null) return;

@@ -1,7 +1,9 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { checkLineage, parseGitStatus, MAPPING, parseArgs, runAuditor, parseGitDiff } from '../scripts/git_lineage_auditor.js';
+import { execBinary } from './utils/execHelper';
+import { checkLineage, parseGitStatus, MAPPING, parseArgs, runAuditor, parseGitDiff, parseGitDiffNul } from '../scripts/git_lineage_auditor.js';
 
 describe('Local Git-Diff Lineage Auditor', () => {
   it('should maintain the correct core mappings', () => {
@@ -597,6 +599,147 @@ describe('Local Git-Diff Lineage Auditor', () => {
       const unexpected = run({ env: ci, existsSync: () => { throw new Error('disk gone'); } });
       expect(unexpected.exitCode).toBe(1);
       expect(unexpected.fixes).toHaveLength(1);
+    });
+
+    it('prints a fix when --staged fails because .git is missing or git diff --cached fails', () => {
+      const missingGit = run({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--staged'],
+        execSync: () => '',
+        existsSync: (p) => !p.endsWith('.git'),
+      });
+      expect(missingGit.exitCode).toBe(1);
+      expect(missingGit.fixes).toEqual([expect.stringContaining('SKIP_GIT_VALIDATION=1 skips it, for local use only')]);
+
+      const gitFailure = run({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--staged'],
+        execSync: () => { throw new Error('git diff --cached failed'); },
+        existsSync: () => true,
+      });
+      expect(gitFailure.exitCode).toBe(1);
+      expect(gitFailure.fixes).toEqual([expect.stringContaining('git diff --cached --name-only')]);
+    });
+  });
+
+  describe('--staged index mode', () => {
+    const inheritedGitEnv = Object.keys(process.env).filter((key) => key.startsWith('GIT_'));
+    const savedGitEnv = new Map(inheritedGitEnv.map((key) => [key, process.env[key]]));
+    let tmpDir: string;
+
+    beforeAll(() => {
+      for (const key of inheritedGitEnv) delete process.env[key];
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lineage-staged-'));
+    });
+
+    afterAll(() => {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      for (const [key, value] of savedGitEnv) process.env[key] = value;
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    function createTempRepo(): string {
+      const repo = fs.mkdtempSync(path.join(tmpDir, 'repo-'));
+      const git = (...args: string[]) => execBinary('git', args, { cwd: repo, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+      git('init', '--quiet');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      git('config', 'commit.gpgsign', 'false');
+      git('config', 'core.autocrlf', 'false');
+
+      const write = (rel: string, content: string) => {
+        const full = path.join(repo, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, content, 'utf8');
+      };
+      write('src/packages/core/security.ts', 'export const v = 1;\n');
+      write('docs/SECURITY.md', '# Security\n');
+      write('src/utils/format.ts', 'export const f = 1;\n');
+      git('add', '-A');
+      git('commit', '--quiet', '-m', 'init');
+      return repo;
+    }
+
+    it('parses NUL-delimited output with spaces, non-ASCII characters, and Windows separators', () => {
+      const parsed = parseGitDiffNul('src\\packages\\core\\security.ts\0src/components/my file é.tsx\0');
+      expect(parsed.has('src/packages/core/security.ts')).toBe(true);
+      expect(parsed.has('src/components/my file é.tsx')).toBe(true);
+      expect(parseGitDiffNul('').size).toBe(0);
+    });
+
+    it('fails with exit code 1 when security.ts is staged and docs/SECURITY.md is modified only in the working tree', () => {
+      const repo = createTempRepo();
+      fs.writeFileSync(path.join(repo, 'src/packages/core/security.ts'), 'export const v = 2;\n', 'utf8');
+      fs.writeFileSync(path.join(repo, 'docs/SECURITY.md'), '# Security updated unstaged\n', 'utf8');
+      execBinary('git', ['add', 'src/packages/core/security.ts'], { cwd: repo, shell: false });
+
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--staged'],
+        repoRoot: repo,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(exitCode).toBe(1);
+    });
+
+    it('exits 0 when security.ts is modified only in the working tree and an unrelated file is staged', () => {
+      const repo = createTempRepo();
+      fs.writeFileSync(path.join(repo, 'src/packages/core/security.ts'), 'export const v = 2;\n', 'utf8');
+      fs.writeFileSync(path.join(repo, 'src/utils/format.ts'), 'export const f = 2;\n', 'utf8');
+      execBinary('git', ['add', 'src/utils/format.ts'], { cwd: repo, shell: false });
+
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--staged'],
+        repoRoot: repo,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(exitCode).toBeNull();
+    });
+
+    it('exits 0 when no files are staged in --staged mode', () => {
+      let exitCode: number | null = null;
+      const calls: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--staged'],
+        execSync: (file, args) => {
+          calls.push(`${file} ${args.join(' ')}`);
+          return '';
+        },
+        existsSync: () => true,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(calls).toEqual(['git diff --cached --name-only -z']);
+      expect(exitCode).toBeNull();
+    });
+
+    it('preserves CI target-branch diff even when --staged is passed', () => {
+      let exitCode: number | null = null;
+      const calls: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runAuditor({
+        env: { CI: 'true', GITHUB_ACTIONS: 'true' },
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--staged'],
+        execSync: (file, args) => {
+          calls.push(`${file} ${args.join(' ')}`);
+          return 'src/packages/core/security.ts\ndocs/SECURITY.md';
+        },
+        existsSync: () => true,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(calls).toEqual(['git diff --name-only origin/main...HEAD']);
+      expect(exitCode).toBeNull();
     });
   });
 });

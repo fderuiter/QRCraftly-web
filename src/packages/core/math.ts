@@ -21,7 +21,6 @@
  */
 export {
   createMulberry32,
-  createMulberry32Uint32,
   fnv1a,
   type Mulberry32Generator,
 } from './lib/mulberry32';

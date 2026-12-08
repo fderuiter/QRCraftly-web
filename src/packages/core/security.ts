@@ -65,23 +65,6 @@ export const isDangerousUrl = (url: string | undefined): boolean => {
 };
 
 /**
- * Escapes HTML meta-characters to prevent DOM-XSS and HTML injection.
- * Replaces &, <, >, ", and ' with their corresponding HTML entity equivalents.
- *
- * @param str The input string to escape.
- * @returns The escaped, safe string.
- */
-export const escapeHtml = (str: string | undefined): string => {
-  if (!str) return '';
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-};
-
-/**
  * Sanitizes a plain input string by stripping control characters and cutting off query parameters.
  * Direct single-function implementation.
  *

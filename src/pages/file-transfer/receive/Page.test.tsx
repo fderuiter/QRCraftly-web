@@ -19,7 +19,6 @@
 // @vitest-environment jsdom
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import React from 'react';
 import Page from './+Page';
 import { ToastProvider } from '@/components/ui/Toast';
 import { FountainReassembler } from '@/packages/optical-transfer/protocol';

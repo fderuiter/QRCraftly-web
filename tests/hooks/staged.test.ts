@@ -171,6 +171,68 @@ describe('scripts/hooks/staged.js', () => {
     expect(calls()).toEqual([{ label: 'all', files: ['new.txt'] }]);
   });
 
+  it('runs matching files: false commands on a deletion-only commit and skips per-file commands', () => {
+    write('docs/adr/0005-old.md', '# Old ADR\n');
+    git('add', 'docs/adr/0005-old.md');
+    git('commit', '--quiet', '-m', 'add old adr');
+    git('rm', '--quiet', 'docs/adr/0005-old.md');
+
+    const result = runStagedScript(
+      config(`[
+        { name: 'every staged file', match: () => true, commands: [
+          { label: 'per-file', run: ['node', STUB(log), 'all-per-file'] },
+          { label: 'ui catalog', run: ['node', STUB(log), 'ui-catalog'], files: false },
+          { label: 'lineage', run: ['node', STUB(log), 'lineage'], files: false },
+        ] },
+        { name: 'ts', match: (f) => f.endsWith('.ts'), commands: [
+          { label: 'eslint', run: ['node', STUB(log), 'ts-per-file'] },
+        ] },
+        { name: 'Markdown', match: (f) => f.endsWith('.md'), commands: [
+          { label: 'prettier', run: ['node', STUB(log), 'md-per-file'] },
+          { label: 'markdown audit', run: ['node', STUB(log), 'audit-markdown'], files: false },
+          { label: 'adr validator', run: ['node', STUB(log), 'validate-adrs'], files: false },
+        ] },
+      ]`)
+    );
+
+    expect(result.status).toBe(0);
+    expect(calls()).toEqual([
+      { label: 'ui-catalog', files: [] },
+      { label: 'lineage', files: [] },
+      { label: 'audit-markdown', files: [] },
+      { label: 'validate-adrs', files: [] },
+    ]);
+  });
+
+  it('runs files: false commands for deleted files while passing only existing ACMR files to per-file commands', () => {
+    write('docs/old.md', '# Old\n');
+    git('add', 'docs/old.md');
+    git('commit', '--quiet', '-m', 'add old md');
+    git('rm', '--quiet', 'docs/old.md');
+    write('src/a.ts', 'export const a = 1;\n');
+    git('add', 'src/a.ts');
+
+    const result = runStagedScript(
+      config(`[
+        { name: 'every staged file', match: () => true, commands: [
+          { label: 'per-file', run: ['node', STUB(log), 'all-per-file'] },
+          { label: 'whole-repo', run: ['node', STUB(log), 'all-whole'], files: false },
+        ] },
+        { name: 'Markdown', match: (f) => f.endsWith('.md'), commands: [
+          { label: 'prettier', run: ['node', STUB(log), 'md-per-file'] },
+          { label: 'markdown audit', run: ['node', STUB(log), 'audit-markdown'], files: false },
+        ] },
+      ]`)
+    );
+
+    expect(result.status).toBe(0);
+    expect(calls()).toEqual([
+      { label: 'all-per-file', files: ['src/a.ts'] },
+      { label: 'all-whole', files: [] },
+      { label: 'audit-markdown', files: [] },
+    ]);
+  });
+
   const FIXER = `[{ name: 'ts', match: (f) => f.endsWith('.ts'), commands: [{ label: 'Fixer', run: ['node', STUB(fix)], check: ['node', STUB(check)] }] }]`;
 
   it('re-adds fully staged files that a fixer changed', () => {
@@ -314,9 +376,9 @@ describe('scripts/hooks/staged.config.js', () => {
     expect(commandsFor('assets/logo.png')).toEqual([
       'node scripts/secret-scanner.js',
       'node scripts/storage_privacy_ast_auditor.js',
-      'node scripts/validate_ui_catalog.js',
+      'node scripts/validate_ui_catalog.js --staged',
       'node scripts/static-path-tracker.js',
-      'node scripts/git_lineage_auditor.js',
+      'node scripts/git_lineage_auditor.js --staged',
     ]);
   });
 

@@ -41,7 +41,7 @@ if (typeof globalThis.DOMParser === 'undefined') {
           this._mockCtx = {
             canvas: this,
             drawImage: vi.fn(),
-            getImageData: vi.fn().mockImplementation((x: number, y: number, w: number, h: number) => {
+            getImageData: vi.fn().mockImplementation((_x: number, _y: number, w: number, h: number) => {
               const data = new Uint8ClampedArray((w || width) * (h || height) * 4);
               return { data, width: w || width, height: h || height };
             }),
@@ -77,6 +77,7 @@ vi.mock('@/packages/scannability/scan', () => ({ isCanvasScannable }));
 
 import { generateQRSvg, PayloadRejectedError, rasterizeSvgToCanvas, validateSvgScannability, preflightLogoCheck, clearAssetCache } from '../index';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
+import { base64ToUtf8, utf8ToBase64 } from '@/packages/core/encoding';
 import { EyeShape, QRStyle, type QRConfig, SocialFormat, TemplateStyle, QRType } from '@/packages/core/types';
 
 function parseAndAssertValidSvg(svgString: string): Document {
@@ -622,6 +623,37 @@ describe('generateQRSvg', () => {
       parseAndAssertValidSvg(svg);
       expect(svg).not.toContain('<script>');
       expect(svg).not.toContain('alert(1)');
+    });
+
+    it('preserves multi-byte UTF-8 characters and emoji when round-tripping an inline base64 SVG logo', async () => {
+      const rawLogoSvg = '<svg xmlns="http://www.w3.org/2000/svg"><text>Café 日本語 🚀</text><script>alert(1)</script></svg>';
+      const config: QRConfig = {
+        ...(DEFAULT_CONFIG as QRConfig),
+        logoUrl: `data:image/svg+xml;base64,${utf8ToBase64(rawLogoSvg)}`,
+      };
+
+      const svg = await generateQRSvg(config);
+      parseAndAssertValidSvg(svg);
+
+      const match = svg.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+      expect(match).not.toBeNull();
+      const decodedLogo = base64ToUtf8(match![1]);
+      expect(decodedLogo).toContain('Café 日本語 🚀');
+      expect(decodedLogo).not.toContain('<script>');
+      expect(decodedLogo).not.toContain('alert(1)');
+    });
+
+    it('omits an inline base64 SVG logo containing invalid UTF-8 bytes', async () => {
+      const invalidUtf8Base64 = btoa(String.fromCharCode(0xff, 0xfe));
+      const config: QRConfig = {
+        ...(DEFAULT_CONFIG as QRConfig),
+        logoUrl: `data:image/svg+xml;base64,${invalidUtf8Base64}`,
+      };
+
+      const svg = await generateQRSvg(config);
+      parseAndAssertValidSvg(svg);
+      expect(svg).not.toContain('<image');
+      expect(svg).not.toContain('data:image/svg+xml');
     });
   });
 
