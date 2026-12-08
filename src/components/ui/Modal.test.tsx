@@ -1,9 +1,11 @@
-import { render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from '../../../tests/utils/axe';
 import { describe, it, expect, vi } from 'vitest';
 import { Modal } from './Modal';
 import { Accordion, AccordionItem } from './Accordion';
+import { Button } from './Button';
+import { Tooltip } from './Tooltip';
 
 describe('Modal Component Accessibility and Behavior', () => {
   it('should have zero accessibility violations when open', async () => {
@@ -309,5 +311,68 @@ describe('Modal Component Accessibility and Behavior', () => {
     expect(dialog).toHaveClass('h-full', 'max-w-3xl');
     expect(getByRole('button', { name: 'Close scanner' })).toBeInTheDocument();
     expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  it('portals tooltips inside the modal presentation root and isolates Escape to close only the tooltip first', async () => {
+    const handleClose = vi.fn();
+    render(
+      <Modal isOpen={true} onClose={handleClose} title="Settings">
+        <Tooltip content="Reset all options to defaults">
+          <Button iconOnly aria-label="Reset">
+            R
+          </Button>
+        </Tooltip>
+      </Modal>
+    );
+
+    // Wait for Modal's focus-trap initial focus timer before moving focus to the trigger.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => resetBtn.focus());
+
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Reset all options to defaults');
+
+    // Tooltip is portaled inside the modal presentation root (so aria-hidden never hides it)
+    // and outside the overflow-hidden dialog card (so it is never clipped).
+    const presentationRoot = document.body.querySelector('[role="presentation"]');
+    const dialogCard = screen.getByRole('dialog', { name: 'Settings' });
+    expect(presentationRoot?.contains(tooltip)).toBe(true);
+    expect(dialogCard.contains(tooltip)).toBe(false);
+    expect(tooltip.closest('[aria-hidden="true"]')).toBeNull();
+    // Portaled tooltips sit inside the presentation backdrop outside the overflow-hidden dialog;
+    // audit full document with axe (excluding the best-practice landmark `region` rule for role="tooltip").
+    expect(await axe(document.body, { rules: { region: { enabled: false } } })).toHaveNoViolations();
+
+    // First Escape closes only the tooltip, keeps focus on the trigger, and leaves the modal open.
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(handleClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(resetBtn);
+
+    // Second Escape closes the modal.
+    await userEvent.keyboard('{Escape}');
+    expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores Escape keydown events that were already prevented by an inner control', () => {
+    const handleClose = vi.fn();
+    render(
+      <Modal isOpen={true} onClose={handleClose} title="Test Modal">
+        <div>Modal Content</div>
+      </Modal>
+    );
+
+    const escapeEvent = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    escapeEvent.preventDefault();
+    document.dispatchEvent(escapeEvent);
+
+    expect(handleClose).not.toHaveBeenCalled();
   });
 });
