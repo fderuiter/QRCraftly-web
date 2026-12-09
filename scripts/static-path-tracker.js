@@ -3,6 +3,7 @@ import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
+import { runFileAudit } from './utils/auditRunner.js';
 
 const require = createRequire(import.meta.url);
 // typescript ships as CJS; use createRequire so pnpm hoisting works.
@@ -52,14 +53,29 @@ export function callsSanitizeSvg(content, fileName) {
  * @returns {Array<object>} List of findings.
  */
 export function scanFileForPaths(filePath) {
-  const relativePath = path.relative(process.cwd(), filePath);
-  
-  if (EXCLUDE_FILES.includes(relativePath.replace(/\\/g, '/'))) return [];
-  if (EXCLUDE_DIRS.some(d => relativePath.split(path.sep).includes(d))) return [];
-  if (filePath.endsWith('.test.ts') || filePath.endsWith('.test.tsx')) return [];
-  if (!filePath.endsWith('.ts') && !filePath.endsWith('.tsx')) return [];
+  const absolutePath = path.resolve(filePath);
+  const relativePath = path.relative(process.cwd(), absolutePath);
 
-  const content = fs.readFileSync(filePath, 'utf8');
+  if (EXCLUDE_FILES.includes(relativePath.replace(/\\/g, '/'))) return [];
+  if (EXCLUDE_DIRS.some((d) => relativePath.split(path.sep).includes(d))) return [];
+  if (absolutePath.endsWith('.test.ts') || absolutePath.endsWith('.test.tsx')) return [];
+  if (!absolutePath.endsWith('.ts') && !absolutePath.endsWith('.tsx')) return [];
+
+  if (!fs.existsSync(absolutePath)) {
+    return [];
+  }
+
+  try {
+    const stats = fs.statSync(absolutePath);
+    if (!stats.isFile()) return [];
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'ENOENT') {
+      return [];
+    }
+    throw err;
+  }
+
+  const content = fs.readFileSync(absolutePath, 'utf8');
   
   const hasSource = content.includes('FileReader') || content.includes('readAsText') || content.includes('readAsDataURL') || (content.includes('fetch(') && content.includes('logoUrl'));
   const hasSink = content.includes('onSuccess') || content.includes('logoUrl') || content.includes('borderLogoUrl') || content.includes('dangerouslySetInnerHTML');
@@ -78,12 +94,19 @@ export function scanFileForPaths(filePath) {
   return findings;
 }
 
-function main() {
+export function runStaticPathAudit({
+  files,
+  scan = scanFileForPaths,
+  exit = process.exit,
+  writeError = (line) => console.error(line),
+} = {}) {
   let filesToScan = [];
 
-  // Parse files from command line arguments (e.g. from the pre-commit hook)
-  if (process.argv.length > 2) {
-    filesToScan = process.argv.slice(2).map(f => path.resolve(f));
+  if (files) {
+    filesToScan = files;
+  } else if (process.argv.length > 2) {
+    // Parse files from command line arguments (e.g. from the pre-commit hook)
+    filesToScan = process.argv.slice(2).map((f) => path.resolve(f));
   } else {
     // Walk through src directory recursively
     const srcDir = path.join(process.cwd(), 'src');
@@ -92,44 +115,48 @@ function main() {
       if (!fs.existsSync(srcDir)) throw new Error(`ENOENT: no such file or directory, scandir '${srcDir}'`);
       filesToScan = walkFiles(srcDir, { excludeDirs: EXCLUDE_DIRS });
     } catch (err) {
-      console.error('Error walking src directory:', err);
-      process.exit(1);
+      writeError(`Error walking src directory: ${err instanceof Error ? err.message : String(err)}`);
+      exit(1);
+      return 1;
     }
   }
 
-  let allFindings = [];
-  filesToScan.forEach(filePath => {
-    try {
-      const findings = scanFileForPaths(filePath);
-      allFindings = allFindings.concat(findings);
-    } catch {
-      // Ignore read errors
-    }
+  const { findings: allFindings, exitCode } = runFileAudit({
+    auditorName: 'Static Path Tracker',
+    files: filesToScan,
+    scanFile: scan,
+    rootDir: process.cwd(),
+    writeError,
   });
 
   if (allFindings.length > 0) {
-    console.error('\n❌  [STATIC PATH TRACKING FAILURE] Unvalidated source-to-sink paths detected:\n');
-    allFindings.forEach(f => {
-      console.error(`📍 File:    ${f.file}`);
-      console.error(`🏷️  Type:    ${f.type}`);
-      console.error(`💡 Message: ${f.message}`);
-      console.error('--------------------------------------------------\n');
+    writeError('\n❌  [STATIC PATH TRACKING FAILURE] Unvalidated source-to-sink paths detected:\n');
+    allFindings.forEach((f) => {
+      writeError(`📍 File:    ${f.file}`);
+      writeError(`🏷️  Type:    ${f.type}`);
+      writeError(`💡 Message: ${f.message}`);
+      writeError('--------------------------------------------------\n');
     });
-    console.error('💡 How to resolve:');
-    console.error('   Ensure all custom SVG assets loaded via FileReader or fetch are');
-    console.error('   sanitized using sanitizeSvg() from src/packages/core/security.ts prior to');
-    console.error('   storage, state update, or output generation.\n');
-    process.exit(1);
+    writeError('💡 How to resolve:');
+    writeError('   Ensure all custom SVG assets loaded via FileReader or fetch are');
+    writeError('   sanitized using sanitizeSvg() from src/packages/core/security.ts prior to');
+    writeError('   storage, state update, or output generation.\n');
+  }
+
+  if (exitCode !== 0) {
+    exit(1);
+    return 1;
   }
 
   console.log('✅ Static path tracking verification completed successfully. No unvalidated paths found.');
-  process.exit(0);
+  exit(0);
+  return 0;
 }
 
 if (process.argv[1]) {
   const realScriptPath = fs.realpathSync(fileURLToPath(import.meta.url));
   const realExecutedPath = fs.realpathSync(process.argv[1]);
   if (realScriptPath === realExecutedPath) {
-    main();
+    runStaticPathAudit();
   }
 }

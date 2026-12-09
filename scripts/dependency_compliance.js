@@ -3,6 +3,7 @@ import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
+import { runFileAudit } from './utils/auditRunner.js';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -125,12 +126,7 @@ export function scanFileForCompliance(filePath) {
   if (isExcludedFile(relativePath)) return [];
 
   const content = fs.readFileSync(absolutePath, 'utf8');
-  let sourceFile;
-  try {
-    sourceFile = ts.createSourceFile(relativePath, content, ts.ScriptTarget.Latest, true);
-  } catch (_err) {
-    return [];
-  }
+  const sourceFile = ts.createSourceFile(relativePath, content, ts.ScriptTarget.Latest, true);
 
   const violations = [];
 
@@ -291,59 +287,66 @@ function findSourceFiles(dir = repoRoot) {
     });
 }
 
-export function runComplianceAudit() {
+export function runComplianceAudit({
+  files = findSourceFiles(repoRoot),
+  scan = scanFileForCompliance,
+  auditPkg = auditPackageJson,
+  exit = process.exit,
+  writeError = (line) => console.error(line),
+} = {}) {
   console.log('[Dependency Compliance] Auditing production dependencies and network/client-side boundaries...');
 
   let packageViolations = [];
   try {
-    packageViolations = auditPackageJson();
+    packageViolations = auditPkg();
   } catch (err) {
-    console.error('❌ [Dependency Compliance] Error auditing package.json:', err.message);
-    packageViolations = [err.message];
+    writeError(`❌ [Dependency Compliance] Error auditing package.json: ${err instanceof Error ? err.message : String(err)}`);
+    packageViolations = [err instanceof Error ? err.message : String(err)];
   }
 
-  const sourceFiles = findSourceFiles(repoRoot);
-  let codeViolations = [];
-
-  for (const file of sourceFiles) {
-    try {
-      const fileViolations = scanFileForCompliance(file);
-      codeViolations = codeViolations.concat(fileViolations);
-    } catch (err) {
-      console.error(`❌ [Dependency Compliance] Error scanning file ${file}:`, err.message);
-    }
-  }
+  const { findings: codeViolations, exitCode } = runFileAudit({
+    auditorName: 'Dependency Compliance',
+    files,
+    scanFile: scan,
+    rootDir: repoRoot,
+    extraFindingsCount: packageViolations.length,
+    writeError,
+  });
 
   const totalViolationsCount = packageViolations.length + codeViolations.length;
 
   if (totalViolationsCount > 0) {
-    console.error(`\n❌ [DEPENDENCY COMPLIANCE FAILURE] Detected ${totalViolationsCount} compliance violation(s):\n`);
+    writeError(`\n❌ [DEPENDENCY COMPLIANCE FAILURE] Detected ${totalViolationsCount} compliance violation(s):\n`);
 
-    packageViolations.forEach(v => {
-      console.error(`📍 Location: package.json`);
-      console.error(`⚠️  Violation: ${v}`);
-      console.error('--------------------------------------------------\n');
+    packageViolations.forEach((v) => {
+      writeError(`📍 Location: package.json`);
+      writeError(`⚠️  Violation: ${v}`);
+      writeError('--------------------------------------------------\n');
     });
 
-    codeViolations.forEach(v => {
-      console.error(`📍 Location: ${v.file}:${v.line}`);
-      console.error(`🏷️  Type:     ${v.type}`);
-      console.error(`⚠️  Violation: ${v.message}`);
-      console.error('--------------------------------------------------\n');
+    codeViolations.forEach((v) => {
+      writeError(`📍 Location: ${v.file}:${v.line}`);
+      writeError(`🏷️  Type:     ${v.type}`);
+      writeError(`⚠️  Violation: ${v.message}`);
+      writeError('--------------------------------------------------\n');
     });
 
-    console.error('💡 How to resolve:');
-    console.error('   1. Ensure all third-party libraries run strictly client-side.');
-    console.error('   2. Do not introduce packages that trigger unauthorized network requests.');
-    console.error('   3. Our own code comes first (docs/adr/0040-in-house-first.md). A new runtime dependency needs its own ADR');
-    console.error('      (why our code cannot do it, size, licence, maintainers, network behaviour, patents, exit plan)');
-    console.error('      before it joins ALLOWED_DEPENDENCIES.\n');
+    writeError('💡 How to resolve:');
+    writeError('   1. Ensure all third-party libraries run strictly client-side.');
+    writeError('   2. Do not introduce packages that trigger unauthorized network requests.');
+    writeError('   3. Our own code comes first (docs/adr/0040-in-house-first.md). A new runtime dependency needs its own ADR');
+    writeError('      (why our code cannot do it, size, licence, maintainers, network behaviour, patents, exit plan)');
+    writeError('      before it joins ALLOWED_DEPENDENCIES.\n');
+  }
 
-    process.exit(1);
+  if (exitCode !== 0) {
+    exit(1);
+    return 1;
   }
 
   console.log('✅ Dependency compliance check passed successfully. Client-side execution boundaries intact.');
-  process.exit(0);
+  exit(0);
+  return 0;
 }
 
 if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('dependency_compliance.js'))) {

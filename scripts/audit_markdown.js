@@ -28,10 +28,17 @@ export function getParsedFile(file) {
   let content = '';
   try {
     if (fs.existsSync(normalizedPath)) {
-      content = fs.readFileSync(normalizedPath, 'utf-8');
+      const stats = fs.statSync(normalizedPath);
+      if (stats.isFile()) {
+        content = fs.readFileSync(normalizedPath, 'utf-8');
+      }
     }
   } catch (err) {
-    console.warn(`Warning: Could not read file at ${normalizedPath}`, err);
+    if (err && typeof err === 'object' && (err.code === 'ENOENT' || err.code === 'EISDIR')) {
+      content = '';
+    } else {
+      throw err;
+    }
   }
   const { frontmatter, body } = parseFrontmatter(content);
   const result = { content, frontmatter, body };
@@ -304,6 +311,7 @@ export function existsSyncCaseSensitive(targetPath) {
       }
       current = path.join(current, part);
     } catch {
+      // fail-open-audit: allow -- fs.existsSync already confirmed targetPath exists; stop case-sensitivity walk if an ancestor directory cannot be listed
       break;
     }
   }

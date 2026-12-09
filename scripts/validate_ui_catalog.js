@@ -362,10 +362,12 @@ export function decodeGitPath(filePath) {
     const uint8Array = new Uint8Array(bytes);
     decoded = new TextDecoder('utf-8', { fatal: true }).decode(uint8Array);
   } catch {
+    // fail-open-audit: allow -- falls back to non-fatal UTF-8 decoding so non-UTF-8 git paths are still audited
     try {
       const uint8Array = new Uint8Array(bytes);
       decoded = new TextDecoder('utf-8', { fatal: false }).decode(uint8Array);
     } catch (_) {
+      // fail-open-audit: allow -- falls back to raw git path string if TextDecoder fails so the path is still checked
       decoded = filePath;
     }
   }

@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
   auditStorageFile,
   isExcludedFile,
-  ALLOWED_STORAGE_KEYS
+  ALLOWED_STORAGE_KEYS,
+  runStorageAudit
 } from '../scripts/storage_privacy_ast_auditor.js';
 
 describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
@@ -119,6 +120,36 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
       const testFileWithStorage = path.resolve('src/context/QRContext.test.tsx');
       const violations = auditStorageFile(testFileWithStorage);
       expect(violations.length).toBe(0);
+    });
+  });
+
+  describe('fail-closed error handling', () => {
+    it('exits 1 and reports structured diagnostics to stderr when a file scan throws', () => {
+      const exitCodes: number[] = [];
+      const stderrLines: string[] = [];
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const timeSpy = vi.spyOn(console, 'time').mockImplementation(() => {});
+      const timeEndSpy = vi.spyOn(console, 'timeEnd').mockImplementation(() => {});
+      try {
+        const code = runStorageAudit({
+          files: [tempCleanFile],
+          scan: () => {
+            throw new Error('Unexpected storage AST parser error');
+          },
+          exit: (c?: number) => {
+            exitCodes.push(c ?? 0);
+          },
+          writeError: (line: string) => stderrLines.push(line),
+        });
+        expect(code).toBe(1);
+        expect(exitCodes).toEqual([1]);
+        expect(stderrLines.join('\n')).toContain('Pre-Build Storage Privacy AST Auditor ERROR');
+        expect(stderrLines.join('\n')).toContain('Unexpected storage AST parser error');
+      } finally {
+        logSpy.mockRestore();
+        timeSpy.mockRestore();
+        timeEndSpy.mockRestore();
+      }
     });
   });
 });

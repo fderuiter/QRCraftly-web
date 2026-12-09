@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { scanFileForPaths, callsSanitizeSvg } from '../scripts/static-path-tracker.js';
+import { scanFileForPaths, callsSanitizeSvg, runStaticPathAudit } from '../scripts/static-path-tracker.js';
 
 describe('static-path-tracker', () => {
   describe('scanFileForPaths', () => {
@@ -98,6 +98,60 @@ describe('static-path-tracker', () => {
       expect(callsSanitizeSvg('p.then(sanitizeSvg);', 'a.ts')).toBe(true);
       expect(callsSanitizeSvg('const el = <div>{sanitizeSvg(raw)}</div>;', 'a.tsx')).toBe(true);
       expect(callsSanitizeSvg('// sanitizeSvg(raw)\nconst y = "sanitizeSvg(raw)";', 'a.ts')).toBe(false);
+    });
+  });
+
+  describe('fail-closed error handling and file guards', () => {
+    it('returns empty findings for missing files and non-regular files (directories)', () => {
+      expect(scanFileForPaths(path.resolve('src/does-not-exist-file.ts'))).toEqual([]);
+
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'path-tracker-dir-'));
+      const fakeTsDir = path.join(dir, 'folder.ts');
+      fs.mkdirSync(fakeTsDir);
+      try {
+        expect(scanFileForPaths(fakeTsDir)).toEqual([]);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('rethrows non-ENOENT fs.statSync errors', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'path-tracker-stat-'));
+      const file = path.join(dir, 'sample.ts');
+      fs.writeFileSync(file, 'export const ok = 1;', 'utf8');
+      const statSpy = vi.spyOn(fs, 'statSync').mockImplementation(() => {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      });
+      try {
+        expect(() => scanFileForPaths(file)).toThrow('EACCES');
+      } finally {
+        statSpy.mockRestore();
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('exits 1 and prints diagnostics to stderr when a file scan throws', () => {
+      const exitCodes: number[] = [];
+      const stderrLines: string[] = [];
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const code = runStaticPathAudit({
+          files: ['src/sample.ts'],
+          scan: () => {
+            throw new Error('Unexpected static path error');
+          },
+          exit: (c?: number) => {
+            exitCodes.push(c ?? 0);
+          },
+          writeError: (line: string) => stderrLines.push(line),
+        });
+        expect(code).toBe(1);
+        expect(exitCodes).toEqual([1]);
+        expect(stderrLines.join('\n')).toContain('Static Path Tracker ERROR');
+        expect(stderrLines.join('\n')).toContain('Unexpected static path error');
+      } finally {
+        logSpy.mockRestore();
+      }
     });
   });
 });

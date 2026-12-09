@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import ts from 'typescript';
 import stagedRules from '../scripts/hooks/staged.config.js';
 import { LINT_GROUPS, report, runLintGroups } from '../scripts/lint.js';
+import { formatAuditPath, runFileAudit } from '../scripts/utils/auditRunner.js';
 
 const root = process.cwd();
 const read = (relative: string) => fs.readFileSync(path.join(root, relative), 'utf8');
@@ -470,5 +472,282 @@ describe('Branch cleanup workflow (cleanup.yml)', () => {
   it('ensures downstream trunk protection and compareCommits reference valid default branch', () => {
     expect(cleanupWorkflow).toContain("const longLived = new Set(['main', defaultBranch]);");
     expect(cleanupWorkflow).toContain('base: defaultBranch,');
+  });
+});
+
+const FAIL_OPEN_ALLOW_MARKER = 'fail-open-audit: allow';
+
+function collectGuardrailScripts(): string[] {
+  const scripts = new Set<string>(['scripts/utils/auditRunner.js']);
+
+  for (const command of LINT_GROUPS.flat()) {
+    if (command[0] === 'node' && command[1]?.startsWith('scripts/')) {
+      scripts.add(command[1].replace(/\\/g, '/'));
+    } else if (command[0] === 'pnpm' && command[1] === 'run' && command[2]) {
+      const scriptBody = pkg.scripts[command[2]] ?? '';
+      for (const match of scriptBody.matchAll(/\bnode\s+(scripts\/[^\s&|;]+)/g)) {
+        scripts.add(match[1].replace(/\\/g, '/'));
+      }
+    }
+  }
+
+  for (const rule of stagedRules) {
+    for (const command of rule.commands) {
+      if (command.run[0] === 'node' && command.run[1]?.startsWith('scripts/')) {
+        scripts.add(command.run[1].replace(/\\/g, '/'));
+      }
+    }
+  }
+
+  return [...scripts].sort();
+}
+
+function hasFailOpenAllowComment(catchClause: ts.CatchClause, sourceFile: ts.SourceFile, content: string): boolean {
+  const catchLeading = ts.getLeadingCommentRanges(content, catchClause.getFullStart()) ?? [];
+  const blockBodyStart = catchClause.block.getStart(sourceFile) + 1;
+  const blockLeading = ts.getLeadingCommentRanges(content, blockBodyStart) ?? [];
+  return [...catchLeading, ...blockLeading].some((range) => content.slice(range.pos, range.end).includes(FAIL_OPEN_ALLOW_MARKER));
+}
+
+function isZeroLiteral(node: ts.Expression): boolean {
+  return ts.isNumericLiteral(node) && Number(node.text) === 0;
+}
+
+function isNonZeroExit(node: ts.Node): boolean {
+  if (ts.isCallExpression(node) && node.arguments.length > 0) {
+    const expr = node.expression;
+    const isExitCall =
+      (ts.isIdentifier(expr) && expr.text === 'exit') ||
+      (ts.isPropertyAccessExpression(expr) &&
+        expr.name.text === 'exit' &&
+        ts.isIdentifier(expr.expression) &&
+        expr.expression.text === 'process');
+    if (isExitCall && !isZeroLiteral(node.arguments[0])) {
+      return true;
+    }
+  }
+
+  if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isPropertyAccessExpression(node.left) &&
+    node.left.name.text === 'exitCode' &&
+    ts.isIdentifier(node.left.expression) &&
+    node.left.expression.text === 'process' &&
+    !isZeroLiteral(node.right)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function recordsFailureState(node: ts.Node): boolean {
+  if (ts.isCallExpression(node)) {
+    const expr = node.expression;
+    if (ts.isIdentifier(expr) && /^(report|record|add|push|set)(Error|Errors|Failure|Violation|Violations)$/i.test(expr.text)) {
+      return true;
+    }
+    if (
+      ts.isPropertyAccessExpression(expr) &&
+      (expr.name.text === 'push' || expr.name.text === 'add') &&
+      ts.isIdentifier(expr.expression) &&
+      /(error|errors|violation|violations|finding|findings|failure|failures|issue|issues)/i.test(expr.expression.text)
+    ) {
+      return true;
+    }
+  }
+
+  if (
+    ts.isBinaryExpression(node) &&
+    (node.operatorToken.kind === ts.SyntaxKind.EqualsToken ||
+      node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken ||
+      node.operatorToken.kind === ts.SyntaxKind.BarEqualsToken) &&
+    ts.isIdentifier(node.left) &&
+    /(hasError|hasErrors|failed|failure|error|errors|violation|violations|exitCode)/i.test(node.left.text) &&
+    node.right.kind !== ts.SyntaxKind.FalseKeyword &&
+    !isZeroLiteral(node.right)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function isFailClosedCatch(catchClause: ts.CatchClause): boolean {
+  if (catchClause.block.statements.length === 0) {
+    return false;
+  }
+
+  let failClosed = false;
+  const visit = (node: ts.Node) => {
+    if (failClosed) return;
+    if (ts.isThrowStatement(node) || isNonZeroExit(node) || recordsFailureState(node)) {
+      failClosed = true;
+      return;
+    }
+    if (ts.isFunctionLike(node) || ts.isCatchClause(node)) {
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  for (const stmt of catchClause.block.statements) {
+    visit(stmt);
+    if (failClosed) return true;
+  }
+  return false;
+}
+
+function findFailOpenCatches(content: string, relativePath: string): Array<{ file: string; line: number; reason: string }> {
+  const normalizedPath = relativePath.replace(/\\/g, '/');
+  const scriptKind = normalizedPath.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.JS;
+  const sourceFile = ts.createSourceFile(normalizedPath, content, ts.ScriptTarget.Latest, true, scriptKind);
+  const violations: Array<{ file: string; line: number; reason: string }> = [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isCatchClause(node)) {
+      if (!isFailClosedCatch(node) && !hasFailOpenAllowComment(node, sourceFile, content)) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        const reason =
+          node.block.statements.length === 0
+            ? `Empty catch block at ${normalizedPath}:${line}; rethrow, record the error, exit non-zero, or annotate a verified fail-safe fallback with '// ${FAIL_OPEN_ALLOW_MARKER} -- <reason>'.`
+            : `Catch block at ${normalizedPath}:${line} neither rethrows, records an error into failure state, nor exits non-zero; fail closed or annotate with '// ${FAIL_OPEN_ALLOW_MARKER} -- <reason>'.`;
+        violations.push({ file: normalizedPath, line, reason });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return violations;
+}
+
+describe('Shared fail-closed audit runner (scripts/utils/auditRunner.js)', () => {
+  it('collects findings and scan errors separately, prints diagnostics to stderr, and fails closed', () => {
+    const stderrLines: string[] = [];
+    const result = runFileAudit({
+      auditorName: 'Test Auditor',
+      files: ['src/clean.ts', 'src/violating.ts', 'src/unreadable.ts'],
+      rootDir: root,
+      writeError: (line) => stderrLines.push(line),
+      scanFile: (file) => {
+        if (file.endsWith('violating.ts')) {
+          return [{ file, message: 'policy violation' }];
+        }
+        if (file.endsWith('unreadable.ts')) {
+          const err = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+          throw err;
+        }
+        return [];
+      },
+    });
+
+    expect(result.findings).toHaveLength(1);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({
+      file: 'src/unreadable.ts',
+      code: 'EACCES',
+      message: 'permission denied',
+    });
+    expect(result.exitCode).toBe(1);
+    expect(stderrLines.join('\n')).toContain('Test Auditor ERROR');
+    expect(stderrLines.join('\n')).toContain('src/unreadable.ts');
+    expect(stderrLines.join('\n')).toContain('EACCES');
+  });
+
+  it('exits 1 when only scan errors occur and no policy findings are recorded', () => {
+    const stderrLines: string[] = [];
+    const result = runFileAudit({
+      auditorName: 'Parser Auditor',
+      files: ['src/broken.ts'],
+      rootDir: root,
+      writeError: (line) => stderrLines.push(line),
+      scanFile: () => {
+        throw new Error('Unexpected AST parser failure');
+      },
+    });
+
+    expect(result.findings).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.exitCode).toBe(1);
+    expect(stderrLines.join('\n')).toContain('Unexpected AST parser failure');
+  });
+
+  it('exits 0 when all files scan cleanly without findings or errors', () => {
+    const stderrLines: string[] = [];
+    const result = runFileAudit({
+      auditorName: 'Clean Auditor',
+      files: ['src/a.ts', 'src/b.ts'],
+      rootDir: root,
+      writeError: (line) => stderrLines.push(line),
+      scanFile: () => [],
+    });
+
+    expect(result.findings).toEqual([]);
+    expect(result.errors).toEqual([]);
+    expect(result.exitCode).toBe(0);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('normalizes relative paths to POSIX forward slashes', () => {
+    const normalized = formatAuditPath(path.join(root, 'scripts', 'secret-scanner.js'), root);
+    expect(normalized).toBe('scripts/secret-scanner.js');
+  });
+});
+
+describe('Fail-open catch invariant across CI and pre-commit guardrail scripts', () => {
+  it('verifies all guardrail scripts from lint.js and staged.config.js have no unannotated fail-open catch blocks', () => {
+    const guardrailScripts = collectGuardrailScripts();
+    expect(guardrailScripts).toContain('scripts/dependency_compliance.js');
+    expect(guardrailScripts).toContain('scripts/storage_privacy_ast_auditor.js');
+    expect(guardrailScripts).toContain('scripts/path_invariance_auditor.js');
+    expect(guardrailScripts).toContain('scripts/secret-scanner.js');
+    expect(guardrailScripts).toContain('scripts/static-path-tracker.js');
+
+    const allViolations = guardrailScripts.flatMap((relPath) => findFailOpenCatches(read(relPath), relPath));
+    expect(allViolations, allViolations.map((v) => v.reason).join('\n')).toEqual([]);
+  });
+
+  it('rejects unannotated empty, log-only, silent-return, and exit-0 catch blocks in fixture code', () => {
+    const emptyCatch = `try { scan(); } catch {}`;
+    expect(findFailOpenCatches(emptyCatch, 'scripts/fixture.js')).toHaveLength(1);
+
+    const logOnlyCatch = `try { scan(); } catch (err) { console.error(err); }`;
+    expect(findFailOpenCatches(logOnlyCatch, 'scripts/fixture.js')).toHaveLength(1);
+
+    const silentReturnCatch = `function run() { try { return scan(); } catch { return []; } }`;
+    expect(findFailOpenCatches(silentReturnCatch, 'scripts/fixture.js')).toHaveLength(1);
+
+    const exitZeroCatch = `try { scan(); } catch { process.exit(0); }`;
+    expect(findFailOpenCatches(exitZeroCatch, 'scripts/fixture.js')).toHaveLength(1);
+
+    const fileScopedAttempt = [
+      `// ${FAIL_OPEN_ALLOW_MARKER} -- attempting file-wide suppression`,
+      'const x = 1;',
+      'try { scan(); } catch {}',
+    ].join('\n');
+    expect(findFailOpenCatches(fileScopedAttempt, 'scripts/fixture.js')).toHaveLength(1);
+  });
+
+  it('accepts fail-closed catches and narrowly annotated fail-safe fallbacks in fixture code', () => {
+    const rethrowCatch = `try { scan(); } catch (err) { if (err.code === 'ENOENT') return []; throw err; }`;
+    expect(findFailOpenCatches(rethrowCatch, 'scripts/fixture.js')).toEqual([]);
+
+    const recordErrorCatch = `const errors = []; try { scan(); } catch (err) { errors.push(err); }`;
+    expect(findFailOpenCatches(recordErrorCatch, 'scripts/fixture.js')).toEqual([]);
+
+    const nonZeroExitCatch = `try { scan(); } catch (err) { console.error(err); process.exit(1); }`;
+    expect(findFailOpenCatches(nonZeroExitCatch, 'scripts/fixture.js')).toEqual([]);
+
+    const annotatedFallback = [
+      'try {',
+      '  useGitLsFiles();',
+      '} catch {',
+      `  // ${FAIL_OPEN_ALLOW_MARKER} -- falls back to full recursive walkFiles scan`,
+      '  useWalkFiles();',
+      '}',
+    ].join('\n');
+    expect(findFailOpenCatches(annotatedFallback, 'scripts/fixture.js')).toEqual([]);
   });
 });

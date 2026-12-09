@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
   auditPackageJson,
-  scanFileForCompliance
+  scanFileForCompliance,
+  runComplianceAudit
 } from '../scripts/dependency_compliance.js';
 
 describe('Dependency Compliance Guardrail', () => {
@@ -205,6 +206,37 @@ describe('Dependency Compliance Guardrail', () => {
       
       const unauthorizedCalls = violations.filter(v => v.type === 'Unauthorized Network Call');
       expect(unauthorizedCalls.length).toBe(0);
+    });
+  });
+
+  describe('fail-closed error handling', () => {
+    it('exits 1 and reports structured diagnostics to stderr when scanning a file throws', () => {
+      const exitCodes: number[] = [];
+      const stderrLines: string[] = [];
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const code = runComplianceAudit({
+          files: [tempCleanFile],
+          auditPkg: () => [],
+          scan: () => {
+            throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+          },
+          exit: (c?: number) => {
+            exitCodes.push(c ?? 0);
+          },
+          writeError: (line: string) => stderrLines.push(line),
+        });
+        expect(code).toBe(1);
+        expect(exitCodes).toEqual([1]);
+        expect(stderrLines.join('\n')).toContain('Dependency Compliance ERROR');
+        expect(stderrLines.join('\n')).toContain('EACCES');
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('propagates read errors when scanning an unreadable path (e.g. a directory)', () => {
+      expect(() => scanFileForCompliance(path.resolve('src'))).toThrow();
     });
   });
 });
