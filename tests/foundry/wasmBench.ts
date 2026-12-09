@@ -23,14 +23,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { compileWasmBytes, instantiateWasm, type WasmInstance } from '../../src/packages/wasm-runtime/index';
 import { committedModuleNames } from '../../scripts/utils/rustWorkspace.js';
 import { qrEncoder } from '../fixtures/qrEncoder';
 import { decodeRequest, prepareDecode, renderGrid } from './qrDecodeModule';
 
-const WASM_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/wasm');
+const WASM_DIR = path.resolve(import.meta.dirname, '../../src/wasm');
 
 export interface WasmBenchCall {
   name: string;

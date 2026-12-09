@@ -18,10 +18,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { loadEnv } from 'vite';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let env: Record<string, string> = {};
 try {
@@ -39,7 +36,7 @@ const { QRType, QRErrorCorrectionLevel } = await import('../src/packages/core/ty
 const { resolvePublicUrl } = await import('../src/utils/metadataEngine');
 const { renderExampleSvg, renderMosaicExamplePng, renderShareImage } = await import('./utils/shareImages');
 
-const CLIENT_DIR = process.env.SHARE_IMAGES_DIST_DIR || path.resolve(__dirname, '../dist/client');
+const CLIENT_DIR = process.env.SHARE_IMAGES_DIST_DIR || path.resolve(import.meta.dirname, '../dist/client');
 const OG_PREFIX = '/og/';
 
 /**

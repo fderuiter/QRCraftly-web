@@ -1,13 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DIST_CLIENT_DIR = path.join(__dirname, '../dist/client');
+const DIST_CLIENT_DIR = path.join(import.meta.dirname, '../dist/client');
 
 /**
  * Base Content Security Policy written into every built page (meta tag) and
@@ -393,6 +389,6 @@ export function validateHeaders(csp, headersContent) {
 }
 
 // Only run automatically if executed directly
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('csp_hash_injector.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('csp_hash_injector.js'))) {
   run();
 }

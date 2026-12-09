@@ -3,7 +3,6 @@ import path from 'path';
 import { execBinary } from './utils/execHelper.js';
 import { walkFiles } from './utils/sourceFiles.js';
 import { runFileAudit } from './utils/auditRunner.js';
-import { fileURLToPath } from 'url';
 
 // Excluded files or directories
 export const EXCLUDE_DIRS = [
@@ -512,7 +511,7 @@ export function runSecretScan({
 }
 
 if (process.argv[1]) {
-  const realScriptPath = fs.realpathSync(fileURLToPath(import.meta.url));
+  const realScriptPath = fs.realpathSync(import.meta.filename);
   const realExecutedPath = fs.realpathSync(process.argv[1]);
   if (realScriptPath === realExecutedPath) {
     runSecretScan();

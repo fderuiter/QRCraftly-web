@@ -14,7 +14,6 @@
  */
 
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { execBinary } from '../utils/execHelper.js';
 import { findOpenAlert as findAlert, runGh, syncAlertIssue } from './alert_issue.js';
 
@@ -170,7 +169,7 @@ export function syncAuditIssue({ outcome, pythonOutcome, runUrl, gh = runGh, rea
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
   syncAuditIssue({
     outcome: process.env.AUDIT_OUTCOME ?? '',
     pythonOutcome: process.env.PYTHON_AUDIT_OUTCOME ?? '',

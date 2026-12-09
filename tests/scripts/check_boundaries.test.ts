@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { rules, type Edge } from '../../scripts/boundaries.config.js';
 import { buildGraph, checkBoundaries, checkGraph, findCycles, formatViolations, toPosix } from '../../scripts/check_boundaries.js';
 
-const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'boundaries', 'fixtures');
+const FIXTURES = path.join(import.meta.dirname, 'boundaries', 'fixtures');
 
 const RULE_NAMES = [
   'entrypoint-boundary-from-app',

@@ -1,12 +1,9 @@
 import { execBinary } from './utils/execHelper.js';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { syncUICatalog } from './sync_docs.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 
 const DEFAULT_UI_DIR = path.join(repoRoot, 'src/components/ui');
 const DEFAULT_CATALOG_PATH = path.join(repoRoot, 'docs/public/UI_CATALOG.md');
@@ -602,6 +599,6 @@ export function runValidator(options = {}) {
 }
 
 // Only run automatically if executed directly from node CLI
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('validate_ui_catalog.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('validate_ui_catalog.js'))) {
   runValidator();
 }

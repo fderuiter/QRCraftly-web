@@ -20,12 +20,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { computeChangedFiles } from './changed_files.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const THRESHOLDS_PATH = path.join(__dirname, 'coverage_thresholds.json');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
+const THRESHOLDS_PATH = path.join(import.meta.dirname, 'coverage_thresholds.json');
 
 /** GitHub rejects a step summary over 1 MiB. */
 export const SUMMARY_LIMIT_BYTES = 1024 * 1024;
@@ -313,6 +311,6 @@ function main() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
   main();
 }

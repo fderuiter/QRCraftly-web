@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import { parseFrontmatter, isQuarantined } from './compile_docs_manifest.js';
 
 import { tokenize, walk, slugify, MarkdownSyntaxError } from './utils/markdown/index.js';
@@ -10,9 +9,7 @@ const require = createRequire(import.meta.url);
 // typescript ships as CJS; use createRequire so pnpm hoisting works.
 const ts = require('typescript');
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 
 export const parsedFilesCache = new Map();
 
@@ -1087,6 +1084,6 @@ export function runAudit() {
 }
 
 // Only run automatically if executed directly
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('audit_markdown.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('audit_markdown.js'))) {
   runAudit();
 }

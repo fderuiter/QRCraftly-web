@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
 import { runFileAudit } from './utils/auditRunner.js';
 
@@ -154,7 +153,7 @@ export function runStaticPathAudit({
 }
 
 if (process.argv[1]) {
-  const realScriptPath = fs.realpathSync(fileURLToPath(import.meta.url));
+  const realScriptPath = fs.realpathSync(import.meta.filename);
   const realExecutedPath = fs.realpathSync(process.argv[1]);
   if (realScriptPath === realExecutedPath) {
     runStaticPathAudit();

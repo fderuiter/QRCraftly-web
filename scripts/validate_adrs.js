@@ -1,11 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { parseFrontmatter } from './compile_docs_manifest.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 
 export const DEFAULT_ADR_DIR = path.join(repoRoot, 'docs', 'adr');
 
@@ -117,6 +114,6 @@ function main() {
   console.log('ADR validation passed successfully.');
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
   main();
 }

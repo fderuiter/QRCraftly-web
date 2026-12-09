@@ -31,14 +31,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { qrEncoder as QRCode } from '../tests/fixtures/qrEncoder';
 import { execBinary } from './utils/execHelper.js';
 import { composeBeacon, composeColourTile, fitCrossTalk, loadCrossTalkKernels, qrModuleCount, samplePatch, splitChannels } from '../src/packages/optical-transfer/index.ts';
 import { CLEAN_CHANNEL, COLOUR_BLIND_CHANNEL, REFERENCE_CHANNEL, capture, qrDecoders, runColourTransfer, type CameraChannel, type ColourRunMode, type ColourRunResult, type ReadPath } from '../tests/utils/colourBench.ts';
 import { createRandom } from '../tests/utils/scannerCorpus.ts';
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const REPORT_PATH = path.join(REPO_ROOT, 'docs', 'TRANSFER_BENCHMARK.md');
 const COLOUR_BLOCK_START = '<!-- colour-bench:start -->';
 const COLOUR_BLOCK_END = '<!-- colour-bench:end -->';

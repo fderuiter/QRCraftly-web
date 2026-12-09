@@ -30,7 +30,6 @@
  */
 
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { computeChangedFiles } from './changed_files.js';
 
 export const FULL_E2E_LABEL = 'full-e2e';
@@ -168,6 +167,6 @@ async function main() {
   if (outputPath) fs.appendFileSync(outputPath, formatPlan(plan), 'utf8');
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
   await main();
 }

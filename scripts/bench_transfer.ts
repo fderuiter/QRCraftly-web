@@ -39,7 +39,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { qrEncoder as QRCode } from '../tests/fixtures/qrEncoder';
 import { qrReader } from '../tests/fixtures/qrReader';
 import { BcUrEncoder } from '../src/packages/optical-transfer/bcur.ts';
@@ -75,7 +74,7 @@ import {
   type CodecRow,
 } from '../tests/utils/transferBench.ts';
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const REPORT_PATH = path.join(REPO_ROOT, 'docs', 'TRANSFER_BENCHMARK.md');
 const BASELINE_PATH = path.join(REPO_ROOT, 'tests', 'fixtures', 'transfer-baseline.json');
 const BLOCK_SIZE = CODEC_BLOCK_SIZE;
@@ -102,6 +101,7 @@ interface OpticalRow {
   kbps60: number;
   tier60: string;
 }
+
 
 function benchOptical(quick: boolean): OpticalRow[] {
   const rows: OpticalRow[] = [];
@@ -168,7 +168,6 @@ function benchOptical(quick: boolean): OpticalRow[] {
   }
   return rows;
 }
-
 
 interface TileScenario {
   name: string;

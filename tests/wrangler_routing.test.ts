@@ -1,17 +1,14 @@
 import { readFileSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { describe, it, expect } from 'vitest';
 import { resolvePublicUrl } from '../src/utils/metadataEngine';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
  * Reads wrangler.jsonc, dropping full-line comments and trailing commas so JSON.parse accepts it.
  * @returns The parsed Wrangler configuration.
  */
 function readWranglerConfig(): { assets?: { html_handling?: string; not_found_handling?: string } } {
-  const raw = readFileSync(join(__dirname, '../wrangler.jsonc'), 'utf8');
+  const raw = readFileSync(join(import.meta.dirname, '../wrangler.jsonc'), 'utf8');
   const json = raw
     .split(/\r?\n/)
     .filter((line) => !/^\s*\/\//.test(line))

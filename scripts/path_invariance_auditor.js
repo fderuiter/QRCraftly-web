@@ -1,13 +1,10 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import ts from 'typescript';
 import { DEFAULT_EXCLUDE_DIRS, walkFiles } from './utils/sourceFiles.js';
 import { runFileAudit } from './utils/auditRunner.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 
 /** Directories the audit skips: the shared list (#1617). */
 export const EXCLUDE_DIRS = [...DEFAULT_EXCLUDE_DIRS];
@@ -290,7 +287,7 @@ export function runPathInvarianceAudit({
 }
 
 if (process.argv[1]) {
-  const realScriptPath = fs.realpathSync(fileURLToPath(import.meta.url));
+  const realScriptPath = fs.realpathSync(import.meta.filename);
   const realExecutedPath = fs.realpathSync(process.argv[1]);
   if (realScriptPath === realExecutedPath) {
     runPathInvarianceAudit();
