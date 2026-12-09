@@ -18,7 +18,13 @@
 
 import { renderHook, waitFor } from '@testing-library/react';
 import { ToastProvider } from '../components/ui/Toast';
-import { useQRDownload, BLOCKED_EXPORT_MESSAGE, SCAN_VALIDATION_ERROR } from './useQRDownload';
+import {
+  useQRDownload,
+  BLOCKED_EXPORT_MESSAGE,
+  SCAN_VALIDATION_ERROR,
+  isExportBackgroundTransparent,
+  getJpegFlatteningMatte,
+} from './useQRDownload';
 import { PayloadRejectedError } from '@/packages/qr-export';
 import { QrEncodeError } from '@/packages/qr-matrix';
 import { describeViolation } from '@/packages/qr-payload';
@@ -891,6 +897,75 @@ describe('useQRDownload', () => {
 
       expect(status.success).toBe(true);
       expect(mockCanvas.toDataURL).toHaveBeenCalledWith('image/jpeg');
+    });
+
+    it('flattens transparent JPEG exports onto a black matte when foreground color is light', async () => {
+      const originalCreateElement = document.createElement.bind(document);
+      let capturedFillStyle = '';
+      const fillRectSpy = vi.fn();
+      const drawImageSpy = vi.fn();
+
+      vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+        const elem = originalCreateElement(tagName);
+        if (tagName.toLowerCase() === 'canvas' && elem instanceof HTMLCanvasElement) {
+          elem.getContext = vi.fn((contextId: string) => {
+            if (contextId === '2d') {
+              return {
+                set fillStyle(val: string) {
+                  capturedFillStyle = val;
+                },
+                get fillStyle() {
+                  return capturedFillStyle;
+                },
+                fillRect: fillRectSpy,
+                drawImage: drawImageSpy,
+                getImageData: vi.fn(() => ({
+                  data: new Uint8ClampedArray(40000),
+                  width: 100,
+                  height: 100,
+                })),
+              };
+            }
+            return null;
+          }) as unknown as HTMLCanvasElement['getContext'];
+          elem.toDataURL = vi.fn(() => 'data:image/jpeg;base64,flattened-dark');
+        }
+        return elem;
+      });
+
+      const lightOnTransparentConfig: QRConfig = {
+        ...(DEFAULT_CONFIG as QRConfig),
+        fgColor: '#ffffff',
+        bgColor: 'transparent',
+      };
+
+      const { result } = renderHook(() => useQRDownload(lightOnTransparentConfig), { wrapper: ToastProvider });
+      const status = await result.current.downloadToDevice('jpeg');
+
+      expect(status.success).toBe(true);
+      expect(capturedFillStyle).toBe('#000000');
+      expect(fillRectSpy).toHaveBeenCalledWith(0, 0, 100, 100);
+      expect(drawImageSpy).toHaveBeenCalledWith(mockCanvas, 0, 0);
+    });
+
+    it('reports effective background transparency and matte color across NONE and template styles', () => {
+      const base = DEFAULT_CONFIG as QRConfig;
+      expect(isExportBackgroundTransparent({ ...base, bgColor: '#ffffff' })).toBe(false);
+      expect(isExportBackgroundTransparent({ ...base, bgColor: 'transparent', templateStyle: TemplateStyle.NONE })).toBe(true);
+      expect(isExportBackgroundTransparent({ ...base, bgColor: 'transparent', templateStyle: TemplateStyle.SOLID_FRAME, templateBgColor: '#111827' })).toBe(false);
+      expect(isExportBackgroundTransparent({ ...base, bgColor: '#ffffff', templateStyle: TemplateStyle.SOLID_FRAME, templateBgColor: 'transparent' })).toBe(true);
+
+      expect(getJpegFlatteningMatte({ ...base, fgColor: '#000000', bgColor: 'transparent' })).toBe('#ffffff');
+      expect(getJpegFlatteningMatte({ ...base, fgColor: '#ffffff', bgColor: 'transparent' })).toBe('#000000');
+      expect(
+        getJpegFlatteningMatte({
+          ...base,
+          fgColor: '#000000',
+          templateStyle: TemplateStyle.MINIMALIST,
+          templateTextColor: '#f8fafc',
+          bgColor: 'transparent',
+        })
+      ).toBe('#000000');
     });
   });
 });

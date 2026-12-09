@@ -114,7 +114,8 @@ describe('SocialInput', () => {
     const phoneInput = screen.getByLabelText('Phone Number');
     expect(phoneInput).toBeInTheDocument();
     expect(phoneInput).toHaveAttribute('type', 'tel');
-    expect(phoneInput).toHaveAttribute('placeholder', '15551234567');
+    expect(phoneInput).toHaveAttribute('placeholder', '+1 (555) 123-4567 or wa.me/15551234567');
+    expect(phoneInput).toHaveAttribute('maxLength', '256');
     expect(phoneInput).toHaveValue('15551234567');
     expect(screen.queryByLabelText('Username / Handle')).not.toBeInTheDocument();
 
@@ -124,8 +125,8 @@ describe('SocialInput', () => {
     expect(messageInput.value).toBe('Hello\nWorld');
     expect(messageInput.getAttribute('maxLength')).toBe('256');
 
-    // Verify character count is displayed (11 / 256)
-    expect(screen.getByText('11 / 256')).toBeInTheDocument();
+    // Verify character count is displayed (11 / 256) for both phone and message fields
+    expect(screen.getAllByText('11 / 256')).toHaveLength(2);
 
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -158,5 +159,51 @@ describe('SocialInput', () => {
     expect(handleInput.getAttribute('maxLength')).toBe('256');
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('allows up to 256 characters and mentions profile links in placeholders for non-YouTube platforms', () => {
+    render(<SocialInput data={{ platform: SocialPlatform.LINKEDIN, handle: '' }} onChange={mockOnChange} />);
+
+    const handleInput = screen.getByLabelText('Username / Handle');
+    expect(handleInput).toHaveAttribute('maxLength', '256');
+    expect(handleInput).toHaveAttribute('placeholder', '@username or profile link');
+  });
+
+  it('shows inline validation errors only after blur and passes axe accessibility check', async () => {
+    const mismatched: SocialData = {
+      platform: SocialPlatform.INSTAGRAM,
+      handle: 'https://linkedin.com/company/acme',
+    };
+    const { container, rerender } = render(<SocialInput data={mismatched} onChange={mockOnChange} />);
+
+    const handleInput = screen.getByLabelText('Username / Handle');
+    // Before blur, no premature alert should be rendered while typing.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.blur(handleInput);
+    expect(screen.getByRole('alert')).toHaveTextContent(/not on instagram\.com/i);
+    expect(await axe(container)).toHaveNoViolations();
+
+    // Switching to LinkedIn resolves the mismatch and clears the error.
+    rerender(
+      <SocialInput
+        data={{ platform: SocialPlatform.LINKEDIN, handle: 'https://linkedin.com/company/acme' }}
+        onChange={mockOnChange}
+      />
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows an error on blur for unsafe URL schemes', () => {
+    render(
+      <SocialInput
+        data={{ platform: SocialPlatform.GITHUB, handle: 'javascript:alert(1)' }}
+        onChange={mockOnChange}
+      />
+    );
+
+    const handleInput = screen.getByLabelText('Username / Handle');
+    fireEvent.blur(handleInput);
+    expect(screen.getByRole('alert')).toHaveTextContent(/unsafe url scheme/i);
   });
 });

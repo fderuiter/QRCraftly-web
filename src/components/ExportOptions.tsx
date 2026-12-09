@@ -18,6 +18,7 @@
 
 import { useState } from 'react';
 import { Check, Code, Copy, ShieldCheck, Wallet } from 'lucide-react';
+import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { TextField } from './ui/TextField';
@@ -97,6 +98,10 @@ interface ExportOptionsProps {
   copySvgBusy: boolean;
   /** Opens the phone wallet dialog. */
   onWallet: () => void;
+  /** True when the active QR or template background is transparent. */
+  hasTransparentBackground?: boolean;
+  /** Matte color used when flattening transparent backgrounds to JPEG. */
+  jpegMatteColor?: '#ffffff' | '#000000';
 }
 
 /**
@@ -122,6 +127,8 @@ export function ExportOptions({
   onCopySvg,
   copySvgBusy,
   onWallet,
+  hasTransparentBackground = false,
+  jpegMatteColor = '#ffffff',
 }: ExportOptionsProps) {
   const matchedPreset = (Object.keys(SIZE_PRESETS) as (keyof typeof SIZE_PRESETS)[]).find((key) => SIZE_PRESETS[key] === size);
   // Custom stays chosen while the width is typed, even through 512 or 2048, so the field keeps focus.
@@ -144,6 +151,14 @@ export function ExportOptions({
           options={(Object.keys(FORMAT_LABELS) as DownloadFormat[]).map((value) => ({ value, label: FORMAT_LABELS[value] }))}
         />
         <p className="mt-1.5 text-xs text-fg-muted">{FORMAT_HINTS[format]}</p>
+        {format === 'jpeg' && hasTransparentBackground && (
+          <Alert variant="warning" role="status" className="mt-2">
+            <span className="block text-xs leading-relaxed" data-testid="jpeg-transparency-warning">
+              JPEG does not support transparency. Transparent areas will be flattened onto{' '}
+              {jpegMatteColor === '#000000' ? 'black' : 'white'}. Choose PNG, WebP, or SVG to keep transparency.
+            </span>
+          </Alert>
+        )}
       </div>
 
       <div>

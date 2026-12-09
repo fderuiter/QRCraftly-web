@@ -595,6 +595,103 @@ describe('drawWithTemplate – transparent background', () => {
 
     // Safe zone rounded rect should be filled with #ffffff
     expect(ctx._fillStyleHistory).toContain('#ffffff');
+    // Minimalist background fillRect should be skipped when transparent
+    expect(ctx.fillRect).not.toHaveBeenCalled();
+  });
+
+  it('skips base fillRect in GRADIENT_BLUR when background is transparent while still drawing gradient blobs', () => {
+    const config: QRConfig = {
+      ...(DEFAULT_CONFIG as QRConfig),
+      bgColor: 'transparent',
+      fgColor: '#111111',
+      templateStyle: TemplateStyle.GRADIENT_BLUR,
+      socialFormat: SocialFormat.SQUARE_1_1,
+    };
+    const ctx = makeMockCtx();
+    const modules = makeModules();
+
+    drawWithTemplate(ctx, modules, config, { width: 1080, height: 1080, moduleCount: modules.size });
+
+    expect(ctx._fillStyleHistory).not.toContain('transparent');
+    // Only the 3 radial gradient blobs should call fillRect (no base fillRect)
+    expect(ctx.fillRect).toHaveBeenCalledTimes(3);
+    expect(ctx.createRadialGradient).toHaveBeenCalledTimes(3);
+  });
+
+  it('draws SOLID_FRAME as four non-overlapping border bands without filling the inner box when transparent', () => {
+    const config: QRConfig = {
+      ...(DEFAULT_CONFIG as QRConfig),
+      bgColor: 'transparent',
+      fgColor: '#1e293b',
+      templateStyle: TemplateStyle.SOLID_FRAME,
+      socialFormat: SocialFormat.PORTRAIT_4_5,
+    };
+    const ctx = makeMockCtx();
+    const modules = makeModules();
+
+    const width = 1080;
+    const height = 1350;
+    const inset = width * 0.06;
+    const innerHeight = height - 2 * inset;
+
+    drawWithTemplate(ctx, modules, config, { width, height, moduleCount: modules.size });
+
+    expect(ctx._fillStyleHistory).not.toContain('transparent');
+    expect(vi.mocked(ctx.fillRect).mock.calls).toEqual([
+      [0, 0, width, inset],
+      [0, height - inset, width, inset],
+      [0, inset, inset, innerHeight],
+      [width - inset, inset, inset, innerHeight],
+    ]);
+  });
+
+  it('fills the inner rectangle in SOLID_FRAME when background is opaque', () => {
+    const config: QRConfig = {
+      ...(DEFAULT_CONFIG as QRConfig),
+      bgColor: '#f8fafc',
+      fgColor: '#1e293b',
+      templateStyle: TemplateStyle.SOLID_FRAME,
+      socialFormat: SocialFormat.SQUARE_1_1,
+    };
+    const ctx = makeMockCtx();
+    const modules = makeModules();
+
+    const width = 1080;
+    const height = 1080;
+    const inset = width * 0.06;
+    const innerWidth = width - 2 * inset;
+    const innerHeight = height - 2 * inset;
+
+    drawWithTemplate(ctx, modules, config, { width, height, moduleCount: modules.size });
+
+    expect(vi.mocked(ctx.fillRect).mock.calls).toEqual([
+      [0, 0, width, inset],
+      [0, height - inset, width, inset],
+      [0, inset, inset, innerHeight],
+      [width - inset, inset, inset, innerHeight],
+      [inset, inset, innerWidth, innerHeight],
+    ]);
+    expect(ctx._fillStyleHistory).toContain('#f8fafc');
+  });
+
+  it('preserves transparent recessed area for SOLID_FRAME in SvgContext export without emitting full-canvas fg fill', () => {
+    const config: QRConfig = {
+      ...(DEFAULT_CONFIG as QRConfig),
+      bgColor: 'transparent',
+      fgColor: '#1e293b',
+      templateStyle: TemplateStyle.SOLID_FRAME,
+      socialFormat: SocialFormat.SQUARE_1_1,
+    };
+    const svgCtx = new SvgContext(1080, 1080);
+    const modules = makeModules();
+
+    drawWithTemplate(svgCtx, modules, config, { width: 1080, height: 1080, moduleCount: modules.size, isVirtual: true });
+
+    const svgXml = svgCtx.serialize();
+    // Should contain 4 border bands with #1e293b, NOT a single 0,0 -> 1080,1080 full-canvas fg rect
+    expect(svgXml).not.toContain('M 0 0 L 1080 0 L 1080 1080 L 0 1080 Z');
+    const fgPathMatches = svgXml.match(/fill="#1e293b"/g) ?? [];
+    expect(fgPathMatches).toHaveLength(4);
   });
 });
 

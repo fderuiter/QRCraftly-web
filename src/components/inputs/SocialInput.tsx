@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { type SocialData, SocialPlatform } from '@/packages/qr-payload';
+import { type SocialData, SocialPlatform, socialInputError } from '@/packages/qr-payload';
 import { TextField, SelectField, TextAreaField } from '../ui/FormFields';
 import { FormBlock } from '../ui/FormBlock';
 
@@ -14,6 +14,8 @@ export const SocialInput: React.FC<SocialInputProps> = ({ data, onChange }) => {
   const isYt = data.platform === SocialPlatform.YOUTUBE;
   const isWa = data.platform === SocialPlatform.WHATSAPP;
   const [, setLoaded] = useState(false);
+  // A half-typed profile link is not yet on its network's host, so its error waits for blur.
+  const [blurred, setBlurred] = useState(false);
 
   useEffect(() => {
     if (isYt && !yt) {
@@ -30,10 +32,11 @@ export const SocialInput: React.FC<SocialInputProps> = ({ data, onChange }) => {
       ? yt?.YT_LABEL || 'Username / Channel / Video Link'
       : 'Username / Handle';
   const handlePlaceholder = isWa
-    ? '15551234567'
+    ? '+1 (555) 123-4567 or wa.me/15551234567'
     : isYt
       ? yt?.YT_PLACEHOLDER || '@channel, video link, or channel ID'
-      : '@username';
+      : '@username or profile link';
+  const handleError = blurred ? socialInputError(data) : undefined;
 
   return (
     <FormBlock legend="Social Media Profile">
@@ -58,12 +61,14 @@ export const SocialInput: React.FC<SocialInputProps> = ({ data, onChange }) => {
         type={isWa ? 'tel' : 'text'}
         autoComplete={isWa ? 'tel' : undefined}
         placeholder={handlePlaceholder}
-        maxLength={isYt ? 256 : 64}
+        maxLength={256}
         value={data.handle}
         onChange={(e) => {
           const v = e.target.value;
           onChange({ handle: isYt && yt ? yt.parseYouTubeInput(v) || v : v });
         }}
+        onBlur={() => setBlurred(true)}
+        error={handleError}
         showCharCount
       />
       {isWa && (

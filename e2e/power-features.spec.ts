@@ -54,9 +54,11 @@ test.describe('Generator power features (#1059, #1061)', () => {
     await expect(page.getByRole('radio', { name: 'Select Standard Industrial pattern' })).toBeChecked();
   });
 
-  test('the cheat sheet opens with ? and leaves text fields alone', async ({ page }) => {
+  test('the cheat sheet ignores bare ? and opens with Ctrl+/', async ({ page }) => {
     await gotoHydrated(page, '/');
     await page.keyboard.press('?');
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0);
+    await page.keyboard.press('Control+/');
     await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);

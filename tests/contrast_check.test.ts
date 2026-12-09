@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { hexToRgb, luminance, contrastRatio, blendColor, validateKeys, scenarios, colors } from '../scripts/contrast_check.js';
 
@@ -163,6 +165,41 @@ describe('contrast_check', () => {
         const ratio = contrastRatio(fgRgb, bgRgb);
 
         expect(ratio, `${s.mode} ${s.text} contrast ratio ${ratio.toFixed(2)}:1 must be >= 3.0:1`).toBeGreaterThanOrEqual(3.0);
+      }
+    });
+  });
+
+  describe('dark mode opaque soft status tokens (WCAG 2.2 SC 1.4.3 & SC 1.4.11)', () => {
+    it('mixes dark mode soft status tokens against var(--color-surface) instead of transparent', () => {
+      const css = readFileSync(join(process.cwd(), 'src/layouts/index.css'), 'utf-8');
+      const darkBlockMatch = css.match(/\.dark\s*\{([\s\S]*?)\n\s*\}/);
+      expect(darkBlockMatch).not.toBeNull();
+
+      const darkBlock = darkBlockMatch![1];
+      for (const token of ['--color-success-soft', '--color-warning-soft', '--color-danger-soft']) {
+        const declMatch = darkBlock.match(new RegExp(`${token}:\\s*([^;]+);`));
+        expect(declMatch, `${token} must be declared in .dark`).not.toBeNull();
+        expect(declMatch![1]).toContain('var(--color-surface)');
+        expect(declMatch![1]).not.toContain('transparent');
+      }
+    });
+
+    it('ensures dark mode status text and dismiss button icons meet contrast thresholds on opaque soft surfaces', () => {
+      const surfaceRgb = hexToRgb(colors['slate-900']);
+      const mutedRgb = hexToRgb(colors['slate-400']);
+      const variants: Array<{ name: string; bgRgb: [number, number, number]; fgKey: string }> = [
+        { name: 'danger', bgRgb: blendColor(hexToRgb(colors['rose-900']), surfaceRgb, 0.3), fgKey: 'rose-400' },
+        { name: 'success', bgRgb: blendColor(hexToRgb(colors['emerald-900']), surfaceRgb, 0.3), fgKey: 'emerald-300' },
+        { name: 'warning', bgRgb: blendColor(hexToRgb(colors['amber-950']), surfaceRgb, 0.3), fgKey: 'amber-400' },
+        { name: 'info', bgRgb: hexToRgb(colors['teal-950']), fgKey: 'teal-300' },
+      ];
+
+      for (const { name, bgRgb, fgKey } of variants) {
+        const textRatio = contrastRatio(hexToRgb(colors[fgKey]), bgRgb);
+        expect(textRatio, `dark ${name} text contrast ${textRatio.toFixed(2)}:1 must be >= 4.5:1`).toBeGreaterThanOrEqual(4.5);
+
+        const dismissRatio = contrastRatio(mutedRgb, bgRgb);
+        expect(dismissRatio, `dark ${name} dismiss icon contrast ${dismissRatio.toFixed(2)}:1 must be >= 3.0:1`).toBeGreaterThanOrEqual(3.0);
       }
     });
   });
