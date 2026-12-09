@@ -17,7 +17,7 @@
 */
 
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type SubmitEvent } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
@@ -41,7 +41,7 @@ export function KeyCodeEntry({ onSubmit, accepted }: KeyCodeEntryProps) {
   const [code, setCode] = useState('');
   const statusId = useId();
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (code.trim()) onSubmit(code);
   };
