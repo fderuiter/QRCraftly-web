@@ -17,9 +17,17 @@
 */
 
 import { describe, it, expect, vi } from 'vitest';
-import { renderLogo, getLogoMetrics, getIsCoveredByLogo, MIN_LOGO_BACKING_PADDING, type LogoMetrics } from '../index';
+import {
+  renderLogo,
+  calculateLayout,
+  getLogoMetrics,
+  getIsCoveredByLogo,
+  MIN_LOGO_BACKING_PADDING,
+  type LayoutMetrics,
+  type LogoMetrics,
+} from '../index';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import type { QRConfig } from '@/packages/core/types';
+import type { FramePosition, QRConfig } from '@/packages/core/types';
 
 describe('renderLogo', () => {
   const createMockContext = () => ({
@@ -30,6 +38,12 @@ describe('renderLogo', () => {
     drawImage: vi.fn(),
     fillStyle: '',
   } as unknown as CanvasRenderingContext2D);
+
+  const centeredLayout: Pick<LayoutMetrics, 'drawX' | 'drawY' | 'drawSize'> = {
+    drawX: 0,
+    drawY: 0,
+    drawSize: 200,
+  };
 
   const mockMetrics: LogoMetrics = {
     logoSizePx: 40,
@@ -45,7 +59,7 @@ describe('renderLogo', () => {
       ...DEFAULT_CONFIG,
       logoUrl: '',
     };
-    renderLogo(ctx, config, null, 200, mockMetrics);
+    renderLogo(ctx, config, null, centeredLayout, mockMetrics);
     expect(ctx.drawImage).not.toHaveBeenCalled();
   });
 
@@ -57,7 +71,7 @@ describe('renderLogo', () => {
       logoPaddingStyle: 'none',
     };
     const mockImg = {} as HTMLImageElement;
-    renderLogo(ctx, config, mockImg, 200, mockMetrics);
+    renderLogo(ctx, config, mockImg, centeredLayout, mockMetrics);
     expect(ctx.fillRect).not.toHaveBeenCalled();
     expect(ctx.drawImage).toHaveBeenCalledWith(mockImg, 80, 80, 40, 40);
   });
@@ -71,7 +85,7 @@ describe('renderLogo', () => {
       logoBackgroundColor: '#ff0000',
     };
     const mockImg = {} as HTMLImageElement;
-    renderLogo(ctx, config, mockImg, 200, mockMetrics);
+    renderLogo(ctx, config, mockImg, centeredLayout, mockMetrics);
     expect(ctx.fillStyle).toBe('#ff0000');
     expect(ctx.beginPath).toHaveBeenCalled();
     expect(ctx.arc).toHaveBeenCalledWith(100, 100, 25, 0, Math.PI * 2);
@@ -89,7 +103,7 @@ describe('renderLogo', () => {
       bgColor: '#0000ff',
     };
     const mockImg = {} as HTMLImageElement;
-    renderLogo(ctx, config, mockImg, 200, mockMetrics);
+    renderLogo(ctx, config, mockImg, centeredLayout, mockMetrics);
     expect(ctx.fillStyle).toBe('#0000ff');
     expect(ctx.beginPath).toHaveBeenCalled();
     expect(ctx.arc).toHaveBeenCalledWith(100, 100, 25, 0, Math.PI * 2);
@@ -106,7 +120,7 @@ describe('renderLogo', () => {
       logoBackgroundColor: '#00ff00',
     };
     const mockImg = {} as HTMLImageElement;
-    renderLogo(ctx, config, mockImg, 200, mockMetrics);
+    renderLogo(ctx, config, mockImg, centeredLayout, mockMetrics);
     expect(ctx.fillStyle).toBe('#00ff00');
     expect(ctx.fillRect).toHaveBeenCalledWith(75, 75, 50, 50);
     expect(ctx.drawImage).toHaveBeenCalledWith(mockImg, 80, 80, 40, 40);
@@ -124,7 +138,7 @@ describe('renderLogo', () => {
         logoBackgroundColor: 'transparent',
       };
       const mockImg = {} as HTMLImageElement;
-      renderLogo(ctx, config, mockImg, 200, mockMetrics);
+      renderLogo(ctx, config, mockImg, centeredLayout, mockMetrics);
       expect(ctx.fillRect).not.toHaveBeenCalled();
       expect(ctx.fill).not.toHaveBeenCalled();
       expect(ctx.beginPath).not.toHaveBeenCalled();
@@ -142,10 +156,113 @@ describe('renderLogo', () => {
       logoBackgroundColor: '',
     };
     const mockImg = {} as HTMLImageElement;
-    renderLogo(ctx, config, mockImg, 200, mockMetrics);
+    renderLogo(ctx, config, mockImg, centeredLayout, mockMetrics);
     expect(ctx.fillRect).not.toHaveBeenCalled();
     expect(ctx.fill).not.toHaveBeenCalled();
     expect(ctx.drawImage).toHaveBeenCalledWith(mockImg, 80, 80, 40, 40);
+  });
+
+  describe('framed layout centering', () => {
+    const positions: FramePosition[] = ['top', 'bottom', 'left', 'right'];
+    const paddingStyles = ['none', 'circle', 'square'] as const;
+    const cases = positions.flatMap((framePosition) =>
+      paddingStyles.map((logoPaddingStyle) => ({ framePosition, logoPaddingStyle }))
+    );
+
+    it.each(cases)(
+      'centers logo and $logoPaddingStyle backing on shifted QR matrix for $framePosition frame',
+      ({ framePosition, logoPaddingStyle }) => {
+        const ctx = createMockContext();
+        const config: QRConfig = {
+          ...DEFAULT_CONFIG,
+          logoUrl: 'logo.png',
+          logoPaddingStyle,
+          logoBackgroundColor: '#ffffff',
+          frameStyle: 'pill',
+          framePosition,
+        };
+        const displaySize = 300;
+        const moduleCount = 29;
+        const layout = calculateLayout(config, displaySize, moduleCount);
+        const metrics = getLogoMetrics(config, moduleCount, layout.cellSize);
+        const expectedCenterX = layout.drawX + layout.drawSize / 2;
+        const expectedCenterY = layout.drawY + layout.drawSize / 2;
+        const expectedLx = expectedCenterX - metrics.logoSizePx / 2;
+        const expectedLy = expectedCenterY - metrics.logoSizePx / 2;
+        const mockImg = {} as HTMLImageElement;
+
+        renderLogo(ctx, config, mockImg, layout, metrics);
+
+        expect(ctx.drawImage).toHaveBeenCalledWith(
+          mockImg,
+          expectedLx,
+          expectedLy,
+          metrics.logoSizePx,
+          metrics.logoSizePx
+        );
+
+        if (logoPaddingStyle === 'none') {
+          expect(ctx.arc).not.toHaveBeenCalled();
+          expect(ctx.fillRect).not.toHaveBeenCalled();
+        } else if (logoPaddingStyle === 'circle') {
+          expect(ctx.arc).toHaveBeenCalledWith(
+            expectedCenterX,
+            expectedCenterY,
+            metrics.logoSizePx / 2 + metrics.logoPaddingPx,
+            0,
+            Math.PI * 2
+          );
+          expect(ctx.fill).toHaveBeenCalled();
+        } else {
+          const expectedSize = metrics.logoSizePx + metrics.logoPaddingPx * 2;
+          expect(ctx.fillRect).toHaveBeenCalledWith(
+            expectedLx - metrics.logoPaddingPx,
+            expectedLy - metrics.logoPaddingPx,
+            expectedSize,
+            expectedSize
+          );
+        }
+      }
+    );
+
+    it('keeps logo and backing centered when both decorative border and CTA frame are enabled', () => {
+      const ctx = createMockContext();
+      const config: QRConfig = {
+        ...DEFAULT_CONFIG,
+        logoUrl: 'logo.png',
+        logoPaddingStyle: 'circle',
+        logoBackgroundColor: '#ffffff',
+        frameStyle: 'banner',
+        framePosition: 'top',
+        isBorderEnabled: true,
+        borderSize: 0.08,
+      };
+      const displaySize = 300;
+      const moduleCount = 29;
+      const layout = calculateLayout(config, displaySize, moduleCount);
+      const metrics = getLogoMetrics(config, moduleCount, layout.cellSize);
+      const expectedCenterX = layout.drawX + layout.drawSize / 2;
+      const expectedCenterY = layout.drawY + layout.drawSize / 2;
+      const mockImg = {} as HTMLImageElement;
+
+      renderLogo(ctx, config, mockImg, layout, metrics);
+
+      expect(expectedCenterY).toBeGreaterThan(displaySize / 2);
+      expect(ctx.arc).toHaveBeenCalledWith(
+        expectedCenterX,
+        expectedCenterY,
+        metrics.logoSizePx / 2 + metrics.logoPaddingPx,
+        0,
+        Math.PI * 2
+      );
+      expect(ctx.drawImage).toHaveBeenCalledWith(
+        mockImg,
+        expectedCenterX - metrics.logoSizePx / 2,
+        expectedCenterY - metrics.logoSizePx / 2,
+        metrics.logoSizePx,
+        metrics.logoSizePx
+      );
+    });
   });
 
   it('preserves cutoutModuleSize gap for transparent square/circle backings and zero gap for none', () => {

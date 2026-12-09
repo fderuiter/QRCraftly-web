@@ -51,7 +51,6 @@ export const REGEX_PRESERVE_FORMAT_CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\
 export const REGEX_BIDI_CONTROL_CHARS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 const REGEX_PHONE_STRIP = /[^0-9+*#\-().]/g;
 const REGEX_PHONE_STRIP_PRESERVE = /[^0-9+*#\-().;,]/g;
-const REGEX_SOCIAL_HANDLE_STRIP = /[^a-zA-Z0-9_.\-]/g;
 
 /**
  * Checks whether the given URL contains dangerous schemes or matches suspicious patterns.
@@ -89,17 +88,6 @@ export const cleanPhoneNumber = (number: string, preserveSemicolonComma: boolean
     return number.replace(REGEX_PHONE_STRIP_PRESERVE, '');
   }
   return number.replace(REGEX_PHONE_STRIP, '');
-};
-
-/**
- * Normalizes a social handle by stripping leading at signs and unsafe characters.
- *
- * @param handle The raw social handle.
- * @returns The sanitized and normalized social handle.
- */
-export const sanitizeSocialHandle = (handle: string): string => {
-  const withoutAt = handle.replace(/^@+/, '');
-  return withoutAt.replace(REGEX_SOCIAL_HANDLE_STRIP, '');
 };
 
 /** Size and type limits for an uploaded image (logos and mosaic sources). */

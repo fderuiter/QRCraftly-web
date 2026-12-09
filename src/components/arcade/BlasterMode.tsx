@@ -76,17 +76,6 @@ function readDurability(grid: MicroGrid): Durability {
   return { intact: grid.intactDark, original: grid.originalDark, destroyed: grid.destroyed, percent: grid.durabilityPercent };
 }
 
-/**
- * Whether a keyboard event comes from a control that handles its own keys.
- * @param target - Event target.
- * @returns True for text fields and other interactive controls.
- */
-function isInteractiveTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  return ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(target.tagName) || target.getAttribute('role') === 'radio' || target.getAttribute('role') === 'tab';
-}
-
 interface Scene {
   grid: MicroGrid;
   target: ArcadeTarget;
@@ -373,38 +362,6 @@ export function BlasterMode({ target, matrix, isEncoderReady, settings, announce
     [announce]
   );
 
-  // Keyboard: 1/2/3 switch weapons, Space fires (or holds the laser). Ignored while typing,
-  // on other controls, with modifiers, or while a dialog is open.
-  useEffect(() => {
-    const blocked = (event: KeyboardEvent) =>
-      event.altKey || event.ctrlKey || event.metaKey || isInteractiveTarget(event.target) || document.querySelector('[aria-modal="true"]') !== null;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (blocked(event)) return;
-      const next = blasterWeaponForKey(event.key);
-      if (next) {
-        selectWeapon(next);
-        return;
-      }
-      if (event.key === ' ' || event.code === 'Space') {
-        event.preventDefault();
-        if (live.current.weapon === 'laser') spaceHeldRef.current = true;
-        else trigger();
-      }
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === ' ' || event.code === 'Space') {
-        spaceHeldRef.current = false;
-        scanRef.current.settle();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, [live, scanRef, selectWeapon, trigger]);
-
   const heal = useCallback(() => {
     grid.heal();
     projectilesRef.current = [];
@@ -471,6 +428,7 @@ export function BlasterMode({ target, matrix, isEncoderReady, settings, announce
               }}
               onPointerDown={(event) => {
                 if (event.pointerType === 'mouse' && event.button !== 0) return;
+                event.currentTarget.focus({ preventScroll: true });
                 try {
                   event.currentTarget.setPointerCapture(event.pointerId);
                 } catch {
@@ -484,6 +442,19 @@ export function BlasterMode({ target, matrix, isEncoderReady, settings, announce
               onPointerCancel={releasePointer}
               onLostPointerCapture={releasePointer}
               onKeyDown={(event) => {
+                if (event.altKey || event.ctrlKey || event.metaKey) return;
+                const next = blasterWeaponForKey(event.key);
+                if (next) {
+                  event.preventDefault();
+                  selectWeapon(next);
+                  return;
+                }
+                if (event.key === ' ' || event.code === 'Space' || event.key === 'Enter') {
+                  event.preventDefault();
+                  if (live.current.weapon === 'laser') spaceHeldRef.current = true;
+                  else trigger();
+                  return;
+                }
                 const step = 12;
                 const moves: Record<string, [number, number]> = { ArrowUp: [0, -step], ArrowDown: [0, step], ArrowLeft: [-step, 0], ArrowRight: [step, 0] };
                 const move = moves[event.key];
@@ -494,9 +465,19 @@ export function BlasterMode({ target, matrix, isEncoderReady, settings, announce
                   y: Math.max(0, Math.min(A.height, aimRef.current.y + move[1])),
                 };
               }}
+              onKeyUp={(event) => {
+                if (event.key === ' ' || event.code === 'Space' || event.key === 'Enter') {
+                  spaceHeldRef.current = false;
+                  scanRef.current.settle();
+                }
+              }}
+              onBlur={() => {
+                spaceHeldRef.current = false;
+                scanRef.current.settle();
+              }}
             />
             <p id={instructionsId} className="sr-only">
-              Aim with the pointer or the arrow keys and click or tap to fire; keys 1, 2 and 3 switch weapons and Space fires.
+              Aim with the pointer and click or tap to fire. When the arena has focus, aim with the arrow keys, fire with Space or Enter, and switch weapons with keys 1, 2 and 3.
             </p>
           </div>
         }
@@ -517,7 +498,7 @@ export function BlasterMode({ target, matrix, isEncoderReady, settings, announce
           <p className="text-center text-xs text-fg-muted">
             {isCoarsePointer
               ? 'Tap to aim and fire · tap a weapon to switch'
-              : 'Move the pointer to aim · click or Space to fire · 1, 2, 3 switch weapons · arrow keys aim when the arena is focused'}
+              : 'Move the pointer to aim and click to fire · when the arena has focus, arrow keys aim, Space or Enter fires, and 1, 2, 3 switch weapons'}
           </p>
         }
         hud={<ScanHud analysis={analysis} empirical={scan.state} isNative={scan.isNative} usedFallback={matrix.usedFallback} />}

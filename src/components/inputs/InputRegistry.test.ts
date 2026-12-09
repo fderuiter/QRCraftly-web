@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { QRType } from '@/packages/core/types';
-import { CryptoNetwork, getSamplePayload } from '@/packages/qr-payload';
+import { CryptoNetwork, SocialPlatform, getSamplePayload } from '@/packages/qr-payload';
 import { INPUT_REGISTRY, constructInput, hydrateInput, validateInput } from './InputRegistry';
 
 const TYPES = Object.values(QRType);
@@ -159,5 +159,40 @@ describe('validate', () => {
         endDate: '2026-10-15',
       })
     ).toBe('EVENT_CHRONOLOGICAL_VIOLATION');
+  });
+
+  it('accepts valid social handles, pasted profile URLs, LinkedIn company pages, and formatted WhatsApp numbers', () => {
+    expect(validateInput(QRType.SOCIAL, { platform: SocialPlatform.INSTAGRAM, handle: '' })).toBeNull();
+    expect(validateInput(QRType.SOCIAL, { platform: SocialPlatform.INSTAGRAM, handle: '@jane' })).toBeNull();
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.LINKEDIN, handle: 'https://linkedin.com/company/acme' })
+    ).toBeNull();
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.TIKTOK, handle: 'https://www.tiktok.com/@creator' })
+    ).toBeNull();
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.WHATSAPP, handle: '+1 (555) 123-4567' })
+    ).toBeNull();
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.WHATSAPP, handle: 'https://wa.me/15551234567' })
+    ).toBeNull();
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.YOUTUBE, handle: 'https://youtu.be/dQw4w9WgXcQ' })
+    ).toBeNull();
+  });
+
+  it('refuses mismatched social hosts and unsafe schemes', () => {
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.INSTAGRAM, handle: 'https://x.com/jane' })
+    ).toEqual(expect.any(String));
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.YOUTUBE, handle: 'https://example.com/watch?v=1' })
+    ).toEqual(expect.any(String));
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.GITHUB, handle: 'javascript:alert(1)' })
+    ).toBe('Unsafe URL scheme or malicious protocol detected.');
+    expect(
+      validateInput(QRType.SOCIAL, { platform: SocialPlatform.WHATSAPP, handle: 'not-a-phone' })
+    ).toEqual(expect.any(String));
   });
 });
