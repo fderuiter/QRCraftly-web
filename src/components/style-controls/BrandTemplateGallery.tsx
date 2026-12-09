@@ -80,7 +80,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
     setIsSaveModalOpen(true);
   };
 
-  const handleSaveSubmit = (e: React.FormEvent) => {
+  const handleSaveSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSaveError(null);
     const result = saveCustomTemplate(saveName, saveDescription, config);
@@ -104,7 +104,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
     setIsRenameModalOpen(true);
   };
 
-  const handleRenameSubmit = (e: React.FormEvent) => {
+  const handleRenameSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!renameId) return;
     setRenameError(null);
