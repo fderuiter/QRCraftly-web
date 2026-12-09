@@ -215,4 +215,61 @@ describe('Tooltip', () => {
       document.removeEventListener('keydown', bubbleListener);
     }
   });
+
+  it('closes and stays hidden while its trigger is expanded so Escape reaches the popup', () => {
+    const bubbleListener = vi.fn();
+    document.addEventListener('keydown', bubbleListener);
+
+    try {
+      const { rerender } = render(
+        <Tooltip content="Download options">
+          <button type="button" aria-label="Download options" aria-expanded={false}>
+            Options
+          </button>
+        </Tooltip>
+      );
+
+      const btn = screen.getByRole('button', { name: 'Download options' });
+      fireEvent.pointerEnter(btn);
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      // Opening the trigger's popup immediately closes the tooltip.
+      rerender(
+        <Tooltip content="Download options">
+          <button type="button" aria-label="Download options" aria-expanded={true}>
+            Options
+          </button>
+        </Tooltip>
+      );
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+      // Hovering while expanded does not re-open the tooltip.
+      fireEvent.pointerEnter(btn);
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+      // Pressing Escape is not intercepted by the tooltip and reaches the popup listener.
+      const escapeEvent = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.dispatchEvent(escapeEvent);
+      });
+      expect(escapeEvent.defaultPrevented).toBe(false);
+      expect(bubbleListener).toHaveBeenCalledTimes(1);
+
+      // Collapsing the popup does not unexpectedly re-open the tooltip.
+      rerender(
+        <Tooltip content="Download options">
+          <button type="button" aria-label="Download options" aria-expanded={false}>
+            Options
+          </button>
+        </Tooltip>
+      );
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    } finally {
+      document.removeEventListener('keydown', bubbleListener);
+    }
+  });
 });

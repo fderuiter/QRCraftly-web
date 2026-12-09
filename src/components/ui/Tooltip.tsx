@@ -19,6 +19,7 @@ type TooltipSide = 'top' | 'bottom';
 /** Properties a tooltip trigger must accept. */
 interface TriggerProps {
   'aria-describedby'?: string;
+  'aria-expanded'?: boolean | 'true' | 'false';
 }
 
 /** Properties for {@link Tooltip}. */
@@ -166,13 +167,23 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [position, setPosition] = useState<TooltipPosition | null>(null);
 
+  const triggerExpanded =
+    children.props['aria-expanded'] === true || children.props['aria-expanded'] === 'true';
+  const [prevTriggerExpanded, setPrevTriggerExpanded] = useState(triggerExpanded);
+  if (triggerExpanded !== prevTriggerExpanded) {
+    setPrevTriggerExpanded(triggerExpanded);
+    if (triggerExpanded) setOpen(false);
+  }
+  const isOpen = open && !triggerExpanded;
+
   const show = () => {
+    if (triggerExpanded) return;
     setPortalTarget(getPortalTarget(triggerRef.current));
     setOpen(true);
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -182,10 +193,10 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
     };
     document.addEventListener('keydown', onKey, { capture: true });
     return () => document.removeEventListener('keydown', onKey, { capture: true });
-  }, [open]);
+  }, [isOpen]);
 
   useIsomorphicLayoutEffect(() => {
-    if (!open) {
+    if (!isOpen) {
       setPosition(null);
       return;
     }
@@ -224,7 +235,7 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
       vv?.removeEventListener('resize', updatePosition);
       vv?.removeEventListener('scroll', updatePosition);
     };
-  }, [open, side, content, portalTarget]);
+  }, [isOpen, side, content, portalTarget]);
 
   const handleTriggerPointerLeave = (event: PointerEvent<HTMLSpanElement>) => {
     if (isInsideElement(event.relatedTarget, bubbleRef.current)) return;
@@ -237,7 +248,7 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
   };
 
   // The bubble exists only while shown, so it adds nothing to the server-rendered page.
-  const describedBy = [children.props['aria-describedby'], open ? id : undefined].filter(Boolean).join(' ') || undefined;
+  const describedBy = [children.props['aria-describedby'], isOpen ? id : undefined].filter(Boolean).join(' ') || undefined;
   const activeSide = position?.side ?? side;
 
   return (
@@ -252,7 +263,7 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
       onBlur={() => setOpen(false)}
     >
       {cloneElement(children, { 'aria-describedby': describedBy })}
-      {open &&
+      {isOpen &&
         portalTarget &&
         createPortal(
           <span
