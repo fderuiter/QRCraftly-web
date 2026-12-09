@@ -107,7 +107,7 @@ describe('useOpticalSender', () => {
 
   describe('several codes per frame (#1142)', () => {
     /** Attaches a transfer canvas inside a container of the given width. */
-    function attachCanvas(current: { canvasRef: React.MutableRefObject<HTMLCanvasElement | null> }, width: number) {
+    function attachCanvas(current: { canvasRef: React.RefObject<HTMLCanvasElement | null> }, width: number) {
       const container = document.createElement('div');
       Object.defineProperty(container, 'clientWidth', { value: width, configurable: true });
       const canvas = document.createElement('canvas');
