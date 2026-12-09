@@ -113,10 +113,12 @@ export function decodeGitPath(filePath) {
     const uint8Array = new Uint8Array(bytes);
     decoded = new TextDecoder('utf-8', { fatal: true }).decode(uint8Array);
   } catch {
+    // fail-open-audit: allow -- falls back to non-fatal UTF-8 decoding so non-UTF-8 git paths are still audited
     try {
       const uint8Array = new Uint8Array(bytes);
       decoded = new TextDecoder('utf-8', { fatal: false }).decode(uint8Array);
     } catch (_) {
+      // fail-open-audit: allow -- falls back to raw git path string if TextDecoder fails so the path is still checked
       decoded = filePath;
     }
   }
@@ -271,11 +273,13 @@ export function runAuditor(options = {}) {
               diffStdout = customExecSync('git', ['diff', '--name-only', `${targetBranch}...HEAD`], { encoding: 'utf8', cwd: root });
               console.log(`[Lineage Auditor] Successfully resolved files via target branch diff after fetch.`);
             } catch (diffErr) {
+              // fail-open-audit: allow -- falls back to double-dot git diff; any failure propagates to outer retryErr catch which exits 1
               console.warn(`[Lineage Auditor] Triple-dot diff failed: ${diffErr.message}. Falling back to double-dot diff...`);
               try {
                 diffStdout = customExecSync('git', ['diff', '--name-only', `${targetBranch}..HEAD`], { encoding: 'utf8', cwd: root });
                 console.log(`[Lineage Auditor] Successfully resolved files via double-dot diff.`);
               } catch (doubleDotErr) {
+                // fail-open-audit: allow -- falls back to direct git diff; any failure propagates to outer retryErr catch which exits 1
                 console.warn(`[Lineage Auditor] Double-dot diff failed: ${doubleDotErr.message}. Falling back to direct diff...`);
                 diffStdout = customExecSync('git', ['diff', '--name-only', targetBranch, 'HEAD'], { encoding: 'utf8', cwd: root });
                 console.log(`[Lineage Auditor] Successfully resolved files via direct diff.`);

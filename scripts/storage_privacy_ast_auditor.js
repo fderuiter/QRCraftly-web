@@ -3,6 +3,7 @@ import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
+import { runFileAudit } from './utils/auditRunner.js';
 
 const require = createRequire(import.meta.url);
 // typescript ships as CJS without an `exports` field; use createRequire so the
@@ -237,13 +238,20 @@ export function auditStorageFile(filePath) {
 /**
  * Main execution routine.
  */
-export function runStorageAudit() {
+export function runStorageAudit({
+  files,
+  scan = auditStorageFile,
+  exit = process.exit,
+  writeError = (line) => console.error(line),
+} = {}) {
   console.log('\n=== [Pre-Build Storage Privacy AST Auditor] Scanning Source Code ===');
   console.time('Storage Audit Duration');
 
   let filesToScan = [];
-  if (process.argv.length > 2) {
-    filesToScan = process.argv.slice(2).map(f => path.resolve(f));
+  if (files) {
+    filesToScan = files;
+  } else if (process.argv.length > 2) {
+    filesToScan = process.argv.slice(2).map((f) => path.resolve(f));
   } else {
     const srcDir = path.join(repoRoot, 'src');
     try {
@@ -251,45 +259,48 @@ export function runStorageAudit() {
       if (!fs.existsSync(srcDir)) throw new Error(`ENOENT: no such file or directory, scandir '${srcDir}'`);
       filesToScan = walkFiles(srcDir, { excludeDirs: EXCLUDE_DIRS });
     } catch (err) {
-      console.error('❌ [Pre-Build Storage Privacy AST Auditor] Error scanning directory:', err.message);
-      process.exit(1);
+      writeError(`❌ [Pre-Build Storage Privacy AST Auditor] Error scanning directory: ${err instanceof Error ? err.message : String(err)}`);
+      exit(1);
+      return 1;
     }
   }
 
-  let allViolations = [];
-  for (const file of filesToScan) {
-    try {
-      const violations = auditStorageFile(file);
-      allViolations = allViolations.concat(violations);
-    } catch (err) {
-      console.error(`❌ Error scanning file ${file}:`, err.message);
-    }
-  }
+  const { findings: allViolations, exitCode } = runFileAudit({
+    auditorName: 'Pre-Build Storage Privacy AST Auditor',
+    files: filesToScan,
+    scanFile: scan,
+    rootDir: repoRoot,
+    writeError,
+  });
 
   console.timeEnd('Storage Audit Duration');
 
   if (allViolations.length > 0) {
-    console.error(`\n❌ [STORAGE PRIVACY AST AUDIT FAILURE] Detected ${allViolations.length} unauthorized persistent storage violation(s):\n`);
+    writeError(`\n❌ [STORAGE PRIVACY AST AUDIT FAILURE] Detected ${allViolations.length} unauthorized persistent storage violation(s):\n`);
 
-    allViolations.forEach(v => {
-      console.error(`📍 Location:  ${v.file}:${v.line}:${v.character}`);
-      console.error(`🏷️  Type:      ${v.type}`);
-      if (v.key) console.error(`🔑 Key:       ${v.key}`);
-      console.error(`⚠️  Message:   ${v.message}`);
-      console.error(`💻 Code:      ${v.text}`);
-      console.error('--------------------------------------------------\n');
+    allViolations.forEach((v) => {
+      writeError(`📍 Location:  ${v.file}:${v.line}:${v.character}`);
+      writeError(`🏷️  Type:      ${v.type}`);
+      if (v.key) writeError(`🔑 Key:       ${v.key}`);
+      writeError(`⚠️  Message:   ${v.message}`);
+      writeError(`💻 Code:      ${v.text}`);
+      writeError('--------------------------------------------------\n');
     });
 
-    console.error('💡 How to resolve:');
-    console.error('   1. Ensure QR payload data remains exclusively in volatile memory (React state / closure).');
-    console.error('   2. Do not use unapproved storage keys with localStorage or persistent browser storage.');
-    console.error('   3. If adding an application setting, add the approved key to ALLOWED_STORAGE_KEYS in scripts/storage_privacy_ast_auditor.js.\n');
+    writeError('💡 How to resolve:');
+    writeError('   1. Ensure QR payload data remains exclusively in volatile memory (React state / closure).');
+    writeError('   2. Do not use unapproved storage keys with localStorage or persistent browser storage.');
+    writeError('   3. If adding an application setting, add the approved key to ALLOWED_STORAGE_KEYS in scripts/storage_privacy_ast_auditor.js.\n');
+  }
 
-    process.exit(1);
+  if (exitCode !== 0) {
+    exit(1);
+    return 1;
   }
 
   console.log('✅ Pre-build storage privacy AST audit passed successfully! No unauthorized storage calls found.\n');
-  process.exit(0);
+  exit(0);
+  return 0;
 }
 
 if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('storage_privacy_ast_auditor.js'))) {

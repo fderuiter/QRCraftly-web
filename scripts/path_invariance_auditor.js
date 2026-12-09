@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import ts from 'typescript';
 import { DEFAULT_EXCLUDE_DIRS, walkFiles } from './utils/sourceFiles.js';
+import { runFileAudit } from './utils/auditRunner.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -208,8 +209,11 @@ export function scanFileForPathInvariants(filePath) {
   try {
     const stats = fs.statSync(absolutePath);
     if (!stats.isFile()) return [];
-  } catch (_e) {
-    return [];
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'ENOENT') {
+      return [];
+    }
+    throw err;
   }
 
   const content = fs.readFileSync(absolutePath, 'utf8');
@@ -219,59 +223,70 @@ export function scanFileForPathInvariants(filePath) {
 /**
  * Main path invariance audit runner.
  */
-export function runPathInvarianceAudit() {
+export function runPathInvarianceAudit({
+  files,
+  scan = scanFileForPathInvariants,
+  exit = process.exit,
+  writeError = (line) => console.error(line),
+} = {}) {
   console.log('\n=== [Path Invariance & Platform Agnosticism Audit] Scanning Repository ===');
   const startTime = Date.now();
 
-  const candidateDirs = ['src', 'scripts', 'tests', 'functions'];
   let filesToScan = [];
+  if (files) {
+    filesToScan = files;
+  } else {
+    const candidateDirs = ['src', 'scripts', 'tests', 'functions'];
 
-  for (const d of candidateDirs) {
-    const dirPath = path.join(repoRoot, d);
-    filesToScan = filesToScan.concat(walkFiles(dirPath, { exts: SCANNED_EXTS, excludeDirs: EXCLUDE_DIRS }));
-  }
+    for (const d of candidateDirs) {
+      const dirPath = path.join(repoRoot, d);
+      filesToScan = filesToScan.concat(walkFiles(dirPath, { exts: SCANNED_EXTS, excludeDirs: EXCLUDE_DIRS }));
+    }
 
-  // Root files
-  const rootFiles = ['package.json', 'tsconfig.json', 'vite.config.ts', 'playwright.config.ts'];
-  for (const f of rootFiles) {
-    const full = path.join(repoRoot, f);
-    if (fs.existsSync(full)) {
-      filesToScan.push(full);
+    // Root files
+    const rootFiles = ['package.json', 'tsconfig.json', 'vite.config.ts', 'playwright.config.ts'];
+    for (const f of rootFiles) {
+      const full = path.join(repoRoot, f);
+      if (fs.existsSync(full)) {
+        filesToScan.push(full);
+      }
     }
   }
 
-  let allFindings = [];
-  for (const filePath of filesToScan) {
-    try {
-      const findings = scanFileForPathInvariants(filePath);
-      allFindings = allFindings.concat(findings);
-    } catch (_e) {
-      // Ignore read errors
-    }
-  }
+  const { findings: allFindings, exitCode } = runFileAudit({
+    auditorName: 'Path Invariance & Platform Agnosticism Audit',
+    files: filesToScan,
+    scanFile: scan,
+    rootDir: repoRoot,
+    writeError,
+  });
 
   const duration = ((Date.now() - startTime) / 1000).toFixed(2);
 
   if (allFindings.length > 0) {
-    console.error(`\n❌ [PATH INVARIANCE AUDIT FAILURE] Detected ${allFindings.length} platform invariance violation(s) in ${duration}s:\n`);
+    writeError(`\n❌ [PATH INVARIANCE AUDIT FAILURE] Detected ${allFindings.length} platform invariance violation(s) in ${duration}s:\n`);
 
-    allFindings.forEach(f => {
-      console.error(`📍 Location: ${f.file}:${f.line}`);
-      console.error(`🏷️  Type:     ${f.type}`);
-      console.error(`💡 Message:  ${f.message}`);
-      console.error('--------------------------------------------------\n');
+    allFindings.forEach((f) => {
+      writeError(`📍 Location: ${f.file}:${f.line}`);
+      writeError(`🏷️  Type:     ${f.type}`);
+      writeError(`💡 Message:  ${f.message}`);
+      writeError('--------------------------------------------------\n');
     });
 
-    console.error('💡 How to resolve:');
-    console.error('   1. Avoid hardcoded OS drive letters or user home directories.');
-    console.error('   2. Use .split(/\\r?\\n/) instead of .split(\'\\n\') in scripts and tests.');
-    console.error('   3. Use execHelper utilities for cross-platform child process calls.\n');
+    writeError('💡 How to resolve:');
+    writeError('   1. Avoid hardcoded OS drive letters or user home directories.');
+    writeError("   2. Use .split(/\\r?\\n/) instead of .split('\\n') in scripts and tests.");
+    writeError('   3. Use execHelper utilities for cross-platform child process calls.\n');
+  }
 
-    process.exit(1);
+  if (exitCode !== 0) {
+    exit(1);
+    return 1;
   }
 
   console.log(`✅ Path invariance & platform agnosticism audit passed successfully in ${duration}s. No violations found.\n`);
-  process.exit(0);
+  exit(0);
+  return 0;
 }
 
 if (process.argv[1]) {

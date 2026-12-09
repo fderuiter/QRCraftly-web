@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
   isFalsePositive,
   scanFile,
+  runSecretScan,
   CLOUDFLARE_REGEX,
   SMTP_PASS_REGEX,
   SMTP_URI_REGEX,
@@ -223,6 +224,56 @@ describe('secret-scanner', () => {
     it('should ignore all patterns in a clean file', () => {
       const findings = scanFile(tempFileClean);
       expect(findings.length).toBe(0);
+    });
+  });
+
+  describe('fail-closed error handling', () => {
+    it('rethrows non-ENOENT fs.statSync errors instead of returning empty findings', () => {
+      const target = path.resolve('package.json');
+      const statSpy = vi.spyOn(fs, 'statSync').mockImplementation(() => {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      });
+      try {
+        expect(() => scanFile(target)).toThrow('EACCES');
+      } finally {
+        statSpy.mockRestore();
+      }
+    });
+
+    it('returns empty findings when fs.statSync throws ENOENT', () => {
+      const target = path.resolve('package.json');
+      const statSpy = vi.spyOn(fs, 'statSync').mockImplementation(() => {
+        throw Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' });
+      });
+      try {
+        expect(scanFile(target)).toEqual([]);
+      } finally {
+        statSpy.mockRestore();
+      }
+    });
+
+    it('exits 1 and prints diagnostics to stderr when a file scan throws', () => {
+      const exitCodes: number[] = [];
+      const stderrLines: string[] = [];
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const code = runSecretScan({
+          files: ['package.json'],
+          scan: () => {
+            throw Object.assign(new Error('EIO: read error'), { code: 'EIO' });
+          },
+          exit: (c?: number) => {
+            exitCodes.push(c ?? 0);
+          },
+          writeError: (line: string) => stderrLines.push(line),
+        });
+        expect(code).toBe(1);
+        expect(exitCodes).toEqual([1]);
+        expect(stderrLines.join('\n')).toContain('Secret Scanner ERROR');
+        expect(stderrLines.join('\n')).toContain('EIO');
+      } finally {
+        logSpy.mockRestore();
+      }
     });
   });
 });

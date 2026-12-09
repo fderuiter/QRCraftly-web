@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { execBinary } from './utils/execHelper.js';
 import { walkFiles } from './utils/sourceFiles.js';
+import { runFileAudit } from './utils/auditRunner.js';
 import { fileURLToPath } from 'url';
 
 // Excluded files or directories
@@ -282,8 +283,11 @@ export function scanFile(filePath) {
   try {
     const stats = fs.statSync(absolutePath);
     if (!stats.isFile()) return [];
-  } catch {
-    return [];
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'ENOENT') {
+      return [];
+    }
+    throw err;
   }
 
   const content = fs.readFileSync(absolutePath, 'utf8');
@@ -420,17 +424,25 @@ export function scanFile(filePath) {
 }
 
 // Main execution block
-function main() {
+export function runSecretScan({
+  files,
+  scan = scanFile,
+  exit = process.exit,
+  writeError = (line) => console.error(line),
+} = {}) {
   const startTime = Date.now();
   let filesToScan = [];
 
-  // Parse files passed via environment variable or command line (e.g. from CI or the pre-commit hook)
-  if (process.env.ALL_CHANGED_FILES) {
+  if (files) {
+    filesToScan = files;
+  } else if (process.env.ALL_CHANGED_FILES) {
+    // Parse files passed via environment variable or command line (e.g. from CI or the pre-commit hook)
     const raw = process.env.ALL_CHANGED_FILES.trim();
     if (raw.startsWith('[') && raw.endsWith(']')) {
       try {
         filesToScan = JSON.parse(raw);
       } catch (_e) {
+        // fail-open-audit: allow -- falls back to whitespace splitting when ALL_CHANGED_FILES is not valid JSON so paths are still scanned
         filesToScan = raw.split(/\s+/).filter(Boolean);
       }
     } else {
@@ -446,60 +458,63 @@ function main() {
         .filter(Boolean);
       filesToScan = gitFiles;
     } catch {
-      // Fallback: search directory recursively if not in a git repo
+      // fail-open-audit: allow -- falls back to a full recursive directory walk (which exits 1 on error) when git ls-files is unavailable
       console.warn('⚠️  Could not run git ls-files. Falling back to simple file scan.');
       try {
         filesToScan = walkFiles(process.cwd(), { excludeDirs: EXCLUDE_DIRS })
-          .map(fullPath => path.relative(process.cwd(), fullPath))
-          .filter(relPath => !EXCLUDE_DIRS.some(d => relPath.replace(/\\/g, '/').split('/').includes(d)));
+          .map((fullPath) => path.relative(process.cwd(), fullPath))
+          .filter((relPath) => !EXCLUDE_DIRS.some((d) => relPath.replace(/\\/g, '/').split('/').includes(d)));
       } catch (walkErr) {
-        console.error('Error walking directory:', walkErr);
-        process.exit(1);
+        writeError(`Error walking directory: ${walkErr instanceof Error ? walkErr.message : String(walkErr)}`);
+        exit(1);
+        return 1;
       }
     }
   }
 
   // Execute scan
-  let allFindings = [];
-  filesToScan.forEach(filePath => {
-    try {
-      const findings = scanFile(filePath);
-      allFindings = allFindings.concat(findings);
-    } catch {
-      // Ignore reading errors of individual files (e.g. deleted files or directories)
-    }
+  const { findings: allFindings, exitCode } = runFileAudit({
+    auditorName: 'Secret Scanner',
+    files: filesToScan,
+    scanFile: scan,
+    rootDir: process.cwd(),
+    writeError,
   });
 
   const duration = ((Date.now() - startTime) / 1000).toFixed(2);
 
   if (allFindings.length > 0) {
-    console.error(`\n❌  [SECRET SCANNER FAILURE] Detected ${allFindings.length} plain-text credential(s) in ${duration}s:\n`);
-    
-    allFindings.forEach(f => {
+    writeError(`\n❌  [SECRET SCANNER FAILURE] Detected ${allFindings.length} plain-text credential(s) in ${duration}s:\n`);
+
+    allFindings.forEach((f) => {
       const maskedSecret = f.secret.substring(0, Math.min(3, f.secret.length)) + '... [REDACTED]';
-      console.error(`📍 Location: ${f.file}:${f.line}`);
-      console.error(`🏷️  Type:     ${f.type}`);
-      console.error(`🔒 Match:    ${f.match.replace(f.secret, maskedSecret)}`);
-      console.error('--------------------------------------------------\n');
+      writeError(`📍 Location: ${f.file}:${f.line}`);
+      writeError(`🏷️  Type:     ${f.type}`);
+      writeError(`🔒 Match:    ${f.match.replace(f.secret, maskedSecret)}`);
+      writeError('--------------------------------------------------\n');
     });
 
-    console.error(`💡 How to resolve:`);
-    console.error(`   Do NOT commit raw credential secrets into the codebase.`);
-    console.error(`   Please use environment variables (e.g., process.env.CLOUDFLARE_API_TOKEN)`);
-    console.error(`   and configure them locally in a '.env' file or via deployment platforms.`);
-    console.error(`   If you made a mistake, reset your staged files and remove the raw secret.\n`);
-    
-    process.exit(1);
+    writeError(`💡 How to resolve:`);
+    writeError(`   Do NOT commit raw credential secrets into the codebase.`);
+    writeError(`   Please use environment variables (e.g., process.env.CLOUDFLARE_API_TOKEN)`);
+    writeError(`   and configure them locally in a '.env' file or via deployment platforms.`);
+    writeError(`   If you made a mistake, reset your staged files and remove the raw secret.\n`);
+  }
+
+  if (exitCode !== 0) {
+    exit(1);
+    return 1;
   }
 
   console.log(`✅ Secret scan completed successfully in ${duration}s. No secrets found.`);
-  process.exit(0);
+  exit(0);
+  return 0;
 }
 
 if (process.argv[1]) {
   const realScriptPath = fs.realpathSync(fileURLToPath(import.meta.url));
   const realExecutedPath = fs.realpathSync(process.argv[1]);
   if (realScriptPath === realExecutedPath) {
-    main();
+    runSecretScan();
   }
 }
