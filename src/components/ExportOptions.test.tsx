@@ -219,4 +219,45 @@ describe('ExportOptions (#1052)', () => {
     expect(input).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('shows inline flattening warning only when JPEG is selected with a transparent background and passes axe', async () => {
+    const handlers = {
+      onFormatChange: vi.fn(),
+      onSizeChange: vi.fn(),
+      onFilenameChange: vi.fn(),
+      onCopyImage: vi.fn(),
+      onCopySvg: vi.fn(),
+      onWallet: vi.fn(),
+    };
+    const baseProps = {
+      id: 'opts',
+      size: 2048,
+      filename: 'url-example.com',
+      copySvgBusy: false,
+      ...handlers,
+    };
+
+    const { rerender, container } = render(
+      <ExportOptions {...baseProps} format="jpeg" hasTransparentBackground={true} jpegMatteColor="#ffffff" />
+    );
+    expect(screen.getByTestId('jpeg-transparency-warning')).toHaveTextContent(/flattened onto white/i);
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(
+      <ExportOptions {...baseProps} format="jpeg" hasTransparentBackground={true} jpegMatteColor="#000000" />
+    );
+    expect(screen.getByTestId('jpeg-transparency-warning')).toHaveTextContent(/flattened onto black/i);
+
+    // Hidden when switching to a transparency-capable format
+    rerender(
+      <ExportOptions {...baseProps} format="png" hasTransparentBackground={true} jpegMatteColor="#000000" />
+    );
+    expect(screen.queryByTestId('jpeg-transparency-warning')).not.toBeInTheDocument();
+
+    // Hidden when background is opaque
+    rerender(
+      <ExportOptions {...baseProps} format="jpeg" hasTransparentBackground={false} jpegMatteColor="#ffffff" />
+    );
+    expect(screen.queryByTestId('jpeg-transparency-warning')).not.toBeInTheDocument();
+  });
 });

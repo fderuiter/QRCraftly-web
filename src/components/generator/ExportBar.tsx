@@ -46,13 +46,26 @@ export interface ExportBarProps {
   rowRef: React.RefObject<HTMLDivElement | null>;
   /** True while a text field outside the bar has focus, so the docked bar steps aside. */
   inputFocused: boolean;
+  /** True when the active QR or template background is transparent. */
+  hasTransparentBackground?: boolean;
+  /** Matte color used when flattening transparent backgrounds to JPEG. */
+  jpegMatteColor?: '#ffffff' | '#000000';
 }
 
 /**
  * The format control and the one export row: Download for the chosen format, Download options,
  * Copy and Share. Below md the row docks to the bottom of the screen as a sticky action bar.
  */
-export function ExportBar({ flow, verdict, health, canShare, rowRef, inputFocused }: ExportBarProps) {
+export function ExportBar({
+  flow,
+  verdict,
+  health,
+  canShare,
+  rowRef,
+  inputFocused,
+  hasTransparentBackground,
+  jpegMatteColor,
+}: ExportBarProps) {
   const { downloadButtonRef, copyButtonRef, shareButtonRef, optionsButtonRef, options, notifyExportsOff, run } = flow;
   const { isBusy, done } = flow.status;
   const { format, setFormat, size, setSize, colorSpace, setColorSpace, filename, setFilename: setCustomFilename } = options;
@@ -146,6 +159,8 @@ export function ExportBar({ flow, verdict, health, canShare, rowRef, inputFocuse
               onCopySvg={onCopySvg}
               copySvgBusy={isBusy('svg-copy')}
               onWallet={onWallet}
+              hasTransparentBackground={hasTransparentBackground}
+              jpegMatteColor={jpegMatteColor}
            />
          )}
 

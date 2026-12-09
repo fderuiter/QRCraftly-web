@@ -23,6 +23,7 @@ import type { QRConfig } from '@/packages/core/types';
 import { CircleHelp } from 'lucide-react';
 import type { DownloadFormat } from './ExportOptions';
 import { useExportFlow } from '@/hooks/useExportFlow';
+import { getJpegFlatteningMatte, isExportBackgroundTransparent } from '@/hooks/useQRDownload';
 import { useGeneratorPreview } from '@/hooks/useGeneratorPreview';
 import { QRProvider, useQRStore, useQRStoreSelector } from '@/context/QRContext';
 import { useCapabilities } from '@/hooks/useCapabilities';
@@ -140,6 +141,8 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
                 canShare={canShare}
                 rowRef={exportRowRef}
                 inputFocused={inputFocused}
+                hasTransparentBackground={isExportBackgroundTransparent(config)}
+                jpegMatteColor={getJpegFlatteningMatte(config)}
               />
             }
           />
