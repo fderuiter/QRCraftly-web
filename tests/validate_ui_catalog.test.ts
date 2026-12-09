@@ -524,5 +524,107 @@ describe('UI Catalog Validator and Lineage Sync Checks', () => {
       expect(calls).toEqual(['git diff --name-only origin/main...HEAD']);
       expect(exitCode).toBeNull();
     });
+
+    it('retries after fetch and decodes escaped non-ASCII paths in CI mode', () => {
+      const { repo, uiDir, catalogPath } = createTempRepo();
+      const calls: string[] = [];
+      let fetched = false;
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      runValidator({
+        env: { CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'main' },
+        argv: ['node', 'scripts/validate_ui_catalog.js'],
+        repoRoot: repo,
+        uiDir,
+        catalogPath,
+        existsSync: () => true,
+        execSync: (file, args = []) => {
+          const cmd = `${file} ${args.join(' ')}`;
+          calls.push(cmd);
+          if (cmd === 'git diff --name-only origin/main...HEAD') {
+            if (!fetched) {
+              throw new Error('unknown revision or path not in the working tree');
+            }
+            return '"src/components/ui/caf\\303\\251.tsx"\n';
+          }
+          if (cmd === 'git fetch origin main:refs/remotes/origin/main') {
+            fetched = true;
+            return '';
+          }
+          throw new Error(`Unexpected command: ${cmd}`);
+        },
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+
+      expect(fetched).toBe(true);
+      expect(calls).toEqual([
+        'git diff --name-only origin/main...HEAD',
+        'git fetch origin main:refs/remotes/origin/main',
+        'git diff --name-only origin/main...HEAD',
+      ]);
+      // Decoded non-ASCII UI component modified without UI_CATALOG.md triggers lineage failure
+      expect(exitCode).toBe(1);
+    });
+
+    it('falls back to double-dot diff in CI and fails closed with fetch hint when all attempts fail', () => {
+      const { repo, uiDir, catalogPath } = createTempRepo();
+      let fetched = false;
+      let doubleDotTried = false;
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      runValidator({
+        env: { CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'main' },
+        argv: ['node', 'scripts/validate_ui_catalog.js'],
+        repoRoot: repo,
+        uiDir,
+        catalogPath,
+        existsSync: () => true,
+        execSync: (file, args = []) => {
+          const cmd = `${file} ${args.join(' ')}`;
+          if (cmd === 'git diff --name-only origin/main...HEAD') {
+            throw new Error(fetched ? 'No common ancestor' : 'unknown revision');
+          }
+          if (cmd === 'git fetch origin main:refs/remotes/origin/main') {
+            fetched = true;
+            return '';
+          }
+          if (cmd === 'git diff --name-only origin/main..HEAD') {
+            doubleDotTried = true;
+            return 'src/components/ui/Button.tsx\ndocs/public/UI_CATALOG.md\n';
+          }
+          throw new Error(`Unexpected command: ${cmd}`);
+        },
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+
+      expect(fetched).toBe(true);
+      expect(doubleDotTried).toBe(true);
+      expect(exitCode).toBeNull();
+
+      // When fetch itself fails, fail closed with an actionable Fix: hint
+      const errors: string[] = [];
+      let failExitCode: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.join(' ')));
+      runValidator({
+        env: { CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'main' },
+        argv: ['node', 'scripts/validate_ui_catalog.js'],
+        repoRoot: repo,
+        uiDir,
+        catalogPath,
+        existsSync: () => true,
+        execSync: () => {
+          throw new Error('shallow clone failure');
+        },
+        exit: (code) => { failExitCode = code ?? 0; },
+      });
+
+      expect(failExitCode).toBe(1);
+      expect(errors.some((line) => line.startsWith('Fix:') && line.includes('git fetch origin main'))).toBe(true);
+    });
   });
 });
