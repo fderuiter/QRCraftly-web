@@ -30,6 +30,27 @@ pub struct GF2Solution {
     pub rank: usize,
 }
 
+pub(crate) fn xor_slice(dst: &mut [u8], src: &[u8]) {
+    let len = dst.len().min(src.len());
+    let dst = &mut dst[..len];
+    let src = &src[..len];
+
+    let mut dst_chunks = dst.chunks_exact_mut(8);
+    let mut src_chunks = src.chunks_exact(8);
+    for (d, s) in dst_chunks.by_ref().zip(src_chunks.by_ref()) {
+        let dv = u64::from_ne_bytes(d.try_into().unwrap());
+        let sv = u64::from_ne_bytes(s.try_into().unwrap());
+        d.copy_from_slice(&(dv ^ sv).to_ne_bytes());
+    }
+    for (d, s) in dst_chunks
+        .into_remainder()
+        .iter_mut()
+        .zip(src_chunks.remainder())
+    {
+        *d ^= *s;
+    }
+}
+
 pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usize) -> GF2Solution {
     let width = unknowns.len();
     if width == 0 || equations.is_empty() {
@@ -40,21 +61,21 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
         };
     }
 
-    let words = width.div_ceil(32);
+    let words = width.div_ceil(64);
     let mut position = BTreeMap::new();
     for (i, &col) in unknowns.iter().enumerate() {
         position.insert(col, i);
     }
 
-    let mut rows: Vec<Vec<u32>> = Vec::with_capacity(equations.len());
+    let mut rows: Vec<Vec<u64>> = Vec::with_capacity(equations.len());
     let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(equations.len());
 
     for eq in equations {
-        let mut bits = alloc::vec![0u32; words];
+        let mut bits = alloc::vec![0u64; words];
         let mut non_zero = false;
         for &col in &eq.columns {
             if let Some(&p) = position.get(&col) {
-                bits[p / 32] ^= 1u32 << (p % 32);
+                bits[p / 64] ^= 1u64 << (p % 64);
                 non_zero = true;
             }
         }
@@ -76,8 +97,8 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
         if rank >= num_rows {
             break;
         }
-        let word = c / 32;
-        let mask = 1u32 << (c % 32);
+        let word = c / 64;
+        let mask = 1u64 << (c % 64);
         let mut pivot = None;
 
         for (r, row) in rows.iter().enumerate().take(num_rows).skip(rank) {
@@ -97,50 +118,76 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
             payloads.swap(pivot_idx, rank);
         }
 
-        let pivot_row = rows[rank].clone();
-        let pivot_data = payloads[rank].clone();
+        let (upper_rows, lower_rows) = rows.split_at_mut(rank + 1);
+        let pivot_row = &upper_rows[rank];
+        let (upper_payloads, lower_payloads) = payloads.split_at_mut(rank + 1);
+        let pivot_data = &upper_payloads[rank];
 
-        for r in 0..num_rows {
-            if r == rank || (rows[r][word] & mask) == 0 {
+        for (row, data) in lower_rows.iter_mut().zip(lower_payloads.iter_mut()) {
+            if (row[word] & mask) == 0 {
                 continue;
             }
             for w in word..words {
-                rows[r][w] ^= pivot_row[w];
+                row[w] ^= pivot_row[w];
             }
-            for b in 0..block_size {
-                payloads[r][b] ^= pivot_data[b];
-            }
+            xor_slice(data, pivot_data);
         }
 
         pivot_columns.push(c);
         rank += 1;
     }
 
+    let full_rank = rank == width;
+    for r in (1..rank).rev() {
+        let c = pivot_columns[r];
+        let word = c / 64;
+        let mask = 1u64 << (c % 64);
+        let (upper_rows, pivot_and_below_rows) = rows.split_at_mut(r);
+        let pivot_row = &pivot_and_below_rows[0];
+        let (upper_payloads, pivot_and_below_payloads) = payloads.split_at_mut(r);
+        let pivot_data = &pivot_and_below_payloads[0];
+
+        for (row, data) in upper_rows.iter_mut().zip(upper_payloads.iter_mut()) {
+            if (row[word] & mask) == 0 {
+                continue;
+            }
+            if full_rank {
+                row[word] ^= mask;
+            } else {
+                for w in word..words {
+                    row[w] ^= pivot_row[w];
+                }
+            }
+            xor_slice(data, pivot_data);
+        }
+    }
+
     let mut solved = BTreeMap::new();
     let mut residual = Vec::new();
 
-    for r in 0..rank {
+    for (r, row) in rows.iter().enumerate().take(rank) {
         let mut columns = Vec::new();
-        let row = &rows[r];
         for (w, &word_val) in row.iter().enumerate() {
             let mut bits = word_val;
             while bits != 0 {
-                let low = bits & bits.wrapping_neg();
-                let bit_idx = 31 - low.leading_zeros() as usize;
-                let u_idx = w * 32 + bit_idx;
+                let bit_idx = bits.trailing_zeros() as usize;
+                let u_idx = w * 64 + bit_idx;
                 if u_idx < unknowns.len() {
                     columns.push(unknowns[u_idx]);
                 }
-                bits ^= low;
+                bits &= bits - 1;
             }
         }
 
         if columns.len() == 1 {
-            solved.insert(unknowns[pivot_columns[r]], payloads[r].clone());
+            solved.insert(
+                unknowns[pivot_columns[r]],
+                core::mem::take(&mut payloads[r]),
+            );
         } else if !columns.is_empty() {
             residual.push(GF2Equation {
                 columns,
-                data: payloads[r].clone(),
+                data: core::mem::take(&mut payloads[r]),
             });
         }
     }
@@ -155,6 +202,7 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fountain_decoder::FountainDecoder;
 
     #[test]
     fn test_solve_gf2_simple() {
@@ -173,5 +221,115 @@ mod tests {
         assert_eq!(sol.rank, 2);
         assert_eq!(sol.solved.get(&1).unwrap(), &[0x01]);
         assert_eq!(sol.solved.get(&0).unwrap(), &[0x02]);
+    }
+
+    #[test]
+    fn test_solve_gf2_odd_block_sizes_and_multi_word() {
+        for block_size in [1usize, 3, 31] {
+            let n = 75;
+            let blocks: Vec<Vec<u8>> = (0..n)
+                .map(|i| {
+                    (0..block_size)
+                        .map(|b| ((i * 37 + b * 13 + 7) & 0xff) as u8)
+                        .collect()
+                })
+                .collect();
+
+            let mut equations = Vec::with_capacity(n);
+            for i in 0..n - 1 {
+                let mut data = blocks[i].clone();
+                xor_slice(&mut data, &blocks[i + 1]);
+                equations.push(GF2Equation {
+                    columns: alloc::vec![i, i + 1],
+                    data,
+                });
+            }
+            // Stopping-set closing equation mixing 3 blocks (no degree-1 row)
+            let mut close_data = blocks[0].clone();
+            xor_slice(&mut close_data, &blocks[n / 2]);
+            xor_slice(&mut close_data, &blocks[n - 1]);
+            equations.push(GF2Equation {
+                columns: alloc::vec![0, n / 2, n - 1],
+                data: close_data,
+            });
+
+            let unknowns: Vec<usize> = (0..n).collect();
+            let sol = solve_gf2(&equations, &unknowns, block_size);
+            assert_eq!(sol.rank, n);
+            assert!(sol.residual.is_empty());
+            for (i, expected) in blocks.iter().enumerate() {
+                assert_eq!(sol.solved.get(&i).unwrap(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn test_solve_gf2_empty_rank_deficient_and_duplicates() {
+        let empty = solve_gf2(&[], &[], 8);
+        assert_eq!(empty.rank, 0);
+        assert!(empty.solved.is_empty());
+        assert!(empty.residual.is_empty());
+
+        let eqs = alloc::vec![
+            GF2Equation {
+                columns: alloc::vec![0, 1, 2, 2], // duplicate col 2 cancels out
+                data: alloc::vec![0xaa, 0xbb, 0xcc],
+            },
+            GF2Equation {
+                columns: alloc::vec![0, 1],
+                data: alloc::vec![0xaa, 0xbb, 0xcc],
+            },
+        ];
+        let sol = solve_gf2(&eqs, &[0, 1, 2], 3);
+        assert_eq!(sol.rank, 1);
+        assert!(sol.solved.is_empty());
+        assert_eq!(sol.residual.len(), 1);
+        assert_eq!(sol.residual[0].columns, alloc::vec![0, 1]);
+        assert_eq!(sol.residual[0].data, alloc::vec![0xaa, 0xbb, 0xcc]);
+    }
+
+    #[test]
+    fn test_fountain_decoder_stopping_set_and_reset() {
+        let k = 4;
+        let block_size = 31;
+        let blocks: Vec<Vec<u8>> = (0..k)
+            .map(|i| {
+                (0..block_size)
+                    .map(|b| ((i * 29 + b * 17 + 3) & 0xff) as u8)
+                    .collect()
+            })
+            .collect();
+        let mut message = Vec::with_capacity(k * block_size);
+        for b in &blocks {
+            message.extend_from_slice(b);
+        }
+        let checksum = qrcraftly_core::crc32::checksum(&message);
+        let xor_cols = |cols: &[usize]| -> Vec<u8> {
+            let mut out = alloc::vec![0u8; block_size];
+            for &c in cols {
+                xor_slice(&mut out, &blocks[c]);
+            }
+            out
+        };
+
+        let mut decoder = FountainDecoder::new(k, message.len(), checksum, block_size);
+        for cols in [&[0, 1][..], &[1, 2][..], &[2, 3][..], &[0, 2][..]] {
+            decoder.ingest_equation(cols, &xor_cols(cols));
+        }
+        decoder.ingest_equation(&[0, 1, 3], &xor_cols(&[0, 1, 3]));
+        assert!(decoder.is_complete());
+        assert!(decoder.elimination_runs >= 1);
+        assert_eq!(decoder.finalize().unwrap(), message);
+
+        // Reset and reuse with a fresh session (ensuring adjacency lists were cleared).
+        decoder.reset();
+        assert!(!decoder.is_complete());
+        assert_eq!(decoder.rank(), 0);
+        assert_eq!(decoder.elimination_runs, 0);
+        for (i, block) in blocks.iter().enumerate() {
+            decoder.ingest_droplet(i + 1, block);
+        }
+        assert!(decoder.is_complete());
+        assert_eq!(decoder.finalize().unwrap(), message);
     }
 }
