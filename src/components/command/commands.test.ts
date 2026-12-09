@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildCommands, filterCommands, type CommandHost } from './commands';
+import { buildCommands, filterCommands, SHORTCUT_LIST, type CommandHost } from './commands';
 import { QRStyle, QRType } from '@/packages/core/types';
 import type { QRStore } from '../../context/QRContext';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
@@ -121,6 +121,11 @@ describe('buildCommands', () => {
         ],
       })
     );
+  });
+  it('uses the platform modifier with / for the keyboard shortcuts command and cheat sheet', () => {
+    const commands = buildCommands(host({ modLabel: '⌘' }).value);
+    expect(commands.find((c) => c.id === 'shortcuts')?.shortcut).toEqual(['⌘', '/']);
+    expect(SHORTCUT_LIST.find((s) => s.label === 'Show this list')?.keys).toEqual(['mod', '/']);
   });
 });
 

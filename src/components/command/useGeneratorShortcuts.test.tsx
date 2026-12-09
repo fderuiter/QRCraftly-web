@@ -30,7 +30,7 @@ describe('useGeneratorShortcuts', () => {
     await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
     await userEvent.keyboard('{Control>}y{/Control}');
     await userEvent.keyboard('{Control>}s{/Control}');
-    await userEvent.keyboard('?');
+    await userEvent.keyboard('{Control>}/{/Control}');
     expect(h.togglePalette).toHaveBeenCalledTimes(1);
     expect(h.undo).toHaveBeenCalledTimes(1);
     expect(h.redo).toHaveBeenCalledTimes(2);
@@ -38,7 +38,33 @@ describe('useGeneratorShortcuts', () => {
     expect(h.showHelp).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves undo, redo and ? to text fields', async () => {
+  it('ignores bare ? and / everywhere, accepts Ctrl+Shift+/ (Ctrl+?), and respects Alt', async () => {
+    const h = setup();
+    await userEvent.keyboard('?/');
+    expect(h.showHelp).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('{Control>}{Alt>}/{/Alt}{/Control}');
+    expect(h.showHelp).not.toHaveBeenCalled();
+
+    // Non-US layouts may require Shift to type '/', producing '?' with the modifier held.
+    await userEvent.keyboard('{Control>}?{/Control}');
+    expect(h.showHelp).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses Meta+/ on Apple platforms and ignores Ctrl+/', async () => {
+    const platformSpy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      const h = setup();
+      await userEvent.keyboard('{Control>}/{/Control}');
+      expect(h.showHelp).not.toHaveBeenCalled();
+      await userEvent.keyboard('{Meta>}/{/Meta}');
+      expect(h.showHelp).toHaveBeenCalledTimes(1);
+    } finally {
+      platformSpy.mockRestore();
+    }
+  });
+
+  it('leaves undo and redo to text fields while bare ? stays inert', async () => {
     const h = setup();
     const input = document.createElement('input');
     document.body.appendChild(input);
@@ -46,9 +72,11 @@ describe('useGeneratorShortcuts', () => {
     await userEvent.keyboard('{Control>}z{/Control}?');
     expect(h.undo).not.toHaveBeenCalled();
     expect(h.showHelp).not.toHaveBeenCalled();
-    // The palette and download keys still work while typing.
+    // The palette, download, and help keys still work with their modifier while typing.
     await userEvent.keyboard('{Control>}k{/Control}');
+    await userEvent.keyboard('{Control>}/{/Control}');
     expect(h.togglePalette).toHaveBeenCalledTimes(1);
+    expect(h.showHelp).toHaveBeenCalledTimes(1);
   });
 
   it('copies the image only from inside the preview', async () => {
@@ -72,9 +100,10 @@ describe('useGeneratorShortcuts', () => {
     dialog.setAttribute('aria-modal', 'true');
     document.body.appendChild(dialog);
     const closed = setup();
-    await userEvent.keyboard('{Control>}s{/Control}{Control>}k{/Control}');
+    await userEvent.keyboard('{Control>}s{/Control}{Control>}k{/Control}{Control>}/{/Control}');
     expect(closed.download).not.toHaveBeenCalled();
     expect(closed.togglePalette).not.toHaveBeenCalled();
+    expect(closed.showHelp).not.toHaveBeenCalled();
     const open = setup({ paletteOpen: true });
     await userEvent.keyboard('{Control>}k{/Control}');
     expect(open.togglePalette).toHaveBeenCalledTimes(1);

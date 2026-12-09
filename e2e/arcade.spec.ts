@@ -77,4 +77,34 @@ test.describe('QR Arcade', () => {
     await expect(page.getByRole('textbox', { name: 'Target QR content' })).toHaveValue(payload);
     await expect(page.getByRole('button', { name: 'Use my generator design' })).toBeVisible();
   });
+
+  test('Space toggles the damage explanation disclosure and Blaster keys require arena focus', async ({ page }) => {
+    await page.goto('/arcade');
+    await page.waitForSelector('main[data-hydrated="true"]');
+
+    const summary = page.locator('summary', { hasText: 'What is this?' });
+    const details = summary.locator('..');
+    await expect(details).not.toHaveAttribute('open', '');
+
+    await summary.focus();
+    await page.keyboard.press('Space');
+    await expect(details).toHaveAttribute('open', '');
+    await page.keyboard.press('2');
+    await expect(page.getByRole('radiogroup', { name: 'Blaster weapons' }).getByRole('radio', { name: 'Plasma Blaster' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+    await expect(page.getByTestId('arcade-blasted')).toHaveText('0');
+
+    await page.keyboard.press('Space');
+    await expect(details).not.toHaveAttribute('open', '');
+
+    const canvas = page.getByTestId('arcade-blaster-canvas');
+    await canvas.focus();
+    await page.keyboard.press('2');
+    await expect(page.getByRole('radiogroup', { name: 'Blaster weapons' }).getByRole('radio', { name: 'Thermal Laser' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+  });
 });

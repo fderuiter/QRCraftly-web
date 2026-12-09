@@ -24,7 +24,7 @@ export function usesCommandKey(): boolean {
 /**
  * Generator keyboard shortcuts: Ctrl/Cmd+K palette, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z (or
  * Ctrl+Y) redo, Ctrl/Cmd+S download, Ctrl/Cmd+C copy the image while the preview has focus,
- * and `?` for the cheat sheet. Undo, redo, copy and `?` leave text fields alone so typing
+ * and Ctrl/Cmd+/ for the cheat sheet. Undo, redo and copy leave text fields alone so typing
  * keeps its native behaviour. While another dialog is open only the palette key still works.
  * @param handlers - What each shortcut does; read at the time of the key press.
  */
@@ -68,7 +68,7 @@ export function useGeneratorShortcuts(handlers: ShortcutHandlers): void {
           event.preventDefault();
           h.copyImage();
         }
-      } else if (!mod && !event.altKey && !typing && event.key === '?') {
+      } else if (mod && !event.altKey && (event.key === '/' || event.key === '?')) {
         event.preventDefault();
         h.showHelp();
       }

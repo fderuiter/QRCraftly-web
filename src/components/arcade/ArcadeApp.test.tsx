@@ -201,21 +201,43 @@ describe('Matrix fallback state propagation', () => {
 describe('Arcade Blaster (#923)', () => {
   const arsenal = () => screen.getByRole('radiogroup', { name: 'Blaster weapons' });
 
-  it('selects weapons with buttons and the 1, 2, 3 shortcuts', () => {
+  it('selects weapons with buttons and 1, 2, 3 only while the arena canvas has focus', () => {
     render(<ArcadeApp />);
-    expect(within(arsenal()).getByRole('radio', { name: 'Plasma Blaster' })).toHaveAttribute('aria-checked', 'true');
+    const canvas = screen.getByTestId('arcade-blaster-canvas');
+    const summary = screen.getByText('What is this?');
+    const plasmaRadio = within(arsenal()).getByRole('radio', { name: 'Plasma Blaster' });
+
+    expect(plasmaRadio).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(within(arsenal()).getByRole('radio', { name: 'Antimatter Rocket' }));
     expect(within(arsenal()).getByRole('radio', { name: 'Antimatter Rocket' })).toHaveAttribute('aria-checked', 'true');
 
-    fireEvent.keyDown(window, { key: '2' });
+    // Keys outside canvas focus (body, input, radio button, summary disclosure) are ignored.
+    fireEvent.keyDown(document.body, { key: '2' });
+    fireEvent.keyDown(payloadField(), { key: '2' });
+    fireEvent.keyDown(plasmaRadio, { key: '2' });
+    fireEvent.keyDown(summary, { key: '2' });
+    expect(within(arsenal()).getByRole('radio', { name: 'Antimatter Rocket' })).toHaveAttribute('aria-checked', 'true');
+
+    // Focusing the arena canvas enables 1, 2, 3 weapon switching.
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: '2' });
     expect(within(arsenal()).getByRole('radio', { name: 'Thermal Laser' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('arcade-announcer')).toHaveTextContent('Thermal Laser equipped.');
-    fireEvent.keyDown(window, { key: '1' });
+    fireEvent.keyDown(canvas, { key: '1' });
     expect(within(arsenal()).getByRole('radio', { name: 'Plasma Blaster' })).toHaveAttribute('aria-checked', 'true');
+  });
 
-    // Shortcuts are ignored while typing.
-    fireEvent.keyDown(payloadField(), { key: '3' });
-    expect(within(arsenal()).getByRole('radio', { name: 'Plasma Blaster' })).toHaveAttribute('aria-checked', 'true');
+  it('does not intercept Space on body, input, weapon radios, or the ScanHud summary disclosure', () => {
+    render(<ArcadeApp />);
+    const summary = screen.getByText('What is this?');
+    const plasmaRadio = within(arsenal()).getByRole('radio', { name: 'Plasma Blaster' });
+
+    for (const target of [document.body, payloadField(), plasmaRadio, summary]) {
+      const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(screen.getByTestId('arcade-blasted')).toHaveTextContent('0');
   });
 
   it('toggles rapid auto-fire', () => {
@@ -226,15 +248,24 @@ describe('Arcade Blaster (#923)', () => {
     expect(toggle).toBeChecked();
   });
 
-  it('chips micro-cells under the laser, updates counts, and heals', async () => {
+  it('focuses the canvas without scrolling on pointer down, chips micro-cells under the laser, and heals', async () => {
     render(<ArcadeApp />);
     const canvas = screen.getByTestId('arcade-blaster-canvas');
     expect(canvas).toHaveStyle({ touchAction: 'none' });
+    const focusSpy = vi.spyOn(canvas, 'focus');
     const [intactBefore, total] = screen.getByTestId('arcade-intact').textContent!.split(' / ').map(Number);
     expect(intactBefore).toBe(total);
     expect(screen.getByTestId('arcade-blasted')).toHaveTextContent('0');
 
-    fireEvent.keyDown(window, { key: '2' });
+    // Clicking the arena focuses it with preventScroll: true so keyboard shortcuts work immediately.
+    fireEvent.pointerDown(canvas, { clientX: 104, clientY: 64, pointerId: 1, button: 0, pointerType: 'mouse' });
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(canvas).toHaveFocus();
+    fireEvent.pointerUp(canvas, { pointerId: 1 });
+
+    fireEvent.keyDown(canvas, { key: '2' });
+    expect(within(arsenal()).getByRole('radio', { name: 'Thermal Laser' })).toHaveAttribute('aria-checked', 'true');
+
     // Aim at the top-left finder (always dark) and hold the laser.
     fireEvent.pointerDown(canvas, { clientX: 104, clientY: 64, pointerId: 1, button: 0, pointerType: 'mouse' });
     await waitFor(() => expect(Number(screen.getByTestId('arcade-blasted').textContent)).toBeGreaterThan(0), { timeout: 3000 });
@@ -255,21 +286,46 @@ describe('Arcade Blaster (#923)', () => {
     const canvas = screen.getByTestId('arcade-blaster-canvas');
     expect(canvas).toHaveAttribute('role', 'application');
     expect(canvas).toHaveAccessibleName('Arcade blaster arena');
-    expect(canvas).toHaveAccessibleDescription(/keys 1, 2 and 3 switch weapons and Space fires/);
+    expect(canvas).toHaveAccessibleDescription(/When the arena has focus, aim with the arrow keys, fire with Space or Enter, and switch weapons with keys 1, 2 and 3/);
 
+    canvas.focus();
     fireEvent.pointerMove(canvas, { clientX: 104, clientY: 64 });
-    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
-    fireEvent.keyUp(document.body, { key: ' ', code: 'Space' });
+    fireEvent.keyDown(canvas, { key: ' ', code: 'Space' });
+    fireEvent.keyUp(canvas, { key: ' ', code: 'Space' });
     await waitFor(() => expect(screen.getByTestId('arcade-announcer')).toHaveTextContent('Plasma Blaster hit: 1 micro-cell destroyed.'), { timeout: 4000 });
   });
 
-  it('fires plasma bolts with Space that collide with the target', async () => {
+  it('fires plasma bolts with Space and Enter when focused', async () => {
     render(<ArcadeApp />);
     const canvas = screen.getByTestId('arcade-blaster-canvas');
+    canvas.focus();
     fireEvent.pointerMove(canvas, { clientX: 104, clientY: 64 });
-    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
-    fireEvent.keyUp(document.body, { key: ' ', code: 'Space' });
+    fireEvent.keyDown(canvas, { key: ' ', code: 'Space' });
+    fireEvent.keyUp(canvas, { key: ' ', code: 'Space' });
     await waitFor(() => expect(Number(screen.getByTestId('arcade-blasted').textContent)).toBe(1), { timeout: 4000 });
+
+    fireEvent.keyDown(canvas, { key: 'Enter' });
+    fireEvent.keyUp(canvas, { key: 'Enter' });
+    await waitFor(() => expect(Number(screen.getByTestId('arcade-blasted').textContent)).toBe(2), { timeout: 4000 });
+  });
+
+  it('holds the thermal laser on Space keydown and stops immediately on blur', async () => {
+    render(<ArcadeApp />);
+    const canvas = screen.getByTestId('arcade-blaster-canvas');
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: '2' });
+    fireEvent.pointerMove(canvas, { clientX: 104, clientY: 64 });
+
+    fireEvent.keyDown(canvas, { key: ' ', code: 'Space' });
+    await waitFor(() => expect(Number(screen.getByTestId('arcade-blasted').textContent)).toBeGreaterThan(0), { timeout: 3000 });
+
+    // Moving focus away releases the held laser without needing a keyup event.
+    fireEvent.blur(canvas);
+    const afterBlur = Number(screen.getByTestId('arcade-blasted').textContent);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    expect(Number(screen.getByTestId('arcade-blasted').textContent)).toBe(afterBlur);
   });
 });
 

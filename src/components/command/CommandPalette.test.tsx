@@ -77,7 +77,11 @@ describe('ShortcutHelp', () => {
     render(<ShortcutHelp open onClose={() => {}} modLabel="⌘" />);
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
     expect(screen.getByText('Undo the last appearance change')).toBeInTheDocument();
-    expect(screen.getAllByText('⌘').length).toBeGreaterThan(3);
+    const helpRow = screen.getByText('Show this list').closest('div');
+    expect(helpRow).toHaveTextContent('⌘');
+    expect(helpRow).toHaveTextContent('/');
+    expect(helpRow).not.toHaveTextContent('?');
+    expect(screen.getAllByText('⌘').length).toBeGreaterThan(4);
     expect(await axe(document.body)).toHaveNoViolations();
   });
 });

@@ -89,10 +89,17 @@ describe('GeneratorCommands', () => {
     await waitFor(() => expect(buildCommands).toHaveBeenCalledTimes(2));
   });
 
-  it('shows the cheat sheet with ?', async () => {
+  it('ignores bare ? and shows the cheat sheet with Ctrl+/', async () => {
     setup();
     await userEvent.keyboard('?');
-    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{Control>}/{/Control}');
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(dialog).toBeInTheDocument();
+    const showListRow = screen.getByText('Show this list').closest('div');
+    expect(showListRow).toHaveTextContent('Ctrl');
+    expect(showListRow).toHaveTextContent('/');
   });
 
   it('undoes and redoes from the keyboard', async () => {
