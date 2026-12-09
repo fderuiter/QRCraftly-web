@@ -92,6 +92,20 @@ describe('ExportBar', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('closes download options on Escape even when the trigger was hovered and clicked', async () => {
+    const user = userEvent.setup();
+    renderBar();
+    const toggle = screen.getByRole('button', { name: 'Download options' });
+    await user.hover(toggle);
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('group', { name: 'Download options' })).not.toBeInTheDocument();
+  });
+
   it('copies image from the download options panel and reports status with no axe violations', async () => {
     const { container } = renderBar();
     const toggle = screen.getByRole('button', { name: 'Download options' });
