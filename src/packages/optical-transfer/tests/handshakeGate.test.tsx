@@ -61,7 +61,7 @@ describe('verifyHandshakeFrame', () => {
     const verdict = verifyHandshakeFrame(frame, verifierDeps);
     await flush();
     expect(worker.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ configId: 'handshake-gate', moduleCount: 21, width: 512, height: 512 })
+      expect.objectContaining({ configId: 'handshake-gate', moduleCount: 21, width: 512, height: 512, mode: 'digital' })
     );
 
     await vi.advanceTimersByTimeAsync(300);

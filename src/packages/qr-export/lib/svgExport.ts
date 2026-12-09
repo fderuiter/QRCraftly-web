@@ -424,7 +424,7 @@ export function rasterizeSvgToCanvas(
 
 /**
  * Validates the scannability of an SVG XML payload string by rasterizing it onto an offscreen canvas
- * and running standard QR decoding and optical checks on the pixel data.
+ * and running digital QR decoding and URL safety checks on the pixel data.
  *
  * @param svgString - The generated SVG XML payload string.
  * @param config - The QR code configuration.
