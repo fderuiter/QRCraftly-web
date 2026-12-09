@@ -51,6 +51,19 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
     expect(ci).toContain('if: ${{ !cancelled() }}');
     expect(ci).toContain('[ "$PLAN_RESULT" != "success" ]');
     expect(ci).toContain('[ "$result" != "skipped" ]');
+    expect(ci).toContain('contents: read');
+    expect(ci).not.toContain('issues: write');
+  });
+
+  it('syncs the nightly alert issue in a separate schedule-only job so CI stays read-only on PRs', () => {
+    const nightly = jobBlock('nightly-issue');
+    expect(nightly).toContain('needs: [plan, ci]');
+    expect(nightly).toContain("if: always() && !cancelled() && github.event_name == 'schedule' && needs.plan.outputs.run_checks == 'true'");
+    expect(nightly).toContain('contents: read');
+    expect(nightly).toContain('issues: write');
+    expect(nightly).toContain('persist-credentials: false');
+    expect(nightly).toContain('CI_OUTCOME: ${{ needs.ci.result }}');
+    expect(nightly).toContain('run: node scripts/ci/nightly_issue.js');
   });
 
   it('runs unit tests in parallel shards and checks coverage once on the merged reports', () => {

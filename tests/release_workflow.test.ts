@@ -59,6 +59,7 @@ describe('Release Workflow Structural Invariants Audit', () => {
     expect(tagStepMatch).not.toBeNull();
     const tagStep = tagStepMatch![0];
 
+    expect(tagStep).toContain('GH_TOKEN: ${{ github.token }}');
     expect(tagStep).toContain('git rev-parse -q --verify "refs/tags/$RELEASE_TAG"');
     expect(tagStep).toContain('git tag -a');
     expect(tagStep).toContain('echo "::add-mask::$auth"');

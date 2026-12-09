@@ -142,13 +142,14 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
 
       - name: Bump version, update changelog, and push release branch
         env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}
           RELEASE_BUMP: ${{ needs.plan.outputs.bump }}
@@ -156,7 +157,12 @@ jobs:
           set -euo pipefail
           RELEASE_BRANCH="release/${RELEASE_TAG}"
 
-          git fetch origin "$RELEASE_BRANCH" 2>/dev/null || true
+          # The token is used for git fetch/push only and never written to git config.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            fetch origin "$RELEASE_BRANCH" 2>/dev/null || true
           git checkout -B "$RELEASE_BRANCH" main
 
           node scripts/release_engine.js --generate-changelog "--bump=${RELEASE_BUMP}"
@@ -171,7 +177,8 @@ jobs:
           fi
 
           git commit -m "chore(release): ${RELEASE_TAG}"
-          git push origin "$RELEASE_BRANCH" --force-with-lease
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "$RELEASE_BRANCH" --force-with-lease
 
       - name: Open or update release pull request
         env:
