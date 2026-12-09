@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructSocialString, hydrateSocialData, identifyProtocol } from '../index';
+import { constructSocialString, hydrateSocialData, identifyProtocol, socialInputError, validatePayload } from '../index';
 import { SocialPlatform } from '../index';
 import { QRType } from '@/packages/core/types';
 
@@ -169,26 +169,35 @@ describe('Social generator', () => {
     expect(str).toBe('');
   });
 
-  it('sanitizes handles correctly by stripping invalid characters', () => {
+  it('normalizes valid handles and rejects malformed paths, queries, and fragments', () => {
     // strips leading @ sign
     expect(
       constructSocialString({ platform: SocialPlatform.INSTAGRAM, handle: '@username' })
     ).toBe('https://instagram.com/username');
 
-    // strips path-injection characters (slashes)
+    // rejects path-injection characters (slashes on non-platform hosts)
     expect(
       constructSocialString({ platform: SocialPlatform.INSTAGRAM, handle: 'user/../../etc' })
-    ).toBe('https://instagram.com/user....etc');
+    ).toBe('');
+    expect(
+      socialInputError({ platform: SocialPlatform.INSTAGRAM, handle: 'user/../../etc' })
+    ).toEqual(expect.any(String));
 
-    // strips query string characters
+    // rejects query string characters on bare handles
     expect(
       constructSocialString({ platform: SocialPlatform.INSTAGRAM, handle: 'user?x=1' })
-    ).toBe('https://instagram.com/userx1');
+    ).toBe('');
+    expect(
+      socialInputError({ platform: SocialPlatform.INSTAGRAM, handle: 'user?x=1' })
+    ).toEqual(expect.any(String));
 
-    // strips hash characters
+    // rejects hash characters on bare handles
     expect(
       constructSocialString({ platform: SocialPlatform.INSTAGRAM, handle: 'user#fragment' })
-    ).toBe('https://instagram.com/userfragment');
+    ).toBe('');
+    expect(
+      socialInputError({ platform: SocialPlatform.INSTAGRAM, handle: 'user#fragment' })
+    ).toEqual(expect.any(String));
 
     // allows underscores, hyphens, and periods
     expect(
@@ -197,6 +206,94 @@ describe('Social generator', () => {
         handle: 'user_name.test-123',
       })
     ).toBe('https://instagram.com/user_name.test-123');
+  });
+
+  it.each([
+    [SocialPlatform.INSTAGRAM, 'https://www.instagram.com/jane.doe/', 'https://www.instagram.com/jane.doe/'],
+    [SocialPlatform.INSTAGRAM, 'http://instagram.com/jane', 'https://instagram.com/jane'],
+    [SocialPlatform.TWITTER, 'https://twitter.com/jack', 'https://twitter.com/jack'],
+    [SocialPlatform.TWITTER, 'x.com/jack', 'https://x.com/jack'],
+    [SocialPlatform.TIKTOK, 'https://www.tiktok.com/@creator', 'https://www.tiktok.com/@creator'],
+    [SocialPlatform.TIKTOK, 'tiktok.com/@creator', 'https://tiktok.com/@creator'],
+    [SocialPlatform.TIKTOK, '@creator', 'https://tiktok.com/@creator'],
+    [SocialPlatform.LINKEDIN, 'https://www.linkedin.com/company/acme', 'https://www.linkedin.com/company/acme'],
+    [SocialPlatform.LINKEDIN, 'linkedin.com/company/acme', 'https://linkedin.com/company/acme'],
+    [SocialPlatform.LINKEDIN, 'https://linkedin.com/in/jane-doe', 'https://linkedin.com/in/jane-doe'],
+    [SocialPlatform.YOUTUBE, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
+    [SocialPlatform.YOUTUBE, 'https://youtu.be/dQw4w9WgXcQ?t=42', 'https://youtu.be/dQw4w9WgXcQ?t=42'],
+    [SocialPlatform.YOUTUBE, 'youtube.com/@mkbhd', 'https://youtube.com/@mkbhd'],
+    [SocialPlatform.FACEBOOK, 'https://fb.com/zuck', 'https://fb.com/zuck'],
+    [SocialPlatform.FACEBOOK, 'https://m.facebook.com/zuck', 'https://m.facebook.com/zuck'],
+    [SocialPlatform.GITHUB, 'https://github.com/fderuiter/QRCraftly-web', 'https://github.com/fderuiter/QRCraftly-web'],
+    [SocialPlatform.WHATSAPP, '+1 (555) 123-4567', 'https://wa.me/15551234567'],
+    [SocialPlatform.WHATSAPP, 'https://wa.me/15551234567', 'https://wa.me/15551234567'],
+    [SocialPlatform.WHATSAPP, 'http://wa.me/+1-555-123-4567', 'https://wa.me/15551234567'],
+    [SocialPlatform.WHATSAPP, 'wa.me/15551234567', 'https://wa.me/15551234567'],
+  ] as const)('accepts pasted URLs and formatted values for %s: %s', (platform, handle, expected) => {
+    expect(socialInputError({ platform, handle })).toBeUndefined();
+    expect(constructSocialString({ platform, handle })).toBe(expected);
+  });
+
+  it('preserves WhatsApp pre-filled message when pasting wa.me links or formatted numbers', () => {
+    expect(
+      constructSocialString({
+        platform: SocialPlatform.WHATSAPP,
+        handle: '+1 (555) 123-4567',
+        message: 'Hello World!',
+      })
+    ).toBe('https://wa.me/15551234567?text=Hello%20World!');
+
+    expect(
+      constructSocialString({
+        platform: SocialPlatform.WHATSAPP,
+        handle: 'https://wa.me/15551234567',
+        message: 'Line 1\nLine 2',
+      })
+    ).toBe('https://wa.me/15551234567?text=Line%201%0ALine%202');
+  });
+
+  it.each([
+    [SocialPlatform.INSTAGRAM, 'https://x.com/jane'],
+    [SocialPlatform.TWITTER, 'https://instagram.com/jane'],
+    [SocialPlatform.TIKTOK, 'https://example.com/@jane'],
+    [SocialPlatform.LINKEDIN, 'https://github.com/acme'],
+    [SocialPlatform.YOUTUBE, 'https://example.com/watch?v=123'],
+    [SocialPlatform.FACEBOOK, 'https://example.com/zuck'],
+    [SocialPlatform.WHATSAPP, 'https://example.com/15551234567'],
+    [SocialPlatform.GITHUB, 'https://github.com.evil.example/jane'],
+  ] as const)('rejects host mismatches for %s: %s', (platform, handle) => {
+    expect(socialInputError({ platform, handle })).toEqual(expect.any(String));
+    expect(constructSocialString({ platform, handle })).toBe('');
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'vbscript:msgbox(1)',
+  ])('rejects unsafe scheme %s across all platforms', (unsafe) => {
+    for (const platform of Object.values(SocialPlatform)) {
+      expect(socialInputError({ platform, handle: unsafe })).toBe(
+        'Unsafe URL scheme or malicious protocol detected.'
+      );
+      expect(constructSocialString({ platform, handle: unsafe })).toBe('');
+    }
+  });
+
+  it('rejects invalid WhatsApp phone numbers and empty wa.me links', () => {
+    for (const bad of ['abc', '+++', 'https://wa.me/', 'https://wa.me/abc', 'wa.me']) {
+      expect(socialInputError({ platform: SocialPlatform.WHATSAPP, handle: bad })).toEqual(expect.any(String));
+      expect(constructSocialString({ platform: SocialPlatform.WHATSAPP, handle: bad })).toBe('');
+    }
+  });
+
+  it('validates constructed social payloads through SocialContract.validate', () => {
+    expect(validatePayload('https://instagram.com/jane', QRType.SOCIAL)).toEqual([]);
+    expect(validatePayload('https://linkedin.com/company/acme', QRType.SOCIAL)).toEqual([]);
+    expect(validatePayload('https://wa.me/15551234567?text=Hello%20World', QRType.SOCIAL)).toEqual([]);
+    expect(validatePayload('https://youtube.com/watch?v=dQw4w9WgXcQ', QRType.SOCIAL)).toEqual([]);
+    expect(validatePayload('https://example.com/jane', QRType.SOCIAL)).not.toEqual([]);
+    expect(validatePayload('https://github.com/', QRType.SOCIAL)).not.toEqual([]);
+    expect(validatePayload('https://wa.me/abc', QRType.SOCIAL)).not.toEqual([]);
   });
 
   it('leaves an http profile link as a Website code so its scheme survives (#1481)', () => {
