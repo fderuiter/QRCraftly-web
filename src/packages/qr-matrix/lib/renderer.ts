@@ -177,7 +177,7 @@ export const drawQRInternal = (
   }
 
   // 6. Render Center Logo
-  renderLogo(ctx, config, logoImg, displaySize, logoMetrics);
+  renderLogo(ctx, config, logoImg, layout, logoMetrics);
 
   // 7. Render Border Decorations
   if (hasBorder) {

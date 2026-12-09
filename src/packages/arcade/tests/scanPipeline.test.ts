@@ -99,8 +99,9 @@ describe('empirical scan pipeline', () => {
     pipeline.request();
     await flush();
     expect(worker!.posted).toHaveLength(1);
-    const request = worker!.posted[0] as unknown as { imageData: { data: Uint8ClampedArray }; buffer: ArrayBuffer; width: number };
+    const request = worker!.posted[0] as unknown as { imageData: { data: Uint8ClampedArray }; buffer: ArrayBuffer; width: number; mode: string };
     expect(request.width).toBe(SCAN_FRAME_SIZE);
+    expect(request.mode).toBe('digital');
     expect(request.imageData.data.buffer).toBe(request.buffer);
     worker!.reply(0, { success: true });
     expect(results).toEqual([{ status: 'scannable', decoded: 'https://qrcraftly.com', engine: 'worker' }]);

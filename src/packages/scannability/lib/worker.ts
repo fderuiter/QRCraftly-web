@@ -120,7 +120,7 @@ self.onmessage = async (e: MessageEvent<unknown>) => {
     }
 
     assertWorkerRequest(e.data);
-    const { imageData: reqImageData, width, height, moduleCount, quietZoneModules } = e.data;
+    const { imageData: reqImageData, width, height, moduleCount, quietZoneModules, mode } = e.data;
 
     let frame: PixelFrame;
     if (imageBitmap) {
@@ -145,10 +145,12 @@ self.onmessage = async (e: MessageEvent<unknown>) => {
       throw new Error('Neither imageData nor imageBitmap provided');
     }
 
-    // Not awaited: the first checks run the TypeScript simulation while the Rust port loads, so it
-    // never delays a verdict. Both give the same bytes, so the verdict cannot change when it lands.
-    void enablePrintKernel();
-    const steps = scannabilitySteps(await loadQrReader(), frame, moduleCount, scratch, quietZoneModules);
+    if (mode !== 'digital') {
+      // Not awaited: the first checks run the TypeScript simulation while the Rust port loads, so it
+      // never delays a verdict. Both give the same bytes, so the verdict cannot change when it lands.
+      void enablePrintKernel();
+    }
+    const steps = scannabilitySteps(await loadQrReader(), frame, moduleCount, scratch, quietZoneModules, mode);
     let step = configId !== undefined && isStale() ? null : steps.next();
     while (step && !step.done) {
       // Yield between stages so a newer request can supersede this one

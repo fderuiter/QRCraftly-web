@@ -57,6 +57,41 @@ describe('Accordion Component Accessibility', () => {
   });
 });
 
+describe('Accordion focus visibility and corner radii', () => {
+  it('does not apply overflow-hidden to the outer wrapper and rounds the disclosure button', async () => {
+    const { container } = render(
+      <Accordion>
+        <AccordionItem title="Appearance">
+          Panel body
+        </AccordionItem>
+      </Accordion>
+    );
+
+    const button = screen.getByRole('button', { name: 'Appearance' });
+    const outerWrapper = container.firstElementChild?.firstElementChild;
+
+    expect(outerWrapper).not.toBeNull();
+    expect(outerWrapper).not.toHaveClass('overflow-hidden');
+    expect(outerWrapper).toHaveClass('rounded-xl', 'mb-4');
+
+    // Collapsed: all four inner corners rounded to fit inside the 1px rounded-xl border
+    expect(button).toHaveClass('rounded-[calc(var(--radius-xl)-1px)]');
+    expect(button).not.toHaveClass('rounded-none');
+    expect(button).not.toHaveClass('rounded-b-none');
+
+    // Expanded: bottom corners flatten while top corners remain rounded
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(button).toHaveClass('rounded-[calc(var(--radius-xl)-1px)]', 'rounded-b-none');
+
+    // Collapsed again: bottom rounding is restored
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveClass('rounded-[calc(var(--radius-xl)-1px)]');
+    expect(button).not.toHaveClass('rounded-b-none');
+  });
+});
+
 describe('Accordion hash links', () => {
   it('opens when the URL hash points inside a collapsed panel', () => {
     window.history.replaceState(null, '', '#deep-target');

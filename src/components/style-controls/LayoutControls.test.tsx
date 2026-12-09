@@ -237,4 +237,41 @@ describe('LayoutControls - Contrast Warnings', () => {
     expect(textSwitchCustom).toBeInTheDocument();
     expect(textSwitchCustom).toHaveAttribute('aria-label', 'Override template text color - Custom');
   });
+
+  it('initializes custom templateBgColor to #ffffff when bgColor is transparent', () => {
+    const config: QRConfig = {
+      ...(DEFAULT_CONFIG as QRConfig),
+      templateStyle: TemplateStyle.SOLID_FRAME,
+      bgColor: 'transparent',
+      fgColor: '#000000',
+      templateBgColor: undefined,
+    };
+
+    render(<LayoutControls config={config} onChange={mockOnChange} />);
+
+    const bgSwitch = screen.getByRole('switch', { name: /Override template background color - Inherit/i });
+    fireEvent.click(bgSwitch);
+
+    expect(mockOnChange).toHaveBeenCalledWith({ templateBgColor: '#ffffff' });
+  });
+
+  it('keeps contrast valid and sanitizes ColorInput swatch when a saved template has templateBgColor="transparent"', () => {
+    const config: QRConfig = {
+      ...(DEFAULT_CONFIG as QRConfig),
+      templateStyle: TemplateStyle.SOLID_FRAME,
+      bgColor: 'transparent',
+      fgColor: '#000000',
+      templateBgColor: 'transparent',
+    };
+
+    render(<LayoutControls config={config} onChange={mockOnChange} />);
+
+    // Contrast against fallback #ffffff with #000000 text is 21:1, so no false low-contrast warning
+    expect(screen.queryByTestId('layout-bg-warning')).not.toBeInTheDocument();
+    expect(screen.queryByText(/contrast ratio is low/i)).not.toBeInTheDocument();
+
+    // Native swatch input should be sanitized to #ffffff instead of coerced to #000000
+    const colorSwatch = screen.getByLabelText(/^Template Background Color$/i) as HTMLInputElement;
+    expect(colorSwatch.value).toBe('#ffffff');
+  });
 });

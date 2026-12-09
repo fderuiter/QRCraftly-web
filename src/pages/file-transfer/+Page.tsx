@@ -106,7 +106,7 @@ function FileTransferToolInner() {
   const { selectedSize, selectedLabel, estimate, framesNeeded, senderPercent, estimatedSeconds } = useSendSummary(sender);
   const hasFile = selectedFile !== null || isTransferring;
 
-  const { isDragging: isDraggingFile, inputRef: fileInputRef, dropProps } = useFileDrop({
+  const { isDragging: isDraggingFile, inputRef: fileInputRef, dropProps, browseProps } = useFileDrop({
     onFiles: (dropped) => {
       setSelectedFiles(dropped);
       stopTransfer();
@@ -148,6 +148,7 @@ function FileTransferToolInner() {
                 selectedSize={selectedFile ? selectedSize : null}
                 several={selectedFiles.length > 1}
                 folderSupported={folderSupported}
+                onBrowse={browseProps.onClick}
                 onChange={sender.handleFileChange}
               >
                 <DevSimulateButton onSimulate={sender.simulate50MBFile} disabled={settingsLocked} />

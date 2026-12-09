@@ -227,21 +227,21 @@
     --color-success-soft: color-mix(
       in oklab,
       var(--color-emerald-900) 30%,
-      transparent
+      var(--color-surface)
     );
     --color-success-line: var(--color-emerald-800);
     --color-warning: var(--color-amber-400);
     --color-warning-soft: color-mix(
       in oklab,
       var(--color-amber-950) 30%,
-      transparent
+      var(--color-surface)
     );
     --color-warning-line: var(--color-amber-900);
     --color-danger: var(--color-rose-400);
     --color-danger-soft: color-mix(
       in oklab,
       var(--color-rose-900) 30%,
-      transparent
+      var(--color-surface)
     );
     --color-danger-line: var(--color-rose-800);
 

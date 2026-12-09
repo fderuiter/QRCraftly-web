@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { drawQR } from '../index';
+import { drawQR, calculateLayout, getLogoMetrics } from '../index';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import { QRStyle } from '@/packages/core/types';
+import { QRStyle, type FramePosition, type QRConfig } from '@/packages/core/types';
 
 describe('drawQR', () => {
   let mockContext: any;
@@ -138,6 +138,120 @@ describe('drawQR', () => {
     const invalidContext = { ...mockContext, fillRect: undefined };
     drawQR(invalidContext as any, mockModules, DEFAULT_CONFIG, null, null, 100);
     expect(mockContext.fillRect).not.toHaveBeenCalled();
+  });
+
+  describe('framed center logo alignment', () => {
+    const positions: FramePosition[] = ['top', 'bottom', 'left', 'right'];
+    const paddingStyles = ['none', 'circle', 'square'] as const;
+    const cases = positions.flatMap((framePosition) =>
+      paddingStyles.map((logoPaddingStyle) => ({ framePosition, logoPaddingStyle }))
+    );
+
+    it.each(cases)(
+      'centers logo and $logoPaddingStyle backing on the shifted QR matrix for $framePosition frame',
+      ({ framePosition, logoPaddingStyle }) => {
+        const displaySize = 300;
+        const logoImg = { width: 100, height: 100 } as HTMLImageElement;
+        const config: QRConfig = {
+          ...DEFAULT_CONFIG,
+          logoUrl: 'data:image/png;base64,test',
+          logoPaddingStyle,
+          logoBackgroundColor: '#ffffff',
+          frameStyle: 'pill',
+          framePosition,
+          frameText: 'SCAN ME',
+        };
+        const layout = calculateLayout(config, displaySize, mockModules.size);
+        const metrics = getLogoMetrics(config, mockModules.size, layout.cellSize);
+        const expectedCenterX = layout.drawX + layout.drawSize / 2;
+        const expectedCenterY = layout.drawY + layout.drawSize / 2;
+        const expectedLx = expectedCenterX - metrics.logoSizePx / 2;
+        const expectedLy = expectedCenterY - metrics.logoSizePx / 2;
+
+        drawQR(mockContext, mockModules, config, logoImg, null, displaySize);
+
+        expect(mockContext.drawImage).toHaveBeenCalledWith(
+          logoImg,
+          expectedLx,
+          expectedLy,
+          metrics.logoSizePx,
+          metrics.logoSizePx
+        );
+
+        if (logoPaddingStyle === 'circle') {
+          expect(mockContext.arc).toHaveBeenCalledWith(
+            expectedCenterX,
+            expectedCenterY,
+            metrics.logoSizePx / 2 + metrics.logoPaddingPx,
+            0,
+            Math.PI * 2
+          );
+        } else if (logoPaddingStyle === 'square') {
+          const expectedSize = metrics.logoSizePx + metrics.logoPaddingPx * 2;
+          expect(mockContext.fillRect).toHaveBeenCalledWith(
+            expectedLx - metrics.logoPaddingPx,
+            expectedLy - metrics.logoPaddingPx,
+            expectedSize,
+            expectedSize
+          );
+        } else {
+          expect(mockContext.arc).not.toHaveBeenCalledWith(
+            expectedCenterX,
+            expectedCenterY,
+            expect.any(Number),
+            0,
+            Math.PI * 2
+          );
+          const expectedSize = metrics.logoSizePx + metrics.logoPaddingPx * 2;
+          expect(mockContext.fillRect).not.toHaveBeenCalledWith(
+            expectedLx - metrics.logoPaddingPx,
+            expectedLy - metrics.logoPaddingPx,
+            expectedSize,
+            expectedSize
+          );
+        }
+      }
+    );
+
+    it('aligns logo and backing when both decorative border and CTA frame are enabled', () => {
+      const displaySize = 300;
+      const logoImg = { width: 100, height: 100 } as HTMLImageElement;
+      const config: QRConfig = {
+        ...DEFAULT_CONFIG,
+        logoUrl: 'data:image/png;base64,test',
+        logoPaddingStyle: 'square',
+        logoBackgroundColor: '#ffffff',
+        frameStyle: 'banner',
+        framePosition: 'left',
+        frameText: 'SCAN ME',
+        isBorderEnabled: true,
+        borderSize: 0.08,
+      };
+      const layout = calculateLayout(config, displaySize, mockModules.size);
+      const metrics = getLogoMetrics(config, mockModules.size, layout.cellSize);
+      const expectedCenterX = layout.drawX + layout.drawSize / 2;
+      const expectedCenterY = layout.drawY + layout.drawSize / 2;
+      const expectedLx = expectedCenterX - metrics.logoSizePx / 2;
+      const expectedLy = expectedCenterY - metrics.logoSizePx / 2;
+      const expectedSize = metrics.logoSizePx + metrics.logoPaddingPx * 2;
+
+      drawQR(mockContext, mockModules, config, logoImg, null, displaySize);
+
+      expect(expectedCenterX).toBeGreaterThan(displaySize / 2);
+      expect(mockContext.fillRect).toHaveBeenCalledWith(
+        expectedLx - metrics.logoPaddingPx,
+        expectedLy - metrics.logoPaddingPx,
+        expectedSize,
+        expectedSize
+      );
+      expect(mockContext.drawImage).toHaveBeenCalledWith(
+        logoImg,
+        expectedLx,
+        expectedLy,
+        metrics.logoSizePx,
+        metrics.logoSizePx
+      );
+    });
   });
 });
 

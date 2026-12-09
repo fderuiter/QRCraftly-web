@@ -106,7 +106,7 @@ const SPINNER_COLOR: Record<ButtonVariant, string> = {
 /** Layout variants replace the size scale with their own box. */
 const VARIANT_LAYOUT: Partial<Record<ButtonVariant, string>> = {
   menuitem: 'flex gap-2 items-center min-h-11 px-4 py-2.5 rounded-none text-left text-sm w-full',
-  disclosure: 'flex w-full min-h-11 items-center justify-between gap-2 px-5 py-4 rounded-none text-left',
+  disclosure: 'flex w-full min-h-11 items-center justify-between gap-2 rounded-[calc(var(--radius-xl)-1px)] px-5 py-4 text-left',
   dropzone: 'size-full flex-col gap-1 p-6 rounded-xl text-center',
   segment: 'relative z-10 min-h-9 gap-1.5 px-3 py-1.5 rounded-lg text-sm',
   tile: 'relative min-h-11 flex-col gap-1 p-2 rounded-lg text-sm text-center',

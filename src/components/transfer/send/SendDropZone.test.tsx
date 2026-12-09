@@ -18,6 +18,7 @@
 
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../../../tests/utils/axe';
 import { DevSimulateButton } from './DevSimulateButton';
@@ -40,20 +41,80 @@ const base: SendDropZoneProps = {
 describe('SendDropZone', () => {
   it('asks for files until some are chosen, then names them', async () => {
     const { container, rerender } = render(<SendDropZone {...base} />);
-    expect(screen.getByText('Choose files or drag & drop')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose files or drag & drop' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send a folder' })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
 
     rerender(<SendDropZone {...base} selectedLabel="2 files" selectedSize={2048} several />);
+    expect(screen.getByRole('button', { name: '2 files' })).toBeInTheDocument();
     expect(screen.getByText('Files:')).toBeInTheDocument();
     expect(screen.getAllByText('2 files')).toHaveLength(2);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('offers a folder where the browser can pick one, and locks while a stream runs', () => {
+  it('keeps the hidden file input outside the dropzone button', () => {
+    render(<SendDropZone {...base} />);
+    const input = screen.getByLabelText('Choose a file to send');
+    expect(input.closest('button')).toBeNull();
+  });
+
+  it('is reachable via Tab and opens the file picker on Enter, Space, and click', async () => {
+    const user = userEvent.setup();
+    render(<SendDropZone {...base} />);
+    const button = screen.getByRole('button', { name: 'Choose files or drag & drop' });
+    const input = screen.getByLabelText('Choose a file to send');
+    const click = vi.spyOn(input, 'click');
+
+    await user.tab();
+    expect(button).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(click).toHaveBeenCalledTimes(1);
+
+    await user.keyboard(' ');
+    expect(click).toHaveBeenCalledTimes(2);
+
+    await user.click(button);
+    expect(click).toHaveBeenCalledTimes(3);
+  });
+
+  it('calls onBrowse when provided', async () => {
+    const user = userEvent.setup();
+    const onBrowse = vi.fn();
+    render(<SendDropZone {...base} onBrowse={onBrowse} />);
+    const button = screen.getByRole('button', { name: 'Choose files or drag & drop' });
+
+    await user.tab();
+    expect(button).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onBrowse).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks the dropzone with data-dragover while dragging', () => {
+    const { rerender } = render(<SendDropZone {...base} isDragging={false} />);
+    const button = screen.getByRole('button', { name: 'Choose files or drag & drop' });
+    expect(button).not.toHaveAttribute('data-dragover');
+
+    rerender(<SendDropZone {...base} isDragging />);
+    expect(button).toHaveAttribute('data-dragover', 'true');
+  });
+
+  it('offers a folder where the browser can pick one, and locks while a stream runs', async () => {
+    const user = userEvent.setup();
     render(<SendDropZone {...base} folderSupported disabled />);
+    const dropzoneButton = screen.getByRole('button', { name: 'Choose files or drag & drop' });
+    const fileInput = screen.getByLabelText('Choose a file to send');
+    const click = vi.spyOn(fileInput, 'click');
+
+    expect(dropzoneButton).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send a folder' })).toBeDisabled();
-    expect(screen.getByLabelText('Choose a file to send')).toBeDisabled();
+    expect(fileInput).toBeDisabled();
     expect(screen.getByLabelText('Choose a folder to send')).toHaveAttribute('webkitdirectory');
+
+    await user.tab();
+    expect(dropzoneButton).not.toHaveFocus();
+    await user.click(dropzoneButton);
+    expect(click).not.toHaveBeenCalled();
   });
 
   it('opens the folder picker from its button', () => {

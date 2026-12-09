@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect } from 'react';
 import { type QRConfig, TemplateStyle, SocialFormat } from '@/packages/core/types';
+import { getContrastRatio } from '@/packages/core/encoding';
 import { QrEncodeError } from '@/packages/qr-matrix';
 import { describeViolation } from '@/packages/qr-payload';
 import { previewFailureMessage, tooLongMessage } from '../utils/previewFailure';
@@ -125,10 +126,38 @@ export interface AssetOptions extends ExportOptions {
 export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'svg' | 'eps' | 'pdf' | 'clipboard' | 'share' | 'svg-copy';
 
 /**
+ * Reports whether the effective exported background is transparent.
+ * @param config - Active QR configuration.
+ * @returns True when transparent pixels will be present in the background.
+ */
+export function isExportBackgroundTransparent(config: QRConfig): boolean {
+  if (config.templateStyle === TemplateStyle.NONE) {
+    return config.bgColor === 'transparent';
+  }
+  return (config.templateBgColor ?? config.bgColor) === 'transparent';
+}
+
+/**
+ * Chooses a high-contrast matte (`#ffffff` or `#000000`) for flattening transparent
+ * exports onto opaque formats such as JPEG, matching the contrast fallback in
+ * `drawWifiCardChrome`.
+ * @param config - Active QR configuration.
+ * @returns `#ffffff` or `#000000`, whichever contrasts more with the foreground.
+ */
+export function getJpegFlatteningMatte(config: QRConfig): '#ffffff' | '#000000' {
+  const fg = config.templateStyle === TemplateStyle.NONE
+    ? config.fgColor
+    : (config.templateTextColor ?? config.fgColor);
+  return getContrastRatio(fg, '#ffffff') >= getContrastRatio(fg, '#000000')
+    ? '#ffffff'
+    : '#000000';
+}
+
+/**
  * Draws the code for `config` at `size` pixels wide for a raster export. It renders from the
  * configuration rather than copying the preview, so the file always matches the current content
- * (#1252) and is drawn at full resolution (#1256). JPEG has no transparency, so it is flattened
- * onto white (`#ffffff`).
+ * (#1252) and is drawn at full resolution (#1256). JPEG has no transparency, so transparent
+ * backgrounds are flattened onto a contrasting matte (`#ffffff` or `#000000`).
  * @param config - The configuration to draw.
  * @param format - Export format ('jpeg', 'png', 'webp', etc.).
  * @param size - Target width in pixels.
@@ -144,7 +173,7 @@ async function renderExportCanvas(config: QRConfig, format: string, size?: numbe
   out.height = canvas.height;
   const ctx = out.getContext('2d');
   if (!ctx) return canvas;
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = isExportBackgroundTransparent(config) ? getJpegFlatteningMatte(config) : '#ffffff';
   ctx.fillRect(0, 0, out.width, out.height);
   ctx.drawImage(canvas, 0, 0);
   return out;
@@ -200,7 +229,7 @@ export function useQRDownload(config: QRConfig): UseQRDownloadReturn {
   useEffect(() => warmScannabilityCheck(), []);
 
   /**
-   * Validates the canvas readability against simulated optical noise.
+   * Validates digital QR decodability and URL safety on the rendered canvas.
    * Social templates and decorative poster frames bypass full-canvas matrix decode.
    */
   const validateScannability = useCallback(async (canvas: HTMLCanvasElement): Promise<boolean> => {

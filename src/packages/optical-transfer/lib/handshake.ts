@@ -202,6 +202,7 @@ export async function verifyHandshakeFrame(
         height: request.height,
         moduleCount: request.moduleCount,
         configId: 'handshake-gate',
+        mode: 'digital',
       });
     } catch {
       settle(fallback);

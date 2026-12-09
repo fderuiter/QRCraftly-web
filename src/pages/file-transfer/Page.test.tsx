@@ -209,10 +209,9 @@ describe('File Transfer Page & Pipeline', () => {
     render(<Page />);
 
     const file = new File(['payload'], 'dropped.txt', { type: 'text/plain' });
-    const fileInput = screen.getByText('Choose files or drag & drop').closest('label');
+    const dropZone = screen.getByRole('button', { name: 'Choose files or drag & drop' });
 
-    expect(fileInput).not.toBeNull();
-    fireEvent.drop(fileInput!, { dataTransfer: { files: [file] } });
+    fireEvent.drop(dropZone, { dataTransfer: { files: [file] } });
 
     expect(screen.getAllByText('dropped.txt')).toHaveLength(2);
   });
@@ -439,10 +438,9 @@ describe('File Transfer Page & Pipeline', () => {
     render(<Page />);
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
-    const dropZone = screen.getByText('Choose files or drag & drop').closest('label');
+    const dropZone = screen.getByRole('button', { name: 'Choose files or drag & drop' });
 
     expect(fileInput).not.toBeNull();
-    expect(dropZone).not.toBeNull();
 
     // Manually set input value to simulate lingering input state before drop
     Object.defineProperty(fileInput, 'value', { writable: true, value: 'C:\\fakepath\\old_file.txt' });

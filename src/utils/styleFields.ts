@@ -42,7 +42,7 @@ const STYLE_FIELDS: Partial<Record<keyof QRConfig, FieldRule>> = {
   borderLogoPosition: enumOf(['bottom-center', 'bottom-right'] satisfies BorderLogoPosition[]),
   socialFormat: enumOf(Object.values(SocialFormat)),
   templateStyle: enumOf(Object.values(TemplateStyle)),
-  templateBgColor: { kind: 'color' },
+  templateBgColor: { kind: 'color', allowTransparent: true },
   templateTextColor: { kind: 'color' },
   templateQrScale: { kind: 'number', min: 0.5, max: 1.5 },
   isMazeEnabled: { kind: 'boolean' },

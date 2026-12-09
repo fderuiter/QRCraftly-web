@@ -34,6 +34,12 @@ export const ON_DEMAND_WASM_PAGES = [
   'qr-code-checker/index.html',
   'qr-code-scanner/index.html',
 ];
+// Pages that start a shared worker in a mode that skips optional Rust modules on open (for
+// example, Arcade runs the Scannability Worker in 'digital' mode and never fetches `optical-sim`).
+// e2e/startup-wasm.spec.ts verifies this map against what Chromium really fetches.
+export const PAGE_SKIPPED_WASM_MODULES = {
+  'arcade/index.html': ['optical-sim'],
+};
 // A loose backstop on the JavaScript and CSS in dist/client, so shipped code cannot grow unseen.
 // Pre-rendered HTML is left out: every new page adds some, and the per-page budget already
 // bounds each page's own HTML. Measured at 563 KB on 2026-10-03.
@@ -164,7 +170,8 @@ export function readStartupFiles(distDir, page) {
 /**
  * The Rust modules a page fetches as soon as it opens (#1594): those its startup scripts load
  * themselves and those the workers they start load, unless the page is in
- * {@link ON_DEMAND_WASM_PAGES}. A module is counted once even when two copies are reachable.
+ * {@link ON_DEMAND_WASM_PAGES} or the module is listed for that page in
+ * {@link PAGE_SKIPPED_WASM_MODULES}. A module is counted once even when two copies are reachable.
  * @param {string} distDir
  * @param {string} page POSIX path of the page's HTML, relative to `distDir`.
  * @param {Set<string>} [startupFiles] The page's startup files, if already read.
@@ -173,10 +180,11 @@ export function readStartupFiles(distDir, page) {
 export function readStartupWasm(distDir, page, startupFiles = readStartupFiles(distDir, page)) {
   const modules = new Map();
   if (ON_DEMAND_WASM_PAGES.includes(page)) return modules;
+  const skipped = new Set(PAGE_SKIPPED_WASM_MODULES[page] ?? []);
   const read = (relativePath) => fs.readFileSync(path.join(distDir, relativePath), 'utf8');
   const add = (relativePath) => {
     const name = wasmModuleName(relativePath);
-    if (name && !modules.has(name) && fs.existsSync(path.join(distDir, relativePath))) modules.set(name, relativePath);
+    if (name && !skipped.has(name) && !modules.has(name) && fs.existsSync(path.join(distDir, relativePath))) modules.set(name, relativePath);
   };
   for (const file of [...startupFiles].sort()) {
     if (!file.endsWith('.js')) continue;

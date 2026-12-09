@@ -148,6 +148,26 @@ describe('sharedContract runtime assertion logic', () => {
       expect(isWorkerRequest(invalidConfigId)).toBe(false);
       expect(() => assertWorkerRequest(invalidConfigId)).toThrow('Worker request configId must be a string');
     });
+
+    it('should validate optional mode and reject non-matching values', () => {
+      const base = {
+        imageData: { data: new Uint8ClampedArray(4) },
+        width: 100,
+        height: 100,
+      };
+
+      for (const mode of [undefined, 'full', 'digital']) {
+        const valid = mode === undefined ? base : { ...base, mode };
+        expect(isWorkerRequest(valid)).toBe(true);
+        expect(() => assertWorkerRequest(valid)).not.toThrow();
+      }
+
+      for (const invalidMode of [null, '', 'fast', 123, true]) {
+        const invalid = { ...base, mode: invalidMode };
+        expect(isWorkerRequest(invalid)).toBe(false);
+        expect(() => assertWorkerRequest(invalid)).toThrow("Worker request mode must be 'full' or 'digital'");
+      }
+    });
   });
 
   describe('isWorkerResponse & assertWorkerResponse', () => {

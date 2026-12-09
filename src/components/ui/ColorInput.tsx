@@ -80,11 +80,12 @@ export const ColorInput: React.FC<ColorInputProps> = ({
   };
 
   const errorId = error ? `${id}-error` : undefined;
+  const swatchValue = normalizeHex(value) ?? '#ffffff';
   const swatch = (
     <input
       id={id}
       type="color"
-      value={value}
+      value={swatchValue}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
       className={`${sizeClass} rounded border-0 bg-transparent p-0 disabled:opacity-50 ${

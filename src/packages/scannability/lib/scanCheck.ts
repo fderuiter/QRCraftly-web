@@ -24,19 +24,43 @@
  */
 import type { PixelFrame, ScannabilityResult } from './checker';
 
-/** Runs the full pixel check on one frame with the loaded reader. */
+/** Runs the pixel check on one frame with the loaded reader. */
 export type PixelCheck = (frame: PixelFrame, moduleCount?: number, quietZoneModules?: number) => ScannabilityResult;
 
-let loading: Promise<PixelCheck> | null = null;
+let digitalLoading: Promise<PixelCheck> | null = null;
+let fullLoading: Promise<PixelCheck> | null = null;
+
+/**
+ * Loads the digital-only pixel check and our QR reader (#1178) once for boolean scan checks.
+ * Does not fetch or initialize the optical print simulation WASM kernel. A failed load is
+ * forgotten so the next check retries.
+ * @returns The loaded digital check.
+ */
+function loadDigitalCheck(): Promise<PixelCheck> {
+  digitalLoading ??= Promise.all([
+    import('../checker'),
+    import('@/packages/qr-decode').then(({ loadQrReader }) => loadQrReader()),
+  ])
+    .then(
+      ([{ performScannabilityCheck }, reader]): PixelCheck =>
+        (frame, moduleCount, quietZoneModules) =>
+          performScannabilityCheck(reader, frame, frame.width, frame.height, moduleCount, quietZoneModules, 'digital')
+    )
+    .catch((error: unknown) => {
+      digitalLoading = null;
+      throw error;
+    });
+  return digitalLoading;
+}
 
 /**
  * Loads the full pixel check, our QR reader (#1178) and the print simulation's Rust port (#1556)
- * once, for these checks and the evaluator's main-thread fallback alike. A failed load is
- * forgotten, so the next check retries; if only the Rust port fails, the TypeScript simulation runs.
- * @returns The loaded check.
+ * once, for the evaluator's main-thread fallback. A failed load is forgotten, so the next check
+ * retries; if only the Rust port fails, the TypeScript simulation runs.
+ * @returns The loaded full check.
  */
 export function loadPixelCheck(): Promise<PixelCheck> {
-  loading ??= Promise.all([
+  fullLoading ??= Promise.all([
     import('../checker'),
     import('@/packages/qr-decode').then(({ loadQrReader }) => loadQrReader()),
     import('./opticalSimKernel').then(({ enablePrintKernel }) => enablePrintKernel()),
@@ -47,23 +71,23 @@ export function loadPixelCheck(): Promise<PixelCheck> {
           performScannabilityCheck(reader, frame, frame.width, frame.height, moduleCount, quietZoneModules)
     )
     .catch((error: unknown) => {
-      loading = null;
+      fullLoading = null;
       throw error;
     });
-  return loading;
+  return fullLoading;
 }
 
 /**
- * Starts loading the check ahead of time, for example once the page is idle, so a later copy or
- * share keeps its user gesture.
+ * Starts loading the digital scan check ahead of time, for example once the page is idle, so a
+ * later copy or share keeps its user gesture.
  * @returns Resolves when the check is ready; rejects if it could not load.
  */
 export async function warmScanCheck(): Promise<void> {
-  await loadPixelCheck();
+  await loadDigitalCheck();
 }
 
 /**
- * Checks that a rendered frame decodes and survives the print simulation.
+ * Checks that a rendered frame decodes digitally and passes the dangerous-URL check.
  * @param frame - The frame's pixels and size, and its module count when known.
  * @param frame.imageData - The pixels.
  * @param frame.width - Width in pixels.
@@ -72,7 +96,7 @@ export async function warmScanCheck(): Promise<void> {
  * @returns Whether the frame passes.
  */
 export async function isFrameScannable(frame: { imageData: ImageData; width: number; height: number; moduleCount?: number }): Promise<boolean> {
-  const check = await loadPixelCheck();
+  const check = await loadDigitalCheck();
   const { data } = frame.imageData;
   return check({ data, width: frame.width, height: frame.height }, frame.moduleCount).success;
 }

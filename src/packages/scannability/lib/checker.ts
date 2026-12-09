@@ -94,6 +94,7 @@ const CAMERA_READ: QrReadOptions = { inverted: true, global: true, half: true };
  * @param moduleCount - QR modules per side; enables the localized contrast audit.
  * @param scratch - Optional reusable buffers for the optical simulation.
  * @param quietZoneModules - Quiet zone margin in modules.
+ * @param mode - `'full'` (default) runs contrast audit, print simulation, and physical decode; `'digital'` runs only digital decode and URL safety.
  * @returns A generator whose return value is the check result.
  */
 export function* scannabilitySteps(
@@ -101,17 +102,18 @@ export function* scannabilitySteps(
   frame: PixelFrame,
   moduleCount?: number,
   scratch?: OpticalScratchBuffers,
-  quietZoneModules?: number
+  quietZoneModules?: number,
+  mode: 'full' | 'digital' = 'full'
 ): Generator<void, ScannabilityResult, void> {
-  // 0. Localized module contrast audit
+  // 0. Localized module contrast audit (full mode only)
   let localContrastViolations = 0;
   let minLocalContrast = 21;
-  if (moduleCount && moduleCount > 0) {
+  if (mode === 'full' && moduleCount && moduleCount > 0) {
     const audit = auditModuleContrast(frame, moduleCount, quietZoneModules);
     localContrastViolations = audit.violations;
     minLocalContrast = audit.minContrast;
   }
-  const metrics = { localContrastViolations, minLocalContrast };
+  const metrics = mode === 'full' ? { localContrastViolations, minLocalContrast } : {};
   const page = onWhite(frame);
 
   // 1. Digital check (pass 1: normal polarity, pass 2: inverted polarity)
@@ -128,6 +130,10 @@ export function* scannabilitySteps(
   // Security check: a code that decodes to a dangerous URL is never reported as scannable.
   if (isDangerousUrl(digital.text)) {
     return { success: false, physicalReady: false, error: 'SECURITY_VIOLATION', ...metrics };
+  }
+
+  if (mode === 'digital') {
+    return { success: true, physicalReady: false };
   }
 
   yield;
@@ -155,9 +161,10 @@ export function performScannabilityCheck(
   width: number,
   height: number,
   moduleCount?: number,
-  quietZoneModules?: number
+  quietZoneModules?: number,
+  mode: 'full' | 'digital' = 'full'
 ): ScannabilityResult {
-  const steps = scannabilitySteps(reader, { data: imageData.data, width, height }, moduleCount, undefined, quietZoneModules);
+  const steps = scannabilitySteps(reader, { data: imageData.data, width, height }, moduleCount, undefined, quietZoneModules, mode);
   let step = steps.next();
   while (!step.done) step = steps.next();
   return step.value;
