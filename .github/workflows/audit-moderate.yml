@@ -43,7 +43,7 @@ jobs:
       - name: Run Python Dependency Audit
         id: python_audit
         continue-on-error: true
-        # Upstream Semgrep 1.185.0 pins mcp==1.29.0, opentelemetry-api~=1.37.0, and wcmatch~=8.3 (see .github/dependabot.yml);
+        # Upstream Semgrep 1.188.0 pins mcp==1.29.0 and wcmatch~=8.3 (see .github/dependabot.yml);
         # ignore known CVEs in those pinned versions until Semgrep upgrades them upstream.
         run: |
           pip install --require-hashes -r requirements.txt
@@ -53,8 +53,6 @@ jobs:
             --ignore-vuln CVE-2026-116684 \
             --ignore-vuln CVE-2026-116686 \
             --ignore-vuln CVE-2026-115563 \
-            --ignore-vuln CVE-2026-114603 \
-            --ignore-vuln CVE-2026-126360 \
             --ignore-vuln CVE-2026-132276
 
       # One GitHub issue instead of an SMTP email (#1184): opened or commented on
