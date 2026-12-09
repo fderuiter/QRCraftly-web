@@ -17,7 +17,7 @@
 */
 
 import React from 'react';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { useScannability } from './useScannability';
 import { QRProvider, useQRStore } from '@/context/QRContext';
@@ -210,12 +210,16 @@ describe('useScannability (app wiring)', () => {
       });
 
       const blank = { data: new Uint8ClampedArray(400).fill(255), width: 10, height: 10 } as ImageData;
-      await act(async () => {
+      act(() => {
         result.current.scan.checkScannability(blank);
-        await new Promise((resolve) => setTimeout(resolve, 150));
       });
 
-      expect(result.current.scan.status).toBe('fail');
+      await waitFor(
+        () => {
+          expect(result.current.scan.status).toBe('fail');
+        },
+        { timeout: 5000 }
+      );
       expect(signal.mock.calls[0][0]).toHaveProperty('errorType', 'NOT_FOUND');
     } finally {
       globalThis.Worker = originalWorker;

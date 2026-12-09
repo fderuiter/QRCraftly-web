@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { createRequire } from 'module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFERRED_SCRIPTS_ID, DEFERRED_SCRIPTS_LOADER, DEFERRED_SCRIPTS_POLICY, deferPageScripts, run } from '../scripts/defer_page_scripts.js';
 import { extractInlineScripts } from '../scripts/csp_hash_injector.js';
-
-const require = createRequire(import.meta.url);
-const { readAssetReferences } = require('../scripts/generate_sw.cjs') as {
-  readAssetReferences: (relativePath: string, source: string) => string[];
-};
+import { readAssetReferences } from '../scripts/generate_sw.js';
 
 const ENTRY = '<script src="/assets/entries/entry-client-routing.abc.js" type="module" async></script>';
 const PRELOADS =

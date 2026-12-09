@@ -1,7 +1,9 @@
-const fs = require('fs');
-const path = require('path');
-const crypto = require('node:crypto');
+import fs from 'fs';
+import path from 'path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'url';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // SW_DIST_DIR points the script at another build, which the tests use for fixtures.
 const DIST_DIR = process.env.SW_DIST_DIR ? path.resolve(process.env.SW_DIST_DIR) : path.join(__dirname, '../dist/client');
 const OUTPUT_FILE = path.join(DIST_DIR, 'sw.js');
@@ -462,8 +464,8 @@ function generateSW() {
   console.log('✅ Compiled vanilla service worker written to ' + OUTPUT_FILE + ' with ' + precacheManifest.length + ' assets mapped (Build Hash: ' + buildHash + ').');
 }
 
-if (require.main === module) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   generateSW();
 }
 
-module.exports = { buildSwContent, toPrecacheUrl, readRedirectSources, isRuntimeCached, selectShell, readAssetReferences, readWorkerReferences, computeBuildHash, findDuplicateContent };
+export { buildSwContent, toPrecacheUrl, readRedirectSources, isRuntimeCached, selectShell, readAssetReferences, readWorkerReferences, computeBuildHash, findDuplicateContent };

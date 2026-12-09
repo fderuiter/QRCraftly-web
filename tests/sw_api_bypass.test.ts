@@ -3,9 +3,9 @@ import fs from 'fs';
 import path from 'path';
 
 describe('Service Worker API Navigation Bypass Unit Suite', () => {
-  const swScriptPath = path.join(__dirname, '../scripts/generate_sw.cjs');
+  const swScriptPath = path.join(__dirname, '../scripts/generate_sw.js');
 
-  it('should include the API bypass guard in generate_sw.cjs template', () => {
+  it('should include the API bypass guard in generate_sw.js template', () => {
     const swScriptContent = fs.readFileSync(swScriptPath, 'utf8');
     
     // Check that the script contains the API path prefix check
@@ -23,7 +23,7 @@ describe('Service Worker API Navigation Bypass Unit Suite', () => {
   });
 
   it('should bypass service worker handling for all HTTP methods targeting API routes', () => {
-    // Extract fetch listener body from generate_sw.cjs logic
+    // Extract fetch listener body from generate_sw.js logic
     const swScriptContent = fs.readFileSync(swScriptPath, 'utf8');
 
     // Simulate fetch listener execution environment

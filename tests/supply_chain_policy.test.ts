@@ -68,6 +68,6 @@ describe('supply chain policy (#1351)', () => {
     const steps = pkg.scripts.postbuild.split('&&').map((step) => step.trim());
     const audit = steps.indexOf('node scripts/emitted_asset_audit.js');
     expect(audit).toBeGreaterThan(steps.indexOf('node scripts/csp_hash_injector.js'));
-    expect(audit).toBeGreaterThan(steps.indexOf('node scripts/generate_sw.cjs'));
+    expect(audit).toBeGreaterThan(steps.indexOf('node scripts/generate_sw.js'));
   });
 });

@@ -7,7 +7,7 @@
  * to wait for Cloudflare Workers Builds to finish deploying before they run.
  *
  * The file is never precached: the service worker's shell holds only the homepage and what it
- * loads (scripts/generate_sw.cjs).
+ * loads (scripts/generate_sw.js).
  * Contains only public build metadata (package version and commit SHA).
  */
 

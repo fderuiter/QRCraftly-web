@@ -125,7 +125,7 @@ test.describe('Network privacy (#1352)', () => {
     });
 
     test('the QR code checker reads a picture with the server gone, once it was used online', async ({ page }) => {
-      // Pages and workers outside the homepage shell are cached on first use (generate_sw.cjs),
+      // Pages and workers outside the homepage shell are cached on first use (generate_sw.js),
       // so the checker works offline after one online scan.
       const choose = (buffer: Buffer) => page.getByLabel('Choose a picture of a QR code').setInputFiles({ name: 'code.jpg', mimeType: 'image/jpeg', buffer });
       await page.goto(`${site.origin}/qr-code-checker`);

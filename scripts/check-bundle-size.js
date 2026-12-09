@@ -1,13 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
-
-const require = createRequire(import.meta.url);
 // The service worker generator already knows how to follow a page's startup assets.
-const { readAssetReferences, readWorkerReferences } = require('./generate_sw.cjs');
+import { readAssetReferences, readWorkerReferences } from './generate_sw.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
