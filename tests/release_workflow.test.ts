@@ -213,3 +213,54 @@ describe('GitHub Releases follow the Cloudflare deploy', () => {
     expect(publishJob).toContain('latest: ${{ needs.build.outputs.latest }}');
   });
 });
+
+describe('Release tag-commit pinning', () => {
+  const content = fs.readFileSync(workflowPath, 'utf8');
+  const buildJob = getJobBlock(content, 'build');
+  const publishJob = getJobBlock(content, 'publish');
+  const smokeTests = getJobBlock(content, 'smoke-tests');
+  const customDomainVersion = getJobBlock(content, 'custom-domain-version');
+  const customDomainSmoke = getJobBlock(content, 'custom-domain-smoke');
+
+  it('resolves HEAD commit in build resolve and re-exports outputs.commit from publish', () => {
+    expect(buildJob).toContain('commit: ${{ steps.resolve.outputs.commit }}');
+    expect(publishJob).toContain('commit: ${{ needs.build.outputs.commit }}');
+    const resolveStepMatch = buildJob.match(/id:\s*resolve[\s\S]*?(?=\n\s*-\s*name:|$)/);
+    expect(resolveStepMatch).not.toBeNull();
+    const resolveStep = resolveStepMatch![0];
+
+    expect(resolveStep).toContain('COMMIT=$(git rev-parse HEAD)');
+    expect(resolveStep).toContain('echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"');
+  });
+
+  it('fails fast in resolve when an existing tag points to a different commit than HEAD', () => {
+    const resolveStepMatch = buildJob.match(/id:\s*resolve[\s\S]*?(?=\n\s*-\s*name:|$)/);
+    expect(resolveStepMatch).not.toBeNull();
+    const resolveStep = resolveStepMatch![0];
+
+    const alreadyPublishedIdx = resolveStep.indexOf('published=false');
+    const tagCheckIdx = resolveStep.indexOf('refs/tags/$TAG^{commit}');
+    expect(alreadyPublishedIdx).toBeGreaterThan(-1);
+    expect(tagCheckIdx).toBeGreaterThan(alreadyPublishedIdx);
+    expect(resolveStep).toContain('"$TAG_COMMIT" != "$COMMIT"');
+    expect(resolveStep).toContain('::error::Tag $TAG already exists at commit $TAG_COMMIT');
+  });
+
+  it('checks out refs/tags/needs.publish.outputs.tag in all verification jobs', () => {
+    for (const verifyJob of [smokeTests, customDomainVersion, customDomainSmoke]) {
+      expect(verifyJob).toContain('ref: refs/tags/${{ needs.publish.outputs.tag }}');
+      expect(verifyJob).not.toContain('ref: ${{ inputs.tag || github.sha }}');
+    }
+  });
+
+  it('passes EXPECTED_COMMIT alongside EXPECTED_VERSION to wait_for_deploy.sh and run_smoke_tests.sh', () => {
+    expect(smokeTests.match(/EXPECTED_COMMIT:\s*\$\{\{\s*needs\.publish\.outputs\.commit\s*\}\}/g)).toHaveLength(2);
+    expect(smokeTests.match(/EXPECTED_VERSION:\s*\$\{\{\s*needs\.publish\.outputs\.version\s*\}\}/g)).toHaveLength(2);
+
+    expect(customDomainVersion).toContain('EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}');
+    expect(customDomainVersion).toContain('EXPECTED_VERSION: ${{ needs.publish.outputs.version }}');
+
+    expect(customDomainSmoke).toContain('EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}');
+    expect(customDomainSmoke).toContain('EXPECTED_VERSION: ${{ needs.publish.outputs.version }}');
+  });
+});

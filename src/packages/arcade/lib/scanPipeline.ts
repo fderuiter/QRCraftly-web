@@ -214,6 +214,7 @@ export class EmpiricalScanPipeline {
       width: frame.width,
       height: frame.height,
       configId: String(token),
+      mode: 'digital' as const,
     };
     assertWorkerRequest(request);
     try {
