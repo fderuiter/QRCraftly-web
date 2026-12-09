@@ -52,6 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Find the last successful nightly run
         id: last-nightly
@@ -86,6 +87,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -106,6 +109,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -181,6 +185,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -224,6 +229,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -259,6 +265,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -279,6 +287,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -333,6 +343,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -398,6 +409,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -459,6 +471,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Download Build Output
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -580,10 +593,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      issues: write # the nightly run opens or closes its alert issue
     steps:
       - name: Require every planned quality job to succeed
-        id: check
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           NEEDS_RESULTS: ${{ join(needs.*.result, ' ') }}
@@ -600,16 +611,30 @@ jobs:
             fi
           done
 
-      # A red nightly run opens one issue (and a green one closes it) instead of an email
-      # nobody reads. Only nightly runs that tested something report.
+  # A red nightly run opens one issue (and a green one closes it) instead of an email
+  # nobody reads. Only nightly runs that tested something report, keeping `ci` read-only
+  # on pull requests and merge groups.
+  nightly-issue:
+    name: Sync Nightly CI Issue
+    needs: [plan, ci]
+    if: always() && !cancelled() && github.event_name == 'schedule' && needs.plan.outputs.run_checks == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
       - name: Check out the alert script
-        if: always() && github.event_name == 'schedule' && needs.plan.outputs.run_checks == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/ci
+            scripts/utils
+          persist-credentials: false
 
       - name: Sync Nightly CI Issue
-        if: always() && github.event_name == 'schedule' && needs.plan.outputs.run_checks == 'true'
         env:
-          CI_OUTCOME: ${{ steps.check.outcome }}
+          CI_OUTCOME: ${{ needs.ci.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/nightly_issue.js

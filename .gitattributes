@@ -41,6 +41,7 @@
 *.zip binary
 *.tar.gz binary
 
-# Generated lockfiles - collapse in PR diffs and exclude from language stats (regenerate via native package manager on conflict)
-pnpm-lock.yaml linguist-generated=true
-crates/Cargo.lock linguist-generated=true
+# Generated lockfiles and checksums - collapse in PR diffs and exclude from language stats (regenerate via native package manager on conflict)
+pnpm-lock.yaml text eol=lf linguist-generated=true
+crates/Cargo.lock text eol=lf linguist-generated=true
+src/wasm/*.wasm.sha256 text eol=lf linguist-generated=true
