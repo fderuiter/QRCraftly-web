@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { execBinary } from './utils/execHelper';
 import {
   validateCatalog,
@@ -14,9 +13,7 @@ import {
   runValidator,
 } from '../scripts/validate_ui_catalog.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const tempTestDir = path.join(__dirname, 'temp_validate_catalog_test');
+const tempTestDir = path.join(import.meta.dirname, 'temp_validate_catalog_test');
 
 describe('UI Catalog Validator and Lineage Sync Checks', () => {
   const mockUiDir = path.join(tempTestDir, 'ui');
@@ -210,9 +207,9 @@ describe('UI Catalog Validator and Lineage Sync Checks', () => {
       const catalog = path.join(root, 'UI_CATALOG.md');
       fs.writeFileSync(catalog, [
         '# Catalog',
-        '## 1. Core Shared UI Elements (`' + path.relative(path.join(__dirname, '..'), uiDir).split(path.sep).join('/') + '/`)',
+        '## 1. Core Shared UI Elements (`' + path.relative(path.join(import.meta.dirname, '..'), uiDir).split(path.sep).join('/') + '/`)',
         '- **Primitive** (`Primitive.tsx`): A primitive used by every feature component.',
-        '## 4. Shared Feature Components (`' + path.relative(path.join(__dirname, '..'), componentsDir).split(path.sep).join('/') + '/`)',
+        '## 4. Shared Feature Components (`' + path.relative(path.join(import.meta.dirname, '..'), componentsDir).split(path.sep).join('/') + '/`)',
         '- **Feature** (`Feature.tsx`): A shared feature component used by several routes.',
         '',
       ].join('\n'));
@@ -230,7 +227,7 @@ describe('UI Catalog Validator and Lineage Sync Checks', () => {
       fs.mkdirSync(path.join(componentsDir, 'arcade'), { recursive: true });
       fs.writeFileSync(path.join(componentsDir, 'Feature.tsx'), 'export const Feature = () => null;');
       fs.writeFileSync(path.join(componentsDir, 'arcade', 'Cockpit.tsx'), 'export const Cockpit = () => null;');
-      const rel = path.relative(path.join(__dirname, '..'), componentsDir).split(path.sep).join('/');
+      const rel = path.relative(path.join(import.meta.dirname, '..'), componentsDir).split(path.sep).join('/');
       const catalog = path.join(root, 'UI_CATALOG.md');
       fs.writeFileSync(catalog, [
         '# Catalog',

@@ -13,12 +13,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { execBinary } from './utils/execHelper.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(import.meta.dirname, '..');
 const distDir = path.join(repoRoot, 'dist', 'client');
 
 /**
@@ -47,7 +44,7 @@ export function resolveCommit(env = process.env, { cwd = repoRoot, exec = execBi
 
 const isMain =
   process.argv[1] &&
-  fileURLToPath(import.meta.url).replace(/\\/g, '/') === process.argv[1].replace(/\\/g, '/');
+  import.meta.filename.replace(/\\/g, '/') === process.argv[1].replace(/\\/g, '/');
 
 if (isMain) {
   if (!fs.existsSync(distDir)) {

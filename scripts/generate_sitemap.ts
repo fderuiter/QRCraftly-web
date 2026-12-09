@@ -1,11 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { loadEnv } from 'vite';
 import { walkFiles } from './utils/sourceFiles.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 let env: Record<string, string> = {};
 try {
@@ -29,9 +25,9 @@ const { landingPageContent } = await import('../src/data/landingPageContent');
 const { typeGuides } = await import('../src/data/typeGuides');
 const { execBinary } = await import('./utils/execHelper.js');
 
-const REPO_ROOT = path.resolve(__dirname, '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 // Tests point both at temp folders so they never touch a real build (SITEMAP_DIST_DIR, SITEMAP_OUTPUT_PATH).
-const DIST_DIR = process.env.SITEMAP_DIST_DIR ? path.resolve(process.env.SITEMAP_DIST_DIR) : path.resolve(__dirname, '../dist/client');
+const DIST_DIR = process.env.SITEMAP_DIST_DIR ? path.resolve(process.env.SITEMAP_DIST_DIR) : path.resolve(import.meta.dirname, '../dist/client');
 
 
 function findHtmlFiles(dir: string): string[] {
@@ -290,7 +286,7 @@ ${urls.join('\n')}
 }
 
 // Only execute if run directly
-const isMain = process.argv[1] ? (path.resolve(process.argv[1]) === path.resolve(__filename)) : false;
+const isMain = process.argv[1] ? (path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) : false;
 
 if (isMain) {
   generateSitemap();

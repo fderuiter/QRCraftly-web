@@ -52,7 +52,6 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   MODEM_PROFILES,
@@ -106,7 +105,7 @@ const KNOWN_REFUSED_MISCORRECTIONS = 22;
  */
 const KNOWN_FRAME_TOTALS = { blocks: 1440, blocksOk: 796, plainBlocksOk: 779, refused: 249, others: 0 };
 
-const FIXTURE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/modem-golden.json.gz');
+const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/modem-golden.json.gz');
 
 interface Golden {
   rs: Array<[string, [number, string] | null]>;

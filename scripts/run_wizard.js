@@ -2,13 +2,10 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { resolveBash, spawnBinary } from './utils/execHelper.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
-const wizardsDir = path.join(__dirname, 'wizards');
+const repoRoot = path.join(import.meta.dirname, '..');
+const wizardsDir = path.join(import.meta.dirname, 'wizards');
 
 const ALIAS_MAP = {
   cloudflare: 'setup-cloudflare',

@@ -9,11 +9,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const DIST_DIR = path.join(ROOT, 'dist/client');
 const REPORT_FILE = path.join(ROOT, 'quota-report.md');
 
@@ -64,7 +62,7 @@ ${warning ? `> **⚠️ WARNING:** Your changes bring the project within ${100 -
   return { fileCount, totalSize, maxFileSize, maxFileName, fileCountPct, maxFilePct, warning, markdown };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
   const files = walkFiles(DIST_DIR).map((file) => ({
     path: path.relative(ROOT, file),
     size: fs.statSync(file).size,

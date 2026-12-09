@@ -1,14 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { randomBytes } from 'node:crypto';
 import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const TEMP_TEST_DIR = path.resolve(__dirname, './temp_bundle_size_test');
+const TEMP_TEST_DIR = path.resolve(import.meta.dirname, './temp_bundle_size_test');
 
 describe('Bundle Size Verification Script Tests', () => {
   beforeEach(() => {

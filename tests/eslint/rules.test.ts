@@ -93,3 +93,25 @@ describe('qrcraftly/exec-through-helper', () => {
     ],
   });
 });
+
+describe('qrcraftly/no-file-url-to-path-import-meta', () => {
+  const META_URL = 'import.meta.url';
+  const META_URL_BRACKET = "import.meta['url']";
+
+  tester.run('no-file-url-to-path-import-meta', rules['no-file-url-to-path-import-meta'], {
+    valid: [
+      'const dir = import.meta.dirname;',
+      'const file = import.meta.filename;',
+      'const p = fileURLToPath(otherUrl);',
+      'const p = fileURLToPath(parentURL);',
+      `const p = fileURLToPath(new URL('../../src/', ${META_URL}));`,
+      'const p = url.fileURLToPath(otherUrl);',
+    ],
+    invalid: [
+      { code: `const file = fileURLToPath(${META_URL});`, errors: [{ messageId: 'preferImportMeta' }] },
+      { code: `const dir = path.dirname(fileURLToPath(${META_URL}));`, errors: [{ messageId: 'preferImportMeta' }] },
+      { code: `const file = url.fileURLToPath(${META_URL});`, errors: [{ messageId: 'preferImportMeta' }] },
+      { code: `const file = fileURLToPath(${META_URL_BRACKET});`, errors: [{ messageId: 'preferImportMeta' }] },
+    ],
+  });
+});

@@ -1,16 +1,13 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
 import { runFileAudit } from './utils/auditRunner.js';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 
 // 1. Strict Allowed Production Dependencies List. Each addition needs its own ADR (ADR 0040, In-House First).
 export const ALLOWED_DEPENDENCIES = new Set([
@@ -349,6 +346,6 @@ export function runComplianceAudit({
   return 0;
 }
 
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('dependency_compliance.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('dependency_compliance.js'))) {
   runComplianceAudit();
 }

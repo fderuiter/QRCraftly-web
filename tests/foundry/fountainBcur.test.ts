@@ -36,9 +36,8 @@ import {
 import { instantiateWasm, compileWasmBytes } from '@/packages/wasm-runtime';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const WASM_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/wasm/fountain-bcur.wasm');
+const WASM_PATH = path.resolve(import.meta.dirname, '../../src/wasm/fountain-bcur.wasm');
 
 describe('fountain-bcur WebAssembly kernel', () => {
   it('passes GF2 matrix elimination differential test', async () => {

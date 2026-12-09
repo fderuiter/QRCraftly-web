@@ -1,11 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { execBinary } from './execHelper.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const defaultRepoRoot = path.join(__dirname, '../..');
+const defaultRepoRoot = path.join(import.meta.dirname, '../..');
 
 /** The next step when there is no usable .git folder. */
 export const FIX_NO_GIT =

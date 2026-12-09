@@ -42,13 +42,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { execBinary } from './utils/execHelper.js';
 import { generateCorpus, type CorpusFrame } from '../tests/utils/scannerCorpus.ts';
 import { generateHardCorpus } from '../tests/utils/hardCorpus.ts';
 import { qrReader } from '../tests/fixtures/qrReader.ts';
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const DECODER_PATH = 'src/packages/optical-scanner/lib/decodeSync.ts';
 // Node refuses to strip types from files under node_modules, so the copies from older refs live in the temp folder.
 const CACHE_DIR = path.join(os.tmpdir(), 'qrcraftly-bench-scanner');

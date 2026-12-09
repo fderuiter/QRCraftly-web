@@ -1,17 +1,13 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DIST_DIR = path.resolve(__dirname, '../dist/client');
+const DIST_DIR = path.resolve(import.meta.dirname, '../dist/client');
 // The tracked lighthouserc.json is the base config (thresholds, collect settings).
 // The generated config with the discovered routes goes to dist/, which is
 // gitignored, so a build never modifies tracked files.
-const LIGHTHOUSE_RC_FILE = path.resolve(__dirname, '../lighthouserc.json');
-const GENERATED_RC_FILE = path.resolve(__dirname, '../dist/lighthouserc.json');
+const LIGHTHOUSE_RC_FILE = path.resolve(import.meta.dirname, '../lighthouserc.json');
+const GENERATED_RC_FILE = path.resolve(import.meta.dirname, '../dist/lighthouserc.json');
 
 function findHtmlFiles(dir) {
   return walkFiles(dir, { exts: ['.html'], excludeDirs: [] });
@@ -104,6 +100,6 @@ export function generateLhciManifest(distDir = DIST_DIR, baseConfigPath = LIGHTH
   return urls;
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
   generateLhciManifest();
 }

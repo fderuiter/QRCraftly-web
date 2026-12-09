@@ -1,13 +1,9 @@
 import { readFileSync, existsSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { describe, it, expect } from 'vitest';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
 describe('Global Keyboard Focus Restoration', () => {
-  const cssPath = join(__dirname, '../src/layouts/index.css');
+  const cssPath = join(import.meta.dirname, '../src/layouts/index.css');
 
   it('should ensure the global stylesheet index.css exists', () => {
     expect(existsSync(cssPath)).toBe(true);

@@ -1,6 +1,5 @@
 // Script to check WCAG contrast ratios for various UI elements in QRCraftly.
 import fs from 'fs';
-import { fileURLToPath } from 'url';
 
 export function hexToRgb(hexColor) {
     hexColor = hexColor.replace(/^#/, '');
@@ -219,6 +218,6 @@ export function runCheck() {
 }
 
 // Only run automatically if executed directly
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('contrast_check.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('contrast_check.js'))) {
     runCheck();
 }

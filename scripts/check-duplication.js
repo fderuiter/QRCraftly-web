@@ -19,12 +19,10 @@
 import fs from 'fs';
 import { createRequire, enableCompileCache } from 'module';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { execBinary } from './utils/execHelper.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const repoRoot = path.resolve(path.dirname(__filename), '..');
-const isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === __filename;
+const repoRoot = path.resolve(import.meta.dirname, '..');
+const isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === import.meta.filename;
 
 // Loading the TypeScript compiler is most of a run's cost. `require` skips the CommonJS export
 // scan that `import` runs over its 9 MB, and Node's bytecode cache halves the rest.

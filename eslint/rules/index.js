@@ -15,6 +15,9 @@
  *
  * `design-tokens` rejects raw palette colours and arbitrary colour or size values in the same
  * class strings (#1045, #1617); it replaces `scripts/design_token_audit.js`.
+ *
+ * `no-file-url-to-path-import-meta` disallows calling `fileURLToPath` on `import.meta.url` so
+ * Node scripts and tests use native `import.meta.dirname` and `import.meta.filename`.
  */
 import tseslint from 'typescript-eslint';
 import { findUnsafeRegex } from './regexAnalysis.js';
@@ -200,6 +203,59 @@ const noTypeAssertions = {
   meta: { ...stockTypeAssertions.meta, messages: { ...stockTypeAssertions.meta.messages, never: TYPE_ASSERTION_MESSAGE } },
 };
 
+/**
+ * Whether a node is `import.meta.url` (dot or bracket access).
+ * @param {import('estree').Node | undefined} node
+ * @returns {boolean}
+ */
+function isImportMetaUrl(node) {
+  if (!node || node.type !== 'MemberExpression') return false;
+  if (node.object.type !== 'MetaProperty' || node.object.meta.name !== 'import' || node.object.property.name !== 'meta') {
+    return false;
+  }
+  if (!node.computed) return node.property.type === 'Identifier' && node.property.name === 'url';
+  return node.property.type === 'Literal' && node.property.value === 'url';
+}
+
+/**
+ * Whether a call expression invokes `fileURLToPath(...)` or `*.fileURLToPath(...)`.
+ * @param {import('estree').CallExpression} node
+ * @returns {boolean}
+ */
+function isFileUrlToPathCall(node) {
+  if (node.callee.type === 'Identifier') return node.callee.name === 'fileURLToPath';
+  return (
+    node.callee.type === 'MemberExpression' &&
+    !node.callee.computed &&
+    node.callee.property.type === 'Identifier' &&
+    node.callee.property.name === 'fileURLToPath'
+  );
+}
+
+/** @type {import('eslint').Rule.RuleModule} */
+const noFileUrlToPathImportMeta = {
+  meta: {
+    type: 'suggestion',
+    docs: { description: 'Disallow calling fileURLToPath on import.meta.url; prefer import.meta.dirname or import.meta.filename' },
+    schema: [],
+    messages: {
+      preferImportMeta:
+        'Use `import.meta.dirname` or `import.meta.filename` instead of calling `fileURLToPath` on `import.meta.url`. Node 22+ provides both natively.',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        if (!isFileUrlToPathCall(node)) return;
+        const firstArg = /** @type {import('estree').Node | undefined} */ (node.arguments[0]);
+        if (isImportMetaUrl(firstArg)) {
+          context.report({ node, messageId: 'preferImportMeta' });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'qrcraftly' },
   rules: {
@@ -210,5 +266,6 @@ export default {
     'tailwind-classes': tailwindClasses,
     'no-type-assertions': noTypeAssertions,
     'design-tokens': designTokens,
+    'no-file-url-to-path-import-meta': noFileUrlToPathImportMeta,
   },
 };

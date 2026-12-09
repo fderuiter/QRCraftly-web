@@ -1,16 +1,13 @@
 import { readFileSync, writeFileSync, existsSync, unlinkSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, dirname } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execBinary } from './utils/execHelper';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const sitemapScriptPath = join(__dirname, '../scripts/generate_sitemap.ts');
+const sitemapScriptPath = join(import.meta.dirname, '../scripts/generate_sitemap.ts');
 // The script runs as the build runs it: plain Node with the extensionless-import hook (ADR 0045).
-const registerUrl = pathToFileURL(join(__dirname, '../scripts/utils/register-ts.js')).href;
+const registerUrl = pathToFileURL(join(import.meta.dirname, '../scripts/utils/register-ts.js')).href;
 
 // A temp folder stands in for dist/client (SITEMAP_DIST_DIR), so the test never writes into
 // or deletes a real build that may be running alongside it.
@@ -83,7 +80,7 @@ describe('Sitemap Environment-Level Variable Resolution', () => {
   }, 30000);
 
   it('should support loading custom domain from a .env file loaded via Vite loadEnv', () => {
-    const envFilePath = join(__dirname, '../.env.production');
+    const envFilePath = join(import.meta.dirname, '../.env.production');
     const hasExistingEnv = existsSync(envFilePath);
     let originalEnvContent = '';
     if (hasExistingEnv) {

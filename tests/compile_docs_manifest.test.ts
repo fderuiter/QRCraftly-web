@@ -1,13 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { buildManifest, parseFrontmatter, extractTitle } from '../scripts/compile_docs_manifest.js';
 import { DOCS_MANIFEST_ID, docsManifest } from '../scripts/vite/docsManifest';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
+
 
 describe('Metadata-Driven Frontmatter Filtering', () => {
   const tempDir = path.join(repoRoot, 'tests', 'temp_compile_test_dir');
@@ -154,7 +152,6 @@ describe('Metadata-Driven Frontmatter Filtering', () => {
     it('should exclude draft documents and include public ones during compile pass', () => {
       // Execute compiling manifest pass using mockup folder
       const compiledData = buildManifest(tempDir);
-
 
       // We expect 3 documents to compile: public-doc, explicit-public-doc, draft-no-doc
       expect(compiledData).toHaveLength(3);

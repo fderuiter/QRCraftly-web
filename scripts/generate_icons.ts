@@ -27,11 +27,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { chromium } from '@playwright/test';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = process.env.ICONS_OUTPUT_DIR || path.resolve(__dirname, '../public');
+const PUBLIC_DIR = process.env.ICONS_OUTPUT_DIR || path.resolve(import.meta.dirname, '../public');
 
 /** Brand colours: teal-700 tile with white modules, and teal-400 with slate-900 for dark mode. */
 const LIGHT = { tile: '#0f766e', module: '#ffffff' };
@@ -161,6 +159,6 @@ async function main(): Promise<void> {
   console.log(`[Icons] Wrote favicon.svg and ${PNG_OUTPUTS.length} PNG icons to ${PUBLIC_DIR}`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   await main();
 }

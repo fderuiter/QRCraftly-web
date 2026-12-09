@@ -83,7 +83,8 @@ export default tseslint.config(
       "no-script-url": "error",
       "qrcraftly/no-unsafe-regex": "error",
       "qrcraftly/no-bidi-characters": "error",
-      "qrcraftly/exec-through-helper": "error"
+      "qrcraftly/exec-through-helper": "error",
+      "qrcraftly/no-file-url-to-path-import-meta": "error"
     }
   },
   {
