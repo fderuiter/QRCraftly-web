@@ -33,12 +33,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { AWS_REGEX, GCP_REGEX, GITHUB_REGEX, PRIVATE_KEY_REGEX, STRIPE_REGEX } from './secret-scanner.js';
 import { walkFiles } from './utils/sourceFiles.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_CLIENT_DIR = path.join(__dirname, '..', 'dist', 'client');
+const DEFAULT_CLIENT_DIR = path.join(import.meta.dirname, '..', 'dist', 'client');
 
 /**
  * Hosts the shipped JavaScript may name, each with why. Naming a host is not a request: these
@@ -259,6 +257,6 @@ function main() {
   process.exit(1);
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
   main();
 }

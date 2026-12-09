@@ -1,11 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { tokenize, render, createSlugger, escapeTextContent, slugify } from './utils/markdown/index.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 export const docsPublicDir = path.join(repoRoot, 'docs', 'public');
 export const securityDocPath = path.join(repoRoot, 'docs', 'SECURITY.md');
 

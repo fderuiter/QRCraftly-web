@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
 
 const require = createRequire(import.meta.url);
@@ -9,9 +8,7 @@ const require = createRequire(import.meta.url);
 // CJS resolver can find it even when pnpm hoists it to a parent node_modules.
 const ts = require('typescript');
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 const distDir = path.join(repoRoot, 'dist');
 
 const BANNED_APIS = new Set(['fetch', 'WebSocket', 'XMLHttpRequest', 'sendBeacon']);
@@ -252,6 +249,6 @@ export function runBundleComplianceAudit() {
   console.log('✅ Compiled production bundles compliance AST audit passed successfully!\n');
 }
 
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('bundle_ast_audit.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('bundle_ast_audit.js'))) {
   runBundleComplianceAudit();
 }

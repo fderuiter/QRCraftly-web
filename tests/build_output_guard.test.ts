@@ -23,10 +23,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 // This file names such a path in its own self-test.
 const SELF = 'tests/build_output_guard.test.ts';
 const READS_REAL_BUILD = /['"`](?:\.\.\/)+dist\//;

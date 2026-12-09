@@ -23,10 +23,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createQrEncoder, type QrSymbolEncoder } from '../../src/packages/qr-matrix';
 import { instantiateWasmSync } from '../../src/packages/wasm-runtime';
 
-const WASM_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/wasm/qr-encode.wasm');
+const WASM_PATH = path.resolve(import.meta.dirname, '../../src/wasm/qr-encode.wasm');
 
 export const qrEncoder: QrSymbolEncoder = createQrEncoder(instantiateWasmSync(new WebAssembly.Module(fs.readFileSync(WASM_PATH))));

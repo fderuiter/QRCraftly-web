@@ -12,7 +12,6 @@
  */
 
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { runGh, syncAlertIssue } from './alert_issue.js';
 
 export const NIGHTLY_MARKER = '<!-- nightly-ci -->';
@@ -50,6 +49,6 @@ export function syncNightlyIssue({ outcome, runUrl, gh = runGh, log = console.lo
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
   syncNightlyIssue({ outcome: process.env.CI_OUTCOME ?? '', runUrl: process.env.RUN_URL ?? '' });
 }

@@ -29,7 +29,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { chromium } from '@playwright/test';
 import { BASE_CSP_PATTERN } from './csp_hash_injector.js';
@@ -48,7 +47,7 @@ import {
 } from '../src/packages/optical-modem/index.ts';
 import type { WireUniforms } from './utils/opticalGpuPage.ts';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(import.meta.dirname, '..');
 const PAGE_ENTRY = path.join(root, 'scripts', 'utils', 'opticalGpuPage.ts');
 const SESSION = 20261005;
 const PITCH = 4;

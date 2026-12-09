@@ -30,7 +30,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_ERASURE_THRESHOLD,
   MODEM_PROFILES,
@@ -51,7 +50,7 @@ import {
 import { FountainDecoder, FountainEncoder } from '../src/packages/optical-transfer/index.ts';
 import { createFrameTimer } from './utils/frameTimer.ts';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(import.meta.dirname, '..');
 const REPORT_PATH = path.join(root, 'docs', 'OPTICAL_BENCHMARK.md');
 const SESSION = 20261004;
 const PRESETS: ChannelPreset[] = ['studio', 'typical', 'poor'];

@@ -12,7 +12,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { execBinary } from '../utils/execHelper.js';
 
 export const HOOKS_PATH = '.githooks';
@@ -49,7 +48,7 @@ export function installHooks({ cwd, env = process.env }) {
   return { installed: true, reason: `core.hooksPath is ${HOOKS_PATH}` };
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
   const { installed, reason } = installHooks({ cwd: process.cwd() });
   if (installed) console.log(`git hooks installed: ${reason}.`);
 }

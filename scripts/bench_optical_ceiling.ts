@@ -34,12 +34,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { HIGH_RATE_PROFILES, decodeModemFrame, encodeModemFrame, frameCapacity, getConstellation, loadOpticalModem, simulateCapture, type CameraImpairments, type ChannelPreset, type ModemProfile, type RgbaImage, type TearCarry, type TrackHint } from '../src/packages/optical-modem/index.ts';
 import { FecDecoder, FecEncoder, loadFecModule } from '../src/packages/optical-transfer/index.ts';
 import { createRandom } from '../tests/utils/scannerCorpus.ts';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(import.meta.dirname, '..');
 const REPORT_PATH = path.join(root, 'docs', 'OPTICAL_CEILING.md');
 const SESSION = 20261012;
 /** Pixels per cell in the rendered frame. */

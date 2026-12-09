@@ -33,9 +33,8 @@
  * stops if our own encoder disagrees with the reference on any vector.
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import { UR, UREncoder, URDecoder } from '@ngraveio/bc-ur';
 import { BcUrEncoder } from '../../src/packages/optical-transfer/bcur';
 import { cborEncode } from '../../src/packages/optical-transfer/protocol';
@@ -47,7 +46,7 @@ const { getCRC } = requireReference('@ngraveio/bc-ur/dist/utils');
 
 const REFERENCE = '@ngraveio/bc-ur@1.1.13';
 const SCRIPT = 'scripts/fixtures/generate_bcur_vectors.ts';
-const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../src/packages/optical-transfer/tests/fixtures/bcur');
+const OUT_DIR = join(import.meta.dirname, '../../src/packages/optical-transfer/tests/fixtures/bcur');
 
 /** The first 256 bytes of BCR-2024-001's `makeMessage` ("Wolf"), the message of `testEncoderCBOR`. */
 const BCR_2024_MESSAGE =

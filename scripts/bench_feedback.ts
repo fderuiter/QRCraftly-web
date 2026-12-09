@@ -26,7 +26,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { MultiRateProfileName } from '../src/packages/optical-transfer/index.ts';
 import {
   BEACON_READ_CHANCE,
@@ -39,7 +38,7 @@ import {
   type FeedbackBenchResult,
 } from '../tests/utils/feedbackBench.ts';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(import.meta.dirname, '..');
 const REPORT_PATH = path.join(root, 'docs', 'FEEDBACK_BENCHMARK.md');
 const quick = process.argv.includes('--quick');
 const write = process.argv.includes('--write');

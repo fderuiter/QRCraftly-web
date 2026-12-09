@@ -30,7 +30,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_LADDER_WEIGHTS,
   LADDER,
@@ -52,7 +51,7 @@ import {
 import { FountainDecoder, FountainEncoder } from '../src/packages/optical-transfer/index.ts';
 import { createFrameTimer } from './utils/frameTimer.ts';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(import.meta.dirname, '..');
 const REPORT_PATH = path.join(root, 'docs', 'OPTICAL_LADDER_BENCHMARK.md');
 const SESSION = 20261006;
 const CAMERA_FPS = 30;

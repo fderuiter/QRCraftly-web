@@ -2,11 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { ALLOW_MARKER, scanContentForPathInvariants, scanFileForPathInvariants, runPathInvarianceAudit } from '../scripts/path_invariance_auditor.js';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 
 describe('Path Invariance Auditor', () => {
   describe('scanContentForPathInvariants', () => {

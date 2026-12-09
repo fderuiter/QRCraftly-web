@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { BASE_CSP_PATTERN, extractInlineScripts, computeCspHash, replaceMetaCSP, updateCsp, validateHeaders, pathToRoute, generateHeadersContent, allHashes } from '../scripts/csp_hash_injector.js';
 import { DEFERRED_SCRIPTS_POLICY } from '../scripts/defer_page_scripts.js';
 import { TRUSTED_TYPES_POLICY } from '../src/packages/core/security';
@@ -190,7 +189,7 @@ describe('CSP Hash Injector Unit Tests', () => {
     });
 
     it('matches the meta CSP rendered by src/layouts/Head.tsx byte for byte', () => {
-      const headSource = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/layouts/Head.tsx'), 'utf8');
+      const headSource = fs.readFileSync(path.resolve(import.meta.dirname, '../src/layouts/Head.tsx'), 'utf8');
       const match = /const CONTENT_SECURITY_POLICY = "([^"]+)";/.exec(headSource);
       expect(match?.[1]).toBe(BASE_CSP_PATTERN);
     });

@@ -23,10 +23,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createQrReader, type QrReader } from '../../src/packages/qr-decode';
 import { instantiateWasmSync } from '../../src/packages/wasm-runtime';
 
-const WASM_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/wasm/qr-decode.wasm');
+const WASM_PATH = path.resolve(import.meta.dirname, '../../src/wasm/qr-decode.wasm');
 
 export const qrReader: QrReader = createQrReader(instantiateWasmSync(new WebAssembly.Module(fs.readFileSync(WASM_PATH))));

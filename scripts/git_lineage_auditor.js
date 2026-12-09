@@ -1,11 +1,8 @@
 import { execBinary } from './utils/execHelper.js';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 
 export const MAPPING = {
   'src/packages/scannability/lib/sharedContract.ts': 'docs/public/SCALING.md',
@@ -388,6 +385,6 @@ export function runAuditor(options = {}) {
 }
 
 // Only run automatically if executed directly
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('git_lineage_auditor.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('git_lineage_auditor.js'))) {
   runAuditor();
 }

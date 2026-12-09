@@ -1,12 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { getHtmlFiles } from './csp_hash_injector.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DIST_CLIENT_DIR = path.join(__dirname, '../dist/client');
+const DIST_CLIENT_DIR = path.join(import.meta.dirname, '../dist/client');
 
 /** Id of the inert template that holds a page's deferred script tags. */
 export const DEFERRED_SCRIPTS_ID = 'deferred-scripts';
@@ -78,6 +74,6 @@ export function run(distDir = DIST_CLIENT_DIR) {
 }
 
 // Only run automatically if executed directly
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('defer_page_scripts.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('defer_page_scripts.js'))) {
   run();
 }

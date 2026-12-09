@@ -18,7 +18,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
@@ -39,7 +38,7 @@ import {
   type PaintConfigKey,
 } from './paintDependencies';
 
-const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const currentDir = import.meta.dirname;
 
 /** Reads every property name declared on the QRConfig interface directly from its AST. */
 function readDeclaredQrConfigKeys(): string[] {

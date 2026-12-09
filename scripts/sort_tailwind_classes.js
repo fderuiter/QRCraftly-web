@@ -8,7 +8,6 @@
  */
 import { ESLint } from 'eslint';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import tseslint from 'typescript-eslint';
 import qrcraftly from '../eslint/rules/index.js';
 
@@ -56,7 +55,7 @@ export async function formatClasses({ targets = ['src'], check = false, cwd = pr
   return { problems, fixedFiles };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const args = process.argv.slice(2);
   const check = args.includes('--check');
   const targets = args.filter((arg) => arg !== '--check');

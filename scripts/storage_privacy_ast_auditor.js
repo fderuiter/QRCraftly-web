@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
 import { runFileAudit } from './utils/auditRunner.js';
 
@@ -10,9 +9,7 @@ const require = createRequire(import.meta.url);
 // CJS resolver can find it even when pnpm hoists it to a parent node_modules.
 const ts = require('typescript');
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 
 // Approved storage keys allowed in client-side persistent storage operations
 export const ALLOWED_STORAGE_KEYS = new Set([
@@ -303,6 +300,6 @@ export function runStorageAudit({
   return 0;
 }
 
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('storage_privacy_ast_auditor.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('storage_privacy_ast_auditor.js'))) {
   runStorageAudit();
 }

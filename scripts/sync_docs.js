@@ -1,10 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const defaultRepoRoot = path.join(__dirname, '..');
+const defaultRepoRoot = path.join(import.meta.dirname, '..');
 
 export const DEFAULT_UI_DIRS = [
   path.join(defaultRepoRoot, 'src/components/ui'),
@@ -275,6 +272,6 @@ export function syncAll(options = {}) {
 }
 
 // Run CLI if invoked directly
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('sync_docs.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('sync_docs.js'))) {
   syncAll();
 }

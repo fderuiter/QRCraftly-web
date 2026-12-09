@@ -36,7 +36,7 @@ import {
 } from '../index';
 import { pathToFileURL } from 'url';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const selftestBytes = new Uint8Array(fs.readFileSync(path.resolve(here, '../../../wasm/selftest.wasm')));
 const ORIGIN = 'https://qrcraftly.com/scanner';
 

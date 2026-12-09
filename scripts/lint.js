@@ -9,7 +9,6 @@
  *
  * Usage: node scripts/lint.js
  */
-import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { runBinary } from './utils/execHelper.js';
 
@@ -75,7 +74,7 @@ export function report(results, print = (line) => console.log(line)) {
   return failed;
 }
 
-if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && process.argv[1] === import.meta.filename) {
   const failed = report(await runLintGroups(LINT_GROUPS));
   process.exitCode = failed.length > 0 ? 1 : 0;
 }

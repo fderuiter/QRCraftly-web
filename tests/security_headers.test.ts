@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { generateHeadersContent, BASE_CSP_PATTERN } from '../scripts/csp_hash_injector.js';
 
-const HEADERS_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public/_headers');
+const HEADERS_PATH = path.resolve(import.meta.dirname, '../public/_headers');
 
 /**
  * Parses the global (`/*`) block of a Cloudflare `_headers` file into a header map.
