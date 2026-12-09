@@ -82,6 +82,7 @@ export function AccordionItem({ title, children, defaultOpen = false, headingLev
     <Button
       id={buttonId}
       variant="disclosure"
+      className={isOpen ? 'rounded-b-none' : undefined}
       onClick={() => {
         const next = !isOpen;
         setIsOpen(next);
@@ -101,7 +102,7 @@ export function AccordionItem({ title, children, defaultOpen = false, headingLev
   const Heading = headingLevel ? (`h${headingLevel}` as const) : null;
 
   return (
-    <div ref={rootRef} className="mb-4 overflow-hidden rounded-xl border border-line bg-surface-raised transition-colors duration-(--duration-slow)">
+    <div ref={rootRef} className="mb-4 rounded-xl border border-line bg-surface-raised transition-colors duration-(--duration-slow)">
       {Heading ? <Heading className="m-0 text-base">{button}</Heading> : button}
       <div
         id={panelId}
@@ -111,7 +112,7 @@ export function AccordionItem({ title, children, defaultOpen = false, headingLev
         className="disclosure-panel text-fg-muted"
       >
         {/* The row animates 0fr to 1fr (see .disclosure-panel in index.css); the padding lives inside it. */}
-        <div>
+        <div className="rounded-b-[calc(var(--radius-xl)-1px)]">
           <div className="px-5 pb-4">{children}</div>
         </div>
       </div>
