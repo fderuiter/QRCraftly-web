@@ -199,8 +199,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Environment
-        uses: ./.github/actions/setup
+      # scripts/release_engine.js uses only Node.js built-ins; avoid dependency
+      # installation in this write-privileged job.
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
 
       - name: Bump version, update changelog, and push release branch
         env:
@@ -252,7 +256,7 @@ jobs:
           ## Automated Weekly Release \`${RELEASE_TAG}\`
 
           - **Version:** \`${RELEASE_VERSION}\` (\`${RELEASE_BUMP}\` bump from \`${LATEST_TAG:-initial}\`)
-          - **Pre-release gate:** \`pnpm audit --audit-level=high\`, \`pnpm run lint\`, \`pnpm exec vitest run\`, \`pnpm run wasm:check\`, \`pnpm run build\`, \`check-bundle-size\`, and \`pnpm run test:build\` passed on \`main\`.
+          - **Pre-release gate:** dependency audit, static validation, unit tests, WASM reproducibility check, production build, bundle size budget, and build output verification passed on \`main\`.
 
           ### Changelog
 
