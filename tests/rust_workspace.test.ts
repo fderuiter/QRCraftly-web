@@ -429,5 +429,6 @@ describe('CI wiring', () => {
 
     expect(verifyJob).toContain("ensure-wasm: 'true'");
     expect(verifyJob).toContain('run: pnpm run wasm:check');
+    expect(weeklyWorkflow).not.toContain('\n  deploy-cloudflare:');
   });
 });

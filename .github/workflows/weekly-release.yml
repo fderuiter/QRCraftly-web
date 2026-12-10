@@ -11,14 +11,15 @@ name: Weekly Release
 #      Skips cleanly when there are no releasable changes (breaking, feat, fix, perf),
 #      preventing empty or maintenance-only releases.
 #   2. `verify` runs the core CI quality gates (security audit, static validation, unit
-#      tests, production build, bundle size budget, and build-output checks) before
-#      opening a release PR.
+#      tests, WebAssembly reproducibility check, production build, bundle size budget,
+#      and build-output checks) before opening a release PR.
 #   3. `prepare-release-pr` bumps package.json and updates CHANGELOG.md via
 #      scripts/release_engine.js, pushes release/vX.Y.Z, and opens/updates the
-#      `chore(release): vX.Y.Z` pull request into main. Merging it by hand triggers
-#      .github/workflows/release.yml (annotated tag vX.Y.Z, SLSA-attested archive), which
-#      fast-forwards the `production` branch to the release commit. Cloudflare Workers
-#      Builds deploys `production`, so this weekly release PR is what updates production.
+#      `chore(release): vX.Y.Z` pull request into main using `secrets.RELEASE_PR_TOKEN`.
+#      Merging it by hand triggers .github/workflows/release.yml (annotated tag vX.Y.Z,
+#      SLSA-attested archive), which fast-forwards the `production` branch to the release
+#      commit. Cloudflare Workers Builds deploys `production`, so this weekly release PR
+#      is what updates production.
 #
 # This workflow never deploys and holds no Cloudflare credentials.
 
@@ -136,6 +137,16 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Verify release PR token
+        env:
+          HAS_RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PR_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_RELEASE_PR_TOKEN" != "true" ]; then
+            echo "::error::RELEASE_PR_TOKEN repository secret is required to open automated weekly release PRs. The default GITHUB_TOKEN cannot trigger required pull_request checks (CI, PR Title, and Workers Builds: qrcraftly) enforced by .github/rulesets/main.json. Configure a fine-grained PAT or GitHub App token with contents: write and pull-requests: write as the RELEASE_PR_TOKEN secret (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -148,7 +159,7 @@ jobs:
 
       - name: Bump version, update changelog, and push release branch
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}
           RELEASE_BUMP: ${{ needs.plan.outputs.bump }}
@@ -181,7 +192,7 @@ jobs:
 
       - name: Open or update release pull request
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}
           RELEASE_BUMP: ${{ needs.plan.outputs.bump }}
@@ -196,7 +207,7 @@ jobs:
           ## Automated Weekly Release \`${RELEASE_TAG}\`
 
           - **Version:** \`${RELEASE_VERSION}\` (\`${RELEASE_BUMP}\` bump from \`${LATEST_TAG:-initial}\`)
-          - **Pre-release gate:** \`pnpm audit --audit-level=high\`, \`pnpm run lint\`, \`pnpm exec vitest run\`, \`pnpm run build\`, \`check-bundle-size\`, and \`pnpm run test:build\` passed on \`main\`.
+          - **Pre-release gate:** \`pnpm audit --audit-level=high\`, \`pnpm run lint\`, \`pnpm exec vitest run\`, \`pnpm run wasm:check\`, \`pnpm run build\`, \`check-bundle-size\`, and \`pnpm run test:build\` passed on \`main\`.
 
           ### Changelog
 
@@ -217,4 +228,3 @@ jobs:
             PR_URL=$(gh pr create --base main --head "$RELEASE_BRANCH" --title "$PR_TITLE" --body-file "$RUNNER_TEMP/release_pr_body.md")
             echo "Opened release PR for ${RELEASE_TAG}: ${PR_URL}" >> "$GITHUB_STEP_SUMMARY"
           fi
-

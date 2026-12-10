@@ -168,21 +168,29 @@ describe('evaluateWeeklyRelease (scripts/ci/weekly_release_plan.js)', () => {
     expect(outputs).toContain('tag=v0.16.0');
     expect(outputs).toContain('bump=minor');
 
-    const summary = formatWeeklyReleaseSummary(plan, { dryRun: true });
-    expect(summary).toContain('## Weekly Release Plan: `v0.16.0` (Dry Run)');
-    expect(summary).toContain('### Proposed Changelog');
-    expect(summary).toContain('feat(export): add vector presets');
+    const dryRunSummary = formatWeeklyReleaseSummary(plan, { dryRun: true });
+    expect(dryRunSummary).toContain('## Weekly Release Plan: `v0.16.0` (Dry Run)');
+    expect(dryRunSummary).toContain('| Mode | Dry run (no PR) |');
+    expect(dryRunSummary).toContain('### Proposed Changelog');
+    expect(dryRunSummary).toContain('feat(export): add vector presets');
+
+    const releaseSummary = formatWeeklyReleaseSummary(plan);
+    expect(releaseSummary).toContain('## Weekly Release Plan: `v0.16.0`');
+    expect(releaseSummary).toContain('| Mode | Release PR (merging it deploys production) |');
+    expect(releaseSummary).not.toContain('Wrangler');
   });
 });
 
 describe('weekly-release.yml structural invariants', () => {
-  it('runs on Tuesday 10:00 UTC schedule and supports manual workflow_dispatch', () => {
+  it('runs on Tuesday 10:00 UTC schedule and supports manual workflow_dispatch without direct Cloudflare deploy inputs', () => {
     expect(WORKFLOW).toMatch(/schedule:\s*\n\s+- cron: '0 10 \* \* 2'/);
     expect(WORKFLOW).toContain('workflow_dispatch:');
     expect(WORKFLOW).toContain('bump:');
     expect(WORKFLOW).toContain('force:');
-    expect(WORKFLOW).not.toContain('deploy_to_cloudflare');
     expect(WORKFLOW).toContain('dry_run:');
+    expect(WORKFLOW).not.toContain('deploy_to_cloudflare');
+    expect(WORKFLOW).not.toContain('DEPLOY_TO_CLOUDFLARE');
+    expect(WORKFLOW).not.toContain('CLOUDFLARE_DEPLOY_VIA_ACTIONS');
   });
 
   it('enforces least-privilege top-level permissions and non-cancelling concurrency', () => {
@@ -191,30 +199,43 @@ describe('weekly-release.yml structural invariants', () => {
     expect(WORKFLOW).toContain('cancel-in-progress: false');
   });
 
-  it('runs pre-release CI quality gates before opening a release PR, and never deploys', () => {
+  it('has no direct Wrangler deploy job or Cloudflare credentials', () => {
+    expect(WORKFLOW).not.toContain('deploy-cloudflare:');
+    expect(WORKFLOW).not.toContain('wrangler deploy');
+    expect(WORKFLOW).not.toContain('CLOUDFLARE_API_TOKEN');
+    expect(WORKFLOW).not.toContain('CLOUDFLARE_ACCOUNT_ID');
+  });
+
+  it('runs pre-release CI quality gates with WASM checks before opening a release PR', () => {
     const verifyStart = WORKFLOW.indexOf('\n  verify:');
     const prepareStart = WORKFLOW.indexOf('\n  prepare-release-pr:');
     expect(verifyStart).toBeGreaterThan(-1);
     expect(prepareStart).toBeGreaterThan(verifyStart);
-    expect(WORKFLOW).not.toContain('wrangler deploy');
-    expect(WORKFLOW).not.toContain('CLOUDFLARE_API_TOKEN');
 
     const verifyJob = WORKFLOW.slice(verifyStart, prepareStart);
+    expect(verifyJob).toContain("ensure-wasm: 'true'");
     expect(verifyJob).toContain('pnpm audit --audit-level=high');
     expect(verifyJob).toContain('pnpm run lint');
     expect(verifyJob).toContain('pnpm exec vitest run');
+    expect(verifyJob).toContain('pnpm run wasm:check');
     expect(verifyJob).toContain('pnpm run build');
     expect(verifyJob).toContain('node scripts/check-bundle-size.js');
     expect(verifyJob).toContain('pnpm run test:build');
 
     const prepareJob = WORKFLOW.slice(prepareStart);
     expect(prepareJob).toContain('needs: [plan, verify]');
+    expect(prepareJob).toContain('contents: write');
+    expect(prepareJob).toContain('pull-requests: write');
     expect(prepareJob).toContain('persist-credentials: false');
     expect(prepareJob).toContain('echo "::add-mask::$auth"');
     expect(prepareJob).toContain('http.https://github.com/.extraheader=AUTHORIZATION: basic $auth');
     expect(prepareJob).toContain('node scripts/release_engine.js --generate-changelog');
     expect(prepareJob).toContain('chore(release): ${RELEASE_TAG}');
-
+    expect(prepareJob).toContain('secrets.RELEASE_PR_TOKEN');
+    expect(prepareJob).toContain('.github/rulesets/main.json');
+    expect(prepareJob).not.toContain('|| github.token');
+    expect(prepareJob).not.toContain('github.token');
+    expect(prepareJob).not.toContain('--auto');
   });
 
   it('pins all third-party actions to full 40-char commit SHAs', () => {
