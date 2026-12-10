@@ -1,18 +1,14 @@
 import { readFileSync, existsSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { describe, it, expect, vi } from 'vitest';
 import { execBinary } from './utils/execHelper';
 import { shouldExcludePath, getRegistryRoutes, generateSitemap, getPageSourcePaths, getLastModified } from '../scripts/generate_sitemap';
 import { legacyRouteRegistry } from '../src/data/contentRegistry';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
 describe('Search Engine Indexing Prevention & Hybrid Sitemap Generation', () => {
   it('should explicitly forbid crawlers from accessing the developer sandbox in robots.txt', () => {
-    const robotsPath = join(__dirname, '../public/robots.txt');
+    const robotsPath = join(import.meta.dirname, '../public/robots.txt');
     expect(existsSync(robotsPath)).toBe(true);
     
     const robotsContent = readFileSync(robotsPath, 'utf8');
@@ -153,7 +149,7 @@ describe('Search Engine Indexing Prevention & Hybrid Sitemap Generation', () => 
   });
 
   it('serves an edge 301 for every retired arcade route in public/_redirects', () => {
-    const rules = readFileSync(join(__dirname, '../public/_redirects'), 'utf-8')
+    const rules = readFileSync(join(import.meta.dirname, '../public/_redirects'), 'utf-8')
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line.length > 0 && !line.startsWith('#'))

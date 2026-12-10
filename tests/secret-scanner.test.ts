@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
   isFalsePositive,
@@ -224,6 +225,57 @@ describe('secret-scanner', () => {
     it('should ignore all patterns in a clean file', () => {
       const findings = scanFile(tempFileClean);
       expect(findings.length).toBe(0);
+    });
+
+    it('should scan files under .github/, .githooks/, and prefix-colliding root paths', () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-secret-scanner-'));
+      const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
+      const secretPayload = 'const awsKey = "AKIA1234567890123456";\n';
+
+      try {
+        const scannedFixtures = [
+          path.join(tmpDir, '.github', 'workflows', 'ci-scan-check.yml'),
+          path.join(tmpDir, '.githooks', 'pre-commit-check'),
+          path.join(tmpDir, 'build-config.yml'),
+        ];
+
+        for (const fixturePath of scannedFixtures) {
+          fs.mkdirSync(path.dirname(fixturePath), { recursive: true });
+          fs.writeFileSync(fixturePath, secretPayload, 'utf8');
+
+          const findings = scanFile(fixturePath);
+          expect(findings.length).toBeGreaterThan(0);
+          expect(findings.map((f) => f.type)).toContain('AWS Access Key ID');
+        }
+      } finally {
+        cwdSpy.mockRestore();
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('should still exclude files inside exact excluded directories including nested ones', () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-secret-scanner-'));
+      const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
+      const secretPayload = 'const awsKey = "AKIA1234567890123456";\n';
+
+      try {
+        const excludedFixtures = [
+          path.join(tmpDir, '.git', 'config'),
+          path.join(tmpDir, 'sub', '.git', 'config'),
+          path.join(tmpDir, 'node_modules', 'pkg', 'index.js'),
+          path.join(tmpDir, 'packages', 'app', 'node_modules', 'pkg', 'index.js'),
+        ];
+
+        for (const fixturePath of excludedFixtures) {
+          fs.mkdirSync(path.dirname(fixturePath), { recursive: true });
+          fs.writeFileSync(fixturePath, secretPayload, 'utf8');
+
+          expect(scanFile(fixturePath)).toEqual([]);
+        }
+      } finally {
+        cwdSpy.mockRestore();
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
     });
   });
 

@@ -10,7 +10,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CRATES_DIR, WASM_DIR, hashLine, readCrates } from './utils/rustWorkspace.js';
 
 /**
@@ -115,6 +114,6 @@ function main() {
   console.log('✅ Rust workspace has no third-party crates and every committed module matches its hash.');
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
   main();
 }

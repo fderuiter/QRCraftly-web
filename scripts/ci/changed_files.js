@@ -7,8 +7,9 @@
  * - Anything else, or any failure to compute a diff: every tracked file.
  *   The fallback scans more, never less, so the secret scanner fails safe.
  *
- * Deleted files are left out (there is nothing to scan). Paths are POSIX and
- * NUL-split, so names with spaces or newlines survive.
+ * Deleted files are left out by default (there is nothing to scan) unless
+ * `includeDeleted` is set. Paths are POSIX and NUL-split, so names with spaces
+ * or newlines survive.
  *
  * In GitHub Actions it writes `files` (a JSON array, or empty to mean "scan
  * everything") and `any_changed` (`true`/`false`) to $GITHUB_OUTPUT. Inputs come from the step's `env:` block:
@@ -16,7 +17,6 @@
  */
 
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { execBinary } from '../utils/execHelper.js';
 
 const ZERO_SHA = /^0+$/;
@@ -59,13 +59,20 @@ function allTrackedFiles(cwd) {
 }
 
 /**
- * Files added, copied, modified or renamed in `range`, or null if git can't diff it.
+ * Files changed in `range`, or null if git can't diff it.
+ * Excludes deleted files (`--diff-filter=ACMR`) by default. When `includeDeleted`
+ * is true, disables rename detection (`--no-renames`) and omits `--diff-filter`
+ * so deleted paths and both old and new paths of renamed files are returned.
  * @param {string} range
  * @param {string} cwd
+ * @param {boolean} [includeDeleted]
  * @returns {string[] | null}
  */
-function diffFiles(range, cwd) {
-  const output = git(['diff', '--name-only', '-z', '--diff-filter=ACMR', range], cwd);
+function diffFiles(range, cwd, includeDeleted = false) {
+  const args = includeDeleted
+    ? ['diff', '--name-only', '-z', '--no-renames', range]
+    : ['diff', '--name-only', '-z', '--diff-filter=ACMR', range];
+  const output = git(args, cwd);
   return output === null ? null : splitNul(output);
 }
 
@@ -81,23 +88,23 @@ function commitExists(ref, cwd) {
 
 /**
  * Works out which files to scan.
- * @param {{ cwd?: string, eventName?: string, baseRef?: string, beforeSha?: string }} options
+ * @param {{ cwd?: string, eventName?: string, baseRef?: string, beforeSha?: string, includeDeleted?: boolean }} [options]
  * @returns {{ files: string[], mode: 'pull_request' | 'push' | 'all' }}
  */
-export function computeChangedFiles({ cwd = process.cwd(), eventName = '', baseRef = '', beforeSha = '' } = {}) {
+export function computeChangedFiles({ cwd = process.cwd(), eventName = '', baseRef = '', beforeSha = '', includeDeleted = false } = {}) {
   if (eventName === 'pull_request' && baseRef) {
     const base = `origin/${baseRef}`;
     if (!commitExists(base, cwd)) {
       git(['fetch', '--no-tags', 'origin', `+refs/heads/${baseRef}:refs/remotes/origin/${baseRef}`], cwd);
     }
     if (commitExists(base, cwd)) {
-      const files = diffFiles(`${base}...HEAD`, cwd);
+      const files = diffFiles(`${base}...HEAD`, cwd, includeDeleted);
       if (files !== null) return { files, mode: 'pull_request' };
     }
   }
 
   if (eventName === 'push' && beforeSha && !ZERO_SHA.test(beforeSha) && commitExists(beforeSha, cwd)) {
-    const files = diffFiles(`${beforeSha}..HEAD`, cwd);
+    const files = diffFiles(`${beforeSha}..HEAD`, cwd, includeDeleted);
     if (files !== null) return { files, mode: 'push' };
   }
 
@@ -135,6 +142,6 @@ function main() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
   main();
 }

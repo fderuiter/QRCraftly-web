@@ -10,7 +10,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 export const SAMPLE_ROUTES = [
   '/',
@@ -63,6 +62,6 @@ function main() {
   console.log(`Lighthouse sample: ${kept.length} of ${urls.length} pages.`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
   main();
 }

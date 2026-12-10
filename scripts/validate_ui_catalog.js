@@ -1,12 +1,17 @@
-import { execBinary } from './utils/execHelper.js';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { syncUICatalog } from './sync_docs.js';
+import {
+  decodeGitPath,
+  parseGitStatus,
+  parseGitDiffNul,
+  parseArgs,
+  resolveChangedFiles,
+} from './utils/gitChanges.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+export { decodeGitPath, parseGitStatus, parseGitDiffNul, parseArgs };
+
+const repoRoot = path.join(import.meta.dirname, '..');
 
 const DEFAULT_UI_DIR = path.join(repoRoot, 'src/components/ui');
 const DEFAULT_CATALOG_PATH = path.join(repoRoot, 'docs/public/UI_CATALOG.md');
@@ -299,162 +304,11 @@ export function checkLineage(modifiedFiles) {
 }
 
 /**
- * Decodes octal and other backslash escape sequences from git output.
- */
-export function decodeGitPath(filePath) {
-  if (filePath.startsWith('"') && filePath.endsWith('"')) {
-    filePath = filePath.slice(1, -1);
-  }
-
-  const bytes = [];
-  let i = 0;
-  while (i < filePath.length) {
-    if (filePath[i] === '\\') {
-      if (i + 1 < filePath.length) {
-        const nextChar = filePath[i + 1];
-        if (/[0-7]/.test(nextChar)) {
-          let octalStr = '';
-          for (let j = 0; j < 3; j++) {
-            if (i + 1 + j < filePath.length && /[0-7]/.test(filePath[i + 1 + j])) {
-              octalStr += filePath[i + 1 + j];
-            } else {
-              break;
-            }
-          }
-          const byteVal = parseInt(octalStr, 8);
-          if (byteVal > 255) {
-            bytes.push('\\'.charCodeAt(0));
-            for (let c = 0; c < octalStr.length; c++) {
-              bytes.push(octalStr.charCodeAt(c));
-            }
-          } else {
-            bytes.push(byteVal);
-          }
-          i += 1 + octalStr.length;
-        } else {
-          if (nextChar === 'n') bytes.push(10);
-          else if (nextChar === 't') bytes.push(9);
-          else if (nextChar === 'r') bytes.push(13);
-          else if (nextChar === 'b') bytes.push(8);
-          else if (nextChar === 'f') bytes.push(12);
-          else if (nextChar === 'v') bytes.push(11);
-          else if (nextChar === 'a') bytes.push(7);
-          else if (nextChar === '"' || nextChar === '\\' || nextChar === ' ' || nextChar === '/' || nextChar === '\'') {
-            bytes.push(nextChar.charCodeAt(0));
-          } else {
-            bytes.push('\\'.charCodeAt(0));
-            bytes.push(nextChar.charCodeAt(0));
-          }
-          i += 2;
-        }
-      } else {
-        bytes.push('\\'.charCodeAt(0));
-        i += 1;
-      }
-    } else {
-      bytes.push(filePath.charCodeAt(i));
-      i += 1;
-    }
-  }
-
-  let decoded;
-  try {
-    const uint8Array = new Uint8Array(bytes);
-    decoded = new TextDecoder('utf-8', { fatal: true }).decode(uint8Array);
-  } catch {
-    // fail-open-audit: allow -- falls back to non-fatal UTF-8 decoding so non-UTF-8 git paths are still audited
-    try {
-      const uint8Array = new Uint8Array(bytes);
-      decoded = new TextDecoder('utf-8', { fatal: false }).decode(uint8Array);
-    } catch (_) {
-      // fail-open-audit: allow -- falls back to raw git path string if TextDecoder fails so the path is still checked
-      decoded = filePath;
-    }
-  }
-
-  return decoded;
-}
-
-/**
- * Parses git status porcelain output.
- */
-export function parseGitStatus(stdout) {
-  const modifiedFiles = new Set();
-  const lines = stdout.split(/\r?\n/);
-  for (const line of lines) {
-    if (line.length < 3) continue;
-    let rawPath = line.substring(3).trim();
-
-    if (rawPath.includes(' -> ')) {
-      rawPath = rawPath.split(' -> ')[1].trim();
-    }
-
-    const decoded = decodeGitPath(rawPath);
-    const normalized = decoded.replace(/\\/g, '/');
-    modifiedFiles.add(normalized);
-  }
-  return modifiedFiles;
-}
-
-/**
- * Parses command line arguments into clean relative file paths.
- */
-export function parseArgs(args) {
-  const files = [];
-  const positionalArgs = args.filter(arg => !arg.startsWith('-'));
-
-  for (const arg of positionalArgs) {
-    if (!arg || !arg.trim()) continue;
-
-    const hasSpaceOrComma = /[\s,]/.test(arg);
-
-    if (hasSpaceOrComma) {
-      const normalized = arg.replace(/\\/g, '/');
-      const existsOnDisk = fs.existsSync(normalized) || fs.existsSync(path.join(repoRoot, normalized));
-
-      if (existsOnDisk) {
-        files.push(normalized);
-        continue;
-      }
-    }
-
-    const parts = arg.split(/[\s,]+/);
-    for (const part of parts) {
-      const trimmed = part.trim();
-      if (trimmed) {
-        files.push(trimmed.replace(/\\/g, '/'));
-      }
-    }
-  }
-  return files;
-}
-
-/**
- * Parses NUL-delimited output from `git diff --cached --name-only -z` into
- * POSIX-normalized relative paths.
- * @param {string} stdout
- * @returns {Set<string>}
- */
-export function parseGitDiffNul(stdout) {
-  const modifiedFiles = new Set();
-  if (!stdout) return modifiedFiles;
-  for (const entry of stdout.split('\0')) {
-    if (!entry) continue;
-    modifiedFiles.add(entry.replace(/\\/g, '/'));
-  }
-  return modifiedFiles;
-}
-
-/** The next step when there is no usable .git folder. */
-const FIX_NO_GIT =
-  'Fix: run the check from a git clone of the repository. SKIP_GIT_VALIDATION=1 skips it, for local use only; CI must run it.';
-
-/**
  * Runs catalog integrity validation and git lineage verification.
  * @param {{
  *   env?: NodeJS.ProcessEnv,
  *   argv?: string[],
- *   execSync?: typeof execBinary,
+ *   execSync?: typeof import('./utils/execHelper.js').execBinary,
  *   existsSync?: typeof fs.existsSync,
  *   exit?: (code?: number) => void,
  *   repoRoot?: string,
@@ -463,10 +317,7 @@ const FIX_NO_GIT =
  * }} [options]
  */
 export function runValidator(options = {}) {
-  const env = options.env || process.env;
   const argv = options.argv || process.argv;
-  const customExecSync = options.execSync || execBinary;
-  const customExistsSync = options.existsSync || fs.existsSync;
   const exit = options.exit || process.exit;
   const root = options.repoRoot || repoRoot;
   const uiDir = options.uiDir || DEFAULT_UI_DIR;
@@ -501,86 +352,28 @@ export function runValidator(options = {}) {
     console.log('✅ UI Catalog Integrity matches shared components perfectly.');
 
     // 2. Run Git Lineage / Change Set verification
-    const isCloudflare = !!env.CF_PAGES || Object.keys(env).some(key => key.startsWith('CF_') || key.startsWith('CLOUDFLARE_'));
-    const isGHA = !!env.GITHUB_ACTIONS || (!!env.CI && !isCloudflare && !env.SKIP_GIT_VALIDATION);
-    const isOtherCI = !!env.CI && !isGHA;
+    const resolution = resolveChangedFiles({
+      logPrefix: '[UI Catalog Sync]',
+      scriptPath: 'scripts/validate_ui_catalog.js',
+      preferExplicitArgsInCi: true,
+      execSync: options.execSync,
+      existsSync: options.existsSync,
+      repoRoot: root,
+      env: options.env,
+      argv,
+    });
 
-    if (env.SKIP_GIT_VALIDATION || isOtherCI) {
-      console.log('[UI Catalog Sync] SKIP_GIT_VALIDATION or non-GHA CI environment detected. Skipping git lineage check.');
+    if (resolution.status === 'error') {
+      exit(1);
+      return;
+    }
+
+    if (resolution.status === 'skip') {
       console.log(`\n🎉 All catalog synchronization validations passed in ${Date.now() - startTime}ms.`);
       return;
     }
 
-    const args = argv.slice(2);
-    const explicitFiles = parseArgs(args);
-    const stagedOnly = args.includes('--staged');
-    let modifiedFiles = new Set();
-
-    if (explicitFiles.length > 0) {
-      console.log(`[UI Catalog Sync] Evaluating lineage check on ${explicitFiles.length} explicit staged/modified files...`);
-      modifiedFiles = new Set(explicitFiles);
-    } else {
-      console.log('[UI Catalog Sync] No explicit file list provided. Querying git repository state...');
-      if (!customExistsSync(path.join(root, '.git'))) {
-        console.error('❌ [UI Catalog Sync] Not a git repository or .git folder missing. Failed closed.');
-        console.error(FIX_NO_GIT);
-        exit(1);
-        return;
-      }
-
-      let stdout = '';
-      if (env.CI && !env.SKIP_GIT_VALIDATION) {
-        // CI Pipeline check: inspect files changed in this branch/PR
-        const target = env.GITHUB_BASE_REF ? `origin/${env.GITHUB_BASE_REF}` : 'origin/main';
-        console.log(`[UI Catalog Sync] CI Context detected. Querying diff against target ${target}...`);
-        try {
-          stdout = customExecSync('git', ['diff', '--name-only', `${target}...HEAD`], { cwd: root, shell: false });
-        } catch (err) {
-          console.error(`❌ [UI Catalog Sync] Target branch comparison failed: ${err.message}`);
-          exit(1);
-          return;
-        }
-        // Normalize git diff line endings and filter non-empty lines
-        if (stdout) {
-          const filesList = stdout
-            .split(/\r?\n/)
-            .map(f => f.trim())
-            .filter(Boolean);
-          modifiedFiles = new Set(filesList);
-        }
-      } else if (stagedOnly) {
-        // Staged index mode (e.g. pre-commit hook)
-        console.log('[UI Catalog Sync] Checking staged files in the git index...');
-        try {
-          stdout = customExecSync('git', ['diff', '--cached', '--name-only', '-z'], {
-            encoding: 'utf8',
-            cwd: root,
-            shell: false,
-          });
-        } catch (err) {
-          console.error(`❌ [UI Catalog Sync] Failed to query staged git files: ${err.message}`);
-          console.error('Fix: run `git diff --cached --name-only` in the repository root and fix what it reports, or pass the changed files as arguments: node scripts/validate_ui_catalog.js <file>...');
-          exit(1);
-          return;
-        }
-        modifiedFiles = parseGitDiffNul(stdout);
-      } else {
-        // Local/dev: check uncommitted staged and unstaged files
-        try {
-          stdout = customExecSync('git', ['status', '--porcelain'], { cwd: root, shell: false });
-          if (stdout.trim()) {
-            modifiedFiles = parseGitStatus(stdout);
-          }
-        } catch (err) {
-          console.error(`❌ [UI Catalog Sync] Failed to query git status: ${err.message}`);
-          console.error('Fix: run `git status` in the repository root and fix what it reports, or pass the changed files as arguments: node scripts/validate_ui_catalog.js <file>...');
-          exit(1);
-          return;
-        }
-      }
-    }
-
-    const lineageErrors = checkLineage(modifiedFiles);
+    const lineageErrors = checkLineage(resolution.files);
     if (lineageErrors.length > 0) {
       console.error('\n❌ [UI Catalog Sync] Missing Concurrent Documentation Update!');
       for (const { codeFile, catalogFile } of lineageErrors) {
@@ -602,6 +395,6 @@ export function runValidator(options = {}) {
 }
 
 // Only run automatically if executed directly from node CLI
-if (process.argv[1] && (process.argv[1] === fileURLToPath(import.meta.url) || process.argv[1].endsWith('validate_ui_catalog.js'))) {
+if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('validate_ui_catalog.js'))) {
   runValidator();
 }

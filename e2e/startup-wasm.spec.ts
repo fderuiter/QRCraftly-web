@@ -23,11 +23,10 @@
  * tools cannot drift from what visitors download.
  */
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test, expect } from './fixtures';
 import { readStartupWasm, wasmModuleName } from '../scripts/check-bundle-size.js';
 
-const DIST_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist/client');
+const DIST_DIR = path.resolve(import.meta.dirname, '../dist/client');
 
 const PAGES = [
   { route: '/', html: 'index.html' },

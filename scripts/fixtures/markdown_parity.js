@@ -19,13 +19,12 @@
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import { buildManifest, compileDocHtml, docsPublicDir, securityDocPath, parseFrontmatter } from '../compile_docs_manifest.js';
 import { getFilesToAudit } from '../audit_markdown.js';
 import { tokenize, walk, render, slugify } from '../utils/markdown/index.js';
 
 const require = createRequire(import.meta.url);
-const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = path.join(import.meta.dirname, '..', '..');
 
 let marked;
 try {

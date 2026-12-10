@@ -2,11 +2,8 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { execFile } from './utils/execHelper';
-import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.join(__dirname, '..');
+const repoRoot = path.join(import.meta.dirname, '..');
 const ciScriptsDir = path.join(repoRoot, 'scripts', 'ci');
 const wizardsDir = path.join(repoRoot, 'scripts', 'wizards');
 

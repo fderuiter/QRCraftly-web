@@ -6,11 +6,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-export const REPO_ROOT = path.resolve(__dirname, '../..');
+export const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 export const CRATES_DIR = path.join(REPO_ROOT, 'crates');
 export const WASM_DIR = path.join(REPO_ROOT, 'src', 'wasm');
 export const WASM_TARGET = 'wasm32-unknown-unknown';

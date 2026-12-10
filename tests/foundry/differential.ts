@@ -23,11 +23,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { compileWasmBytes, instantiateWasm, type WasmInstance } from '@/packages/wasm-runtime';
 import { createRandom } from '../utils/scannerCorpus';
 
-const WASM_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/wasm');
+const WASM_DIR = path.resolve(import.meta.dirname, '../../src/wasm');
 
 /** The committed bytes of `src/wasm/<name>.wasm`. */
 export function committedModuleBytes(name: string): Uint8Array {

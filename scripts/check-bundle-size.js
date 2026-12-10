@@ -1,16 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import { fileURLToPath } from 'url';
 import { walkFiles } from './utils/sourceFiles.js';
 // The service worker generator already knows how to follow a page's startup assets.
 import { readAssetReferences, readWorkerReferences } from './generate_sw.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DIST_DIR = path.resolve(__dirname, '../dist/client');
-const WASM_DIR = path.resolve(__dirname, '../src/wasm');
+const DIST_DIR = path.resolve(import.meta.dirname, '../dist/client');
+const WASM_DIR = path.resolve(import.meta.dirname, '../src/wasm');
 // The code one visitor downloads to open one page (#1106): its HTML, the CSS and the scripts it
 // loads at startup (static imports, not lazy chunks or workers). The worst page is the number that
 // matters for load time, so this is the budget that catches JavaScript bloat.
@@ -295,8 +291,8 @@ export function verifyBundleSize(distDir, limitKb) {
  */
 export async function verifyLinkSafetyBundleSize(limitKb = MAX_LINK_SAFETY_GZIPPED_SIZE_KB) {
   const { build } = await import('vite');
-  const entry = path.resolve(__dirname, '../src/packages/link-safety/index.ts');
-  const srcDir = path.resolve(__dirname, '../src');
+  const entry = path.resolve(import.meta.dirname, '../src/packages/link-safety/index.ts');
+  const srcDir = path.resolve(import.meta.dirname, '../src');
 
   const res = await build({
     configFile: false,
@@ -435,7 +431,7 @@ export async function runCheck() {
   }
 }
 
-const isDirectRun = process.argv[1] && (fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url));
+const isDirectRun = process.argv[1] && (fs.realpathSync(process.argv[1]) === import.meta.filename);
 if (isDirectRun) {
   runCheck();
 }

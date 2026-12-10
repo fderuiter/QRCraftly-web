@@ -32,12 +32,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { execBinary } from './utils/execHelper.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(import.meta.dirname, '..');
 
 // ---------------------------------------------------------------------------
 // SemVer utilities
@@ -359,6 +356,7 @@ export function insertChangelogSection(existing, section) {
  * @param {string} version
  * @returns {string|null}
  */
+
 export function extractReleaseNotes(changelog, version) {
   const lines = changelog.split(/\r?\n/);
   const start = lines.findIndex(line => line.startsWith(`## [${version}]`));
@@ -367,7 +365,6 @@ export function extractReleaseNotes(changelog, version) {
   const end = rest.findIndex(line => line.startsWith('## [') || line.trim() === '---');
   return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
 }
-
 
 // ---------------------------------------------------------------------------
 // CLI entry point — only executes when run directly (not when imported by tests)
@@ -428,7 +425,7 @@ function parseBumpFlag(args) {
 
 const isMain =
   process.argv[1] &&
-  fileURLToPath(import.meta.url).replace(/\\/g, '/') === process.argv[1].replace(/\\/g, '/');
+  import.meta.filename.replace(/\\/g, '/') === process.argv[1].replace(/\\/g, '/');
 
 if (isMain) {
   const args = process.argv.slice(2);

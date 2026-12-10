@@ -1,15 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { syncUICatalog, syncAll } from '../scripts/sync_docs.js';
 import { validateCatalog } from '../scripts/validate_ui_catalog.js';
 import { execFile } from './utils/execHelper';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const defaultRepoRoot = path.join(__dirname, '..');
-const tempTestDir = path.join(__dirname, 'temp_sync_docs_test');
+const defaultRepoRoot = path.join(import.meta.dirname, '..');
+const tempTestDir = path.join(import.meta.dirname, 'temp_sync_docs_test');
 
 describe('Documentation Synchronization Engine (docs:sync)', () => {
   const mockUiDir = path.join(tempTestDir, 'src/components/ui');

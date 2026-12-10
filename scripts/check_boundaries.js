@@ -16,7 +16,6 @@
 // Usage: node scripts/check_boundaries.js [--json] [dir ...]   (default dir: src)
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import ts from 'typescript';
 import { rules as defaultRules } from './boundaries.config.js';
 import { walkFiles } from './utils/sourceFiles.js';
@@ -40,8 +39,6 @@ import { walkFiles } from './utils/sourceFiles.js';
  * @property {string[]} modules POSIX paths relative to the root, sorted.
  * @property {Edge[]} edges
  */
-
-const __filename = fileURLToPath(import.meta.url);
 
 /** Extensions of files whose imports are read. */
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
@@ -399,7 +396,7 @@ export function formatViolations(violations) {
     .join('\n');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const args = process.argv.slice(2);
   const json = args.includes('--json');
   const entries = args.filter((arg) => !arg.startsWith('--'));

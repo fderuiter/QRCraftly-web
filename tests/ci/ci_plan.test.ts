@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { execFile } from '../utils/execHelper';
 import { formatPlan, isDocsOnlyFile, isSlowTestTrigger, planRun } from '../../scripts/ci/ci_plan.js';
 import { SAMPLE_ROUTES, sampleUrls } from '../../scripts/ci/lighthouse_sample.js';
 
 const SHA = 'a'.repeat(40);
+const CI_PLAN_SCRIPT = path.join(import.meta.dirname, '../../scripts/ci/ci_plan.js');
 
 describe('scripts/ci/ci_plan.js', () => {
   it('runs Chromium E2E and sampled Lighthouse on a ready pull request', () => {
@@ -92,6 +97,112 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(formatPlan({ runChecks: true, codeChanged: false, unitTests: true, slowTests: false, e2e: 'none', lighthouse: 'none' })).toBe(
       'run_checks=true\ncode_changed=false\nunit_tests=true\nslow_tests=false\ne2e=none\nlighthouse=none\n',
     );
+  });
+});
+
+describe('scripts/ci/ci_plan.js CLI diff classification', () => {
+  const inheritedGitEnv = Object.keys(process.env).filter(key => key.startsWith('GIT_'));
+  const savedGitEnv = new Map(inheritedGitEnv.map(key => [key, process.env[key]]));
+  let tmp: string;
+  let origin: string;
+
+  const runGit = (cwd: string, ...args: string[]) => execFile('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  const writeFile = (cwd: string, rel: string, content: string) => {
+    const full = path.join(cwd, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content, 'utf8');
+  };
+
+  function runCiPlanOnBranch(name: string, mutate: (repo: string) => void): Record<string, string> {
+    const repo = path.join(tmp, name);
+    runGit(tmp, 'clone', '--quiet', origin, repo);
+    runGit(repo, 'config', 'user.email', 'test@example.com');
+    runGit(repo, 'config', 'user.name', 'Test');
+    runGit(repo, 'config', 'commit.gpgsign', 'false');
+    runGit(repo, 'checkout', '--quiet', '-b', name);
+    mutate(repo);
+    runGit(repo, 'add', '-A');
+    runGit(repo, 'commit', '--quiet', '-m', name);
+
+    const outputPath = path.join(tmp, `${name}.out`);
+    execFile(process.execPath, [CI_PLAN_SCRIPT], {
+      cwd: repo,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        EVENT_NAME: 'pull_request',
+        BASE_REF: 'main',
+        IS_DRAFT: 'false',
+        HEAD_REF: name,
+        LABELS: '[]',
+        GITHUB_OUTPUT: outputPath,
+      },
+    });
+
+    const lines = fs.readFileSync(outputPath, 'utf8').trim().split(/\r?\n/);
+    return Object.fromEntries(lines.map(line => line.split('=')));
+  }
+
+  beforeAll(() => {
+    for (const key of inheritedGitEnv) delete process.env[key];
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-plan-'));
+    origin = path.join(tmp, 'origin');
+    fs.mkdirSync(origin);
+    runGit(origin, 'init', '--quiet', '--initial-branch=main');
+    runGit(origin, 'config', 'user.email', 'test@example.com');
+    runGit(origin, 'config', 'user.name', 'Test');
+    runGit(origin, 'config', 'commit.gpgsign', 'false');
+    writeFile(origin, 'README.md', '# readme\n');
+    writeFile(origin, 'docs/SECURITY.md', '# security\n');
+    writeFile(origin, 'src/App.tsx', 'export const App = () => null;\n');
+    writeFile(origin, 'src/unused.ts', 'export const unused = 1;\n');
+    writeFile(origin, 'src/packages/optical-modem/lib/tear.ts', 'export const tear = 1;\n');
+    runGit(origin, 'add', '-A');
+    runGit(origin, 'commit', '--quiet', '-m', 'base');
+  });
+
+  afterAll(() => {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    for (const [key, value] of savedGitEnv) process.env[key] = value;
+  });
+
+  it('sets codeChanged=true when deleting a source file alongside a Markdown edit', () => {
+    const plan = runCiPlanOnBranch('delete-code-with-md', repo => {
+      runGit(repo, 'rm', '--quiet', 'src/unused.ts');
+      writeFile(repo, 'README.md', '# updated readme\n');
+    });
+    expect(plan).toMatchObject({
+      run_checks: 'true',
+      code_changed: 'true',
+      unit_tests: 'true',
+      slow_tests: 'false',
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
+  });
+
+  it('sets slowTests=true when deleting a file under SLOW_TEST_PATHS alongside another code edit', () => {
+    const plan = runCiPlanOnBranch('delete-slow-test-path', repo => {
+      runGit(repo, 'rm', '--quiet', 'src/packages/optical-modem/lib/tear.ts');
+      writeFile(repo, 'src/App.tsx', 'export const App = () => "v2";\n');
+    });
+    expect(plan).toMatchObject({
+      code_changed: 'true',
+      slow_tests: 'true',
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
+  });
+
+  it('sets codeChanged=true when renaming a non-docs-only file to a docs-only Markdown path', () => {
+    const plan = runCiPlanOnBranch('rename-security-doc', repo => {
+      runGit(repo, 'mv', 'docs/SECURITY.md', 'docs/ARCHIVE.md');
+    });
+    expect(plan).toMatchObject({
+      code_changed: 'true',
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
   });
 });
 

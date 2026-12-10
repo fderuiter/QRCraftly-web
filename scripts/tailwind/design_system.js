@@ -18,7 +18,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { execBinary } from '../utils/execHelper.js';
 import { walkFiles } from '../utils/sourceFiles.js';
 
@@ -32,7 +31,7 @@ export const DEFAULT_SEED_DIRS = ['src', 'tests', 'e2e', 'scripts'];
 
 const SEED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const SEED_SKIP_DIRS = new Set(['node_modules', 'dist', 'coverage', 'fixtures', '.git']);
-const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const SCRIPT_PATH = import.meta.filename;
 
 /**
  * Arbitrary values checked for a token equivalent: a single number or length (`p-[8px]`, `z-[10]`,

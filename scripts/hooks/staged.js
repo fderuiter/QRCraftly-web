@@ -20,7 +20,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { execBinary } from '../utils/execHelper.js';
 
 /** Stays well under the 8191-character limit of the Windows command line. */
@@ -256,7 +256,7 @@ async function main() {
   const configOption = option(argv, '--config');
   const configPath = configOption
     ? path.resolve(process.cwd(), configOption)
-    : path.join(path.dirname(fileURLToPath(import.meta.url)), 'staged.config.js');
+    : path.join(import.meta.dirname, 'staged.config.js');
   const { default: rules } = await import(pathToFileURL(configPath).href);
   const maxOption = option(argv, '--max-arg-length');
   const maxArgLength = maxOption ? Number(maxOption) : DEFAULT_MAX_ARG_LENGTH;
@@ -267,7 +267,7 @@ async function main() {
   process.exitCode = runStaged({ root, rules, maxArgLength });
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
   main().catch(err => {
     console.error(`pre-commit: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);

@@ -34,14 +34,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { QrEncodeError, type QrEccLetter, type QrSegmentInput, type QrSegmentMode, type QrSymbol } from '@/packages/qr-matrix';
 import { qrEncoder } from '../fixtures/qrEncoder';
 import { committedModuleBytes } from './differential';
 import { QR_ENCODE_BATTERY_SHA256, runQrEncodeBattery } from './qrEncodeBattery';
 
-const FIXTURE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/qr-encode-golden.json.gz');
+const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/qr-encode-golden.json.gz');
 
 const PATTERNS = { n: '0123456789', a: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 $%*+-./:', b: 'abcdefghijklmnopqrstuvwxyz' } as const;
 type PatternKey = keyof typeof PATTERNS;
