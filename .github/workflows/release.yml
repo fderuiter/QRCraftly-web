@@ -1,49 +1,291 @@
 name: Release
 
-# Tags and publishes a release when a release PR merges into main. See RELEASING.md.
+# Unified release workflow covering three modes (see RELEASING.md and ADR 0053):
 #
-# `pnpm run release:prepare` opens a release PR that bumps package.json and adds a
-# CHANGELOG.md section. When that PR is squash-merged, the read-only `build` job sees a
-# package.json version on main with no published release, extracts release notes, builds
-# and packages the client archive, and uploads the artifact. The privileged `publish` job
-# then downloads and verifies the artifact, creates the annotated tag vX.Y.Z on that
-# commit, attests the archive, and creates a DRAFT GitHub Release. Downstream jobs wait
-# for Cloudflare Workers Builds to serve the version on both production URLs, smoke test
-# workers.dev, and only then publish the release. A published GitHub Release therefore
-# always names what Cloudflare is serving; a failed or stale deploy leaves the release as
-# a draft. The full smoke suite also runs on qrcraftly.com, but only as a warning:
-# Cloudflare zone features there (such as JavaScript Detections) change pages without
-# changing the build.
+# 1. `preview` (Mondays 08:00 UTC or workflow_dispatch with mode=preview):
+#    Read-only dry run (`scripts/ci/release_preview.sh`) that writes the next version
+#    and proposed changelog to the run summary without modifying files or opening PRs.
 #
-# Production updates once a week (ADR 0053): Cloudflare Workers Builds deploys the
-# `production` branch, and merges to main only build a staging preview. After tagging,
-# the `publish` job fast-forwards `production` to the release commit, which is what makes
-# Cloudflare deploy the release. It never force-pushes, so production cannot move back.
+# 2. `weekly` (Tuesdays 10:00 UTC or workflow_dispatch with mode=weekly):
+#    Evaluates releasable commits (`scripts/ci/weekly_release_plan.js`), runs the
+#    pre-release CI gate (`verify`), and opens/updates the `chore(release): vX.Y.Z` PR
+#    into `main` using `secrets.RELEASE_PR_TOKEN`. Merging that PR by hand triggers
+#    the `publish` mode below.
 #
-# Every other push to main finds the release already published and does nothing. This
-# workflow pushes only the tag and the `production` branch.
+# 3. `publish` (push to `main` touching `package.json` or workflow_dispatch with mode=publish):
+#    Builds and packages the client archive in a read-only `build` job, then `publish`
+#    verifies checksums, creates the annotated tag `vX.Y.Z`, fast-forwards `production`
+#    (never force-pushing; Cloudflare Workers Builds deploys `production`), attests the
+#    archive, and drafts a GitHub Release. Downstream jobs wait for both production URLs
+#    to serve the version, smoke test workers.dev, and only then publish the release.
+#
+# This workflow never deploys directly and holds no Cloudflare credentials.
 
 on:
   push:
     branches: [main]
     paths: ['package.json']
+  schedule:
+    - cron: '0 8 * * 1' # Mondays at 08:00 UTC: Release Preview
+    - cron: '0 10 * * 2' # Tuesdays at 10:00 UTC: Weekly Release
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'Release workflow mode: publish (tag & release), weekly (open release PR), or preview (dry-run summary)'
+        required: false
+        default: 'publish'
+        type: choice
+        options:
+          - publish
+          - weekly
+          - preview
       tag:
-        description: 'Existing release tag to republish and verify, e.g. v0.9.0 (leave empty to tag the current main)'
+        description: '[publish] Existing release tag to republish and verify, e.g. v0.9.0 (leave empty to tag current main)'
         required: false
         type: string
+      bump:
+        description: '[weekly] Semantic version bump override (auto derives from Conventional Commits)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+      force:
+        description: '[weekly] Cut a release even if only maintenance commits landed since the last tag'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: '[weekly] Evaluate version and run checks without opening a release PR'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: release-${{ github.event_name == 'schedule' && github.event.schedule || inputs.mode || 'publish' }}
   cancel-in-progress: false
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # Mode 1: Read-only Release Preview (Mondays 08:00 UTC / mode=preview)
+  # ---------------------------------------------------------------------------
+  preview:
+    name: Preview the Next Release
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 8 * * 1') ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'preview')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Full history and tags: the dry run counts the commits since the latest tag.
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup
+
+      - name: Write the release preview to the run summary
+        run: bash scripts/ci/release_preview.sh
+
+  # ---------------------------------------------------------------------------
+  # Mode 2: Automated Weekly Release PR (Tuesdays 10:00 UTC / mode=weekly)
+  # ---------------------------------------------------------------------------
+  weekly-plan:
+    name: Plan Weekly Release
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 10 * * 2') ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'weekly')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_release: ${{ steps.plan.outputs.should_release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      bump: ${{ steps.plan.outputs.bump }}
+      latest_tag: ${{ steps.plan.outputs.latest_tag }}
+      commit_count: ${{ steps.plan.outputs.commit_count }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup
+
+      - name: Evaluate releasable changes and next version
+        id: plan
+        env:
+          BUMP_OVERRIDE: ${{ inputs.bump || 'auto' }}
+          FORCE_RELEASE: ${{ inputs.force || false }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: node scripts/ci/weekly_release_plan.js
+
+  verify:
+    name: Pre-Release CI Gate
+    needs: weekly-plan
+    if: needs.weekly-plan.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup
+        with:
+          ensure-wasm: 'true'
+
+      - name: Audit Dependencies
+        run: pnpm audit --audit-level=high
+
+      - name: Run Static Validation
+        run: pnpm run lint
+
+      - name: Run Unit Tests
+        run: pnpm exec vitest run
+
+      - name: Verify WebAssembly reproducibility
+        run: pnpm run wasm:check
+
+      - name: Build Production Bundle
+        run: pnpm run build
+
+      - name: Check Bundle Size
+        run: node scripts/check-bundle-size.js
+
+      - name: Verify Build Output
+        run: pnpm run test:build
+
+  prepare-release-pr:
+    name: Open or Update Release PR
+    needs: [weekly-plan, verify]
+    if: needs.weekly-plan.outputs.should_release == 'true' && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Verify release PR token
+        env:
+          HAS_RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PR_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_RELEASE_PR_TOKEN" != "true" ]; then
+            echo "::error::RELEASE_PR_TOKEN repository secret is required to open automated weekly release PRs. The default GITHUB_TOKEN cannot trigger required pull_request checks (CI, PR Title, and Workers Builds: qrcraftly) enforced by .github/rulesets/main.json. Configure a fine-grained PAT or GitHub App token with contents: write and pull-requests: write as the RELEASE_PR_TOKEN secret (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      # scripts/release_engine.js uses only Node.js built-ins; avoid dependency
+      # installation in this write-privileged job.
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Bump version, update changelog, and push release branch
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+          RELEASE_VERSION: ${{ needs.weekly-plan.outputs.version }}
+          RELEASE_TAG: ${{ needs.weekly-plan.outputs.tag }}
+          RELEASE_BUMP: ${{ needs.weekly-plan.outputs.bump }}
+        run: |
+          set -euo pipefail
+          RELEASE_BRANCH="release/${RELEASE_TAG}"
+
+          # The token is used for git fetch/push only and never written to git config.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            fetch origin "$RELEASE_BRANCH" 2>/dev/null || true
+          git checkout -B "$RELEASE_BRANCH" main
+
+          node scripts/release_engine.js --generate-changelog "--bump=${RELEASE_BUMP}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json CHANGELOG.md
+
+          if git diff --cached --quiet; then
+            echo "package.json and CHANGELOG.md are already up to date for ${RELEASE_TAG}."
+            exit 0
+          fi
+
+          git commit -m "chore(release): ${RELEASE_TAG}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "$RELEASE_BRANCH" --force-with-lease
+
+      - name: Open or update release pull request
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+          RELEASE_VERSION: ${{ needs.weekly-plan.outputs.version }}
+          RELEASE_TAG: ${{ needs.weekly-plan.outputs.tag }}
+          RELEASE_BUMP: ${{ needs.weekly-plan.outputs.bump }}
+          LATEST_TAG: ${{ needs.weekly-plan.outputs.latest_tag }}
+        run: |
+          set -euo pipefail
+          RELEASE_BRANCH="release/${RELEASE_TAG}"
+          PR_TITLE="chore(release): ${RELEASE_TAG}"
+          NOTES=$(node scripts/release_engine.js --notes "$RELEASE_VERSION")
+
+          cat <<EOF > "$RUNNER_TEMP/release_pr_body.md"
+          ## Automated Weekly Release \`${RELEASE_TAG}\`
+
+          - **Version:** \`${RELEASE_VERSION}\` (\`${RELEASE_BUMP}\` bump from \`${LATEST_TAG:-initial}\`)
+          - **Pre-release gate:** dependency audit, static validation, unit tests, WASM reproducibility check, production build, bundle size budget, and build output verification passed on \`main\`.
+
+          ### Changelog
+
+          ${NOTES}
+
+          ### Release Process
+
+          1. Review the generated \`CHANGELOG.md\` and \`package.json\` version bump.
+          2. Wait for the required checks (\`CI\` full tier, \`PR Title\`, and \`Workers Builds: qrcraftly\`) to pass and verify the Cloudflare preview URL.
+          3. **Squash and merge** by hand (never auto-merge a release PR). Merging triggers \`.github/workflows/release.yml\`, which creates the annotated tag \`${RELEASE_TAG}\`, moves the \`production\` branch to it (Cloudflare Workers Builds deploys that branch), publishes the SLSA-attested archive, verifies production smoke tests, and publishes the GitHub Release. Until this PR merges, production keeps serving the previous release.
+          EOF
+
+          EXISTING_PR=$(gh pr list --base main --head "$RELEASE_BRANCH" --state open --json number --jq '.[0].number // ""')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body-file "$RUNNER_TEMP/release_pr_body.md"
+            echo "Updated existing release PR #${EXISTING_PR} for ${RELEASE_TAG}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            PR_URL=$(gh pr create --base main --head "$RELEASE_BRANCH" --title "$PR_TITLE" --body-file "$RUNNER_TEMP/release_pr_body.md")
+            echo "Opened release PR for ${RELEASE_TAG}: ${PR_URL}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Mode 3: Tag, Promote & Publish Release (push to main / mode=publish)
+  # ---------------------------------------------------------------------------
   build:
     name: Build Release Artifacts
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.mode == 'publish' || inputs.mode == ''))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -297,6 +539,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          ensure-wasm: 'true'
 
       # On a timeout the script prints the last response's status, headers and body start.
       # There is no blind retry: a stale production must fail the release.
@@ -310,6 +553,7 @@ jobs:
       - name: Run Smoke Tests
         env:
           PLAYWRIGHT_TEST_BASE_URL: ${{ env.BASE_URL }}
+          PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
           EXPECTED_VERSION: ${{ needs.publish.outputs.version }}
           EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}
         run: bash scripts/ci/run_smoke_tests.sh
@@ -361,10 +605,12 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          ensure-wasm: 'true'
 
       - name: Run Smoke Tests against qrcraftly.com
         env:
           PLAYWRIGHT_TEST_BASE_URL: https://qrcraftly.com
+          PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
           EXPECTED_VERSION: ${{ needs.publish.outputs.version }}
           EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}
         run: |

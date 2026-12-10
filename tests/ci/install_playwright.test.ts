@@ -34,7 +34,7 @@ describe('Playwright install in CI (scripts/ci/install_playwright.sh)', () => {
     tmp = '';
   });
 
-  function run(failures: number, attempts = 3) {
+  function run(failures: number, attempts = 3, extraEnv: Record<string, string> = {}) {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'install-playwright-'));
     const bin = path.join(tmp, 'bin');
     fs.mkdirSync(bin);
@@ -46,6 +46,7 @@ describe('Playwright install in CI (scripts/ci/install_playwright.sh)', () => {
       STUB_LOG: log,
       STUB_COUNT: path.join(tmp, 'count'),
       PLAYWRIGHT_INSTALL_ATTEMPTS: String(attempts),
+      ...extraEnv,
     };
     let ok = true;
     try {
@@ -61,6 +62,12 @@ describe('Playwright install in CI (scripts/ci/install_playwright.sh)', () => {
     const { ok, pnpm } = run(0);
     expect(ok).toBe(true);
     expect(pnpm).toEqual(['pnpm exec playwright install-deps chromium', 'pnpm exec playwright install chromium']);
+  });
+
+  it('skips apt-get install-deps when PLAYWRIGHT_SKIP_INSTALL_DEPS=1', () => {
+    const { ok, pnpm } = run(0, 3, { PLAYWRIGHT_SKIP_INSTALL_DEPS: '1' });
+    expect(ok).toBe(true);
+    expect(pnpm).toEqual(['pnpm exec playwright install chromium']);
   });
 
   it('retries a failed or timed-out attempt', () => {
