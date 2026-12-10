@@ -7,7 +7,7 @@ import { formatPlan, isDocsOnlyFile, isSlowTestTrigger, planRun } from '../../sc
 import { SAMPLE_ROUTES, sampleUrls } from '../../scripts/ci/lighthouse_sample.js';
 
 const SHA = 'a'.repeat(40);
-const CI_PLAN_SCRIPT = path.resolve(import.meta.dirname, '../../scripts/ci/ci_plan.js');
+const CI_PLAN_SCRIPT = path.join(import.meta.dirname, '../../scripts/ci/ci_plan.js');
 
 describe('scripts/ci/ci_plan.js', () => {
   it('runs Chromium E2E and sampled Lighthouse on a ready pull request', () => {
