@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { execFile } from '../utils/execHelper';
-import { formatPlan, isDocsOnlyFile, isSlowTestTrigger, planRun } from '../../scripts/ci/ci_plan.js';
+import { formatPlan, isDocsOnlyFile, isSlowTestTrigger, isWasmTrigger, planRun } from '../../scripts/ci/ci_plan.js';
 import { SAMPLE_ROUTES, sampleUrls } from '../../scripts/ci/lighthouse_sample.js';
 
 const SHA = 'a'.repeat(40);
@@ -15,6 +15,7 @@ describe('scripts/ci/ci_plan.js', () => {
       runChecks: true,
       codeChanged: true,
       unitTests: true,
+      wasmReproducible: false,
       slowTests: false,
       e2e: 'pr',
       lighthouse: 'sample',
@@ -23,10 +24,18 @@ describe('scripts/ci/ci_plan.js', () => {
 
   it('skips unit tests, E2E and Lighthouse on a draft pull request', () => {
     const plan = planRun({ eventName: 'pull_request', isDraft: 'true', changedFiles: ['src/App.tsx'] });
-    expect(plan).toEqual({ runChecks: true, codeChanged: true, unitTests: false, slowTests: false, e2e: 'none', lighthouse: 'none' });
+    expect(plan).toEqual({
+      runChecks: true,
+      codeChanged: true,
+      unitTests: false,
+      wasmReproducible: false,
+      slowTests: false,
+      e2e: 'none',
+      lighthouse: 'none',
+    });
   });
 
-  it('treats Markdown the build does not read as docs only', () => {
+  it('treats Markdown the build does not read as docs only and skips unit tests, build, E2E and Lighthouse', () => {
     expect(isDocsOnlyFile('README.md')).toBe(true);
     expect(isDocsOnlyFile('docs/adr/0050-ci-tiers-for-a-private-repository.md')).toBe(true);
     expect(isDocsOnlyFile('docs/public/SCALING.md')).toBe(false);
@@ -34,7 +43,27 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(isDocsOnlyFile('src/App.tsx')).toBe(false);
 
     const plan = planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['README.md', 'docs/RUST.md'] });
-    expect(plan).toEqual({ runChecks: true, codeChanged: false, unitTests: true, slowTests: false, e2e: 'none', lighthouse: 'none' });
+    expect(plan).toEqual({
+      runChecks: true,
+      codeChanged: false,
+      unitTests: false,
+      wasmReproducible: false,
+      slowTests: false,
+      e2e: 'none',
+      lighthouse: 'none',
+    });
+  });
+
+  it('runs wasm-reproducible when Rust, WASM, or build-script paths change or diff is unknown', () => {
+    expect(isWasmTrigger('crates/modem/src/lib.rs')).toBe(true);
+    expect(isWasmTrigger('src/wasm/modem.wasm.sha256')).toBe(true);
+    expect(isWasmTrigger('scripts/build_wasm.js')).toBe(true);
+    expect(isWasmTrigger('src/App.tsx')).toBe(false);
+
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['crates/modem/src/lib.rs'] }).wasmReproducible).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'true', changedFiles: ['scripts/build_wasm.js'] }).wasmReproducible).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: null }).wasmReproducible).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/App.tsx'] }).wasmReproducible).toBe(false);
   });
 
   it('runs everything when the diff is unknown or empty', () => {
@@ -45,17 +74,18 @@ describe('scripts/ci/ci_plan.js', () => {
   it('runs the full tier for release branches and the full-e2e label', () => {
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', headRef: 'release/v1.2.0', changedFiles: ['package.json'] }).e2e).toBe('full');
     const labelled = planRun({ eventName: 'pull_request', isDraft: 'true', labels: '["bug","full-e2e"]', changedFiles: ['src/App.tsx'] });
-    expect(labelled).toMatchObject({ e2e: 'full', lighthouse: 'full' });
+    expect(labelled).toMatchObject({ e2e: 'full', lighthouse: 'full', wasmReproducible: true });
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', labels: 'not json', changedFiles: ['src/App.tsx'] }).e2e).toBe('pr');
   });
 
-  it('runs the nightly full tier only when main has moved', () => {
+  it('runs the scheduled full tier only when main has moved', () => {
     expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: 'b'.repeat(40) })).toMatchObject({ runChecks: true, e2e: 'full', lighthouse: 'full' });
     expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: '' })).toMatchObject({ runChecks: true, e2e: 'full' });
     expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: SHA })).toEqual({
       runChecks: false,
       codeChanged: false,
       unitTests: false,
+      wasmReproducible: false,
       slowTests: false,
       e2e: 'none',
       lighthouse: 'none',
@@ -67,6 +97,7 @@ describe('scripts/ci/ci_plan.js', () => {
       runChecks: true,
       codeChanged: true,
       unitTests: true,
+      wasmReproducible: false,
       slowTests: false,
       e2e: 'pr',
       lighthouse: 'sample',
@@ -94,8 +125,8 @@ describe('scripts/ci/ci_plan.js', () => {
   });
 
   it('writes one output per line', () => {
-    expect(formatPlan({ runChecks: true, codeChanged: false, unitTests: true, slowTests: false, e2e: 'none', lighthouse: 'none' })).toBe(
-      'run_checks=true\ncode_changed=false\nunit_tests=true\nslow_tests=false\ne2e=none\nlighthouse=none\n',
+    expect(formatPlan({ runChecks: true, codeChanged: false, unitTests: false, wasmReproducible: false, slowTests: false, e2e: 'none', lighthouse: 'none' })).toBe(
+      'run_checks=true\ncode_changed=false\nunit_tests=false\nwasm_reproducible=false\nslow_tests=false\ne2e=none\nlighthouse=none\n',
     );
   });
 });
@@ -209,15 +240,16 @@ describe('scripts/ci/ci_plan.js CLI diff classification', () => {
 describe('scripts/ci/lighthouse_sample.js', () => {
   const urls = ['/', '/about', ...SAMPLE_ROUTES.slice(1), '/text-qr-code'].map(route => `http://localhost${route}`);
 
-  it('keeps one page of each template, in the sample order', () => {
+  it('keeps 5 representative routes in the sample order', () => {
+    expect(SAMPLE_ROUTES).toHaveLength(5);
     const { kept, missing } = sampleUrls(urls);
     expect(missing).toEqual([]);
     expect(kept).toEqual(SAMPLE_ROUTES.map(route => `http://localhost${route}`));
   });
 
   it('reports sampled routes that are no longer pre-rendered', () => {
-    expect(sampleUrls(['http://localhost/', 'http://localhost/guides/']).missing).toEqual(
-      SAMPLE_ROUTES.filter(route => route !== '/' && route !== '/guides'),
+    expect(sampleUrls(['http://localhost/', 'http://localhost/videos/']).missing).toEqual(
+      SAMPLE_ROUTES.filter(route => route !== '/' && route !== '/videos'),
     );
   });
 });

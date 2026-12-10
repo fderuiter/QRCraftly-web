@@ -6,7 +6,7 @@ import { execBinary, resolveBash } from '../utils/execHelper';
 
 const repoRoot = process.cwd();
 const SCRIPT = path.join(repoRoot, 'scripts/ci/release_preview.sh');
-const WORKFLOW = fs.readFileSync(path.join(repoRoot, '.github/workflows/release-preview.yml'), 'utf8');
+const WORKFLOW = fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8');
 const RULE = '-'.repeat(60);
 
 /** The shape `node scripts/release_engine.js --dry-run` prints. */
@@ -69,20 +69,25 @@ describe('Weekly release preview (scripts/ci/release_preview.sh)', () => {
   });
 });
 
-describe('release-preview.yml', () => {
+describe('release.yml preview job', () => {
+  const previewStart = WORKFLOW.indexOf('\n  preview:');
+  const weeklyPlanStart = WORKFLOW.indexOf('\n  weekly-plan:');
+  const previewJob = WORKFLOW.slice(previewStart, weeklyPlanStart);
+
   it('runs weekly and on demand', () => {
-    expect(WORKFLOW).toMatch(/^\s+schedule:\s*\n\s+- cron: '[^']+'/m);
+    expect(WORKFLOW).toMatch(/^\s+schedule:\s*\n\s+- cron: '0 8 \* \* 1'/m);
     expect(WORKFLOW).toMatch(/^\s+workflow_dispatch:/m);
+    expect(previewJob).toContain("inputs.mode == 'preview'");
   });
 
   it('can only read the repository: no write token, PR or tag', () => {
     expect(WORKFLOW).toMatch(/^permissions:\s*\n\s+contents: read\s*$/m);
-    expect(WORKFLOW).not.toMatch(/:\s*write\b/);
-    expect(WORKFLOW).not.toMatch(/release:prepare|git push|gh pr create|gh release/);
+    expect(previewJob).not.toMatch(/:\s*write\b/);
+    expect(previewJob).not.toMatch(/release:prepare|git push|gh pr create|gh release/);
   });
 
   it('fetches the tags the dry run counts from', () => {
-    expect(WORKFLOW).toContain('fetch-depth: 0');
-    expect(WORKFLOW).toContain('bash scripts/ci/release_preview.sh');
+    expect(previewJob).toContain('fetch-depth: 0');
+    expect(previewJob).toContain('bash scripts/ci/release_preview.sh');
   });
 });

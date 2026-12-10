@@ -9,7 +9,7 @@ import {
 import { groupCommits } from '../../scripts/release_engine.js';
 
 const repoRoot = process.cwd();
-const WORKFLOW = fs.readFileSync(path.join(repoRoot, '.github/workflows/weekly-release.yml'), 'utf8');
+const WORKFLOW = fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8');
 
 const mkCommit = (subject: string, body = '') => ({
   subject,
@@ -181,10 +181,11 @@ describe('evaluateWeeklyRelease (scripts/ci/weekly_release_plan.js)', () => {
   });
 });
 
-describe('weekly-release.yml structural invariants', () => {
+describe('release.yml weekly-release structural invariants', () => {
   it('runs on Tuesday 10:00 UTC schedule and supports manual workflow_dispatch without direct Cloudflare deploy inputs', () => {
-    expect(WORKFLOW).toMatch(/schedule:\s*\n\s+- cron: '0 10 \* \* 2'/);
+    expect(WORKFLOW).toMatch(/schedule:[\s\S]*?- cron: '0 10 \* \* 2'/);
     expect(WORKFLOW).toContain('workflow_dispatch:');
+    expect(WORKFLOW).toContain('mode:');
     expect(WORKFLOW).toContain('bump:');
     expect(WORKFLOW).toContain('force:');
     expect(WORKFLOW).toContain('dry_run:');
@@ -195,7 +196,7 @@ describe('weekly-release.yml structural invariants', () => {
 
   it('enforces least-privilege top-level permissions and non-cancelling concurrency', () => {
     expect(WORKFLOW).toMatch(/^permissions:\s*\n\s+contents: read\s*$/m);
-    expect(WORKFLOW).toContain('group: weekly-release');
+    expect(WORKFLOW).toContain('group: release-');
     expect(WORKFLOW).toContain('cancel-in-progress: false');
   });
 
@@ -209,8 +210,10 @@ describe('weekly-release.yml structural invariants', () => {
   it('runs pre-release CI quality gates with WASM checks before opening a release PR', () => {
     const verifyStart = WORKFLOW.indexOf('\n  verify:');
     const prepareStart = WORKFLOW.indexOf('\n  prepare-release-pr:');
+    const buildStart = WORKFLOW.indexOf('\n  build:');
     expect(verifyStart).toBeGreaterThan(-1);
     expect(prepareStart).toBeGreaterThan(verifyStart);
+    expect(buildStart).toBeGreaterThan(prepareStart);
 
     const verifyJob = WORKFLOW.slice(verifyStart, prepareStart);
     expect(verifyJob).toContain("ensure-wasm: 'true'");
@@ -222,8 +225,8 @@ describe('weekly-release.yml structural invariants', () => {
     expect(verifyJob).toContain('node scripts/check-bundle-size.js');
     expect(verifyJob).toContain('pnpm run test:build');
 
-    const prepareJob = WORKFLOW.slice(prepareStart);
-    expect(prepareJob).toContain('needs: [plan, verify]');
+    const prepareJob = WORKFLOW.slice(prepareStart, buildStart);
+    expect(prepareJob).toContain('needs: [weekly-plan, verify]');
     expect(prepareJob).toContain('contents: write');
     expect(prepareJob).toContain('pull-requests: write');
     expect(prepareJob).toContain('persist-credentials: false');

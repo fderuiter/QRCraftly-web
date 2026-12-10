@@ -34,34 +34,48 @@ const pkg: PackageJson = JSON.parse(read('package.json'));
 describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
   const workflow = read('.github/workflows/main.yml');
 
-  it('runs on pull requests, nightly and by hand, but not on pushes to main', () => {
+  it('runs on pull requests, weekly (Sunday) and by hand, but not on pushes to main', () => {
     expect(workflow).toMatch(/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, synchronize, reopened, ready_for_review\]/);
-    expect(workflow).toMatch(/schedule:\n\s+- cron: '0 7 \* \* \*'/);
+    expect(workflow).toMatch(/schedule:\n\s+- cron: '0 7 \* \* 0'/);
     expect(workflow).toContain('workflow_dispatch:');
     expect(workflow).not.toMatch(/^\s+push:/m);
   });
 
-  it('lets the plan decide the E2E and Lighthouse tiers', () => {
+  it('lets the plan decide the E2E, WASM and Lighthouse tiers', () => {
     expect(jobBlock('plan')).toContain('run: node scripts/ci/ci_plan.js');
     expect(jobBlock('test-shard')).toContain("if: needs.plan.outputs.unit_tests == 'true'");
+    expect(jobBlock('wasm-reproducible')).toContain("if: needs.plan.outputs.wasm_reproducible == 'true'");
     expect(jobBlock('e2e')).toContain("if: needs.plan.outputs.e2e != 'none'");
-    expect(jobBlock('e2e')).toContain('pnpm run test:e2e --project=chromium --project=chromium-csp');
+    expect(jobBlock('e2e')).toContain('pnpm run test:e2e --project=chromium --project=chromium-csp --shard="$SHARD/$TOTAL_SHARDS"');
     expect(jobBlock('lighthouse')).toContain("if: needs.plan.outputs.lighthouse != 'none'");
     expect(jobBlock('lighthouse')).toContain('run: node scripts/ci/lighthouse_sample.js dist/lighthouserc.json');
     expect(jobBlock('lighthouse')).toContain('temporaryPublicStorage: false');
   });
 
-  it('fails the CI aggregate on a failed plan or job but passes planned skips', () => {
+  it('folds dependency audits into static-validation and deduplicates pip install', () => {
+    const staticVal = jobBlock('static-validation');
+    expect(staticVal).toContain('run: pnpm audit --audit-level=high');
+    expect(staticVal).toContain('pip-audit -r requirements.txt');
+    const pipInstallMatches = staticVal.match(/pip install --require-hashes -r requirements\.txt/g) ?? [];
+    expect(pipInstallMatches).toHaveLength(1);
+    expect(workflow).not.toMatch(/^ {2}dependency-audit:/m);
+    expect(fs.existsSync(path.join(root, '.github/workflows/audit-moderate.yml'))).toBe(false);
+  });
+
+  it('fails the CI aggregate on a failed plan or job, passes planned skips, and merges unit coverage', () => {
     const ci = jobBlock('ci');
-    expect(ci).toMatch(/needs: \[plan, dependency-audit, static-validation, test, slow-tests, wasm-reproducible, e2e, build, lighthouse\]/);
+    expect(ci).toMatch(/needs: \[plan, static-validation, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse\]/);
     expect(ci).toContain('if: ${{ !cancelled() }}');
     expect(ci).toContain('[ "$PLAN_RESULT" != "success" ]');
     expect(ci).toContain('[ "$result" != "skipped" ]');
     expect(ci).toContain('contents: read');
     expect(ci).not.toContain('issues: write');
+    expect(ci).toContain('pnpm exec vitest run --merge-reports --coverage');
+    expect(ci).toContain('run: node scripts/ci/coverage_summary.js');
+    expect(ci).not.toContain('VITEST_SHARD_RUN');
   });
 
-  it('syncs the nightly alert issue in a separate schedule-only job so CI stays read-only on PRs', () => {
+  it('syncs the scheduled alert issue in a separate schedule-only job so CI stays read-only on PRs', () => {
     const nightly = jobBlock('nightly-issue');
     expect(nightly).toContain('needs: [plan, ci]');
     expect(nightly).toContain("if: always() && !cancelled() && github.event_name == 'schedule' && needs.plan.outputs.run_checks == 'true'");
@@ -72,23 +86,17 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
     expect(nightly).toContain('run: node scripts/ci/nightly_issue.js');
   });
 
-  it('runs unit tests in parallel shards and checks coverage once on the merged reports', () => {
+  it('runs unit tests in 2 parallel shards and merges coverage in the CI gate', () => {
     const shard = jobBlock('test-shard');
-    expect(shard).toContain('shard: [1, 2, 3]');
+    expect(shard).toContain('shard: [1, 2]');
     expect(shard).toContain('fail-fast: false');
     expect(shard).toContain('VITEST_SHARD_RUN: "true"');
-    expect(shard).toContain('--shard="$SHARD/3" --reporter=blob');
+    expect(shard).toContain('--shard="$SHARD/2" --reporter=blob');
     // A failing shard names its test in the log and as a PR annotation (#1482).
     expect(shard).toContain('--reporter=dot --reporter=github-actions');
     expect(shard).toContain('--outputFile.blob=');
     expect(shard).toContain('include-hidden-files: true');
-
-    const merge = jobBlock('test');
-    expect(merge).toContain('needs: [plan, test-shard]');
-    expect(merge).toContain("if: ${{ !cancelled() && needs.plan.outputs.unit_tests == 'true' }}");
-    expect(merge).toContain('[ "$SHARDS_RESULT" != "success" ]');
-    expect(merge).toContain('pnpm exec vitest run --merge-reports --coverage');
-    expect(merge).not.toContain('VITEST_SHARD_RUN');
+    expect(workflow).not.toMatch(/^ {2}test:/m);
     expect(read('vite.config.ts')).toContain("thresholds: process.env.VITEST_SHARD_RUN === 'true' ? {} : { ...coverageThresholds }");
   });
 });
@@ -207,18 +215,12 @@ describe('playwright browser caching in workflows', () => {
   });
 });
 
-describe('scheduled dependency audit alert', () => {
-  const workflow = read('.github/workflows/audit-moderate.yml');
-
-  it('reports through a GitHub issue, not SMTP email', () => {
-    expect(workflow).toContain('run: node scripts/ci/audit_issue.js');
-    expect(workflow).toContain('issues: write');
-    expect(workflow).not.toMatch(/action-send-mail|SMTP_|MAIL_TO|MAIL_FROM/);
-  });
-
-  it('still fails the job when the audit fails', () => {
-    expect(workflow).toContain("if: steps.audit.outcome == 'failure' || steps.python_audit.outcome == 'failure'");
-    expect(workflow).toContain('exit 1');
+describe('consolidated dependency audit in static-validation', () => {
+  it('runs Node and Python dependency audits inside main.yml without SMTP email', () => {
+    const staticVal = jobBlock('static-validation');
+    expect(staticVal).toContain('pnpm audit --audit-level=high');
+    expect(staticVal).toContain('pip-audit -r requirements.txt');
+    expect(staticVal).not.toMatch(/action-send-mail|SMTP_|MAIL_TO|MAIL_FROM/);
   });
 });
 
@@ -255,13 +257,16 @@ describe('CI builds the app once', () => {
     vi.resetModules();
   });
 
-  it('uploads dist from the build job and serves it in the e2e job', () => {
+  it('uploads dist and modem.wasm from the build job and consumes them in e2e without installing Rust', () => {
     const build = jobBlock('build');
     const e2e = jobBlock('e2e');
     expect(build).toMatch(/- run: pnpm run build/);
     expect(build).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40}[\s\S]*name: dist\n\s*path: dist\//);
+    expect(build).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40}[\s\S]*name: wasm\n\s*path: src\/wasm\/modem\.wasm/);
     expect(e2e).toMatch(/needs: \[plan, build\]/);
     expect(e2e).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}[\s\S]*name: dist\n\s*path: dist\//);
+    expect(e2e).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}[\s\S]*name: wasm\n\s*path: src\/wasm\//);
+    expect(e2e).not.toContain("ensure-wasm: 'true'");
     expect(e2e).toContain('PLAYWRIGHT_USE_EXISTING_BUILD: "true"');
     expect(e2e).not.toMatch(/pnpm (run )?build/);
   });
@@ -276,16 +281,18 @@ describe('CI builds the app once', () => {
     expect(read('.github/workflows/update-snapshots.yml')).toContain(`runs-on: ${image}`);
   });
 
-  it('runs the full tier as one e2e job per browser, each keeping its own traces (#1662)', () => {
+  it('runs PR Chromium E2E in 2 parallel shards and adds Firefox and WebKit on the full tier (#1662)', () => {
     const e2e = jobBlock('e2e');
-    expect(e2e).toContain(`'["chromium", "firefox", "webkit"]'`);
-    expect(e2e).toContain(`|| '["chromium"]'`);
+    expect(e2e).toContain('"browser":"chromium","shard":1,"total":2');
+    expect(e2e).toContain('"browser":"chromium","shard":2,"total":2');
+    expect(e2e).toContain('"browser":"firefox","shard":1,"total":1');
+    expect(e2e).toContain('"browser":"webkit","shard":1,"total":1');
     expect(e2e).toContain('fail-fast: false');
-    expect(e2e).toContain('pnpm run test:e2e --project=chromium --project=chromium-csp');
-    expect(e2e).toContain('pnpm run test:e2e --project="$BROWSER"');
+    expect(e2e).toContain('pnpm run test:e2e --project=chromium --project=chromium-csp --shard="$SHARD/$TOTAL_SHARDS"');
+    expect(e2e).toContain('pnpm run test:e2e --project="$BROWSER" --shard="$SHARD/$TOTAL_SHARDS"');
     expect(e2e).toContain('bash scripts/ci/install_playwright.sh "$BROWSER"');
-    expect(e2e).toMatch(/if: matrix\.browser == 'chromium'\n\s*run: pnpm run test:e2e:dev/);
-    expect(e2e).toContain('name: playwright-test-results-${{ matrix.browser }}');
+    expect(e2e).toMatch(/if: matrix\.target\.browser == 'chromium' && matrix\.target\.shard == 1\n\s*run: pnpm run test:e2e:dev/);
+    expect(e2e).toContain('name: playwright-test-results-${{ matrix.target.browser }}-${{ matrix.target.shard }}-of-${{ matrix.target.total }}');
     const stepLimit = Number(/name: Run Playwright tests\n\s*timeout-minutes: (\d+)/.exec(e2e)?.[1]);
     const jobLimit = Number(/\n {4}timeout-minutes: (\d+)/.exec(e2e)?.[1]);
     expect(stepLimit).toBeGreaterThan(0);
@@ -311,6 +318,8 @@ describe('post-merge staging check (#1217, ADR 0053)', () => {
     expect(job).toContain('name: Verify Staging Deployment');
     expect(read('.github/workflows/deploy-verify.yml')).toMatch(/push:\n\s+branches: \[main\]/);
     expect(job).toContain("if: github.ref == 'refs/heads/main'");
+    expect(job).toContain("ensure-wasm: 'true'");
+    expect(job).toContain('PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"');
     expect(job).toContain('BASE_URL: "https://main-qrcraftly.fpderuiter.workers.dev"');
     expect(job).not.toContain('https://qrcraftly.fpderuiter.workers.dev');
     expect(job).toContain('EXPECTED_COMMIT: ${{ github.sha }}');
@@ -332,11 +341,12 @@ describe('weekly production deploys (ADR 0053)', () => {
   });
 
   it('never force-pushes production', () => {
-    expect(read('.github/workflows/release.yml')).not.toMatch(/push[^\n]*(--force|\+refs\/heads\/production|\+\$RELEASE_COMMIT)/);
+    const publishJob = jobBlock('publish', '.github/workflows/release.yml');
+    expect(publishJob).not.toMatch(/push[^\n]*(--force|\+refs\/heads\/production|\+\$RELEASE_COMMIT)/);
   });
 
   it('keeps every deploy with Cloudflare Workers Builds, not GitHub Actions', () => {
-    for (const file of ['release.yml', 'weekly-release.yml', 'deploy-verify.yml']) {
+    for (const file of ['release.yml', 'deploy-verify.yml']) {
       const workflow = read(`.github/workflows/${file}`);
       expect(workflow).not.toContain('wrangler deploy');
       expect(workflow).not.toContain('CLOUDFLARE_API_TOKEN');

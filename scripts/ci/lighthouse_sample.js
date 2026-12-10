@@ -14,12 +14,8 @@ import path from 'node:path';
 export const SAMPLE_ROUTES = [
   '/',
   '/wifi-qr-code',
-  '/guides',
   '/guides/static-vs-dynamic-qr-codes',
   '/qr-code-scanner',
-  '/file-transfer',
-  '/security',
-  '/arcade',
   // The media grid: 12 more videos took it under the performance floor unseen (#1666).
   '/videos',
 ];

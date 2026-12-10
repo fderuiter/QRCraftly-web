@@ -10,14 +10,18 @@
  *   ran the unit tests, and marking the PR ready runs the next tier on the same
  *   commit.
  * - pull_request that only changes Markdown the build does not read: static
- *   validation and unit tests only (docs/public/ and docs/SECURITY.md are
- *   compiled into the /security page, so they count as code).
+ *   validation only — skips unit tests, WASM checks, build, E2E and Lighthouse
+ *   (docs/public/ and docs/SECURITY.md are compiled into the /security page, so
+ *   they count as code).
  * - pull_request from a release/ branch, or labelled `full-e2e`: the full tier.
  * - merge_group (the merge queue, ADR 0051): the ready-PR tier. Every PR in the
  *   group already passed its own PR run, so the group run checks only that the
  *   PRs still pass together on the newest main.
- * - schedule (nightly on main): the full tier, or nothing at all when main has
- *   not moved since the last successful nightly run.
+ * - schedule (weekly on main): the full tier, or nothing at all when main has
+ *   not moved since the last successful scheduled run.
+ * - wasm-reproducible: the full tier, and any non-docs pull request whose diff
+ *   touches Rust/WASM/build-script paths ({@link WASM_PATHS}) or cannot be
+ *   computed.
  * - slow tests (`pnpm run test:slow`, #1608): the full tier, and a ready pull
  *   request whose diff touches the optical transfer code they cover
  *   ({@link SLOW_TEST_PATHS}) or cannot be computed.
@@ -26,7 +30,8 @@
  * Inputs come from the step's `env:` block: EVENT_NAME, IS_DRAFT, HEAD_REF,
  * LABELS (JSON array of label names), FULL_INPUT, BASE_REF, HEAD_SHA and
  * LAST_NIGHTLY_SHA. Outputs go to $GITHUB_OUTPUT: run_checks, code_changed,
- * unit_tests, slow_tests, e2e (none, pr or full) and lighthouse (none, sample or full).
+ * unit_tests, wasm_reproducible, slow_tests, e2e (none, pr or full) and
+ * lighthouse (none, sample or full).
  */
 
 import fs from 'node:fs';
@@ -44,8 +49,31 @@ export function isDocsOnlyFile(file) {
 }
 
 /**
+ * Paths whose changes require running the Rust/WebAssembly reproducibility job
+ * (`wasm-reproducible`) on pull requests.
+ */
+export const WASM_PATHS = [
+  'crates/',
+  'src/wasm/',
+  'scripts/build_wasm.js',
+  'scripts/utils/rustWorkspace.js',
+  'scripts/rust_no_deps_check.js',
+  '.github/actions/setup/action.yml',
+  '.github/workflows/main.yml',
+];
+
+/**
+ * Whether a change to this file affects Rust/WebAssembly builds or verification.
+ * @param {string} file POSIX path relative to the repository root.
+ * @returns {boolean}
+ */
+export function isWasmTrigger(file) {
+  return WASM_PATHS.some((prefix) => file === prefix || (prefix.endsWith('/') && file.startsWith(prefix)));
+}
+
+/**
  * Paths whose changes the slow tests (`*.slow.test.ts`, run by `pnpm run test:slow`) cover, so a
- * pull request that touches one runs them before it merges instead of waiting for the nightly run.
+ * pull request that touches one runs them before it merges instead of waiting for the scheduled run.
  */
 export const SLOW_TEST_PATHS = [
   'src/packages/optical-modem/',
@@ -88,21 +116,21 @@ function parseLabels(raw) {
 }
 
 /** @type {CiPlan} */
-const NOTHING = { runChecks: false, codeChanged: false, unitTests: false, slowTests: false, e2e: 'none', lighthouse: 'none' };
+const NOTHING = { runChecks: false, codeChanged: false, unitTests: false, wasmReproducible: false, slowTests: false, e2e: 'none', lighthouse: 'none' };
 
 /**
- * @typedef {{ runChecks: boolean, codeChanged: boolean, unitTests: boolean, slowTests: boolean, e2e: 'none' | 'pr' | 'full', lighthouse: 'none' | 'sample' | 'full' }} CiPlan
+ * @typedef {{ runChecks: boolean, codeChanged: boolean, unitTests: boolean, wasmReproducible: boolean, slowTests: boolean, e2e: 'none' | 'pr' | 'full', lighthouse: 'none' | 'sample' | 'full' }} CiPlan
  */
 
 /** @type {CiPlan} */
-const FULL = { runChecks: true, codeChanged: true, unitTests: true, slowTests: true, e2e: 'full', lighthouse: 'full' };
+const FULL = { runChecks: true, codeChanged: true, unitTests: true, wasmReproducible: true, slowTests: true, e2e: 'full', lighthouse: 'full' };
 /** @type {CiPlan} */
-const PR = { runChecks: true, codeChanged: true, unitTests: true, slowTests: false, e2e: 'pr', lighthouse: 'sample' };
+const PR = { runChecks: true, codeChanged: true, unitTests: true, wasmReproducible: false, slowTests: false, e2e: 'pr', lighthouse: 'sample' };
 /**
  * Static checks, the audit and the builds: what a draft runs.
  * @type {CiPlan}
  */
-const QUICK = { runChecks: true, codeChanged: true, unitTests: false, slowTests: false, e2e: 'none', lighthouse: 'none' };
+const QUICK = { runChecks: true, codeChanged: true, unitTests: false, wasmReproducible: false, slowTests: false, e2e: 'none', lighthouse: 'none' };
 
 /**
  * Works out the plan for one run.
@@ -127,11 +155,12 @@ export function planRun({ eventName = '', isDraft = '', headRef = '', labels = '
   if (eventName !== 'pull_request') return FULL;
 
   if (changedFiles && changedFiles.length > 0 && changedFiles.every(isDocsOnlyFile)) {
-    return { runChecks: true, codeChanged: false, unitTests: true, slowTests: false, e2e: 'none', lighthouse: 'none' };
+    return { runChecks: true, codeChanged: false, unitTests: false, wasmReproducible: false, slowTests: false, e2e: 'none', lighthouse: 'none' };
   }
   if (headRef.startsWith('release/') || parseLabels(labels).includes(FULL_E2E_LABEL)) return FULL;
-  if (isDraft === 'true') return QUICK;
-  return { ...PR, slowTests: !changedFiles || changedFiles.length === 0 || changedFiles.some(isSlowTestTrigger) };
+  const wasmReproducible = !changedFiles || changedFiles.length === 0 || changedFiles.some(isWasmTrigger);
+  if (isDraft === 'true') return { ...QUICK, wasmReproducible };
+  return { ...PR, wasmReproducible, slowTests: !changedFiles || changedFiles.length === 0 || changedFiles.some(isSlowTestTrigger) };
 }
 
 /**
@@ -140,7 +169,7 @@ export function planRun({ eventName = '', isDraft = '', headRef = '', labels = '
  * @returns {string}
  */
 export function formatPlan(plan) {
-  return `run_checks=${plan.runChecks}\ncode_changed=${plan.codeChanged}\nunit_tests=${plan.unitTests}\nslow_tests=${plan.slowTests}\ne2e=${plan.e2e}\nlighthouse=${plan.lighthouse}\n`;
+  return `run_checks=${plan.runChecks}\ncode_changed=${plan.codeChanged}\nunit_tests=${plan.unitTests}\nwasm_reproducible=${plan.wasmReproducible}\nslow_tests=${plan.slowTests}\ne2e=${plan.e2e}\nlighthouse=${plan.lighthouse}\n`;
 }
 
 async function main() {
