@@ -349,31 +349,77 @@ describe('runner queue hygiene', () => {
 });
 
 describe('visual baseline refresh (#1426)', () => {
-  const workflow = read('.github/workflows/update-snapshots.yml');
+  const workflowFile = '.github/workflows/update-snapshots.yml';
+  const workflow = read(workflowFile);
+  const generate = jobBlock('generate', workflowFile);
+  const publish = jobBlock('publish', workflowFile);
 
   it('runs from a label or by hand, and never on main or a fork PR', () => {
     expect(workflow).toMatch(/pull_request:\n\s+types: \[labeled\]/);
     expect(workflow).toContain('workflow_dispatch:');
-    expect(workflow).toContain("github.ref != 'refs/heads/main'");
-    expect(workflow).toContain("github.event.label.name == 'update-snapshots'");
-    expect(workflow).toContain('github.event.pull_request.head.repo.full_name == github.repository');
+    expect(generate).toContain("github.ref != 'refs/heads/main'");
+    expect(generate).toContain("github.event.label.name == 'update-snapshots'");
+    expect(generate).toContain('github.event.pull_request.head.repo.full_name == github.repository');
   });
 
-  it('runs only the visual spec and commits only its baselines', () => {
-    expect(workflow).toContain('pnpm exec playwright test e2e/visual-regression.spec.ts');
-    expect(workflow).toContain('--update-snapshots');
-    expect(workflow).toContain('git add e2e/visual-regression.spec.ts-snapshots');
-    expect(workflow).not.toMatch(/git add (-A|\.|--all)/);
+  it('generates baselines in a read-only job with zero token references and uploads validated PNGs and deletions', () => {
+    expect(generate).toContain('runs-on: ubuntu-24.04');
+    expect(generate).toMatch(/permissions:\n\s+contents: read/);
+    expect(generate).not.toContain('contents: write');
+    expect(generate).not.toContain('pull-requests: write');
+    expect(generate).not.toContain('github.token');
+    expect(generate).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
+    expect(generate).toContain('persist-credentials: false');
+    expect(generate).toContain('uses: ./.github/actions/setup');
+    expect(generate).toContain('pnpm run build');
+    expect(generate).toContain('pnpm exec playwright test e2e/visual-regression.spec.ts');
+    expect(generate).toContain('--update-snapshots --retries=0');
+    expect(generate).toContain('--no-renames --name-only --diff-filter=AM');
+    expect(generate).toContain('--no-renames --name-only --diff-filter=D');
+    expect(generate).toContain('deleted-snapshots.txt');
+    expect(generate).toContain('changed: ${{ steps.stage.outputs.changed }}');
+    expect(generate).toContain('projects: ${{ steps.projects.outputs.list }}');
+    expect(generate).toMatch(/uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9[\s\S]*retention-days: 1/);
   });
 
-  it('keeps the write token out of the steps that run the branch code (#1592)', () => {
-    expect(workflow).toMatch(/actions\/checkout@[^\n]+\n\s+with:\n(?:\s+(?:#[^\n]*|ref:[^\n]*)\n)*\s+persist-credentials: false/);
-    // Only the push step is given the token, and it never writes it to git config.
-    const steps = workflow.split(/\n {6}- /);
+  it('publishes baselines in a separate privileged job pinned to the source commit that validates PNGs and deletions and runs no branch code', () => {
+    expect(publish).toContain('needs: [generate]');
+    expect(publish).toContain("if: always() && needs.generate.result != 'skipped' && needs.generate.result != 'cancelled'");
+    expect(publish).toContain('contents: write');
+    expect(publish).toContain('pull-requests: write');
+    expect(publish).toContain("needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'");
+    expect(publish).toContain('uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+    expect(publish).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
+    expect(publish).toContain('persist-credentials: false');
+    expect(publish).toMatch(/uses: actions\/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333[\s\S]*path: \$\{\{ runner\.temp \}\}\/updated-snapshots/);
+    expect(publish).toContain('target_parent="e2e"');
+    expect(publish).toContain('mkdir -- "$target_dir"');
+    expect(publish).toContain('^[a-zA-Z0-9._-]+\\.png$');
+    expect(publish).toContain('89504e470d0a1a0a');
+    expect(publish).toContain('if [ -e "$target_dir/$rel" ] && [ ! -f "$target_dir/$rel" ]; then');
+    expect(publish).toContain('cp -T -- "$entry" "$target_dir/$rel"');
+    expect(publish).toContain('deleted-snapshots.txt');
+    expect(publish).toContain('rm -- "$target_dir/$rel"');
+    expect(publish).toContain('git -c core.hooksPath=/dev/null add e2e/visual-regression.spec.ts-snapshots');
+    expect(publish).not.toMatch(/git[^\n]*add (-A|\.|--all)/);
+    expect(publish).not.toMatch(/push[^\n]*(--force(?:\s|$)|\s-f\b|\+HEAD:)/);
+    expect(publish).toContain('SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}');
+    expect(publish).toContain('merge-base --is-ancestor "${SOURCE_SHA}^{commit}" HEAD');
+    expect(publish).toContain('"--force-with-lease=refs/heads/$BRANCH:$SOURCE_SHA"');
+    expect(publish).toContain('"HEAD:refs/heads/$BRANCH"');
+    expect(publish).toContain("if: always() && github.event_name == 'pull_request'");
+    expect(publish).not.toMatch(/\bpnpm\b/);
+    expect(publish).not.toMatch(/\bnode\b/);
+    expect(publish).not.toContain('.github/actions/setup');
+    expect(publish).not.toContain('scripts/');
+
+    // Only the push and label-removal steps in publish receive github.token, and push never writes it to git config.
+    const steps = publish.split(/\n {6}- /);
     const withToken = steps.filter((step) => step.includes('github.token'));
     expect(withToken.map((step) => step.split(/\r?\n/)[0])).toEqual(['name: Push changed baselines', 'name: Remove label']);
     const push = withToken[0];
-    expect(push).toContain('git -c "http.https://github.com/.extraheader=');
+    expect(push).toContain('-c core.hooksPath=/dev/null');
+    expect(push).toContain('-c "http.https://github.com/.extraheader=');
     expect(push).not.toMatch(/git config[^\n]*extraheader/);
   });
 });
