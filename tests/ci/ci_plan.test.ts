@@ -83,8 +83,8 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(planRun({ eventName: 'pull_request', isDraft: 'true', changedFiles: ['src/packages/optical-modem/lib/tear.ts'] }).slowTests).toBe(false);
 
     expect(isSlowTestTrigger('tests/colourTransfer.slow.test.ts')).toBe(true);
-    expect(isSlowTestTrigger('src/wasm/modem.wasm')).toBe(true);
-    expect(isSlowTestTrigger('src/wasm/modem.wasm.sha256')).toBe(false);
+    expect(isSlowTestTrigger('src/wasm/modem.wasm.sha256')).toBe(true);
+    expect(isSlowTestTrigger('src/wasm/modem.wasm')).toBe(false);
     expect(isSlowTestTrigger('src/packages/optical-modemx/a.ts')).toBe(false);
   });
 
