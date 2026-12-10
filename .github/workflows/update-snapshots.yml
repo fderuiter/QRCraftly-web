@@ -10,7 +10,7 @@ name: Update Visual Baselines
 # The read-only `generate` job runs branch code and uploads changed PNGs (plus any
 # deletion manifest) as a short-lived artifact. The separate `publish` job checks out
 # the exact same source commit on a clean runner, validates those PNGs and deletions,
-# commits and non-force pushes them to that branch, and removes the label. GitHub holds the CI runs for that bot
+# commits and pushes them to that branch with an expected-tip lease, and removes the label. GitHub holds the CI runs for that bot
 # commit as "action required": a maintainer approves them on the PR's Checks tab (or with
 # POST /repos/{owner}/{repo}/actions/runs/{id}/approve). Add `full-e2e` before the label,
 # because CI reads the labels from the push event.
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Pin both jobs to the exact source commit (PR head SHA or dispatched branch SHA),
-          # never a moving branch ref, so publish's non-force push rejects any intervening update.
+          # never a moving branch ref, so publish's expected-tip lease rejects any intervening change.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
@@ -189,8 +189,8 @@ jobs:
         if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Pin publish to the exact source commit generated above so non-force push rejects
-          # any intervening commit that landed on the branch while generate was running.
+          # Pin publish to the exact source commit generated above so the expected-tip lease
+          # rejects any intervening branch advance, reset, or deletion while generate was running.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
@@ -207,15 +207,28 @@ jobs:
           set -euo pipefail
           staging_dir="${RUNNER_TEMP}/updated-snapshots"
           deleted_manifest="$staging_dir/deleted-snapshots.txt"
-          target_dir="e2e/visual-regression.spec.ts-snapshots"
+          target_parent="e2e"
+          target_dir="$target_parent/visual-regression.spec.ts-snapshots"
 
           if [ ! -d "$staging_dir" ] || [ -L "$staging_dir" ]; then
             echo "::error::Staging directory is missing or invalid."
             exit 1
           fi
-          if [ ! -d "$target_dir" ] || [ -L "$target_dir" ]; then
-            echo "::error::Target snapshot directory is missing or invalid."
+          if [ -L "$target_parent" ] || [ ! -d "$target_parent" ]; then
+            echo "::error::Target snapshot parent directory is missing or invalid."
             exit 1
+          fi
+          if [ -L "$target_dir" ]; then
+            echo "::error::Target snapshot directory is a symlink."
+            exit 1
+          fi
+          if [ -e "$target_dir" ]; then
+            if [ ! -d "$target_dir" ]; then
+              echo "::error::Target snapshot path exists and is not a directory."
+              exit 1
+            fi
+          else
+            mkdir -- "$target_dir"
           fi
 
           copied_count=0
@@ -305,15 +318,27 @@ jobs:
         if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true' && steps.commit.outputs.committed == 'true'
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid source commit SHA: $SOURCE_SHA"
+            exit 1
+          fi
+          head_sha="$(git -c core.hooksPath=/dev/null rev-parse HEAD)"
+          if [ "$head_sha" = "$SOURCE_SHA" ] || ! git -c core.hooksPath=/dev/null merge-base --is-ancestor "${SOURCE_SHA}^{commit}" HEAD; then
+            echo "::error::Refusing to push commit $head_sha because it does not descend from $SOURCE_SHA."
+            exit 1
+          fi
           # The token is used for this one command and never written to git config.
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           git -c core.hooksPath=/dev/null \
             -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+            push "--force-with-lease=refs/heads/$BRANCH:$SOURCE_SHA" \
+            "https://github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/$BRANCH"
 
       - name: Remove label
         if: always() && github.event_name == 'pull_request'
