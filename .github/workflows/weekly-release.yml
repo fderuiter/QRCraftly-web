@@ -108,6 +108,8 @@ jobs:
 
       - name: Setup Environment
         uses: ./.github/actions/setup
+        with:
+          ensure-wasm: 'true'
 
       - name: Audit Dependencies
         run: pnpm audit --audit-level=high
@@ -117,6 +119,9 @@ jobs:
 
       - name: Run Unit Tests
         run: pnpm exec vitest run
+
+      - name: Verify WebAssembly reproducibility
+        run: pnpm run wasm:check
 
       - name: Build Production Bundle
         run: pnpm run build
@@ -239,6 +244,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          ensure-wasm: 'true'
 
       - name: Verify Cloudflare credentials
         env:
@@ -250,6 +256,9 @@ jobs:
             echo "::error::Direct Cloudflare deployment requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."
             exit 1
           fi
+
+      - name: Verify WebAssembly reproducibility
+        run: pnpm run wasm:check
 
       - name: Stamp release version and build production bundle
         env:

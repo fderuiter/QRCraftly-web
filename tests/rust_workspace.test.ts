@@ -8,8 +8,28 @@ import {
   mismatchedHashes,
   parseLockPackages,
 } from '../scripts/rust_no_deps_check.js';
-import { compareWithCommitted, isModuleUpToDate, reproducibleRustFlags, resolveCargoEnv } from '../scripts/build_wasm.js';
-import { committedModuleNames, foundryDefines, foundrySwitchName, hashLine, parseMembers, readCrates } from '../scripts/utils/rustWorkspace.js';
+import {
+  RUSTUP_INIT_SHA256,
+  RUSTUP_VERSION,
+  bootstrapRustup,
+  compareWithCommitted,
+  ensureModules,
+  isModuleUpToDate,
+  reproducibleRustFlags,
+  resolveCargoEnv,
+  resolveRustupTarget,
+  rustupInitUrl,
+  verifyBuiltAgainstSidecars,
+} from '../scripts/build_wasm.js';
+import {
+  committedModuleNames,
+  foundryDefines,
+  foundrySwitchName,
+  hashLine,
+  parseMembers,
+  readCrates,
+  sha256,
+} from '../scripts/utils/rustWorkspace.js';
 
 const temps: string[] = [];
 
@@ -185,6 +205,128 @@ describe('scripts/build_wasm.js', () => {
 
     write(wasmDir, 'modem.wasm', bytes);
     expect(isModuleUpToDate('modem', wasmDir)).toBe(true);
+
+    // Missing sidecar fails closed instead of treating an unverified .wasm as up to date.
+    fs.rmSync(path.join(wasmDir, 'modem.wasm.sha256'));
+    expect(isModuleUpToDate('modem', wasmDir)).toBe(false);
+  });
+
+  it('rejects --ensure writes when built bytes differ from the committed .wasm.sha256 sidecar or sidecar is missing', () => {
+    const { wasmDir } = makeWorkspace();
+    const expectedBytes = Buffer.from('expected modem bytes');
+    const mismatchedBytes = Buffer.from('tampered modem bytes');
+    write(wasmDir, 'modem.wasm.sha256', hashLine('modem', expectedBytes));
+
+    expect(verifyBuiltAgainstSidecars(new Map([['modem', mismatchedBytes]]), wasmDir)).toEqual([
+      `Built src/wasm/modem.wasm (${sha256(mismatchedBytes).slice(0, 12)}) does not match committed src/wasm/modem.wasm.sha256.`,
+    ]);
+
+    expect(() =>
+      ensureModules(['modem'], {
+        wasmDir,
+        build: () => new Map([['modem', mismatchedBytes]]),
+      }),
+    ).toThrow(/does not match committed src\/wasm\/modem\.wasm\.sha256[\s\S]*pnpm run wasm:build/);
+    expect(fs.existsSync(path.join(wasmDir, 'modem.wasm'))).toBe(false);
+
+    // Missing sidecar also fails closed without writing .wasm.
+    fs.rmSync(path.join(wasmDir, 'modem.wasm.sha256'));
+    expect(() =>
+      ensureModules(['modem'], {
+        wasmDir,
+        build: () => new Map([['modem', expectedBytes]]),
+      }),
+    ).toThrow(/src\/wasm\/modem\.wasm\.sha256 is missing[\s\S]*pnpm run wasm:build/);
+    expect(fs.existsSync(path.join(wasmDir, 'modem.wasm'))).toBe(false);
+
+    // Matching sidecar writes the verified .wasm binary.
+    write(wasmDir, 'modem.wasm.sha256', hashLine('modem', expectedBytes));
+    expect(
+      ensureModules(['modem'], {
+        wasmDir,
+        build: () => new Map([['modem', expectedBytes]]),
+      }),
+    ).toEqual(['modem']);
+    expect(fs.readFileSync(path.join(wasmDir, 'modem.wasm'))).toEqual(expectedBytes);
+  });
+
+  it('pins rustup-init by target and SHA-256, rejects mismatches, and cleans up isolated temp directories', () => {
+    const buildWasmSource = fs.readFileSync(path.join(import.meta.dirname, '../scripts/build_wasm.js'), 'utf8');
+    expect(buildWasmSource).not.toContain('sh.rustup.rs');
+    expect(RUSTUP_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(RUSTUP_INIT_SHA256['x86_64-unknown-linux-gnu']).toMatch(/^[0-9a-f]{64}$/);
+    expect(RUSTUP_INIT_SHA256['aarch64-unknown-linux-gnu']).toMatch(/^[0-9a-f]{64}$/);
+
+    expect(resolveRustupTarget('linux', 'x64')).toBe('x86_64-unknown-linux-gnu');
+    expect(resolveRustupTarget('linux', 'arm64')).toBe('aarch64-unknown-linux-gnu');
+    expect(rustupInitUrl('x86_64-unknown-linux-gnu')).toBe(
+      `https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init`,
+    );
+    expect(() => resolveRustupTarget('darwin', 'arm64')).toThrow('Unsupported platform');
+    expect(() => resolveRustupTarget('linux', 'ia32')).toThrow('Unsupported Linux architecture');
+
+    // Checksum mismatch aborts before chmod/execution and removes the isolated temp dir.
+    const tmpBaseMismatch = tempDir();
+    const mismatchCalls: Array<{ file: string; args: string[] }> = [];
+    let mismatchInstallerPath = '';
+    expect(() =>
+      bootstrapRustup(
+        { PATH: '/usr/bin' },
+        {
+          platform: 'linux',
+          arch: 'x64',
+          tmpBase: tmpBaseMismatch,
+          exec: (file, args = []) => {
+            mismatchCalls.push({ file, args });
+            if (file === 'curl') {
+              const outIdx = args.indexOf('-o');
+              mismatchInstallerPath = args[outIdx + 1];
+              fs.writeFileSync(mismatchInstallerPath, Buffer.from('corrupted binary'));
+            }
+            return '';
+          },
+        },
+      ),
+    ).toThrow(/rustup-init SHA-256 mismatch/);
+    expect(mismatchCalls).toHaveLength(1);
+    expect(mismatchCalls[0].file).toBe('curl');
+    expect(mismatchInstallerPath).not.toBe('');
+    expect(fs.existsSync(path.dirname(mismatchInstallerPath))).toBe(false);
+    expect(fs.readdirSync(tmpBaseMismatch)).toEqual([]);
+
+    // Valid checksum verifies hash, executes rustup-init, and cleans up the isolated temp dir.
+    const tmpBaseOk = tempDir();
+    const fakeBinary = Buffer.from('#!/bin/sh\nexit 0\n');
+    const okCalls: Array<{ file: string; args: string[] }> = [];
+    let okInstallerPath = '';
+    bootstrapRustup(
+      { PATH: '/usr/bin' },
+      {
+        platform: 'linux',
+        arch: 'arm64',
+        tmpBase: tmpBaseOk,
+        checksums: { 'aarch64-unknown-linux-gnu': sha256(fakeBinary) },
+        exec: (file, args = []) => {
+          okCalls.push({ file, args });
+          if (file === 'curl') {
+            const outIdx = args.indexOf('-o');
+            okInstallerPath = args[outIdx + 1];
+            fs.writeFileSync(okInstallerPath, fakeBinary);
+          } else {
+            expect(file).toBe(okInstallerPath);
+            expect(fs.existsSync(okInstallerPath)).toBe(true);
+          }
+          return '';
+        },
+      },
+    );
+    expect(okCalls).toHaveLength(2);
+    expect(okCalls[0].file).toBe('curl');
+    expect(okCalls[0].args).toContain(rustupInitUrl('aarch64-unknown-linux-gnu'));
+    expect(okCalls[1].file).toBe(okInstallerPath);
+    expect(okCalls[1].args).toEqual(['-y', '--no-modify-path', '--profile', 'minimal', '--default-toolchain', 'none']);
+    expect(fs.existsSync(path.dirname(okInstallerPath))).toBe(false);
+    expect(fs.readdirSync(tmpBaseOk)).toEqual([]);
   });
 
   it('resolves cargo from PATH or CARGO_HOME, bootstraps in CI when missing, and errors clearly locally', () => {
@@ -271,5 +413,25 @@ describe('CI wiring', () => {
   it('caches Cargo dependencies and build artifacts with Swatinem/rust-cache', () => {
     expect(workflow).toMatch(/uses: Swatinem\/rust-cache@[0-9a-f]{40}/);
     expect(workflow).toContain('workspaces: crates');
+  });
+
+  it('verifies all WASM modules with wasm:check in release.yml and weekly-release.yml', () => {
+    const releaseWorkflow = fs.readFileSync(path.join(import.meta.dirname, '../.github/workflows/release.yml'), 'utf8');
+    const wasmCheckIdx = releaseWorkflow.indexOf('run: pnpm run wasm:check');
+    const packageIdx = releaseWorkflow.indexOf('ARCHIVE_NAME="qrcraftly-v${VERSION}.tar.gz"');
+    expect(wasmCheckIdx).toBeGreaterThan(-1);
+    expect(packageIdx).toBeGreaterThan(wasmCheckIdx);
+
+    const weeklyWorkflow = fs.readFileSync(path.join(import.meta.dirname, '../.github/workflows/weekly-release.yml'), 'utf8');
+    const verifyStart = weeklyWorkflow.indexOf('\n  verify:');
+    const prepareStart = weeklyWorkflow.indexOf('\n  prepare-release-pr:');
+    const deployStart = weeklyWorkflow.indexOf('\n  deploy-cloudflare:');
+    const verifyJob = weeklyWorkflow.slice(verifyStart, prepareStart);
+    const deployJob = weeklyWorkflow.slice(deployStart);
+
+    expect(verifyJob).toContain("ensure-wasm: 'true'");
+    expect(verifyJob).toContain('run: pnpm run wasm:check');
+    expect(deployJob).toContain("ensure-wasm: 'true'");
+    expect(deployJob).toContain('run: pnpm run wasm:check');
   });
 });

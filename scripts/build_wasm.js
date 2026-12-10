@@ -27,7 +27,94 @@ import {
 const BOOTSTRAP_ROOT = path.join(os.tmpdir(), 'qrcraftly-rustup');
 const BOOTSTRAP_CARGO_HOME = path.join(BOOTSTRAP_ROOT, 'cargo');
 const BOOTSTRAP_RUSTUP_HOME = path.join(BOOTSTRAP_ROOT, 'rustup');
-const RUSTUP_INIT_URL = 'https://sh.rustup.rs';
+
+export const RUSTUP_VERSION = '1.29.3';
+export const RUSTUP_INIT_SHA256 = Object.freeze({
+  'x86_64-unknown-linux-gnu': 'b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55',
+  'aarch64-unknown-linux-gnu': '9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282',
+});
+
+const LINUX_ARCH_TARGETS = Object.freeze({
+  x64: 'x86_64-unknown-linux-gnu',
+  arm64: 'aarch64-unknown-linux-gnu',
+});
+
+/**
+ * Maps a Node.js host platform and architecture to a supported Linux `rustup-init` target triple.
+ * @param {string} [platform]
+ * @param {string} [arch]
+ * @returns {keyof typeof RUSTUP_INIT_SHA256}
+ */
+export function resolveRustupTarget(platform = process.platform, arch = process.arch) {
+  if (platform !== 'linux') {
+    throw new Error(
+      `Unsupported platform "${platform}" for automatic rustup-init bootstrap. Install rustup manually from https://rustup.rs/.`,
+    );
+  }
+  const target = Object.hasOwn(LINUX_ARCH_TARGETS, arch) ? LINUX_ARCH_TARGETS[arch] : null;
+  if (!target) {
+    throw new Error(
+      `Unsupported Linux architecture "${arch}" for automatic rustup-init bootstrap. Supported architectures: ${Object.keys(LINUX_ARCH_TARGETS).join(', ')}.`,
+    );
+  }
+  return target;
+}
+
+/**
+ * Returns the pinned static.rust-lang.org download URL for `rustup-init`.
+ * @param {string} target
+ * @returns {string}
+ */
+export function rustupInitUrl(target) {
+  return `https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${target}/rustup-init`;
+}
+
+/**
+ * Downloads the pinned `rustup-init` binary into an isolated temporary directory, verifies its
+ * SHA-256 checksum before marking it executable, runs it, and removes the temporary directory.
+ * @param {NodeJS.ProcessEnv} bootstrapEnv
+ * @param {{
+ *   platform?: string,
+ *   arch?: string,
+ *   exec?: typeof execBinary,
+ *   tmpBase?: string,
+ *   checksums?: Record<string, string>,
+ * }} [options]
+ */
+export function bootstrapRustup(bootstrapEnv, options = {}) {
+  const target = resolveRustupTarget(options.platform, options.arch);
+  const checksums = options.checksums ?? RUSTUP_INIT_SHA256;
+  const expectedHash = Object.hasOwn(checksums, target) ? checksums[target] : null;
+  if (!expectedHash) {
+    throw new Error(`No pinned SHA-256 checksum configured for rustup-init target "${target}".`);
+  }
+
+  const exec = options.exec ?? execBinary;
+  const tmpBase = options.tmpBase ?? os.tmpdir();
+  const tempDir = fs.mkdtempSync(path.join(tmpBase, 'qrcraftly-rustup-init-'));
+  const installerPath = path.join(tempDir, 'rustup-init');
+  const url = rustupInitUrl(target);
+
+  try {
+    exec('curl', ['--proto', '=https', '--tlsv1.2', '-sSf', url, '-o', installerPath], {
+      env: bootstrapEnv,
+      stdio: 'inherit',
+    });
+    const actualHash = sha256(fs.readFileSync(installerPath));
+    if (actualHash !== expectedHash) {
+      throw new Error(
+        `rustup-init SHA-256 mismatch for ${target} (${RUSTUP_VERSION}): expected ${expectedHash}, got ${actualHash}.`,
+      );
+    }
+    fs.chmodSync(installerPath, 0o700);
+    exec(installerPath, ['-y', '--no-modify-path', '--profile', 'minimal', '--default-toolchain', 'none'], {
+      env: bootstrapEnv,
+      stdio: 'inherit',
+    });
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
 
 /**
  * Checks whether `cargo` can be executed in the given environment.
@@ -67,7 +154,15 @@ function withCargoHome(baseEnv, cargoHome, rustupHome) {
  * Rust is not preinstalled) bootstraps `rustup` into `CARGO_HOME`/`RUSTUP_HOME` (or a temporary
  * directory) so `crates/rust-toolchain.toml` can install the pinned toolchain automatically.
  * @param {NodeJS.ProcessEnv} [baseEnv]
- * @param {{ checkCargo?: (env: NodeJS.ProcessEnv) => boolean, bootstrap?: (env: NodeJS.ProcessEnv) => void }} [hooks]
+ * @param {{
+ *   checkCargo?: (env: NodeJS.ProcessEnv) => boolean,
+ *   bootstrap?: (env: NodeJS.ProcessEnv) => void,
+ *   platform?: string,
+ *   arch?: string,
+ *   exec?: typeof execBinary,
+ *   tmpBase?: string,
+ *   checksums?: Record<string, string>,
+ * }} [hooks]
  * @returns {NodeJS.ProcessEnv}
  */
 export function resolveCargoEnv(baseEnv = process.env, hooks = {}) {
@@ -98,21 +193,8 @@ export function resolveCargoEnv(baseEnv = process.env, hooks = {}) {
     return bootstrapEnv;
   }
 
-  console.log('Cargo not found in CI environment; bootstrapping rustup to compile WebAssembly modules...');
-  fs.mkdirSync(BOOTSTRAP_ROOT, { recursive: true });
-  const installerPath = path.join(BOOTSTRAP_ROOT, 'rustup-init.sh');
-  try {
-    execBinary('curl', ['--proto', '=https', '--tlsv1.2', '-sSf', RUSTUP_INIT_URL, '-o', installerPath], {
-      env: bootstrapEnv,
-      stdio: 'inherit',
-    });
-    execBinary('sh', [installerPath, '-y', '--no-modify-path', '--profile', 'minimal', '--default-toolchain', 'none'], {
-      env: bootstrapEnv,
-      stdio: 'inherit',
-    });
-  } finally {
-    fs.rmSync(installerPath, { force: true });
-  }
+  console.log('Cargo not found in CI environment; bootstrapping pinned rustup-init to compile WebAssembly modules...');
+  bootstrapRustup(bootstrapEnv, hooks);
   return bootstrapEnv;
 }
 
@@ -130,7 +212,7 @@ export function reproducibleRustFlags(repoRoot = REPO_ROOT, cargoHome = process.
 }
 
 /**
- * Whether `src/wasm/<name>.wasm` already exists on disk and matches its `.sha256` sidecar (if any).
+ * Whether `src/wasm/<name>.wasm` already exists on disk and matches its committed `.sha256` sidecar.
  * @param {string} name
  * @param {string} [wasmDir]
  * @returns {boolean}
@@ -139,8 +221,60 @@ export function isModuleUpToDate(name, wasmDir = WASM_DIR) {
   const wasmPath = path.join(wasmDir, `${name}.wasm`);
   if (!fs.existsSync(wasmPath)) return false;
   const hashPath = `${wasmPath}.sha256`;
-  if (!fs.existsSync(hashPath)) return true;
+  if (!fs.existsSync(hashPath)) return false;
   return fs.readFileSync(hashPath, 'utf8') === hashLine(name, fs.readFileSync(wasmPath));
+}
+
+/**
+ * Verifies that every freshly built module matches its committed `src/wasm/<name>.wasm.sha256` sidecar.
+ * @param {Map<string, Buffer>} built
+ * @param {string} [wasmDir]
+ * @returns {string[]} one message per problem
+ */
+export function verifyBuiltAgainstSidecars(built, wasmDir = WASM_DIR) {
+  const problems = [];
+  for (const [name, bytes] of built) {
+    const hashPath = path.join(wasmDir, `${name}.wasm.sha256`);
+    if (!fs.existsSync(hashPath)) {
+      problems.push(`src/wasm/${name}.wasm.sha256 is missing.`);
+      continue;
+    }
+    const expected = fs.readFileSync(hashPath, 'utf8');
+    if (expected !== hashLine(name, bytes)) {
+      problems.push(
+        `Built src/wasm/${name}.wasm (${sha256(bytes).slice(0, 12)}) does not match committed src/wasm/${name}.wasm.sha256.`,
+      );
+    }
+  }
+  return problems;
+}
+
+/**
+ * Builds missing or stale modules and writes them only after verifying each binary against its
+ * committed `.wasm.sha256` sidecar. Fails closed without writing any `.wasm` file on mismatch or
+ * missing sidecar.
+ * @param {string[]} [targets]
+ * @param {{ wasmDir?: string, build?: (onlyNames?: string[]) => Map<string, Buffer> }} [options]
+ * @returns {string[]} names of modules written
+ */
+export function ensureModules(targets = [...UNCOMMITTED_MODULES], options = {}) {
+  const wasmDir = options.wasmDir ?? WASM_DIR;
+  const build = options.build ?? buildModules;
+  const missing = targets.filter(name => !isModuleUpToDate(name, wasmDir));
+  if (missing.length === 0) return [];
+  const built = build(missing);
+  const problems = verifyBuiltAgainstSidecars(built, wasmDir);
+  if (problems.length > 0) {
+    throw new Error(`${problems.join('\n')}\nFix: run \`pnpm run wasm:build\` and commit the updated sidecar.`);
+  }
+  fs.mkdirSync(wasmDir, { recursive: true });
+  const written = [];
+  for (const [name, bytes] of built) {
+    fs.writeFileSync(path.join(wasmDir, `${name}.wasm`), bytes);
+    written.push(name);
+    console.log(`Built src/wasm/${name}.wasm (${bytes.length} bytes, sha256 ${sha256(bytes).slice(0, 12)})`);
+  }
+  return written;
 }
 
 /**
@@ -223,13 +357,12 @@ function main() {
 
   if (ensure) {
     const targets = positional.length > 0 ? positional : [...UNCOMMITTED_MODULES];
-    const missing = targets.filter(name => !isModuleUpToDate(name));
-    if (missing.length === 0) return;
-    const built = buildModules(missing);
-    fs.mkdirSync(WASM_DIR, { recursive: true });
-    for (const [name, bytes] of built) {
-      fs.writeFileSync(path.join(WASM_DIR, `${name}.wasm`), bytes);
-      console.log(`Built src/wasm/${name}.wasm (${bytes.length} bytes, sha256 ${sha256(bytes).slice(0, 12)})`);
+    try {
+      ensureModules(targets);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      for (const line of message.split(/\r?\n/)) console.error(`✖ ${line}`);
+      process.exit(1);
     }
     return;
   }

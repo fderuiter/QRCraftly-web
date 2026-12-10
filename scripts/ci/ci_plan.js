@@ -51,7 +51,7 @@ export const SLOW_TEST_PATHS = [
   'src/packages/optical-modem/',
   'src/packages/optical-transfer/',
   'src/packages/wasm-runtime/',
-  'src/wasm/modem.wasm',
+  'src/wasm/modem.wasm.sha256',
   'src/wasm/qr-decode.wasm',
   'crates/core/',
   'crates/modem/',
