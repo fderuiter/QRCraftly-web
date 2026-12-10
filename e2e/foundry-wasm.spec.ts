@@ -55,7 +55,9 @@ const BATTERIES = [
 for (const { module: name, battery, sha256 } of BATTERIES) {
   const modulePath = `/__foundry/${name}.wasm`;
   const workerPath = `/__foundry/${name}-worker.js`;
-  const moduleBytes = fs.readFileSync(new URL(`../src/wasm/${name}.wasm`, import.meta.url));
+  // Read inside the test, not while Playwright collects the file: `modem.wasm` is built, not
+  // committed, and the `@prod` smoke run collects every spec without building it.
+  const readModule = (): Buffer => fs.readFileSync(new URL(`../src/wasm/${name}.wasm`, import.meta.url));
 
   /** The worker: instantiates the module it is sent and runs the battery on it. */
   const workerSource = `const runBattery = ${battery.toString()};
@@ -72,6 +74,7 @@ onmessage = async (event) => {
   test(`the ${name} module gives the same output in a worker as in Node`, async ({ page }) => {
     // Both files are served from the page's own origin, as the site serves its modules. A blob:
     // worker would not do: WebKit does not load one through Playwright's request interception.
+    const moduleBytes = readModule();
     await page.context().route(`**${modulePath}`, (route) => route.fulfill({ body: moduleBytes, contentType: 'application/wasm' }));
     await page.context().route(`**${workerPath}`, (route) => route.fulfill({ body: workerSource, contentType: 'text/javascript' }));
     await openPolicyFreePage(page);
