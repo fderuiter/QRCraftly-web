@@ -415,7 +415,7 @@ describe('CI wiring', () => {
     expect(workflow).toContain('workspaces: crates');
   });
 
-  it('verifies all WASM modules with wasm:check in release.yml and weekly-release.yml', () => {
+  it('verifies all WASM modules with wasm:check in release.yml and the weekly-release.yml gate', () => {
     const releaseWorkflow = fs.readFileSync(path.join(import.meta.dirname, '../.github/workflows/release.yml'), 'utf8');
     const wasmCheckIdx = releaseWorkflow.indexOf('run: pnpm run wasm:check');
     const packageIdx = releaseWorkflow.indexOf('ARCHIVE_NAME="qrcraftly-v${VERSION}.tar.gz"');
@@ -425,13 +425,9 @@ describe('CI wiring', () => {
     const weeklyWorkflow = fs.readFileSync(path.join(import.meta.dirname, '../.github/workflows/weekly-release.yml'), 'utf8');
     const verifyStart = weeklyWorkflow.indexOf('\n  verify:');
     const prepareStart = weeklyWorkflow.indexOf('\n  prepare-release-pr:');
-    const deployStart = weeklyWorkflow.indexOf('\n  deploy-cloudflare:');
     const verifyJob = weeklyWorkflow.slice(verifyStart, prepareStart);
-    const deployJob = weeklyWorkflow.slice(deployStart);
 
     expect(verifyJob).toContain("ensure-wasm: 'true'");
     expect(verifyJob).toContain('run: pnpm run wasm:check');
-    expect(deployJob).toContain("ensure-wasm: 'true'");
-    expect(deployJob).toContain('run: pnpm run wasm:check');
   });
 });

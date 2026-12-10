@@ -28,7 +28,7 @@ import { test, expect } from '@playwright/test';
  * every page, and whether the files the service worker precaches are the files it was built with.
  *
  * Runs only against a deployed site (PLAYWRIGHT_TEST_BASE_URL), because `vite preview` does not
- * apply `_headers`. The Verify Production Deployment job runs it after every merge to main.
+ * apply `_headers`. The Verify Staging Deployment job runs it on staging after every merge to main, and the Release workflow on production.
  */
 
 const SOURCE_HEADERS = path.join(process.cwd(), 'public', '_headers');

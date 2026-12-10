@@ -168,7 +168,7 @@ describe('evaluateWeeklyRelease (scripts/ci/weekly_release_plan.js)', () => {
     expect(outputs).toContain('tag=v0.16.0');
     expect(outputs).toContain('bump=minor');
 
-    const summary = formatWeeklyReleaseSummary(plan, { dryRun: true, deployToCloudflare: false });
+    const summary = formatWeeklyReleaseSummary(plan, { dryRun: true });
     expect(summary).toContain('## Weekly Release Plan: `v0.16.0` (Dry Run)');
     expect(summary).toContain('### Proposed Changelog');
     expect(summary).toContain('feat(export): add vector presets');
@@ -181,7 +181,7 @@ describe('weekly-release.yml structural invariants', () => {
     expect(WORKFLOW).toContain('workflow_dispatch:');
     expect(WORKFLOW).toContain('bump:');
     expect(WORKFLOW).toContain('force:');
-    expect(WORKFLOW).toContain('deploy_to_cloudflare:');
+    expect(WORKFLOW).not.toContain('deploy_to_cloudflare');
     expect(WORKFLOW).toContain('dry_run:');
   });
 
@@ -191,13 +191,13 @@ describe('weekly-release.yml structural invariants', () => {
     expect(WORKFLOW).toContain('cancel-in-progress: false');
   });
 
-  it('runs pre-release CI quality gates before opening a release PR or deploying', () => {
+  it('runs pre-release CI quality gates before opening a release PR, and never deploys', () => {
     const verifyStart = WORKFLOW.indexOf('\n  verify:');
     const prepareStart = WORKFLOW.indexOf('\n  prepare-release-pr:');
-    const deployStart = WORKFLOW.indexOf('\n  deploy-cloudflare:');
     expect(verifyStart).toBeGreaterThan(-1);
     expect(prepareStart).toBeGreaterThan(verifyStart);
-    expect(deployStart).toBeGreaterThan(prepareStart);
+    expect(WORKFLOW).not.toContain('wrangler deploy');
+    expect(WORKFLOW).not.toContain('CLOUDFLARE_API_TOKEN');
 
     const verifyJob = WORKFLOW.slice(verifyStart, prepareStart);
     expect(verifyJob).toContain('pnpm audit --audit-level=high');
@@ -207,7 +207,7 @@ describe('weekly-release.yml structural invariants', () => {
     expect(verifyJob).toContain('node scripts/check-bundle-size.js');
     expect(verifyJob).toContain('pnpm run test:build');
 
-    const prepareJob = WORKFLOW.slice(prepareStart, deployStart);
+    const prepareJob = WORKFLOW.slice(prepareStart);
     expect(prepareJob).toContain('needs: [plan, verify]');
     expect(prepareJob).toContain('persist-credentials: false');
     expect(prepareJob).toContain('echo "::add-mask::$auth"');
@@ -215,11 +215,6 @@ describe('weekly-release.yml structural invariants', () => {
     expect(prepareJob).toContain('node scripts/release_engine.js --generate-changelog');
     expect(prepareJob).toContain('chore(release): ${RELEASE_TAG}');
 
-    const deployJob = WORKFLOW.slice(deployStart);
-    expect(deployJob).toContain('needs: [plan, verify]');
-    expect(deployJob).toContain('pnpm exec wrangler deploy');
-    expect(deployJob).toContain('bash scripts/ci/wait_for_deploy.sh');
-    expect(deployJob).toContain('bash scripts/ci/run_smoke_tests.sh');
   });
 
   it('pins all third-party actions to full 40-char commit SHAs', () => {
