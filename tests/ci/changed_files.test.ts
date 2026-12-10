@@ -67,11 +67,22 @@ describe('scripts/ci/changed_files.js', () => {
   });
 
   const expectedChanges = ['dir/with space.txt', 'edit.txt', 'new-name.txt'];
+  const expectedChangesWithDeleted = ['dir/with space.txt', 'edit.txt', 'gone.txt', 'new-name.txt', 'old-name.txt'];
 
   it('lists added, modified and renamed files for a pull request, not deleted ones', () => {
     const result = computeChangedFiles({ cwd: repo, eventName: 'pull_request', baseRef: 'main' });
     expect(result.mode).toBe('pull_request');
     expect([...result.files].sort()).toEqual(expectedChanges);
+  });
+
+  it('includes deleted paths and both old and new paths of renamed files when includeDeleted is true', () => {
+    const prResult = computeChangedFiles({ cwd: repo, eventName: 'pull_request', baseRef: 'main', includeDeleted: true });
+    expect(prResult.mode).toBe('pull_request');
+    expect([...prResult.files].sort()).toEqual(expectedChangesWithDeleted);
+
+    const pushResult = computeChangedFiles({ cwd: repo, eventName: 'push', beforeSha: baseSha, includeDeleted: true });
+    expect(pushResult.mode).toBe('push');
+    expect([...pushResult.files].sort()).toEqual(expectedChangesWithDeleted);
   });
 
   it('fetches the base branch when the checkout does not have it', () => {
