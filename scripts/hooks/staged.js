@@ -21,7 +21,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execBinary } from '../utils/execHelper.js';
+import { execBinary, resolveExecutable } from '../utils/execHelper.js';
 
 /** Stays well under the 8191-character limit of the Windows command line. */
 export const DEFAULT_MAX_ARG_LENGTH = 7000;
@@ -79,28 +79,6 @@ function git(args, cwd) {
     stdio: ['ignore', 'pipe', 'inherit'],
     maxBuffer: 64 * 1024 * 1024,
   });
-}
-
-/**
- * Turns a command's first entry into an executable and its leading arguments:
- * `node` is this Node binary, anything else is a package's Node `bin` script.
- *
- * @param {string} name
- * @param {string} root Repository root.
- * @returns {string[]}
- */
-export function resolveExecutable(name, root) {
-  if (name === 'node') return [process.execPath];
-  const manifestPath = path.join(root, 'node_modules', name, 'package.json');
-  if (!fs.existsSync(manifestPath)) {
-    throw new Error(`Cannot find the '${name}' package in node_modules. Run 'pnpm install'.`);
-  }
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const bin = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.[name];
-  if (typeof bin !== 'string') {
-    throw new Error(`The '${name}' package has no '${name}' bin script.`);
-  }
-  return [process.execPath, path.join(root, 'node_modules', name, bin)];
 }
 
 /**

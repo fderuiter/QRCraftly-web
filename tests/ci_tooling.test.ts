@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { EventEmitter } from 'events';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import ts from 'typescript';
 import stagedRules from '../scripts/hooks/staged.config.js';
 import { LINT_GROUPS, report, runLintGroups } from '../scripts/lint.js';
+import { scanFileForPathInvariants } from '../scripts/path_invariance_auditor.js';
 import { formatAuditPath, runFileAudit } from '../scripts/utils/auditRunner.js';
+import { resolveCommand, resolveExecutable } from '../scripts/utils/execHelper.js';
 
 const root = process.cwd();
 const read = (relative: string) => fs.readFileSync(path.join(root, relative), 'utf8');
@@ -821,5 +825,201 @@ describe('Fail-open catch invariant across CI and pre-commit guardrail scripts',
       '}',
     ].join('\n');
     expect(findFailOpenCatches(annotatedFallback, 'scripts/fixture.js')).toEqual([]);
+  });
+});
+
+function withPlatform<T>(platform: NodeJS.Platform, fn: () => T): T {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+  try {
+    return fn();
+  } finally {
+    if (original) Object.defineProperty(process, 'platform', original);
+  }
+}
+
+async function withPlatformAsync<T>(platform: NodeJS.Platform, fn: () => Promise<T>): Promise<T> {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+  try {
+    return await fn();
+  } finally {
+    if (original) Object.defineProperty(process, 'platform', original);
+  }
+}
+
+type FakeChildProcess = EventEmitter & {
+  stdout: EventEmitter;
+  stderr: EventEmitter;
+};
+
+function createFakeChild(): FakeChildProcess {
+  return Object.assign(new EventEmitter(), {
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+  });
+}
+
+describe('Windows shell handling and local lint binary resolution', () => {
+  afterEach(() => {
+    vi.doUnmock('child_process');
+    vi.doUnmock('../scripts/utils/execHelper.js');
+    vi.resetModules();
+  });
+
+  it('maps Windows .cmd executables including eslint, knip, and prettier on win32 only', () => {
+    withPlatform('win32', () => {
+      for (const cmd of ['npx', 'npm', 'pnpm', 'yarn', 'tsc', 'wrangler', 'eslint', 'knip', 'prettier']) {
+        expect(resolveCommand(cmd)).toBe(`${cmd}.cmd`);
+      }
+      expect(resolveCommand('node')).toBe('node');
+      expect(resolveCommand('git')).toBe('git');
+    });
+
+    withPlatform('linux', () => {
+      for (const cmd of ['pnpm', 'tsc', 'eslint', 'knip', 'prettier']) {
+        expect(resolveCommand(cmd)).toBe(cmd);
+      }
+    });
+  });
+
+  it('sets runBinary shell default from platform and respects explicit caller overrides', async () => {
+    const spawnMock = vi.fn(() => {
+      const child = createFakeChild();
+      queueMicrotask(() => {
+        child.stdout.emit('data', 'ok\r\n');
+        child.emit('close', 0);
+      });
+      return child;
+    });
+
+    vi.resetModules();
+    vi.doMock('child_process', () => ({
+      execFileSync: vi.fn(),
+      execSync: vi.fn(),
+      spawn: spawnMock,
+      spawnSync: vi.fn(),
+    }));
+    const { runBinary } = await import('../scripts/utils/execHelper.js');
+
+    await withPlatformAsync('win32', async () => {
+      const defaultResult = await runBinary('pnpm', ['run', 'docs:lint']);
+      expect(defaultResult).toEqual({ status: 0, output: 'ok\n' });
+      expect(spawnMock).toHaveBeenLastCalledWith(
+        'pnpm.cmd',
+        ['run', 'docs:lint'],
+        expect.objectContaining({ shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      );
+
+      await runBinary(process.execPath, ['scripts/lint.js'], { shell: false });
+      expect(spawnMock).toHaveBeenLastCalledWith(
+        process.execPath,
+        ['scripts/lint.js'],
+        expect.objectContaining({ shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+      );
+    });
+
+    await withPlatformAsync('linux', async () => {
+      await runBinary('pnpm', ['run', 'docs:lint']);
+      expect(spawnMock).toHaveBeenLastCalledWith(
+        'pnpm',
+        ['run', 'docs:lint'],
+        expect.objectContaining({ shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+      );
+    });
+  });
+
+  it('resolves runBinary once with a non-zero status when spawn emits error without close', async () => {
+    const spawnMock = vi.fn(() => {
+      const child = createFakeChild();
+      queueMicrotask(() => {
+        child.emit('error', new Error('spawn ENOENT'));
+      });
+      return child;
+    });
+
+    vi.resetModules();
+    vi.doMock('child_process', () => ({
+      execFileSync: vi.fn(),
+      execSync: vi.fn(),
+      spawn: spawnMock,
+      spawnSync: vi.fn(),
+    }));
+    const { runBinary } = await import('../scripts/utils/execHelper.js');
+
+    const result = await runBinary('nonexistent-binary', []);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('spawn ENOENT');
+  });
+
+  it('resolves local binaries for node, tsc, eslint, knip, and prettier and errors clearly when node_modules is missing', () => {
+    expect(resolveExecutable('node', root)).toEqual([process.execPath]);
+
+    const expectedPackages: Array<[string, string]> = [
+      ['tsc', 'typescript'],
+      ['eslint', 'eslint'],
+      ['knip', 'knip'],
+      ['prettier', 'prettier'],
+    ];
+    for (const [binName, packageName] of expectedPackages) {
+      const [executable, scriptPath] = resolveExecutable(binName, root);
+      expect(executable).toBe(process.execPath);
+      expect(scriptPath).toContain(path.join('node_modules', packageName));
+      expect(fs.existsSync(scriptPath)).toBe(true);
+    }
+
+    const emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-no-node-modules-'));
+    try {
+      expect(() => resolveExecutable('eslint', emptyRoot)).toThrow("Cannot find the 'eslint' package in node_modules. Run 'pnpm install'.");
+      expect(() => resolveExecutable('tsc', emptyRoot)).toThrow("Cannot find the 'typescript' package in node_modules. Run 'pnpm install'.");
+    } finally {
+      fs.rmSync(emptyRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves local lint binaries with shell: false in runLintGroups while passing external commands directly', async () => {
+    const runBinaryMock = vi.fn(async () => ({ status: 0, output: '' }));
+
+    vi.resetModules();
+    vi.doMock('../scripts/utils/execHelper.js', () => ({
+      resolveExecutable,
+      runBinary: runBinaryMock,
+    }));
+    const { runLintGroups: mockedRunLintGroups } = await import('../scripts/lint.js');
+
+    await mockedRunLintGroups([
+      [
+        ['node', 'scripts/dependency_compliance.js'],
+        ['eslint', '.', '--max-warnings', '0'],
+        ['tsc', '--noEmit'],
+        ['knip'],
+        ['prettier', '--check', '.'],
+        ['pnpm', 'run', 'docs:lint'],
+      ],
+    ]);
+
+    expect(runBinaryMock).toHaveBeenNthCalledWith(1, process.execPath, ['scripts/dependency_compliance.js'], { shell: false });
+    expect(runBinaryMock).toHaveBeenNthCalledWith(
+      2,
+      process.execPath,
+      [resolveExecutable('eslint', root)[1], '.', '--max-warnings', '0'],
+      { shell: false }
+    );
+    expect(runBinaryMock).toHaveBeenNthCalledWith(3, process.execPath, [resolveExecutable('tsc', root)[1], '--noEmit'], { shell: false });
+    expect(runBinaryMock).toHaveBeenNthCalledWith(4, process.execPath, [resolveExecutable('knip', root)[1]], { shell: false });
+    expect(runBinaryMock).toHaveBeenNthCalledWith(5, process.execPath, [resolveExecutable('prettier', root)[1], '--check', '.'], {
+      shell: false,
+    });
+    expect(runBinaryMock).toHaveBeenNthCalledWith(6, 'pnpm', ['run', 'docs:lint']);
+  });
+
+  it('passes path-invariance checks on execHelper.js, lint.js, and staged.js', () => {
+    for (const segments of [
+      ['scripts', 'utils', 'execHelper.js'],
+      ['scripts', 'lint.js'],
+      ['scripts', 'hooks', 'staged.js'],
+    ]) {
+      expect(scanFileForPathInvariants(path.join(root, ...segments))).toEqual([]);
+    }
   });
 });
