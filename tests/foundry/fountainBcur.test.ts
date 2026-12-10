@@ -120,6 +120,79 @@ describe('fountain-bcur WebAssembly kernel', () => {
     expect(wasmDecoder.finalize()).toEqual(tsDecoder.finalize());
   });
 
+  it('passes mid-stream repair and stopping-set FountainDecoder differential tests', async () => {
+    const bytes = new Uint8Array(fs.readFileSync(WASM_PATH));
+    const module = await compileWasmBytes(bytes);
+
+    // 1. Mid-stream repair stream (skipping all systematic droplets) with odd blockSize=31
+    const message = new Uint8Array(31 * 50);
+    for (let i = 0; i < message.length; i++) message[i] = (i * 41 + 13) % 256;
+    const encoder = new FountainEncoder(message, { blockSize: 31 });
+
+    const tsDecoder = new FountainDecoder();
+    const wasmDecoder = new WasmFountainDecoder(module, encoder.k, message.length, encoder.checksum, encoder.blockSize);
+
+    for (let seq = encoder.k + 1; seq <= encoder.k * 3; seq++) {
+      const droplet = encoder.getDroplet(seq);
+      tsDecoder.ingest(droplet, droplet.data);
+      wasmDecoder.ingest(droplet, droplet.data);
+
+      expect(wasmDecoder.progress).toBe(tsDecoder.progress);
+      expect(wasmDecoder.rank).toBe(tsDecoder.rank);
+      expect(wasmDecoder.eliminationPasses).toBe(tsDecoder.eliminationPasses);
+      expect(wasmDecoder.isComplete).toBe(tsDecoder.isComplete);
+      if (tsDecoder.isComplete) break;
+    }
+
+    expect(tsDecoder.isComplete).toBe(true);
+    expect(tsDecoder.eliminationPasses).toBeGreaterThanOrEqual(1);
+    expect(wasmDecoder.finalize()).toEqual(message);
+    expect(tsDecoder.finalize()).toEqual(message);
+    wasmDecoder.free();
+
+    // 2. Pure stopping set via ingestEquation with odd blockSize=31
+    const k = 4;
+    const blockSize = 31;
+    const blocks = Array.from({ length: k }, (_, i) =>
+      Uint8Array.from({ length: blockSize }, (_, b) => (i * 53 + b * 19 + 5) & 0xff)
+    );
+    const stopMsg = new Uint8Array(k * blockSize);
+    blocks.forEach((b, i) => stopMsg.set(b, i * blockSize));
+    const stopEnc = new FountainEncoder(stopMsg, { blockSize });
+    const xorOf = (cols: number[]) =>
+      cols.reduce((acc, c) => acc.map((v, idx) => v ^ blocks[c][idx]), new Uint8Array(blockSize));
+
+    const tsStop = new FountainDecoder();
+    const wasmStop = new WasmFountainDecoder(module, k, stopMsg.length, stopEnc.checksum, blockSize);
+    // Open TS session with a degree >= 2 repair droplet so both decoders start on the same equation
+    let openSeq = k + 1;
+    while (openSeq < k + 100) {
+      const d = stopEnc.getDroplet(openSeq);
+      tsStop.ingest(d, d.data);
+      wasmStop.ingest(d, d.data);
+      if (tsStop.progress === 0) break;
+      tsStop.reset();
+      wasmStop.reset();
+      openSeq += 1;
+    }
+
+    for (const cols of [[0, 1], [1, 2], [2, 3], [0, 2], [0, 1, 3]]) {
+      const data = xorOf(cols);
+      tsStop.ingestEquation(cols, data);
+      wasmStop.ingestEquation(cols, data);
+
+      expect(wasmStop.progress).toBe(tsStop.progress);
+      expect(wasmStop.rank).toBe(tsStop.rank);
+      expect(wasmStop.eliminationPasses).toBe(tsStop.eliminationPasses);
+      expect(wasmStop.isComplete).toBe(tsStop.isComplete);
+    }
+
+    expect(tsStop.isComplete).toBe(true);
+    expect(wasmStop.finalize()).toEqual(stopMsg);
+    expect(tsStop.finalize()).toEqual(stopMsg);
+    wasmStop.free();
+  });
+
   it('passes BcUrDecoder differential test for single and multipart streams', async () => {
     const bytes = new Uint8Array(fs.readFileSync(WASM_PATH));
     const module = await compileWasmBytes(bytes);

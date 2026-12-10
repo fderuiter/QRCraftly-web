@@ -171,6 +171,35 @@ describe('GF(2) Gaussian elimination', () => {
     expect(result.rank).toBe(n);
     for (let i = 0; i < n; i++) expect(result.solved.get(i)).toEqual(blocks[i]);
   });
+
+  it.each([1, 3, 31])('handles non-word-aligned blockSize=%i, empty systems, and duplicate columns', blockSize => {
+    const empty = solveGF2([], [], blockSize);
+    expect(empty.rank).toBe(0);
+    expect(empty.solved.size).toBe(0);
+    expect(empty.residual).toHaveLength(0);
+
+    const blocks = Array.from({ length: 4 }, (_, i) => randomBytes(blockSize, 40 + i));
+    const xorOf = (cols: number[]) =>
+      cols.reduce((acc, c) => acc.map((v, idx) => v ^ blocks[c][idx]), new Uint8Array(blockSize));
+
+    const result = solveGF2(
+      [
+        { columns: [0, 1, 2, 2], data: xorOf([0, 1]) },
+        { columns: [1, 2], data: xorOf([1, 2]) },
+        { columns: [2, 3], data: xorOf([2, 3]) },
+        { columns: [0, 1, 3], data: xorOf([0, 1, 3]) },
+      ],
+      [0, 1, 2, 3],
+      blockSize
+    );
+    expect(result.rank).toBe(4);
+    expect(result.residual).toHaveLength(0);
+    for (let i = 0; i < 4; i++) {
+      const solved = result.solved.get(i);
+      expect(solved).toEqual(blocks[i]);
+      expect(solved?.length).toBe(blockSize);
+    }
+  });
 });
 
 describe('Fountain decoder', () => {
@@ -289,6 +318,83 @@ describe('Fountain decoder', () => {
     }
     expect(decoder.isComplete).toBe(true);
     expect(decoder.finalize()).toEqual(original);
+  });
+
+  it('clears pending equation indices cleanly across reset() sessions', () => {
+    const first = randomBytes(31 * 12, 71);
+    const second = randomBytes(31 * 8, 72);
+    const enc1 = new FountainEncoder(first, { blockSize: 31 });
+    const enc2 = new FountainEncoder(second, { blockSize: 31 });
+    const decoder = new FountainDecoder();
+
+    // Populate pending equations without finishing session 1
+    for (let seq = enc1.k + 1; seq <= enc1.k + 6; seq++) {
+      const d = enc1.getDroplet(seq);
+      decoder.ingest(d, d.data);
+    }
+    expect(decoder.isComplete).toBe(false);
+
+    decoder.reset();
+    expect(decoder.progress).toBe(0);
+    expect(decoder.rank).toBe(0);
+    expect(decoder.eliminationPasses).toBe(0);
+
+    for (let seq = enc2.k + 1; seq <= enc2.k * 3; seq++) {
+      const d = enc2.getDroplet(seq);
+      decoder.ingest(d, d.data);
+      if (decoder.isComplete) break;
+    }
+    expect(decoder.isComplete).toBe(true);
+    expect(decoder.finalize()).toEqual(second);
+  });
+
+  it('decodes mid-stream repair and large peel cascades with bounded latency', () => {
+    // 1. Mid-stream repair decoding at K=400 (exercises indexed ripple + two-phase GF(2))
+    const k = 400;
+    const blockSize = 64;
+    const original = randomBytes(k * blockSize, 99);
+    const encoder = new FountainEncoder(original, { blockSize });
+    const decoder = new FountainDecoder();
+
+    const repairStart = performance.now();
+    for (let seq = k + 1; seq <= k * 2.5; seq++) {
+      const d = encoder.getDroplet(seq);
+      decoder.ingest(d, d.data);
+      if (decoder.isComplete) break;
+    }
+    const repairMs = performance.now() - repairStart;
+
+    expect(decoder.isComplete).toBe(true);
+    expect(decoder.finalize()).toEqual(original);
+    expect(repairMs).toBeLessThan(3000);
+
+    // 2. Pure peel cascade of 2000 chained pending equations resolved by a single degree-1 block
+    //    (O(K) with blockToEquations index vs O(K^2) unindexed scan)
+    const chainK = 2000;
+    const chainBlockSize = 32;
+    const chainBlocks = Array.from({ length: chainK }, (_, i) => randomBytes(chainBlockSize, 200 + i));
+    const chainMsg = new Uint8Array(chainK * chainBlockSize);
+    chainBlocks.forEach((b, i) => chainMsg.set(b, i * chainBlockSize));
+    const chainDecoder = new FountainDecoder();
+
+    // Seed the session metadata with the first chain equation [0, 1] via an anchor droplet
+    const chainEnc = new FountainEncoder(chainMsg, { blockSize: chainBlockSize });
+    const d0 = chainEnc.getDroplet(1);
+    // Open session with block 0 solved, then push chain [1^2, 2^3, ..., (chainK-2)^(chainK-1)]
+    chainDecoder.ingest(d0, d0.data);
+    for (let i = 1; i < chainK - 1; i++) {
+      const xorBuf = new Uint8Array(chainBlockSize);
+      for (let b = 0; b < chainBlockSize; b++) xorBuf[b] = chainBlocks[i][b] ^ chainBlocks[i + 1][b];
+      chainDecoder.ingestEquation([i, i + 1], xorBuf);
+    }
+
+    const rippleStart = performance.now();
+    chainDecoder.ingestEquation([chainK - 1], chainBlocks[chainK - 1]);
+    const rippleMs = performance.now() - rippleStart;
+
+    expect(chainDecoder.isComplete).toBe(true);
+    expect(chainDecoder.finalize()).toEqual(chainMsg);
+    expect(rippleMs).toBeLessThan(500);
   });
 
   it('wraps sequence numbers after maxSeq back to the first repair droplet', () => {

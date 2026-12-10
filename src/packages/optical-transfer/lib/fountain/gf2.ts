@@ -79,11 +79,14 @@ export function solveGF2(equations: GF2Equation[], unknowns: number[], blockSize
   }
   const width = unknowns.length;
   const words = Math.ceil(width / 32);
+  const payloadWordsLen = (blockSize + 3) >>> 2;
+  const paddedBytes = payloadWordsLen << 2;
   const position = new Map<number, number>();
   unknowns.forEach((col, i) => position.set(col, i));
 
   const rows: Uint32Array[] = [];
   const payloads: Uint8Array[] = [];
+  const payloadWords: Uint32Array[] = [];
   for (const eq of equations) {
     const bits = new Uint32Array(words);
     let nonZero = false;
@@ -95,9 +98,10 @@ export function solveGF2(equations: GF2Equation[], unknowns: number[], blockSize
     }
     if (!nonZero) continue;
     rows.push(bits);
-    const payload = new Uint8Array(blockSize);
+    const payload = new Uint8Array(paddedBytes);
     payload.set(eq.data.subarray(0, blockSize));
     payloads.push(payload);
+    payloadWords.push(new Uint32Array(payload.buffer));
   }
 
   const pivotColumns: number[] = [];
@@ -121,19 +125,42 @@ export function solveGF2(equations: GF2Equation[], unknowns: number[], blockSize
       const tmpData = payloads[pivot];
       payloads[pivot] = payloads[rank];
       payloads[rank] = tmpData;
+      const tmpWords = payloadWords[pivot];
+      payloadWords[pivot] = payloadWords[rank];
+      payloadWords[rank] = tmpWords;
     }
 
     const pivotRow = rows[rank];
-    const pivotData = payloads[rank];
-    for (let r = 0; r < rows.length; r++) {
-      if (r === rank || !(rows[r][word] & mask)) continue;
+    const pivotPayload = payloadWords[rank];
+    for (let r = rank + 1; r < rows.length; r++) {
       const row = rows[r];
+      if ((row[word] & mask) === 0) continue;
       for (let w = word; w < words; w++) row[w] ^= pivotRow[w];
-      const data = payloads[r];
-      for (let b = 0; b < blockSize; b++) data[b] ^= pivotData[b];
+      const data = payloadWords[r];
+      for (let b = 0; b < payloadWordsLen; b++) data[b] ^= pivotPayload[b];
     }
     pivotColumns.push(c);
     rank += 1;
+  }
+
+  const fullRank = rank === width;
+  for (let r = rank - 1; r > 0; r--) {
+    const c = pivotColumns[r];
+    const word = c >>> 5;
+    const mask = 1 << (c & 31);
+    const pivotRow = rows[r];
+    const pivotPayload = payloadWords[r];
+    for (let upper = 0; upper < r; upper++) {
+      const row = rows[upper];
+      if ((row[word] & mask) === 0) continue;
+      if (fullRank) {
+        row[word] ^= mask;
+      } else {
+        for (let w = word; w < words; w++) row[w] ^= pivotRow[w];
+      }
+      const data = payloadWords[upper];
+      for (let b = 0; b < payloadWordsLen; b++) data[b] ^= pivotPayload[b];
+    }
   }
 
   const solved = new Map<number, Uint8Array>();
@@ -149,10 +176,11 @@ export function solveGF2(equations: GF2Equation[], unknowns: number[], blockSize
         bits ^= low;
       }
     }
+    const payload = paddedBytes === blockSize ? payloads[r] : payloads[r].slice(0, blockSize);
     if (columns.length === 1) {
-      solved.set(unknowns[pivotColumns[r]], payloads[r]);
+      solved.set(unknowns[pivotColumns[r]], payload);
     } else {
-      residual.push({ columns, data: payloads[r] });
+      residual.push({ columns, data: payload });
     }
   }
 
