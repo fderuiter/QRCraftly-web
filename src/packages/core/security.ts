@@ -254,11 +254,105 @@ const isSafeDataUri = (uri: string): boolean => {
   return true;
 };
 
+/**
+ * Whether a single-character string is an ASCII hexadecimal digit.
+ * @param ch - The character to test.
+ * @returns True when `ch` is `0-9`, `a-f`, or `A-F`.
+ */
+const isHexDigit = (ch: string): boolean => {
+  const code = ch.charCodeAt(0);
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+};
+
+/**
+ * Strips CSS comments (`/* ... *\/`) and decodes CSS Syntax Level 3 backslash escapes
+ * before running security checks. Fails closed by returning `null` on unclosed comments,
+ * trailing/newline escapes, zero or non-ASCII/control code points, or escaped quotes/backslashes.
+ * @param css - Raw CSS text from a `<style>` block, `style` attribute, or presentation attribute.
+ * @returns Normalized CSS text, or `null` if the input contains malformed or unsafe escape constructs.
+ */
+const normalizeCssForSecurity = (css: string): string | null => {
+  if (!css.includes('\\') && !css.includes('/*')) {
+    return css;
+  }
+
+  let out = '';
+  let i = 0;
+
+  while (i < css.length) {
+    const ch = css[i];
+
+    if (ch === '/' && css[i + 1] === '*') {
+      const close = css.indexOf('*/', i + 2);
+      if (close === -1) {
+        return null;
+      }
+      i = close + 2;
+      continue;
+    }
+
+    if (ch === '\\') {
+      if (i + 1 >= css.length) {
+        return null;
+      }
+
+      const next = css[i + 1];
+      if (next === '\n' || next === '\r' || next === '\f') {
+        return null;
+      }
+
+      let codePoint: number;
+      let nextIndex: number;
+
+      if (isHexDigit(next)) {
+        let hexEnd = i + 1;
+        while (hexEnd < css.length && hexEnd - (i + 1) < 6 && isHexDigit(css[hexEnd])) {
+          hexEnd++;
+        }
+        codePoint = parseInt(css.slice(i + 1, hexEnd), 16);
+        nextIndex = hexEnd;
+        if (css[nextIndex] === '\r' && css[nextIndex + 1] === '\n') {
+          nextIndex += 2;
+        } else if (
+          css[nextIndex] === ' ' ||
+          css[nextIndex] === '\t' ||
+          css[nextIndex] === '\n' ||
+          css[nextIndex] === '\r' ||
+          css[nextIndex] === '\f'
+        ) {
+          nextIndex += 1;
+        }
+      } else {
+        codePoint = next.charCodeAt(0);
+        nextIndex = i + 2;
+      }
+
+      if (codePoint === 0 || codePoint < 0x20 || codePoint >= 0x7f) {
+        return null;
+      }
+
+      const decoded = String.fromCharCode(codePoint);
+      if (decoded === '"' || decoded === "'" || decoded === '\\') {
+        return null;
+      }
+
+      out += decoded;
+      i = nextIndex;
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+};
+
 /** The start of a CSS `url(` reference, in any case and with any spacing. */
 const CSS_URL_START = /url\s*\(/i;
 
-/** A complete `url()` reference, as {@link neutraliseCssUrls} reads it. */
-const CSS_URL = /url\s*\(\s*['"]?([^'")]*)['"]?\s*\)/gi;
+/** A complete, quote-aware `url()` reference, as {@link neutraliseCssUrls} reads it. */
+const CSS_URL = /url\s*\(\s*(?:"([^"]*)"\s*|'([^']*)'\s*|([^'"()\s]+)\s*)?\)/gi;
 
 /**
  * Whether text still has a `url(` once every complete reference is taken out.
@@ -270,16 +364,44 @@ const hasUnreadableCssUrl = (css: string): boolean => CSS_URL_START.test(css.rep
 /**
  * Keeps CSS `url()` references to a local fragment (`url(#grad)`) or a safe data URI, and turns
  * every other one into `url(#)`, so the markup never asks another host for a resource.
- * @param css - A style attribute, a style block or a presentation attribute's value.
+ * @param css - A normalized style attribute, style block, or presentation attribute's value.
  * @returns The same text with external references neutralised.
  */
 const neutraliseCssUrls = (css: string): string =>
-  css.replace(CSS_URL, (match, urlContent: string) => {
-    const trimmedUrl = urlContent.trim();
-    if (trimmedUrl.startsWith('data:')) return isSafeDataUri(trimmedUrl) ? match : 'url(#)';
-    if (trimmedUrl.startsWith('#') || trimmedUrl === '') return match;
-    return 'url(#)';
-  });
+  css.replace(
+    CSS_URL,
+    (
+      match,
+      doubleQuoted: string | undefined,
+      singleQuoted: string | undefined,
+      unquoted: string | undefined,
+    ) => {
+      const urlContent = doubleQuoted ?? singleQuoted ?? unquoted ?? '';
+      const trimmedUrl = urlContent.trim();
+      if (trimmedUrl.toLowerCase().startsWith('data:')) return isSafeDataUri(trimmedUrl) ? match : 'url(#)';
+      if (trimmedUrl.startsWith('#') || trimmedUrl === '') return match;
+      return 'url(#)';
+    },
+  );
+
+/**
+ * Normalizes and sanitizes a CSS block or inline style attribute.
+ * Fails closed (`null`) if the CSS has malformed comments or escapes, unsafe directives,
+ * or any unreadable `url()` reference.
+ * @param css - Raw CSS text.
+ * @returns Sanitized CSS text, or `null` when the style must be dropped.
+ */
+const sanitizeCssValue = (css: string): string | null => {
+  const normalized = normalizeCssForSecurity(css);
+  if (normalized === null || hasUnsafeCss(normalized)) {
+    return null;
+  }
+  const cleanCss = neutraliseCssUrls(normalized);
+  if (hasUnreadableCssUrl(cleanCss)) {
+    return null;
+  }
+  return cleanCss;
+};
 
 /**
  * Sanitizes an SVG string to prevent DOM-XSS and structural XML injection.
@@ -312,10 +434,10 @@ export const sanitizeSvg = (svgText: string): string => {
           return; // Node is discarded completely
         }
 
-        // 2. Zero-tolerance style block discard
+        // 2. Zero-tolerance style block sanitization (fail closed on unsafe or unreadable CSS)
         if (tagName === 'style') {
-          const styleContent = element.textContent || '';
-          if (hasUnsafeCss(styleContent)) {
+          const cleanStyle = sanitizeCssValue(element.textContent || '');
+          if (cleanStyle === null) {
             if (element.parentNode) {
               element.parentNode.removeChild(element);
             } else {
@@ -323,6 +445,7 @@ export const sanitizeSvg = (svgText: string): string => {
             }
             return; // Node is discarded completely
           }
+          element.textContent = cleanStyle;
         }
 
         const attrs = Array.from(element.attributes);
@@ -333,14 +456,13 @@ export const sanitizeSvg = (svgText: string): string => {
           if (attrName.startsWith('on')) {
             element.removeAttribute(attr.name);
           }
-          // 4. Zero-tolerance style attribute discard
+          // 4. Zero-tolerance style attribute sanitization (fail closed on unsafe or unreadable CSS)
           else if (attrName === 'style') {
-            const styleVal = attr.value;
-            if (hasUnsafeCss(styleVal)) {
+            const cleanStyle = sanitizeCssValue(attr.value);
+            if (cleanStyle === null) {
               element.removeAttribute(attr.name);
             } else {
-              // Otherwise, sanitize allowed urls (like url(#...)) and nested data URIs
-              element.setAttribute(attr.name, neutraliseCssUrls(styleVal));
+              element.setAttribute(attr.name, cleanStyle);
             }
           }
           // 5. Remove/neutralize external resource requests in href / xlink:href. The local
@@ -355,21 +477,20 @@ export const sanitizeSvg = (svgText: string): string => {
           }
           // 6. Any other attribute that takes url() (fill, stroke, filter, mask, clip-path,
           // marker-*...) gets the same rule as style, checked by value rather than by name (#1591).
-          else if (CSS_URL_START.test(attr.value)) {
-            const cleanValue = hasUnsafeCss(attr.value) ? null : neutraliseCssUrls(attr.value);
-            // A url( the rule cannot read (an unclosed one, say) is dropped with its attribute.
-            if (cleanValue === null || hasUnreadableCssUrl(cleanValue)) {
+          else {
+            const normalized = normalizeCssForSecurity(attr.value);
+            if (normalized === null || hasUnsafeCss(normalized)) {
               element.removeAttribute(attr.name);
-            } else {
-              element.setAttribute(attr.name, cleanValue);
+            } else if (CSS_URL_START.test(normalized)) {
+              const cleanValue = neutraliseCssUrls(normalized);
+              // A url( the rule cannot read (an unclosed one, say) is dropped with its attribute.
+              if (hasUnreadableCssUrl(cleanValue)) {
+                element.removeAttribute(attr.name);
+              } else {
+                element.setAttribute(attr.name, cleanValue);
+              }
             }
           }
-        }
-
-        // 7. Sanitize style blocks that do not contain @import
-        if (tagName === 'style') {
-          const styleContent = element.textContent || '';
-          element.textContent = neutraliseCssUrls(styleContent);
         }
       }
 
