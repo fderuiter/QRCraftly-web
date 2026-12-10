@@ -87,49 +87,145 @@ describe('runBatch', () => {
     expect((await runBatch(rows('a'), options({ format: 'pdf' }))).entries[0].name).toBe('a.pdf');
   });
 
-  it('reports progress once per row with the skips so far', async () => {
+  it('reports progress on yields and flushes final progress with the skips so far', async () => {
     const onProgress = vi.fn();
     const render = (payload: string) => (payload.endsWith('/0') ? Promise.reject(new Error('x')) : Promise.resolve('<svg/>'));
-    await runBatch(rows('a', 'b'), options({ render, onProgress }));
+    await runBatch(rows('a', 'b'), options({ render, onProgress, yieldIntervalMs: 0 }));
     expect(onProgress).toHaveBeenCalledTimes(2);
     expect(onProgress).toHaveBeenNthCalledWith(1, 1, [{ rowNumber: 1, reason: 'x' }]);
     expect(onProgress).toHaveBeenNthCalledWith(2, 2, [{ rowNumber: 1, reason: 'x' }]);
   });
 
-  it('stops after the current row when cancelled', async () => {
-    let cancelled = false;
-    const render = vi.fn(() => {
-      cancelled = true;
-      return Promise.resolve('<svg/>');
-    });
+  it('batches fast rows within the 16 ms slice budget and flushes final progress once', async () => {
+    let clock = 0;
     const onProgress = vi.fn();
-    const result = await runBatch(rows('a', 'b', 'c'), options({ render, onProgress, isCancelled: () => cancelled }));
-    expect(render).toHaveBeenCalledTimes(1);
-    expect(onProgress).not.toHaveBeenCalled();
-    expect(result.cancelled).toBe(true);
+    const pause = vi.fn(() => {
+      clock += 4;
+      return Promise.resolve();
+    });
+    const render = vi.fn((payload: string) => {
+      clock += 5;
+      return Promise.resolve(`<svg>${payload}</svg>`);
+    });
+
+    // 7 rows * 5 ms each:
+    // Slice 1: rows 1..4 reach 20 ms (>= 16 ms) -> report 4, pause (+4 ms -> 24 ms), reset sliceStart=24
+    // Slice 2: rows 5..7 reach 39 ms (15 ms elapsed, last row) -> no trailing pause, flush final progress 7
+    const result = await runBatch(
+      rows('r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7'),
+      options({ render, onProgress, pause, now: () => clock })
+    );
+
+    expect(result.entries).toHaveLength(7);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledTimes(2);
+    expect(onProgress).toHaveBeenNthCalledWith(1, 4, []);
+    expect(onProgress).toHaveBeenNthCalledWith(2, 7, []);
   });
 
-  it('stops when cancelled during the pause between rows', async () => {
+  it('skips trailing pause on a fast single-row batch while still flushing final progress', async () => {
+    const onProgress = vi.fn();
+    const pause = vi.fn(noPause);
+    const result = await runBatch(rows('only'), options({ onProgress, pause, now: () => 0 }));
+
+    expect(result.entries).toHaveLength(1);
+    expect(pause).not.toHaveBeenCalled();
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledWith(1, []);
+  });
+
+  it('yields immediately after a slow row exceeding yieldIntervalMs so Cancel stays responsive', async () => {
+    let clock = 0;
     let cancelled = false;
-    const pause = () => {
+    const onProgress = vi.fn();
+    const pause = vi.fn(() => {
       cancelled = true;
       return Promise.resolve();
-    };
-    const result = await runBatch(rows('a', 'b'), options({ pause, isCancelled: () => cancelled }));
+    });
+    const render = vi.fn(() => {
+      clock += 25;
+      return Promise.resolve('<svg/>');
+    });
+
+    const result = await runBatch(
+      rows('slow1', 'slow2'),
+      options({ render, onProgress, pause, isCancelled: () => cancelled, now: () => clock })
+    );
+
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledWith(1, []);
     expect(result.cancelled).toBe(true);
     expect(result.entries).toHaveLength(1);
   });
 
-  it('returns an empty, finished result for no rows', async () => {
-    expect(await runBatch([], options())).toEqual({ entries: [], skipped: [], cancelled: false });
+  it('stops after the current row when cancelled between rows without yielding or flushing progress', async () => {
+    let cancelled = false;
+    let count = 0;
+    const render = vi.fn(() => {
+      count += 1;
+      if (count === 2) cancelled = true;
+      return Promise.resolve('<svg/>');
+    });
+    const onProgress = vi.fn();
+    const pause = vi.fn(noPause);
+    const result = await runBatch(
+      rows('a', 'b', 'c'),
+      options({ render, onProgress, pause, isCancelled: () => cancelled, now: () => 0 })
+    );
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(pause).not.toHaveBeenCalled();
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(result.cancelled).toBe(true);
+    expect(result.entries).toHaveLength(2);
   });
 
-  it('yields to a timer between rows by default', async () => {
+  it('stops when cancelled during the pause between slices', async () => {
+    let cancelled = false;
+    let clock = 0;
+    const render = vi.fn(() => {
+      clock += 16;
+      return Promise.resolve('<svg/>');
+    });
+    const pause = vi.fn(() => {
+      cancelled = true;
+      return Promise.resolve();
+    });
+    const onProgress = vi.fn();
+    const result = await runBatch(
+      rows('a', 'b'),
+      options({ render, pause, onProgress, isCancelled: () => cancelled, now: () => clock })
+    );
+    expect(result.cancelled).toBe(true);
+    expect(result.entries).toHaveLength(1);
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(onProgress).toHaveBeenCalledWith(1, []);
+  });
+
+  it('returns an empty, finished result for no rows without calling onProgress or pause', async () => {
+    const onProgress = vi.fn();
+    const pause = vi.fn(noPause);
+    expect(await runBatch([], options({ onProgress, pause }))).toEqual({ entries: [], skipped: [], cancelled: false });
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(pause).not.toHaveBeenCalled();
+  });
+
+  it('yields to a timer between slices by default', async () => {
     vi.useFakeTimers();
     try {
-      const done = runBatch(rows('a'), { ...options(), pause: undefined });
+      let clock = 0;
+      const render = vi.fn(() => {
+        clock += 20;
+        return Promise.resolve('<svg/>');
+      });
+      const done = runBatch(rows('a', 'b'), { ...options({ render, now: () => clock }), pause: undefined });
+      await Promise.resolve();
+      expect(render).toHaveBeenCalledTimes(1);
       await vi.runAllTimersAsync();
-      expect((await done).entries).toHaveLength(1);
+      expect((await done).entries).toHaveLength(2);
+      expect(render).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

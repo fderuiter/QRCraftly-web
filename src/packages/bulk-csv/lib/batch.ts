@@ -48,10 +48,14 @@ export interface RunBatchOptions {
   describeFailure: (err: unknown) => string;
   /** Checked after every row; true stops the batch. */
   isCancelled: () => boolean;
-  /** Called after every row with the rows done so far and the rows skipped so far. */
+  /** Called when yielding between time slices and once after the last row, with the rows done so far and the rows skipped so far. */
   onProgress?: (done: number, skipped: readonly SkippedRow[]) => void;
-  /** Waits between rows so the page can repaint. Defaults to a zero-delay timer. */
+  /** Waits between time slices so the page can repaint. Defaults to a zero-delay timer. */
   pause?: () => Promise<void>;
+  /** Minimum milliseconds between yields and progress updates. Defaults to 16 (one 60 fps frame). */
+  yieldIntervalMs?: number;
+  /** Clock used to measure slice duration in milliseconds. Defaults to `performance.now`. */
+  now?: () => number;
 }
 
 /** What {@link runBatch} produced. A cancelled or stopped batch keeps its partial entries, which callers discard. */
@@ -63,7 +67,9 @@ export interface BatchResult {
   stoppedBy?: unknown;
 }
 
+const DEFAULT_YIELD_INTERVAL_MS = 16;
 const defaultPause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const defaultNow = (): number => performance.now();
 
 /** The rows the preflight check left out as unsafe, in row order, with their reasons. */
 export function skippedFromReport(report: PreflightReport): SkippedRow[] {
@@ -93,10 +99,24 @@ export function batchRows(report: PreflightReport, filenameColumn: string, rowNu
  * skipped with a reason and the batch carries on; cancelling stops it after the current row.
  */
 export async function runBatch(rows: readonly BatchRow[], options: RunBatchOptions): Promise<BatchResult> {
-  const { format, render, stopOn, describeFailure, isCancelled, onProgress, pause = defaultPause } = options;
+  const {
+    format,
+    render,
+    stopOn,
+    describeFailure,
+    isCancelled,
+    onProgress,
+    pause = defaultPause,
+    yieldIntervalMs = DEFAULT_YIELD_INTERVAL_MS,
+    now = defaultNow,
+  } = options;
   const entries: ZipEntry[] = [];
   const skipped: SkippedRow[] = [];
+  if (rows.length === 0) return { entries, skipped, cancelled: false };
+
   const usedNames = new Set<string>();
+  let sliceStart = now();
+  let lastReported = 0;
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
@@ -109,9 +129,19 @@ export async function runBatch(rows: readonly BatchRow[], options: RunBatchOptio
     }
 
     if (isCancelled()) return { entries, skipped, cancelled: true };
-    onProgress?.(i + 1, skipped);
-    await pause();
-    if (isCancelled()) return { entries, skipped, cancelled: true };
+
+    const done = i + 1;
+    if (done < rows.length && now() - sliceStart >= yieldIntervalMs) {
+      onProgress?.(done, skipped);
+      lastReported = done;
+      await pause();
+      if (isCancelled()) return { entries, skipped, cancelled: true };
+      sliceStart = now();
+    }
+  }
+
+  if (lastReported < rows.length) {
+    onProgress?.(rows.length, skipped);
   }
   return { entries, skipped, cancelled: false };
 }
