@@ -13,11 +13,15 @@ name: Release
 # always names what Cloudflare is serving; a failed or stale deploy leaves the release as
 # a draft. The full smoke suite also runs on qrcraftly.com, but only as a warning:
 # Cloudflare zone features there (such as JavaScript Detections) change pages without
-# changing the build. Cloudflare is not touched: Workers Builds still deploys every push
-# to main itself.
+# changing the build.
 #
-# Every other push to main finds the release already published and does nothing. The
-# only thing this workflow pushes is the tag; it never pushes a branch.
+# Production updates once a week (ADR 0053): Cloudflare Workers Builds deploys the
+# `production` branch, and merges to main only build a staging preview. After tagging,
+# the `publish` job fast-forwards `production` to the release commit, which is what makes
+# Cloudflare deploy the release. It never force-pushes, so production cannot move back.
+#
+# Every other push to main finds the release already published and does nothing. This
+# workflow pushes only the tag and the `production` branch.
 
 on:
   push:
@@ -212,6 +216,43 @@ jobs:
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             push origin "refs/tags/$RELEASE_TAG"
 
+      # Weekly deploys (ADR 0053): Workers Builds deploys the `production` branch, so moving it
+      # to the release commit ships the release. The push is never forced. Republishing an
+      # older tag finds its commit already on production and pushes nothing, and a production
+      # branch that is not an ancestor of the release stops the run instead of being rewound.
+      - name: Promote the release to production
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # The token is used for these commands only and never written to git config.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git_auth() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"; }
+
+          RELEASE_COMMIT=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
+          set +e
+          git_auth ls-remote --exit-code --heads origin production >/dev/null
+          LS_STATUS=$?
+          set -e
+          if [ "$LS_STATUS" -eq 0 ]; then
+            git_auth fetch --quiet origin "+refs/heads/production:refs/remotes/origin/production"
+            if git merge-base --is-ancestor "$RELEASE_COMMIT" refs/remotes/origin/production; then
+              echo "production already contains $RELEASE_TAG ($RELEASE_COMMIT); nothing to promote." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if ! git merge-base --is-ancestor refs/remotes/origin/production "$RELEASE_COMMIT"; then
+              echo "::error::The production branch is not an ancestor of $RELEASE_TAG, so it cannot fast-forward. Check what was pushed to production by hand; this workflow never force-pushes it."
+              exit 1
+            fi
+          elif [ "$LS_STATUS" -ne 2 ]; then
+            echo "::error::Could not read the production branch (git ls-remote exit $LS_STATUS)."
+            exit 1
+          fi
+          git_auth push origin "$RELEASE_COMMIT:refs/heads/production"
+          echo "Moved production to $RELEASE_TAG ($RELEASE_COMMIT); Cloudflare Workers Builds deploys it." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Generate build provenance attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -335,7 +376,8 @@ jobs:
           fi
 
   # Runs only when workers.dev passes the smoke suite and both production URLs serve this
-  # version, so the public GitHub Release matches what Cloudflare Workers Builds deployed.
+  # version, so the public GitHub Release matches what Cloudflare Workers Builds deployed
+  # from the `production` branch.
   publish-release:
     name: Publish GitHub Release
     needs: [publish, smoke-tests, custom-domain-version]

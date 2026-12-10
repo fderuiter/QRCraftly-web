@@ -193,7 +193,7 @@ export function formatWeeklyReleaseSummary(plan, { dryRun = false } = {}) {
     `| Bump | \`${plan.bump ?? 'none'}\` |`,
     `| Commits since last tag | ${plan.commitCount} (${plan.releasableCount} releasable) |`,
     `| Should release | ${plan.shouldRelease ? 'Yes' : 'No'} |`,
-    `| Mode | ${dryRun ? 'Dry run (no PR)' : 'Release PR (Cloudflare Workers Builds)'} |`,
+    `| Mode | ${dryRun ? 'Dry run (no PR)' : 'Release PR (merging it deploys production)'} |`,
     `| Reason | ${plan.reason} |`,
     '',
   ];

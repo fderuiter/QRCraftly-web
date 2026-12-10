@@ -1,9 +1,12 @@
-name: Verify Production Deployment
+name: Verify Staging Deployment
 
-# Post-merge production check (#1217, ADR 0050). Cloudflare Workers Builds deploys every push
-# to main to production on its own. This workflow waits until /version.json on workers.dev
-# reports the merged commit and fails with an error annotation (plus the last response's
-# status, headers and body start) if production does not pick it up, then smoke tests it.
+# Post-merge staging check (#1217, ADR 0050, ADR 0053). Production updates once a week from
+# the `production` branch (release.yml moves it), so a push to main no longer reaches
+# production. Cloudflare Workers Builds builds main as a preview at
+# main-qrcraftly.fpderuiter.workers.dev, the staging site. This workflow waits until
+# /version.json there reports the merged commit and fails with an error annotation (plus the
+# last response's status, headers and body start) if staging does not pick it up, then smoke
+# tests it, so a broken merge shows up days before the weekly release ships it.
 # It replaces re-running the whole CI pipeline on main: the ruleset requires PRs to be up to
 # date and squash-merges them, so the merged tree is the one its PR's CI already tested.
 on:
@@ -19,8 +22,8 @@ concurrency:
   cancel-in-progress: true # a newer merge supersedes the deploy this run waits for
 
 jobs:
-  verify-production:
-    name: Verify Production Deployment
+  verify-staging:
+    name: Verify Staging Deployment
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -35,14 +38,14 @@ jobs:
         with:
           cache-playwright: 'true'
 
-      - name: Wait for production to serve this commit
+      - name: Wait for staging to serve this commit
         env:
-          BASE_URL: "https://qrcraftly.fpderuiter.workers.dev"
+          BASE_URL: "https://main-qrcraftly.fpderuiter.workers.dev"
           EXPECTED_COMMIT: ${{ github.sha }}
         run: bash scripts/ci/wait_for_deploy.sh
 
-      - name: Run Playwright Smoke Tests on Production
+      - name: Run Playwright Smoke Tests on Staging
         env:
-          PLAYWRIGHT_TEST_BASE_URL: "https://qrcraftly.fpderuiter.workers.dev"
+          PLAYWRIGHT_TEST_BASE_URL: "https://main-qrcraftly.fpderuiter.workers.dev"
           EXPECTED_COMMIT: ${{ github.sha }}
         run: bash scripts/ci/run_smoke_tests.sh

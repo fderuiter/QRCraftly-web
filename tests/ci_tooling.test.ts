@@ -301,16 +301,42 @@ describe('CI builds the app once', () => {
   });
 });
 
-describe('post-merge production check (#1217)', () => {
-  it('waits for workers.dev to serve the merged commit after every push to main', () => {
-    const job = jobBlock('verify-production', '.github/workflows/deploy-verify.yml');
-    expect(job).toContain('name: Verify Production Deployment');
+describe('post-merge staging check (#1217, ADR 0053)', () => {
+  it('waits for the main preview to serve the merged commit after every push to main', () => {
+    const job = jobBlock('verify-staging', '.github/workflows/deploy-verify.yml');
+    expect(job).toContain('name: Verify Staging Deployment');
     expect(read('.github/workflows/deploy-verify.yml')).toMatch(/push:\n\s+branches: \[main\]/);
     expect(job).toContain("if: github.ref == 'refs/heads/main'");
-    expect(job).toContain('BASE_URL: "https://qrcraftly.fpderuiter.workers.dev"');
+    expect(job).toContain('BASE_URL: "https://main-qrcraftly.fpderuiter.workers.dev"');
+    expect(job).not.toContain('https://qrcraftly.fpderuiter.workers.dev');
     expect(job).toContain('EXPECTED_COMMIT: ${{ github.sha }}');
     expect(job).toContain('run: bash scripts/ci/wait_for_deploy.sh');
     expect(job).not.toContain('continue-on-error');
+  });
+});
+
+describe('weekly production deploys (ADR 0053)', () => {
+  it('moves the production branch to the release commit after tagging it', () => {
+    const publishJob = jobBlock('publish', '.github/workflows/release.yml');
+    const promoteStart = publishJob.indexOf('- name: Promote the release to production');
+    expect(promoteStart).toBeGreaterThan(publishJob.indexOf('- name: Create annotated tag'));
+    expect(promoteStart).toBeLessThan(publishJob.indexOf('- name: Draft GitHub Release'));
+    const promote = publishJob.slice(promoteStart, publishJob.indexOf('- name: Generate build provenance attestation'));
+    expect(promote).toContain('git_auth push origin "$RELEASE_COMMIT:refs/heads/production"');
+    expect(promote).toContain('git merge-base --is-ancestor');
+    expect(promote).toContain('echo "::add-mask::$auth"');
+  });
+
+  it('never force-pushes production', () => {
+    expect(read('.github/workflows/release.yml')).not.toMatch(/push[^\n]*(--force|\+refs\/heads\/production|\+\$RELEASE_COMMIT)/);
+  });
+
+  it('keeps every deploy with Cloudflare Workers Builds, not GitHub Actions', () => {
+    for (const file of ['release.yml', 'weekly-release.yml', 'deploy-verify.yml']) {
+      const workflow = read(`.github/workflows/${file}`);
+      expect(workflow).not.toContain('wrangler deploy');
+      expect(workflow).not.toContain('CLOUDFLARE_API_TOKEN');
+    }
   });
 });
 
@@ -470,7 +496,7 @@ describe('Branch cleanup workflow (cleanup.yml)', () => {
   });
 
   it('ensures downstream trunk protection and compareCommits reference valid default branch', () => {
-    expect(cleanupWorkflow).toContain("const longLived = new Set(['main', defaultBranch]);");
+    expect(cleanupWorkflow).toContain("const longLived = new Set(['main', 'production', defaultBranch]);");
     expect(cleanupWorkflow).toContain('base: defaultBranch,');
   });
 });

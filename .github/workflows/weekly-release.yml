@@ -1,6 +1,6 @@
 name: Weekly Release
 
-# Automated weekly release PR workflow. See RELEASING.md.
+# Automated weekly release workflow. See RELEASING.md and ADR 0053.
 #
 # Schedule: Tuesdays at 10:00 UTC (mid-week morning to avoid Friday/weekend deployments
 # and leave full business hours for monitoring and rollback). Also supports manual
@@ -16,9 +16,12 @@ name: Weekly Release
 #   3. `prepare-release-pr` bumps package.json and updates CHANGELOG.md via
 #      scripts/release_engine.js, pushes release/vX.Y.Z, and opens/updates the
 #      `chore(release): vX.Y.Z` pull request into main using `secrets.RELEASE_PR_TOKEN`.
-#      Merging it triggers Cloudflare Workers Builds production deployment and
-#      .github/workflows/release.yml (annotated tag vX.Y.Z, SLSA-attested archive,
-#      production smoke tests, GitHub Release).
+#      Merging it by hand triggers .github/workflows/release.yml (annotated tag vX.Y.Z,
+#      SLSA-attested archive), which fast-forwards the `production` branch to the release
+#      commit. Cloudflare Workers Builds deploys `production`, so this weekly release PR
+#      is what updates production.
+#
+# This workflow never deploys and holds no Cloudflare credentials.
 
 on:
   schedule:
@@ -214,7 +217,7 @@ jobs:
 
           1. Review the generated \`CHANGELOG.md\` and \`package.json\` version bump.
           2. Wait for the required checks (\`CI\` full tier, \`PR Title\`, and \`Workers Builds: qrcraftly\`) to pass and verify the Cloudflare preview URL.
-          3. **Squash and merge** by hand (never auto-merge a release PR). Merging deploys \`${RELEASE_TAG}\` via Cloudflare Workers Builds and triggers \`.github/workflows/release.yml\` to create the annotated tag \`${RELEASE_TAG}\`, publish the SLSA-attested archive, verify production smoke tests, and publish the GitHub Release.
+          3. **Squash and merge** by hand (never auto-merge a release PR). Merging triggers \`.github/workflows/release.yml\`, which creates the annotated tag \`${RELEASE_TAG}\`, moves the \`production\` branch to it (Cloudflare Workers Builds deploys that branch), publishes the SLSA-attested archive, verifies production smoke tests, and publishes the GitHub Release. Until this PR merges, production keeps serving the previous release.
           EOF
 
           EXISTING_PR=$(gh pr list --base main --head "$RELEASE_BRANCH" --state open --json number --jq '.[0].number // ""')

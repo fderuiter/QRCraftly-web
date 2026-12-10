@@ -176,7 +176,7 @@ describe('evaluateWeeklyRelease (scripts/ci/weekly_release_plan.js)', () => {
 
     const releaseSummary = formatWeeklyReleaseSummary(plan);
     expect(releaseSummary).toContain('## Weekly Release Plan: `v0.16.0`');
-    expect(releaseSummary).toContain('| Mode | Release PR (Cloudflare Workers Builds) |');
+    expect(releaseSummary).toContain('| Mode | Release PR (merging it deploys production) |');
     expect(releaseSummary).not.toContain('Wrangler');
   });
 });

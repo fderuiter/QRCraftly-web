@@ -415,7 +415,7 @@ describe('CI wiring', () => {
     expect(workflow).toContain('workspaces: crates');
   });
 
-  it('verifies all WASM modules with wasm:check in release.yml and weekly-release.yml', () => {
+  it('verifies all WASM modules with wasm:check in release.yml and the weekly-release.yml gate', () => {
     const releaseWorkflow = fs.readFileSync(path.join(import.meta.dirname, '../.github/workflows/release.yml'), 'utf8');
     const wasmCheckIdx = releaseWorkflow.indexOf('run: pnpm run wasm:check');
     const packageIdx = releaseWorkflow.indexOf('ARCHIVE_NAME="qrcraftly-v${VERSION}.tar.gz"');

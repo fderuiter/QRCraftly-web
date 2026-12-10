@@ -25,7 +25,7 @@ description: How to drive a QRCraftly pull request to merged. Use when opening a
 - Open it as a draft and keep it there until it is done. CI minutes are metered ([ADR 0050](../../../docs/adr/0050-ci-tiers-for-a-private-repository.md)): drafts skip unit tests, E2E and Lighthouse, and ready PRs run Chromium E2E only.
 - Add the `full-e2e` label when the change may behave differently in Firefox or WebKit (and on a release PR whose branch does not start with `release/`). Add it before the push or ready toggle that should use it: `main.yml` does not run on `labeled`, so a label added later changes nothing until the next push or draft-to-ready toggle.
 - Write one closing keyword per issue (`Closes #12. Closes #13.`). In `Closes #12, #13` GitHub closes only #12.
-- Prefer one complete, tested PR over a chain of small ones. Every merge deploys to production.
+- Prefer one complete, tested PR over a chain of small ones. Every merge ships to production with the next weekly release.
 
 ## Getting it green
 
@@ -66,7 +66,7 @@ GitHub's merge queue needs an organization-owned repository, so it is not on yet
 
 ## After the merge
 
-Check that **Verify Production Deployment** (`deploy-verify.yml`; `CI` does not re-run on `main`) and the `Workers Builds: qrcraftly` check pass on the merge commit before merging the next PR. `curl -s https://qrcraftly.com/version.json` shows which commit production serves. If production broke, roll back in Cloudflare first, then fix forward with a PR (see `RELEASING.md`).
+Check that **Verify Staging Deployment** (`deploy-verify.yml`, which checks `https://main-qrcraftly.fpderuiter.workers.dev`; `CI` does not re-run on `main`) and the `Workers Builds: qrcraftly` check pass on the merge commit before merging the next PR. Production only changes when a release PR merges (ADR 0053); `curl -s https://qrcraftly.com/version.json` shows which commit it serves. If production broke, roll back in Cloudflare first, then fix forward with a PR (see `RELEASING.md`).
 
 ## Things a PR must never add
 
