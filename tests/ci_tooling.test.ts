@@ -396,6 +396,8 @@ describe('visual baseline refresh (#1426)', () => {
     expect(publish).toContain('mkdir -- "$target_dir"');
     expect(publish).toContain('^[a-zA-Z0-9._-]+\\.png$');
     expect(publish).toContain('89504e470d0a1a0a');
+    expect(publish).toContain('if [ -e "$target_dir/$rel" ] && [ ! -f "$target_dir/$rel" ]; then');
+    expect(publish).toContain('cp -T -- "$entry" "$target_dir/$rel"');
     expect(publish).toContain('deleted-snapshots.txt');
     expect(publish).toContain('rm -- "$target_dir/$rel"');
     expect(publish).toContain('git -c core.hooksPath=/dev/null add e2e/visual-regression.spec.ts-snapshots');

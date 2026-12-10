@@ -255,7 +255,11 @@ jobs:
               echo "::error::Refusing to overwrite symlink in target directory: $rel"
               exit 1
             fi
-            cp -- "$entry" "$target_dir/$rel"
+            if [ -e "$target_dir/$rel" ] && [ ! -f "$target_dir/$rel" ]; then
+              echo "::error::Refusing to overwrite non-regular entry in target directory: $rel"
+              exit 1
+            fi
+            cp -T -- "$entry" "$target_dir/$rel"
             copied_count=$((copied_count + 1))
           done < <(find "$staging_dir" -mindepth 1 -print0)
 
