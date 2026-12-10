@@ -228,7 +228,7 @@ Before every commit, our own pre-commit hook (`.githooks/pre-commit`) formats an
 4. **Keep docs in step.** Run `pnpm run docs:sync` after changing shared UI or a public doc, and record a new architectural decision as an ADR ([docs-maintenance.md](docs/agents/docs-maintenance.md)).
 5. **Check locally:** `pnpm run lint` and `pnpm exec vitest run`; add `pnpm build` and `pnpm test:e2e` when you touch the build, routing, rendering or input flows.
 6. **Open a pull request against `main`** with a [Conventional Commits](https://www.conventionalcommits.org/) title (`feat(scanner): …`, `fix: …`, `docs: …`). The title becomes the squash commit and drives the next version. Fill in the PR template.
-7. **Merge on green.** The required checks are `CI`, `PR Title` and `Workers Builds: qrcraftly`, on a branch that is up to date with `main`. The maintainer merges, by hand or with auto-merge (squash); Claude sessions mark a PR ready and wait for the maintainer's go-ahead. Prefer fewer, larger, fully tested PRs, because every merge deploys.
+7. **Merge on green.** The required checks are `CI`, `PR Title` and `Workers Builds: qrcraftly`, on a branch that is up to date with `main`. The maintainer merges, by hand or with auto-merge (squash); Claude sessions mark a PR ready and wait for the maintainer's go-ahead. Prefer fewer, larger, fully tested PRs, because every merge ships with the next release.
 
 **Dependencies:** Dependabot proposes npm updates daily and GitHub Actions updates weekly, grouped to keep the noise down; security fixes come on their own. A new dev dependency or third-party Action needs a one-line reason in the PR and a row in the [FOUNDRY.md](docs/FOUNDRY.md) scorecard. When a package that ships to the browser is added or removed, the build fails until you run `pnpm run licenses:sync` and check its licence.
 
@@ -236,7 +236,7 @@ Before every commit, our own pre-commit hook (`.githooks/pre-commit`) formats an
 
 ## Releases and deployment
 
-- Cloudflare Workers Builds deploys every push to `main` to production (`https://qrcraftly.com`) and every other branch to a preview URL, `https://<branch>-qrcraftly.fpderuiter.workers.dev`. GitHub Actions never deploys; it is the quality gate, and after each merge it smoke tests production.
+- Cloudflare Workers Builds deploys the `production` branch to production (`https://qrcraftly.com`) and every other branch to a preview URL, `https://<branch>-qrcraftly.fpderuiter.workers.dev`. `main` builds the staging preview (`main-qrcraftly`). Production updates once a week, when a merged release PR moves `production` ([ADR 0053](docs/adr/0053-weekly-production-deploys.md)). GitHub Actions never deploys; it is the quality gate, and after each merge it smoke tests staging.
 - Versions follow SemVer and come from the Conventional Commits on `main`. `pnpm run release:prepare` opens a `release/vX.Y.Z` pull request with the version bump and `CHANGELOG.md`; merging it tags the release and publishes it on GitHub. A maintainer merges release pull requests by hand. Never edit the version in `package.json` or create tags manually.
 - To roll back, restore the previous version in Cloudflare, then fix forward with a pull request.
 

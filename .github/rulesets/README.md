@@ -6,7 +6,7 @@ This directory holds the repository rulesets as JSON. GitHub does not read these
 
 ### `main.json`: Main branch
 
-Applies to the default branch, `main`, which is the only long-lived branch and deploys to production on every push.
+Applies to the default branch, `main`, the trunk every PR merges into. Since [ADR 0053](../../docs/adr/0053-weekly-production-deploys.md) a push to `main` builds the staging preview; production deploys from `production` (below).
 
 - **Pull request required.** Direct pushes are blocked. Only **squash** merges are allowed, so each PR title becomes one Conventional Commit on `main`.
 - **Approvals:** `0`, because the project has a single maintainer and GitHub never lets authors approve their own PRs. Review threads must be resolved before merging.
@@ -35,6 +35,13 @@ It differs from `main.json` in two places:
 
 `CI` and `PR Title` report on queue groups because `main.yml` and `pr-title.yml` also run on `merge_group`. `Workers Builds: qrcraftly` only reports if Cloudflare builds the queue's `gh-readonly-queue/main/*` branches. After importing, watch the first queued PR: if that check never appears on its group, remove it from this file's required checks (the `CI` Build job runs the same `pnpm build`) and import again.
 
+### `production.json`: Production branch
+
+Applies to `production`, the branch Cloudflare Workers Builds deploys to `qrcraftly.com` ([ADR 0053](../../docs/adr/0053-weekly-production-deploys.md)). Only the Release workflow moves it, by fast-forwarding it to each release commit.
+
+- **Deletion and force pushes are blocked**, so production can only move forward to a commit that is already on `main`. To go back, roll back in the Cloudflare dashboard and fix forward with a new release.
+- **Updates are not restricted to a bypass list**, for the same reason as tag creation below: the Release workflow pushes with the GitHub Actions token, and GitHub rejects the GitHub Actions app as a bypass actor on a repository owned by a personal account. Never push `production` by hand; cut a release instead.
+
 ### `tags.json`: Release tags
 
 Applies to `refs/tags/v*`.
@@ -44,7 +51,7 @@ Applies to `refs/tags/v*`.
 
 ## Replacing the live ruleset
 
-To bring the live `main` ruleset in line with `main.json`, open **Settings → Rules → Rulesets**. Ruleset names are unique: if the live ruleset has a different name, import `main.json` first and then delete the old one, so `main` is never unprotected; if the names match, delete the old one and import `main.json` straight away. Import `tags.json` the same way if **Release tags** is missing. Rulesets that predate these names were called **Protect main**, **Protect main v2** and **Protect release tags**. Check the result without signing in:
+To bring the live `main` ruleset in line with `main.json`, open **Settings → Rules → Rulesets**. Ruleset names are unique: if the live ruleset has a different name, import `main.json` first and then delete the old one, so `main` is never unprotected; if the names match, delete the old one and import `main.json` straight away. Import `tags.json` and `production.json` the same way if **Release tags** or **Production branch** is missing. Rulesets that predate these names were called **Protect main**, **Protect main v2** and **Protect release tags**. Check the result without signing in:
 
 ```bash
 curl -s https://api.github.com/repos/fderuiter/QRCraftly-web/rules/branches/main
@@ -57,7 +64,7 @@ It should list `required_status_checks` with the three checks above and `"requir
 Each file is a single raw JSON object (`{ ... }`), never an array, so it can be imported through the GitHub UI or the REST API. Check the syntax before importing:
 
 ```bash
-node -e "for (const f of ['main','main-merge-queue','tags']) JSON.parse(require('fs').readFileSync('.github/rulesets/' + f + '.json'))"
+node -e "for (const f of ['main','main-merge-queue','production','tags']) JSON.parse(require('fs').readFileSync('.github/rulesets/' + f + '.json'))"
 ```
 
 ## Keeping them in sync

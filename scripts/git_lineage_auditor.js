@@ -25,7 +25,8 @@ export const MAPPING = {
   'src/packages/scannability/worker.ts': 'docs/public/SCALING.md',
   'src/packages/core/security.ts': 'docs/SECURITY.md',
   '.github/rulesets/main.json': '.github/rulesets/README.md',
-  '.github/rulesets/main-merge-queue.json': '.github/rulesets/README.md'
+  '.github/rulesets/main-merge-queue.json': '.github/rulesets/README.md',
+  '.github/rulesets/production.json': '.github/rulesets/README.md'
 };
 
 /**

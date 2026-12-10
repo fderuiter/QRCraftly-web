@@ -1,6 +1,6 @@
 name: Weekly Release
 
-# Automated weekly release and Cloudflare deployment workflow. See RELEASING.md.
+# Automated weekly release workflow. See RELEASING.md and ADR 0053.
 #
 # Schedule: Tuesdays at 10:00 UTC (mid-week morning to avoid Friday/weekend deployments
 # and leave full business hours for monitoring and rollback). Also supports manual
@@ -12,15 +12,15 @@ name: Weekly Release
 #      preventing empty or maintenance-only releases.
 #   2. `verify` runs the core CI quality gates (security audit, static validation, unit
 #      tests, production build, bundle size budget, and build-output checks) before
-#      opening a release PR or deploying.
+#      opening a release PR.
 #   3. `prepare-release-pr` bumps package.json and updates CHANGELOG.md via
 #      scripts/release_engine.js, pushes release/vX.Y.Z, and opens/updates the
-#      `chore(release): vX.Y.Z` pull request into main. Merging it triggers Cloudflare
-#      Workers Builds production deployment and .github/workflows/release.yml (annotated
-#      tag vX.Y.Z, SLSA-attested archive, production smoke tests, GitHub Release).
-#   4. `deploy-cloudflare` (opt-in via `deploy_to_cloudflare` input or
-#      `vars.CLOUDFLARE_DEPLOY_VIA_ACTIONS == 'true'`) deploys directly via
-#      `pnpm exec wrangler deploy` using wrangler.jsonc and runs production smoke tests.
+#      `chore(release): vX.Y.Z` pull request into main. Merging it by hand triggers
+#      .github/workflows/release.yml (annotated tag vX.Y.Z, SLSA-attested archive), which
+#      fast-forwards the `production` branch to the release commit. Cloudflare Workers
+#      Builds deploys `production`, so this weekly release PR is what updates production.
+#
+# This workflow never deploys and holds no Cloudflare credentials.
 
 on:
   schedule:
@@ -42,13 +42,8 @@ on:
         required: false
         default: false
         type: boolean
-      deploy_to_cloudflare:
-        description: 'Deploy directly to Cloudflare Workers via Wrangler after CI verification'
-        required: false
-        default: false
-        type: boolean
       dry_run:
-        description: 'Evaluate version and run checks without opening a release PR or deploying'
+        description: 'Evaluate version and run checks without opening a release PR'
         required: false
         default: false
         type: boolean
@@ -89,7 +84,6 @@ jobs:
           BUMP_OVERRIDE: ${{ inputs.bump || 'auto' }}
           FORCE_RELEASE: ${{ inputs.force || false }}
           DRY_RUN: ${{ inputs.dry_run || false }}
-          DEPLOY_TO_CLOUDFLARE: ${{ inputs.deploy_to_cloudflare || vars.CLOUDFLARE_DEPLOY_VIA_ACTIONS == 'true' }}
         run: node scripts/ci/weekly_release_plan.js
 
   verify:
@@ -212,7 +206,7 @@ jobs:
 
           1. Review the generated \`CHANGELOG.md\` and \`package.json\` version bump.
           2. Wait for the required checks (\`CI\` full tier, \`PR Title\`, and \`Workers Builds: qrcraftly\`) to pass and verify the Cloudflare preview URL.
-          3. **Squash and merge** by hand (never auto-merge a release PR). Merging deploys \`${RELEASE_TAG}\` via Cloudflare Workers Builds and triggers \`.github/workflows/release.yml\` to create the annotated tag \`${RELEASE_TAG}\`, publish the SLSA-attested archive, verify production smoke tests, and publish the GitHub Release.
+          3. **Squash and merge** by hand (never auto-merge a release PR). Merging triggers \`.github/workflows/release.yml\`, which creates the annotated tag \`${RELEASE_TAG}\`, moves the \`production\` branch to it (Cloudflare Workers Builds deploys that branch), publishes the SLSA-attested archive, verifies production smoke tests, and publishes the GitHub Release. Until this PR merges, production keeps serving the previous release.
           EOF
 
           EXISTING_PR=$(gh pr list --base main --head "$RELEASE_BRANCH" --state open --json number --jq '.[0].number // ""')
@@ -224,65 +218,3 @@ jobs:
             echo "Opened release PR for ${RELEASE_TAG}: ${PR_URL}" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  deploy-cloudflare:
-    name: Deploy to Cloudflare Workers
-    needs: [plan, verify]
-    if: needs.plan.outputs.should_release == 'true' && inputs.dry_run != true && (inputs.deploy_to_cloudflare == true || vars.CLOUDFLARE_DEPLOY_VIA_ACTIONS == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      BASE_URL: https://qrcraftly.fpderuiter.workers.dev
-    steps:
-      - name: Checkout main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup Environment
-        uses: ./.github/actions/setup
-        with:
-          cache-playwright: 'true'
-          ensure-wasm: 'true'
-
-      - name: Verify Cloudflare credentials
-        env:
-          HAS_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
-          HAS_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
-        run: |
-          set -euo pipefail
-          if [ "$HAS_API_TOKEN" != "true" ] || [ "$HAS_ACCOUNT_ID" != "true" ]; then
-            echo "::error::Direct Cloudflare deployment requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."
-            exit 1
-          fi
-
-      - name: Verify WebAssembly reproducibility
-        run: pnpm run wasm:check
-
-      - name: Stamp release version and build production bundle
-        env:
-          RELEASE_BUMP: ${{ needs.plan.outputs.bump }}
-        run: |
-          set -euo pipefail
-          node scripts/release_engine.js --generate-changelog "--bump=${RELEASE_BUMP}"
-          pnpm run build
-          node scripts/check-bundle-size.js
-
-      - name: Deploy to Cloudflare Workers via Wrangler
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm exec wrangler deploy
-
-      - name: Wait for Cloudflare deployment to serve release version
-        env:
-          EXPECTED_VERSION: ${{ needs.plan.outputs.version }}
-          TIMEOUT_SECONDS: '900'
-        run: bash scripts/ci/wait_for_deploy.sh
-
-      - name: Run Production Smoke Tests
-        env:
-          PLAYWRIGHT_TEST_BASE_URL: ${{ env.BASE_URL }}
-          EXPECTED_VERSION: ${{ needs.plan.outputs.version }}
-        run: bash scripts/ci/run_smoke_tests.sh

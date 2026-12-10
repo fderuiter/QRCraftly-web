@@ -45,8 +45,9 @@ jobs:
               per_page: 100
             });
 
-            // The trunk is never a cleanup candidate, even when unprotected.
-            const longLived = new Set(['main', defaultBranch]);
+            // The trunk and the production branch (ADR 0053) are never cleanup candidates, even
+            // when unprotected. production always trails main, so it would look merged.
+            const longLived = new Set(['main', 'production', defaultBranch]);
 
             // Branches backing an open PR stay, whatever their merge state.
             const openPulls = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 });
