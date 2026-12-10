@@ -1,0 +1,127 @@
+name: README Assets
+
+# Retakes the README screenshots (docs/assets/screenshots/*.webp) and re-renders
+# docs/assets/social-preview.png on a CI runner with scripts/capture_readme_assets.ts, then
+# commits whatever changed to the branch.
+#
+# Two ways to run it, both on a branch, never on main:
+# - add the `readme-assets` label to a pull request from this repository;
+# - run it by hand on a branch (Actions > README Assets > Run workflow).
+# Like Update Visual Baselines, GitHub holds the CI runs for the bot commit as "action
+# required" until a maintainer approves them. Only Chromium is installed and no tests run,
+# so a run takes a few minutes (ADR 0050).
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      shots:
+        description: 'Captures to retake, separated by spaces (empty for all: social-preview generator checker transfer arcade)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readme-assets-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Capture README assets
+    # Fork PRs get a read-only token and cannot receive the commit, so only same-repo PRs run.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.label.name == 'readme-assets' &&
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # commit the new assets to the branch
+      pull-requests: write # remove the label once done
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The branch itself, not the PR merge commit, so the commit can be pushed back.
+          ref: ${{ github.head_ref || github.ref_name }}
+          # The install, build and capture steps run the branch's code, so they get no write
+          # token: only the push step below is given one (#1592).
+          persist-credentials: false
+
+      - name: Check no credential is stored
+        run: |
+          if git config --list --show-origin | grep -Ei 'extraheader|credential'; then
+            echo "::error::The checkout left a credential in git config."
+            exit 1
+          fi
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup
+        with:
+          cache-playwright: 'true'
+          ensure-wasm: 'true'
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Install Playwright Chromium
+        timeout-minutes: 10
+        run: bash scripts/ci/install_playwright.sh chromium
+
+      - name: Choose captures
+        id: shots
+        env:
+          REQUESTED: ${{ inputs.shots }}
+        run: |
+          for shot in $REQUESTED; do
+            case "$shot" in
+              social-preview|generator|checker|transfer|arcade) ;;
+              *) echo "::error::Unknown capture '$shot'"; exit 1 ;;
+            esac
+          done
+          echo "list=$REQUESTED" >> "$GITHUB_OUTPUT"
+
+      - name: Capture
+        env:
+          SHOTS: ${{ steps.shots.outputs.list }}
+        run: |
+          read -ra shots <<< "$SHOTS"
+          pnpm run readme:capture "${shots[@]}"
+
+      - name: Check the README audit still passes
+        run: node scripts/readme_audit.js
+
+      - name: Commit changed assets
+        id: commit
+        run: |
+          git add docs/assets
+          if git diff --cached --quiet; then
+            echo "README assets already match this branch; nothing to commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "docs(readme): refresh README screenshots on CI"
+          echo "committed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Push changed assets
+        if: steps.commit.outputs.committed == 'true'
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The token is used for this one command and never written to git config.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:$BRANCH"
+
+      - name: Remove label
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: gh pr edit "$PR" --repo "$REPO" --remove-label readme-assets || true
