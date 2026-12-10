@@ -308,7 +308,7 @@ The generator, checker, scanner and arcade are released features on [qrcraftly.c
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. The short version: branch from `main`, keep everything client-side, reuse the shared UI components, run `pnpm run lint` and `pnpm exec vitest run`, and open a pull request with a [Conventional Commits](https://www.conventionalcommits.org/) title. [AGENTS.md](AGENTS.md) holds the rules that the checks enforce.
 
-Releases go through a release pull request and SemVer, and Cloudflare Workers Builds does every deploy. [RELEASING.md](RELEASING.md) has the details.
+Cloudflare Workers Builds does every deploy. A merge to `main` updates the staging preview, and production moves once a week, when the weekly release pull request merges ([ADR 0053](docs/adr/0053-weekly-production-deploys.md)). [RELEASING.md](RELEASING.md) has the details.
 
 ## Documentation map
 

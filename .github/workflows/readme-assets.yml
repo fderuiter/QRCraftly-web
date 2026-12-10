@@ -4,10 +4,15 @@ name: README Assets
 # docs/assets/social-preview.png on a CI runner with scripts/capture_readme_assets.ts, then
 # commits whatever changed to the branch.
 #
+# It follows Update Visual Baselines (#1829): the read-only `generate` job runs the branch's
+# code and uploads the changed files as a short-lived artifact. The `publish` job checks out
+# the same source commit on a clean runner, accepts only WebP and PNG files at the expected
+# paths, commits them and pushes with an expected-tip lease.
+#
 # Two ways to run it, both on a branch, never on main:
 # - add the `readme-assets` label to a pull request from this repository;
 # - run it by hand on a branch (Actions > README Assets > Run workflow).
-# Like Update Visual Baselines, GitHub holds the CI runs for the bot commit as "action
+# GitHub holds the CI runs for the bot commit as "action
 # required" until a maintainer approves them. Only Chromium is installed and no tests run,
 # so a run takes a few minutes (ADR 0050).
 on:
@@ -28,7 +33,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  capture:
+  generate:
     name: Capture README assets
     # Fork PRs get a read-only token and cannot receive the commit, so only same-repo PRs run.
     if: >-
@@ -38,15 +43,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write # commit the new assets to the branch
-      pull-requests: write # remove the label once done
+      contents: read
+    outputs:
+      changed: ${{ steps.stage.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The branch itself, not the PR merge commit, so the commit can be pushed back.
-          ref: ${{ github.head_ref || github.ref_name }}
-          # The install, build and capture steps run the branch's code, so they get no write
-          # token: only the push step below is given one (#1592).
+          # The exact source commit, so publish's expected-tip lease rejects any later push.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Check no credential is stored
@@ -92,31 +96,168 @@ jobs:
       - name: Check the README audit still passes
         run: node scripts/readme_audit.js
 
+      - name: Stage changed assets
+        id: stage
+        run: |
+          set -euo pipefail
+          staging_dir="${RUNNER_TEMP}/readme-assets"
+          rm -rf "$staging_dir"
+          mkdir -p "$staging_dir/screenshots"
+          mapfile -t changed_files < <(
+            {
+              git -c core.quotepath=false diff --no-renames --name-only --diff-filter=AM -- docs/assets
+              git -c core.quotepath=false ls-files --others --exclude-standard -- docs/assets
+            } | sort -u
+          )
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "README assets already match this branch; nothing to commit." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for file in "${changed_files[@]}"; do
+            rel="${file#docs/assets/}"
+            if [ -L "$file" ] || [ ! -f "$file" ]; then
+              echo "::error::Refusing to stage non-regular or symlink file: $file"
+              exit 1
+            fi
+            if [[ ! "$rel" =~ ^(screenshots/[a-z]+-(light|dark)\.webp|social-preview\.png)$ ]]; then
+              echo "::error::Refusing to stage unexpected asset: $file"
+              exit 1
+            fi
+            cp -- "$file" "$staging_dir/$rel"
+          done
+          git diff --stat -- docs/assets >> "$GITHUB_STEP_SUMMARY"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload changed assets
+        if: steps.stage.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme-assets
+          path: ${{ runner.temp }}/readme-assets
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish README assets
+    needs: [generate]
+    if: always() && needs.generate.result != 'skipped' && needs.generate.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # commit the new assets to the branch
+      pull-requests: write # remove the label once done
+    steps:
+      - name: Check out source commit
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Download changed assets
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: readme-assets
+          path: ${{ runner.temp }}/readme-assets
+
+      - name: Validate and apply assets
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          staging_dir="${RUNNER_TEMP}/readme-assets"
+          target_dir="docs/assets"
+          if [ ! -d "$staging_dir" ] || [ -L "$staging_dir" ]; then
+            echo "::error::Staging directory is missing or invalid."
+            exit 1
+          fi
+          if [ -L "$target_dir" ] || [ ! -d "$target_dir" ] || [ -L "$target_dir/screenshots" ]; then
+            echo "::error::Target asset directory is missing or a symlink."
+            exit 1
+          fi
+          mkdir -p -- "$target_dir/screenshots"
+          copied_count=0
+          while IFS= read -r -d '' entry; do
+            rel="${entry#"$staging_dir"/}"
+            if [ -d "$entry" ] && [ ! -L "$entry" ] && [ "$rel" = "screenshots" ]; then
+              continue
+            fi
+            if [ -L "$entry" ] || [ ! -f "$entry" ]; then
+              echo "::error::Rejected non-regular or symlink entry in artifact: $rel"
+              exit 1
+            fi
+            if [[ "$rel" =~ ^screenshots/[a-z]+-(light|dark)\.webp$ ]]; then
+              riff="$(od -An -c -N4 "$entry" | tr -d ' \n')"
+              webp="$(od -An -c -j8 -N4 "$entry" | tr -d ' \n')"
+              if [ "$riff" != "RIFF" ] || [ "$webp" != "WEBP" ]; then
+                echo "::error::Rejected file with invalid WebP header: $rel"
+                exit 1
+              fi
+            elif [ "$rel" = "social-preview.png" ]; then
+              magic="$(od -An -tx1 -N8 "$entry" | tr -d ' \n')"
+              if [ "$magic" != "89504e470d0a1a0a" ]; then
+                echo "::error::Rejected file with invalid PNG header: $rel"
+                exit 1
+              fi
+            else
+              echo "::error::Rejected unexpected asset path: $rel"
+              exit 1
+            fi
+            if [ -L "$target_dir/$rel" ] || { [ -e "$target_dir/$rel" ] && [ ! -f "$target_dir/$rel" ]; }; then
+              echo "::error::Refusing to overwrite a non-regular entry: $rel"
+              exit 1
+            fi
+            cp -T -- "$entry" "$target_dir/$rel"
+            copied_count=$((copied_count + 1))
+          done < <(find "$staging_dir" -mindepth 1 -print0)
+          if [ "$copied_count" -eq 0 ]; then
+            echo "::error::No README assets found in the artifact."
+            exit 1
+          fi
+          echo "Validated and applied $copied_count README asset(s)."
+
       - name: Commit changed assets
         id: commit
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
         run: |
-          git add docs/assets
-          if git diff --cached --quiet; then
+          set -euo pipefail
+          git -c core.hooksPath=/dev/null add docs/assets
+          if git -c core.hooksPath=/dev/null diff --cached --quiet; then
             echo "README assets already match this branch; nothing to commit." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "docs(readme): refresh README screenshots on CI"
+          git -c core.hooksPath=/dev/null diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
+          git -c core.hooksPath=/dev/null config user.name 'github-actions[bot]'
+          git -c core.hooksPath=/dev/null config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -c core.hooksPath=/dev/null commit -m "docs(readme): refresh README screenshots on CI"
           echo "committed=true" >> "$GITHUB_OUTPUT"
 
       - name: Push changed assets
-        if: steps.commit.outputs.committed == 'true'
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true' && steps.commit.outputs.committed == 'true'
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid source commit SHA: $SOURCE_SHA"
+            exit 1
+          fi
+          head_sha="$(git -c core.hooksPath=/dev/null rev-parse HEAD)"
+          if [ "$head_sha" = "$SOURCE_SHA" ] || ! git -c core.hooksPath=/dev/null merge-base --is-ancestor "${SOURCE_SHA}^{commit}" HEAD; then
+            echo "::error::Refusing to push commit $head_sha because it does not descend from $SOURCE_SHA."
+            exit 1
+          fi
           # The token is used for this one command and never written to git config.
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:$BRANCH"
+          git -c core.hooksPath=/dev/null \
+            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push "--force-with-lease=refs/heads/$BRANCH:$SOURCE_SHA" \
+            "https://github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/$BRANCH"
 
       - name: Remove label
         if: always() && github.event_name == 'pull_request'

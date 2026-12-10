@@ -7,7 +7,10 @@ name: Update Visual Baselines
 # Two ways to run it, both on a branch, never on main:
 # - add the `update-snapshots` label to a pull request from this repository;
 # - run it by hand on a branch (Actions > Update Visual Baselines > Run workflow).
-# It commits the changed baselines to that branch. GitHub holds the CI runs for that bot
+# The read-only `generate` job runs branch code and uploads changed PNGs (plus any
+# deletion manifest) as a short-lived artifact. The separate `publish` job checks out
+# the exact same source commit on a clean runner, validates those PNGs and deletions,
+# commits and pushes them to that branch with an expected-tip lease, and removes the label. GitHub holds the CI runs for that bot
 # commit as "action required": a maintainer approves them on the PR's Checks tab (or with
 # POST /repos/{owner}/{repo}/actions/runs/{id}/approve). Add `full-e2e` before the label,
 # because CI reads the labels from the push event.
@@ -30,8 +33,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  update:
-    name: Update visual baselines
+  generate:
+    name: Generate visual baselines
     # Fork PRs get a read-only token and cannot receive the commit, so only same-repo PRs run.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') ||
@@ -41,15 +44,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write # commit the new baselines to the branch
-      pull-requests: write # remove the label once done
+      contents: read
+    outputs:
+      changed: ${{ steps.stage.outputs.changed }}
+      projects: ${{ steps.projects.outputs.list }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The branch itself, not the PR merge commit, so the commit can be pushed back.
-          ref: ${{ github.head_ref || github.ref_name }}
-          # The install, build and Playwright steps run the branch's code, so they get no write
-          # token: only the push step below is given one (#1592).
+          # Pin both jobs to the exact source commit (PR head SHA or dispatched branch SHA),
+          # never a moving branch ref, so publish's expected-tip lease rejects any intervening change.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Check no credential is stored
@@ -100,33 +104,245 @@ jobs:
           for project in "${projects[@]}"; do args+=("--project=$project"); done
           pnpm exec playwright test e2e/visual-regression.spec.ts "${args[@]}" --update-snapshots --retries=0
 
+      - name: Stage changed baselines
+        id: stage
+        run: |
+          set -euo pipefail
+          snapshot_dir="e2e/visual-regression.spec.ts-snapshots"
+          staging_dir="${RUNNER_TEMP}/updated-snapshots"
+          deleted_manifest="$staging_dir/deleted-snapshots.txt"
+          rm -rf "$staging_dir"
+          mkdir -p "$staging_dir"
+
+          mapfile -t changed_files < <(
+            {
+              git -c core.quotepath=false diff --no-renames --name-only --diff-filter=AM -- "$snapshot_dir"
+              git -c core.quotepath=false ls-files --others --exclude-standard -- "$snapshot_dir"
+            } | sort -u
+          )
+
+          mapfile -t deleted_files < <(
+            git -c core.quotepath=false diff --no-renames --name-only --diff-filter=D -- "$snapshot_dir" | sort -u
+          )
+
+          if [ "${#changed_files[@]}" -eq 0 ] && [ "${#deleted_files[@]}" -eq 0 ]; then
+            echo "Baselines already match this branch; nothing to commit." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          for file in "${changed_files[@]}"; do
+            rel="${file#"$snapshot_dir"/}"
+            if [ -L "$file" ] || [ ! -f "$file" ]; then
+              echo "::error::Refusing to stage non-regular or symlink file: $file"
+              exit 1
+            fi
+            if [[ ! "$rel" =~ ^[a-zA-Z0-9._-]+\.png$ ]]; then
+              echo "::error::Refusing to stage unexpected snapshot file: $file"
+              exit 1
+            fi
+            cp -- "$file" "$staging_dir/$rel"
+          done
+
+          if [ "${#deleted_files[@]}" -gt 0 ]; then
+            : > "$deleted_manifest"
+            for file in "${deleted_files[@]}"; do
+              rel="${file#"$snapshot_dir"/}"
+              if [[ ! "$rel" =~ ^[a-zA-Z0-9._-]+\.png$ ]]; then
+                echo "::error::Refusing to record unexpected deleted snapshot file: $file"
+                exit 1
+              fi
+              printf '%s\n' "$rel" >> "$deleted_manifest"
+            done
+          fi
+
+          git diff --stat -- "$snapshot_dir" >> "$GITHUB_STEP_SUMMARY"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload changed baselines
+        if: steps.stage.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: updated-visual-baselines
+          path: ${{ runner.temp }}/updated-snapshots
+          if-no-files-found: error
+          retention-days: 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: update-snapshots-results
+          path: test-results/
+          retention-days: 7
+
+  publish:
+    name: Publish visual baselines
+    needs: [generate]
+    if: always() && needs.generate.result != 'skipped' && needs.generate.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # commit the new baselines to the branch
+      pull-requests: write # remove the label once done
+    steps:
+      - name: Check out source commit
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Pin publish to the exact source commit generated above so the expected-tip lease
+          # rejects any intervening branch advance, reset, or deletion while generate was running.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Download updated baselines
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: updated-visual-baselines
+          path: ${{ runner.temp }}/updated-snapshots
+
+      - name: Validate and apply baselines
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          staging_dir="${RUNNER_TEMP}/updated-snapshots"
+          deleted_manifest="$staging_dir/deleted-snapshots.txt"
+          target_parent="e2e"
+          target_dir="$target_parent/visual-regression.spec.ts-snapshots"
+
+          if [ ! -d "$staging_dir" ] || [ -L "$staging_dir" ]; then
+            echo "::error::Staging directory is missing or invalid."
+            exit 1
+          fi
+          if [ -L "$target_parent" ] || [ ! -d "$target_parent" ]; then
+            echo "::error::Target snapshot parent directory is missing or invalid."
+            exit 1
+          fi
+          if [ -L "$target_dir" ]; then
+            echo "::error::Target snapshot directory is a symlink."
+            exit 1
+          fi
+          if [ -e "$target_dir" ]; then
+            if [ ! -d "$target_dir" ]; then
+              echo "::error::Target snapshot path exists and is not a directory."
+              exit 1
+            fi
+          else
+            mkdir -- "$target_dir"
+          fi
+
+          copied_count=0
+          deleted_count=0
+          while IFS= read -r -d '' entry; do
+            rel="${entry#"$staging_dir"/}"
+            if [ -L "$entry" ] || [ ! -f "$entry" ]; then
+              echo "::error::Rejected non-regular or symlink entry in artifact: $rel"
+              exit 1
+            fi
+            if [ "$rel" = "deleted-snapshots.txt" ]; then
+              continue
+            fi
+            if [[ ! "$rel" =~ ^[a-zA-Z0-9._-]+\.png$ ]]; then
+              echo "::error::Rejected invalid baseline filename: $rel"
+              exit 1
+            fi
+            magic="$(od -An -tx1 -N8 "$entry" | tr -d ' \n')"
+            if [ "$magic" != "89504e470d0a1a0a" ]; then
+              echo "::error::Rejected file with invalid PNG header: $rel"
+              exit 1
+            fi
+            if [ -L "$target_dir/$rel" ]; then
+              echo "::error::Refusing to overwrite symlink in target directory: $rel"
+              exit 1
+            fi
+            if [ -e "$target_dir/$rel" ] && [ ! -f "$target_dir/$rel" ]; then
+              echo "::error::Refusing to overwrite non-regular entry in target directory: $rel"
+              exit 1
+            fi
+            cp -T -- "$entry" "$target_dir/$rel"
+            copied_count=$((copied_count + 1))
+          done < <(find "$staging_dir" -mindepth 1 -print0)
+
+          if [ -e "$deleted_manifest" ] || [ -L "$deleted_manifest" ]; then
+            if [ -L "$deleted_manifest" ] || [ ! -f "$deleted_manifest" ]; then
+              echo "::error::Rejected non-regular or symlink deletion manifest."
+              exit 1
+            fi
+            while IFS= read -r rel || [ -n "$rel" ]; do
+              if [ -z "$rel" ]; then
+                echo "::error::Rejected empty entry in deletion manifest."
+                exit 1
+              fi
+              if [[ ! "$rel" =~ ^[a-zA-Z0-9._-]+\.png$ ]]; then
+                echo "::error::Rejected invalid deleted baseline filename: $rel"
+                exit 1
+              fi
+              if [ -e "$staging_dir/$rel" ]; then
+                echo "::error::Conflicting update and deletion for baseline: $rel"
+                exit 1
+              fi
+              if [ -L "$target_dir/$rel" ]; then
+                echo "::error::Refusing to delete symlink in target directory: $rel"
+                exit 1
+              fi
+              if [ ! -f "$target_dir/$rel" ]; then
+                echo "::error::Refusing to delete missing or non-regular baseline: $rel"
+                exit 1
+              fi
+              rm -- "$target_dir/$rel"
+              deleted_count=$((deleted_count + 1))
+            done < "$deleted_manifest"
+          fi
+
+          if [ $((copied_count + deleted_count)) -eq 0 ]; then
+            echo "::error::No baseline PNG updates or deletions found in artifact."
+            exit 1
+          fi
+          echo "Validated and applied $copied_count copied and $deleted_count deleted PNG baseline(s)."
+
       - name: Commit changed baselines
         id: commit
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'
         env:
-          PROJECTS: ${{ steps.projects.outputs.list }}
+          PROJECTS: ${{ needs.generate.outputs.projects }}
         run: |
-          git add e2e/visual-regression.spec.ts-snapshots
-          if git diff --cached --quiet; then
+          set -euo pipefail
+          git -c core.hooksPath=/dev/null add e2e/visual-regression.spec.ts-snapshots
+          if git -c core.hooksPath=/dev/null diff --cached --quiet; then
             echo "Baselines already match this branch; nothing to commit." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "test(e2e): refresh visual baselines on CI ($PROJECTS)"
+          git -c core.hooksPath=/dev/null diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
+          git -c core.hooksPath=/dev/null config user.name 'github-actions[bot]'
+          git -c core.hooksPath=/dev/null config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -c core.hooksPath=/dev/null commit -m "test(e2e): refresh visual baselines on CI ($PROJECTS)"
           echo "committed=true" >> "$GITHUB_OUTPUT"
 
       - name: Push changed baselines
-        if: steps.commit.outputs.committed == 'true'
+        if: needs.generate.result == 'success' && needs.generate.outputs.changed == 'true' && steps.commit.outputs.committed == 'true'
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid source commit SHA: $SOURCE_SHA"
+            exit 1
+          fi
+          head_sha="$(git -c core.hooksPath=/dev/null rev-parse HEAD)"
+          if [ "$head_sha" = "$SOURCE_SHA" ] || ! git -c core.hooksPath=/dev/null merge-base --is-ancestor "${SOURCE_SHA}^{commit}" HEAD; then
+            echo "::error::Refusing to push commit $head_sha because it does not descend from $SOURCE_SHA."
+            exit 1
+          fi
           # The token is used for this one command and never written to git config.
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:$BRANCH"
+          git -c core.hooksPath=/dev/null \
+            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push "--force-with-lease=refs/heads/$BRANCH:$SOURCE_SHA" \
+            "https://github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/$BRANCH"
 
       - name: Remove label
         if: always() && github.event_name == 'pull_request'
@@ -135,10 +351,3 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: gh pr edit "$PR" --repo "$REPO" --remove-label update-snapshots || true
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: update-snapshots-results
-          path: test-results/
-          retention-days: 7
