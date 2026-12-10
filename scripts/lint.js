@@ -9,8 +9,12 @@
  *
  * Usage: node scripts/lint.js
  */
+import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { runBinary } from './utils/execHelper.js';
+import { resolveExecutable, runBinary } from './utils/execHelper.js';
+
+const REPO_ROOT = path.join(import.meta.dirname, '..');
+const LOCAL_NODE_BINARIES = new Set(['node', 'eslint', 'tsc', 'knip', 'prettier']);
 
 /** Groups run at the same time; the commands inside a group run in order. */
 export const LINT_GROUPS = [
@@ -34,12 +38,28 @@ export const LINT_GROUPS = [
 ];
 
 /**
+ * Runs one lint command, resolving `node` and local package binaries to `process.execPath`
+ * so `node scripts/lint.js` works without `pnpm` adding `node_modules/.bin` to `PATH`.
+ *
+ * @param {string} file
+ * @param {string[]} args
+ * @returns {Promise<{ status: number, output: string }>}
+ */
+function runLintCommand(file, args) {
+  if (LOCAL_NODE_BINARIES.has(file)) {
+    const [executable, ...leading] = resolveExecutable(file, REPO_ROOT);
+    return runBinary(executable, [...leading, ...args], { shell: false });
+  }
+  return runBinary(file, args);
+}
+
+/**
  * Runs the groups and returns each command's result in declaration order.
  * @param {string[][][]} groups - Groups of [file, ...args] commands
  * @param {(file: string, args: string[]) => Promise<{ status: number, output: string }>} [run]
  * @returns {Promise<{ command: string, status: number, output: string, ms: number }[]>}
  */
-export async function runLintGroups(groups, run = (file, args) => runBinary(file, args)) {
+export async function runLintGroups(groups, run = runLintCommand) {
   const results = await Promise.all(
     groups.map(async (group) => {
       const done = [];
