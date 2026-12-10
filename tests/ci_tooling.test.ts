@@ -362,36 +362,44 @@ describe('visual baseline refresh (#1426)', () => {
     expect(generate).toContain('github.event.pull_request.head.repo.full_name == github.repository');
   });
 
-  it('generates baselines in a read-only job with zero token references and uploads validated PNGs', () => {
+  it('generates baselines in a read-only job with zero token references and uploads validated PNGs and deletions', () => {
     expect(generate).toContain('runs-on: ubuntu-24.04');
     expect(generate).toMatch(/permissions:\n\s+contents: read/);
     expect(generate).not.toContain('contents: write');
     expect(generate).not.toContain('pull-requests: write');
     expect(generate).not.toContain('github.token');
+    expect(generate).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
     expect(generate).toContain('persist-credentials: false');
     expect(generate).toContain('uses: ./.github/actions/setup');
     expect(generate).toContain('pnpm run build');
     expect(generate).toContain('pnpm exec playwright test e2e/visual-regression.spec.ts');
     expect(generate).toContain('--update-snapshots --retries=0');
+    expect(generate).toContain('--no-renames --name-only --diff-filter=AM');
+    expect(generate).toContain('--no-renames --name-only --diff-filter=D');
+    expect(generate).toContain('deleted-snapshots.txt');
     expect(generate).toContain('changed: ${{ steps.stage.outputs.changed }}');
     expect(generate).toContain('projects: ${{ steps.projects.outputs.list }}');
     expect(generate).toMatch(/uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9[\s\S]*retention-days: 1/);
   });
 
-  it('publishes baselines in a separate privileged job that validates PNGs and runs no branch code', () => {
+  it('publishes baselines in a separate privileged job pinned to the source commit that validates PNGs and deletions and runs no branch code', () => {
     expect(publish).toContain('needs: [generate]');
     expect(publish).toContain("if: always() && needs.generate.result != 'skipped' && needs.generate.result != 'cancelled'");
     expect(publish).toContain('contents: write');
     expect(publish).toContain('pull-requests: write');
     expect(publish).toContain("needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'");
     expect(publish).toContain('uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+    expect(publish).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
     expect(publish).toContain('persist-credentials: false');
     expect(publish).toMatch(/uses: actions\/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333[\s\S]*path: \$\{\{ runner\.temp \}\}\/updated-snapshots/);
     expect(publish).toContain('^[a-zA-Z0-9._-]+\\.png$');
     expect(publish).toContain('89504e470d0a1a0a');
+    expect(publish).toContain('deleted-snapshots.txt');
+    expect(publish).toContain('rm -- "$target_dir/$rel"');
     expect(publish).toContain('git -c core.hooksPath=/dev/null add e2e/visual-regression.spec.ts-snapshots');
     expect(publish).not.toMatch(/git[^\n]*add (-A|\.|--all)/);
     expect(publish).not.toMatch(/push[^\n]*(--force|\s-f\b|\+HEAD:)/);
+    expect(publish).toContain('"HEAD:refs/heads/$BRANCH"');
     expect(publish).toContain("if: always() && github.event_name == 'pull_request'");
     expect(publish).not.toMatch(/\bpnpm\b/);
     expect(publish).not.toMatch(/\bnode\b/);
