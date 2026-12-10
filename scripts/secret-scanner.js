@@ -271,7 +271,8 @@ export function scanFile(filePath) {
   if (EXCLUDE_FILES.some(f => relativePath === f || normalizedPath === f)) {
     return [];
   }
-  if (EXCLUDE_DIRS.some(d => relativePath.startsWith(d) || normalizedPath.split('/').includes(d))) {
+  const pathSegments = normalizedPath.split('/');
+  if (EXCLUDE_DIRS.some((d) => pathSegments.includes(d))) {
     return [];
   }
 
