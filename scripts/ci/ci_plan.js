@@ -147,7 +147,7 @@ async function main() {
   const eventName = process.env.EVENT_NAME;
   let changedFiles = null;
   if (eventName === 'pull_request') {
-    const { files, mode } = computeChangedFiles({ eventName, baseRef: process.env.BASE_REF });
+    const { files, mode } = computeChangedFiles({ eventName, baseRef: process.env.BASE_REF, includeDeleted: true });
     changedFiles = mode === 'pull_request' ? files : null;
   }
 
