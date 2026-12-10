@@ -110,4 +110,47 @@ describe('ToolWorkspaceLayout', () => {
     expect(within(screen.getByRole('complementary', { name: 'Tool settings' })).getByText('Primary controls')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('publishes sticky header height + 16px breathing room to --sticky-header-offset and cleans up on unmount', () => {
+    mockMatchMedia(true);
+
+    const observerState: { callback: ResizeObserverCallback | null } = { callback: null };
+    const disconnect = vi.fn();
+    const observe = vi.fn();
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observerState.callback = cb;
+      }
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    const { container, unmount } = renderWorkspace();
+    const stickyHeader = container.querySelector<HTMLElement>('[data-sticky-header]');
+    expect(stickyHeader).not.toBeNull();
+    expect(document.documentElement.hasAttribute('data-has-sticky-header')).toBe(true);
+    expect(observe).toHaveBeenCalledWith(stickyHeader);
+
+    // Simulate initial 97px header (generator)
+    const makeEntry = (blockSize: number) =>
+      ({
+        target: stickyHeader!,
+        borderBoxSize: [{ blockSize, inlineSize: 480 }],
+        contentRect: { height: blockSize },
+      }) as unknown as ResizeObserverEntry;
+
+    observerState.callback?.([makeEntry(97)], {} as ResizeObserver);
+    expect(document.documentElement.style.getPropertyValue('--sticky-header-offset')).toBe('113px');
+
+    // Simulate wrapped/zoomed or modeSwitcher taller header (168.4px -> ceil 169 + 16 = 185px)
+    observerState.callback?.([makeEntry(168.4)], {} as ResizeObserver);
+    expect(document.documentElement.style.getPropertyValue('--sticky-header-offset')).toBe('185px');
+
+    unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.style.getPropertyValue('--sticky-header-offset')).toBe('');
+    expect(document.documentElement.hasAttribute('data-has-sticky-header')).toBe(false);
+  });
 });
