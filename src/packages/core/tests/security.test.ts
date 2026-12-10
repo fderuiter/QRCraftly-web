@@ -323,5 +323,89 @@ describe('Security Utils', () => {
           const cleaned = sanitizeSvg(raw);
           expect(cleaned).toContain(safePng);
       });
+
+      it('neutralizes external url() containing nested opposite quotes in style blocks, style attributes, and presentation attributes', () => {
+          const cases = [
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>rect { fill: url("https://example.invalid/a'b"); }</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>rect { fill: url('https://example.invalid/a"b'); }</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" style="fill: url(&quot;https://example.invalid/c'd&quot;)"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" style="fill: url('https://example.invalid/c&quot;d')"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(&quot;https://example.invalid/e'f&quot;)"/></svg>`,
+          ];
+          for (const svg of cases) {
+              const cleaned = sanitizeSvg(svg);
+              expect(cleaned).not.toContain('example.invalid');
+              expect(cleaned).toContain('url(#)');
+          }
+      });
+
+      it('blocks CSS backslash-escaped @import, url(), image-set(), expression(), and javascript:', () => {
+          const cases = [
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>@\\69mport "https://example.invalid/m.css";</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>rect { fill: u\\72l(https://example.invalid/e.png); }</style><rect width="10" height="10" style="background: u\\72 l(https://example.invalid/f.png)" fill="u\\72l(https://example.invalid/g.png)"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>rect { background-image: image-\\73et("https://example.invalid/h.png" 1x); }</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>rect { width: expr\\65ssion(alert(1)); }</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" style="background: java\\73cript:alert(1)"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="u\\rl(https://example.invalid/nonhex.png)"/></svg>`,
+          ];
+          for (const svg of cases) {
+              const cleaned = sanitizeSvg(svg);
+              expect(cleaned).not.toContain('example.invalid');
+              expect(cleaned).not.toContain('alert(1)');
+          }
+      });
+
+      it('neutralizes or rejects comment-split CSS tokens', () => {
+          const cases = [
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>rect { fill: url/*x*/(https://example.invalid/a.png); }</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" style="fill: url/*x*/('https://example.invalid/b.png')"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>@/*x*/import "https://example.invalid/c.css";</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><style>rect { background-image: image-/*x*/set("https://example.invalid/d.png" 1x); }</style><rect width="10" height="10"/></svg>`,
+          ];
+          for (const svg of cases) {
+              const cleaned = sanitizeSvg(svg);
+              expect(cleaned).not.toContain('example.invalid');
+          }
+      });
+
+      it('fails closed on unclosed comments, escaped quotes, \\0 escapes, non-ASCII escapes, and unreadable url() in style blocks and style attributes', () => {
+          const styleBlockCases = [
+              `<svg xmlns="http://www.w3.org/2000/svg"><style>/* unclosed comment url(https://example.invalid/a.png)</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg"><style>rect { fill: url("https://example.invalid/a\\"b"); }</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg"><style>rect { fill: u\\0rl(https://example.invalid/c.png); }</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg"><style>rect { content: "\\00e9"; fill: url(https://example.invalid/d.png); }</style><rect width="10" height="10"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg"><style>rect { fill: url('https://example.invalid/unclosed); }</style><rect width="10" height="10"/></svg>`,
+          ];
+          for (const svg of styleBlockCases) {
+              const cleaned = sanitizeSvg(svg);
+              expect(cleaned).not.toContain('example.invalid');
+              expect(cleaned).not.toContain('<style');
+              expect(cleaned).toContain('<rect');
+          }
+
+          const styleAttrCases = [
+              `<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" style="/* unclosed url(https://example.invalid/a.png)"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" style="fill: url('https://example.invalid/a\\'b')"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" style="fill: u\\0rl(https://example.invalid/b.png)"/></svg>`,
+              `<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" style="fill: url('https://example.invalid/unclosed)"/></svg>`,
+          ];
+          for (const svg of styleAttrCases) {
+              const cleaned = sanitizeSvg(svg);
+              expect(cleaned).not.toContain('example.invalid');
+              expect(cleaned).not.toContain('style=');
+              expect(cleaned).toContain('<rect');
+          }
+      });
+
+      it('preserves local url(#grad) and safe data:image/* case-insensitively while rejecting unsafe uppercase DATA: URIs', () => {
+          const safePng = `DATA:IMAGE/PNG;BASE64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=`;
+          const unsafeData = `DATA:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==`;
+          const raw = `<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="grad"/></defs><style>rect { fill: url(#grad); background-image: url("${safePng}"); mask: url("${unsafeData}"); }</style><rect style="fill: url('#grad'); background-image: url(${safePng});"/></svg>`;
+          const cleaned = sanitizeSvg(raw);
+          expect(cleaned).toContain('url(#grad)');
+          expect(cleaned).toContain("url('#grad')");
+          expect(cleaned).toContain(safePng);
+          expect(cleaned).not.toContain('text/html');
+      });
   });
 
