@@ -19,7 +19,7 @@
 import type { DropletMetadata } from './contracts';
 import { buildRobustSolitonCdf, getNeighborsForSeq } from './soliton';
 import { crc32 } from '@/packages/core/checksum';
-import { solveGF2 } from './gf2';
+import { solveGF2, type GF2Equation } from './gf2';
 import { getFountainBcurModuleSync, loadFountainBcurModule, WasmFountainDecoder } from './wasmKernel';
 
 if (typeof __FOUNDRY_FOUNTAIN_BCUR__ !== 'undefined' && __FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
@@ -37,6 +37,18 @@ interface PendingEquation {
 function firstOf(set: Set<number>): number {
   for (const value of set) return value;
   return -1;
+}
+
+function xorInto(target: Uint8Array, source: Uint8Array, length: number): void {
+  const words = length >>> 2;
+  if (words > 0 && (target.byteOffset & 3) === 0 && (source.byteOffset & 3) === 0) {
+    const t32 = new Uint32Array(target.buffer, target.byteOffset, words);
+    const s32 = new Uint32Array(source.buffer, source.byteOffset, words);
+    for (let i = 0; i < words; i++) t32[i] ^= s32[i];
+    for (let i = words << 2; i < length; i++) target[i] ^= source[i];
+    return;
+  }
+  for (let i = 0; i < length; i++) target[i] ^= source[i];
 }
 
 /** Elimination is skipped above this many unknowns to bound worst-case CPU time. */
@@ -62,7 +74,10 @@ export class FountainDecoder {
   private cdf: Float64Array | null = null;
   private solvedBlocks: Array<Uint8Array | null> = [];
   private solvedCount = 0;
-  private pending: PendingEquation[] = [];
+  private pending: Array<PendingEquation | null> = [];
+  private pendingCount = 0;
+  private independentCount = 0;
+  private blockToEquations: number[][] = [];
   private receivedSeqNumbers = new Set<number>();
   private droplets = 0;
   private equationsSinceElimination = 0;
@@ -120,9 +135,7 @@ export class FountainDecoder {
     if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm' && this.wasmDecoder) {
       return this.wasmDecoder.rank;
     }
-    let independent = 0;
-    for (const eq of this.pending) if (eq.independent) independent++;
-    return Math.min(this.k ?? 0, this.solvedCount + independent);
+    return Math.min(this.k ?? 0, this.solvedCount + this.independentCount);
   }
 
   /**
@@ -143,6 +156,26 @@ export class FountainDecoder {
     this.blockSize = blockSize;
     this.cdf = buildRobustSolitonCdf(meta.k);
     this.solvedBlocks = new Array<Uint8Array | null>(meta.k).fill(null);
+    this.blockToEquations = Array.from({ length: meta.k }, () => []);
+  }
+
+  private addPendingEquation(neighbors: Set<number>, data: Uint8Array, independent: boolean): void {
+    const id = this.pending.length;
+    this.pending.push({ neighbors, data, independent });
+    this.pendingCount += 1;
+    if (independent) this.independentCount += 1;
+    for (const idx of neighbors) {
+      this.blockToEquations[idx].push(id);
+    }
+  }
+
+  private removePendingEquation(id: number): PendingEquation | null {
+    const eq = this.pending[id];
+    if (!eq) return null;
+    this.pending[id] = null;
+    this.pendingCount -= 1;
+    if (eq.independent) this.independentCount -= 1;
+    return eq;
   }
 
   /**
@@ -214,7 +247,7 @@ export class FountainDecoder {
       if (idx < 0 || idx >= this.k) return false;
       const solved = this.solvedBlocks[idx];
       if (solved) {
-        for (let b = 0; b < blockSize; b++) payload[b] ^= solved[b];
+        xorInto(payload, solved, blockSize);
       } else if (remaining.has(idx)) {
         remaining.delete(idx);
       } else {
@@ -227,7 +260,7 @@ export class FountainDecoder {
     if (remaining.size === 1) {
       this.ripple([[firstOf(remaining), payload]]);
     } else {
-      this.pending.push({ neighbors: remaining, data: payload, independent: false });
+      this.addPendingEquation(remaining, payload, false);
       this.equationsSinceElimination += 1;
     }
 
@@ -241,29 +274,29 @@ export class FountainDecoder {
    */
   private ripple(queue: Array<[number, Uint8Array]>): void {
     const blockSize = this.blockSize ?? 0;
-    while (queue.length > 0) {
-      const next = queue.shift();
-      if (!next) break;
-      const [index, blockData] = next;
+    let head = 0;
+    while (head < queue.length) {
+      const [index, blockData] = queue[head++];
       if (this.solvedBlocks[index] !== null) continue;
       this.solvedBlocks[index] = blockData;
       this.solvedCount += 1;
 
-      const stillPending: PendingEquation[] = [];
-      for (const eq of this.pending) {
-        if (!eq.neighbors.has(index)) {
-          stillPending.push(eq);
-          continue;
-        }
-        for (let b = 0; b < blockSize; b++) eq.data[b] ^= blockData[b];
+      const eqIds = this.blockToEquations[index];
+      if (!eqIds || eqIds.length === 0) continue;
+      for (let i = 0; i < eqIds.length; i++) {
+        const id = eqIds[i];
+        const eq = this.pending[id];
+        if (!eq) continue;
+        xorInto(eq.data, blockData, blockSize);
         eq.neighbors.delete(index);
         if (eq.neighbors.size === 1) {
+          this.removePendingEquation(id);
           queue.push([firstOf(eq.neighbors), eq.data]);
-        } else if (eq.neighbors.size > 1) {
-          stillPending.push(eq);
+        } else if (eq.neighbors.size === 0) {
+          this.removePendingEquation(id);
         }
       }
-      this.pending = stillPending;
+      eqIds.length = 0;
     }
   }
 
@@ -275,7 +308,7 @@ export class FountainDecoder {
     if (this.k === null || this.blockSize === null) return;
     const unknownCount = this.k - this.solvedCount;
     if (unknownCount > MAX_ELIMINATION_UNKNOWNS) return;
-    if (this.pending.length < unknownCount) return;
+    if (this.pendingCount < unknownCount) return;
     if (this.equationsSinceElimination < Math.max(1, Math.ceil(unknownCount / 16))) return;
 
     this.equationsSinceElimination = 0;
@@ -284,13 +317,23 @@ export class FountainDecoder {
     const unknowns: number[] = [];
     for (let i = 0; i < this.k; i++) if (this.solvedBlocks[i] === null) unknowns.push(i);
 
-    const { solved, residual } = solveGF2(
-      this.pending.map(eq => ({ columns: Array.from(eq.neighbors), data: eq.data })),
-      unknowns,
-      this.blockSize
-    );
+    const equations: GF2Equation[] = [];
+    for (let i = 0; i < this.pending.length; i++) {
+      const eq = this.pending[i];
+      if (eq) equations.push({ columns: Array.from(eq.neighbors), data: eq.data });
+    }
 
-    this.pending = residual.map(eq => ({ neighbors: new Set(eq.columns), data: eq.data, independent: true }));
+    const { solved, residual } = solveGF2(equations, unknowns, this.blockSize);
+
+    this.pending = [];
+    this.pendingCount = 0;
+    this.independentCount = 0;
+    for (let i = 0; i < this.blockToEquations.length; i++) {
+      this.blockToEquations[i].length = 0;
+    }
+    for (const eq of residual) {
+      this.addPendingEquation(new Set(eq.columns), eq.data, true);
+    }
     this.ripple(Array.from(solved.entries()));
   }
 
@@ -344,6 +387,9 @@ export class FountainDecoder {
     this.solvedBlocks = [];
     this.solvedCount = 0;
     this.pending = [];
+    this.pendingCount = 0;
+    this.independentCount = 0;
+    this.blockToEquations = [];
     this.receivedSeqNumbers.clear();
     this.droplets = 0;
     this.equationsSinceElimination = 0;
