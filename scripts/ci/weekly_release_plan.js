@@ -14,8 +14,7 @@
  * Environment inputs (passed via step-scoped env: blocks in weekly-release.yml):
  *   BUMP_OVERRIDE         'auto' | 'major' | 'minor' | 'patch' (default: 'auto')
  *   FORCE_RELEASE         'true' to allow releasing maintenance-only commits
- *   DRY_RUN               'true' to preview without creating a PR or deploying
- *   DEPLOY_TO_CLOUDFLARE  'true' when direct Wrangler deployment is enabled
+ *   DRY_RUN               'true' to preview without creating a PR
  *   GITHUB_OUTPUT         Path to append step outputs (optional)
  *   GITHUB_STEP_SUMMARY   Path to append Markdown summary (optional)
  */
@@ -178,10 +177,10 @@ export function formatWeeklyReleaseOutputs(plan) {
  * Formats a human-readable Markdown report for $GITHUB_STEP_SUMMARY.
  *
  * @param {WeeklyReleasePlan} plan
- * @param {{ dryRun?: boolean; deployToCloudflare?: boolean }} [options]
+ * @param {{ dryRun?: boolean }} [options]
  * @returns {string}
  */
-export function formatWeeklyReleaseSummary(plan, { dryRun = false, deployToCloudflare = false } = {}) {
+export function formatWeeklyReleaseSummary(plan, { dryRun = false } = {}) {
   const lines = [
     plan.shouldRelease
       ? `## Weekly Release Plan: \`${plan.tag}\`${dryRun ? ' (Dry Run)' : ''}`
@@ -194,7 +193,7 @@ export function formatWeeklyReleaseSummary(plan, { dryRun = false, deployToCloud
     `| Bump | \`${plan.bump ?? 'none'}\` |`,
     `| Commits since last tag | ${plan.commitCount} (${plan.releasableCount} releasable) |`,
     `| Should release | ${plan.shouldRelease ? 'Yes' : 'No'} |`,
-    `| Mode | ${dryRun ? 'Dry run (no PR or deploy)' : deployToCloudflare ? 'Release PR + direct Wrangler deploy' : 'Release PR (Cloudflare Workers Builds)'} |`,
+    `| Mode | ${dryRun ? 'Dry run (no PR)' : 'Release PR (Cloudflare Workers Builds)'} |`,
     `| Reason | ${plan.reason} |`,
     '',
   ];
@@ -226,7 +225,6 @@ function main() {
   const bumpOverride = process.env.BUMP_OVERRIDE ?? 'auto';
   const force = process.env.FORCE_RELEASE === 'true';
   const dryRun = process.env.DRY_RUN === 'true';
-  const deployToCloudflare = process.env.DEPLOY_TO_CLOUDFLARE === 'true';
 
   const release = computeRelease(null);
   const plan = evaluateWeeklyRelease({
@@ -251,7 +249,7 @@ function main() {
   }
 
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;
-  const summary = formatWeeklyReleaseSummary(plan, { dryRun, deployToCloudflare });
+  const summary = formatWeeklyReleaseSummary(plan, { dryRun });
   if (summaryPath) {
     fs.appendFileSync(summaryPath, summary, 'utf8');
   } else {
