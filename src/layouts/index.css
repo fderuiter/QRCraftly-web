@@ -250,11 +250,41 @@
 }
 
 @layer base {
-  /* Phones dock the export bar to the bottom of generator pages; keep tabbed-to controls clear of it (WCAG 2.4.11). */
+  :root {
+    --docked-bar-offset: calc(5.5rem + env(safe-area-inset-bottom));
+    --bottom-overlay-offset: 10rem;
+  }
+
+  /* Desktop tool workspaces pin their header; keep tabbed-to controls clear of it (WCAG 2.4.11, C43). */
+  @media (width >= 48rem) {
+    html:has([data-sticky-header]) {
+      scroll-padding-top: var(--sticky-header-offset, 9rem);
+    }
+
+    /* Fallback for browsers without :has(). */
+    html[data-has-sticky-header] {
+      scroll-padding-top: var(--sticky-header-offset, 9rem);
+    }
+  }
+
+  /* Phones dock the export bar to the bottom of generator pages; keep tabbed-to controls and the footer clear of it (WCAG 2.4.11). */
   @media (width < 48rem) {
     html:has([data-docked-bar]) {
-      scroll-padding-bottom: 6rem;
+      scroll-padding-bottom: var(--docked-bar-offset);
     }
+
+    html:has([data-docked-bar]) [data-testid='app-footer'] {
+      padding-bottom: var(--docked-bar-offset);
+    }
+  }
+
+  /* Floating bottom overlays (e.g. receiver feedback code) reserve bottom clearance across all viewports. */
+  html:has([data-bottom-overlay]) {
+    scroll-padding-bottom: var(--bottom-overlay-offset);
+  }
+
+  html:has([data-bottom-overlay]) [data-testid='app-footer'] {
+    padding-bottom: var(--bottom-overlay-offset);
   }
 
   :focus {

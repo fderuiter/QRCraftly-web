@@ -156,8 +156,6 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
       <GeneratorCommands actions={commandActions} onDownload={() => flow.run('download')} />
       {/* No thumbnail while there is no code to mirror: it would be an empty box. */}
       <MiniPreview sourceRef={canvasRef} targetId={PREVIEW_ID} renderKey={debouncedConfig} suppressed={inputFocused || noVerdict} />
-      {/* Keeps the last content clear of the mobile action bar. */}
-      <div aria-hidden="true" className="h-20 md:hidden" />
 
       {/* Educational content: full width below the workspace, at article width. */}
       {belowControls.length > 0 && (

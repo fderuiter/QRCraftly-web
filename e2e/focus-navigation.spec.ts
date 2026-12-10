@@ -16,7 +16,10 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { randomBytes } from 'node:crypto';
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
+import { installSyntheticCamera, relayFrames } from './utils/opticalLink';
 
 test.describe('Focus Management & Keyboard Navigation', () => {
   test.beforeEach(async ({ page }) => {
@@ -150,5 +153,207 @@ test.describe('Keyboard-only create, preview and download (#1354)', () => {
     const saved = page.waitForEvent('download');
     await page.keyboard.press('Enter');
     expect((await saved).suggestedFilename()).toBe('wifi-CafeGuest.png');
+  });
+});
+
+test.describe('Focus Not Obscured — sticky headers, docked bars, and overlays (WCAG 2.2 SC 2.4.11)', () => {
+  /** Measures the active element and a given overlay element in viewport coordinates. */
+  async function measureActiveAgainstOverlay(page: Page, overlaySelector: string) {
+    return page.evaluate((selector) => {
+      const active = document.activeElement;
+      const overlay = document.querySelector(selector);
+      if (!active || !overlay) return null;
+      const activeRect = active.getBoundingClientRect();
+      const overlayRect = overlay.getBoundingClientRect();
+      return {
+        activeTag: active.tagName.toLowerCase(),
+        activeId: active.id,
+        activeTop: activeRect.top,
+        activeBottom: activeRect.bottom,
+        overlayTop: overlayRect.top,
+        overlayBottom: overlayRect.bottom,
+        overlayHeight: overlayRect.height,
+        scrollPaddingTop: getComputedStyle(document.documentElement).scrollPaddingTop,
+        scrollPaddingBottom: getComputedStyle(document.documentElement).scrollPaddingBottom,
+        stickyHeaderVar: document.documentElement.style.getPropertyValue('--sticky-header-offset').trim(),
+      };
+    }, overlaySelector);
+  }
+
+  test('desktop Shift+Tab keeps focused controls clear of the sticky header on generator and file transfer pages', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    for (const route of ['/', '/file-transfer']) {
+      await page.goto(route);
+      await page.waitForSelector('main[data-hydrated="true"]');
+
+      const stickyHeader = page.locator('[data-sticky-header]');
+      await expect(stickyHeader).toBeVisible();
+
+      // Verify ResizeObserver published header height + 16px breathing room to --sticky-header-offset.
+      const headerBox = await stickyHeader.boundingBox();
+      expect(headerBox).not.toBeNull();
+      const expectedOffset = `${Math.ceil(headerBox!.height) + 16}px`;
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--sticky-header-offset').trim()))
+        .toBe(expectedOffset);
+
+      // Scroll down so the sticky header is pinned at top=0, focus the last control inside <aside>,
+      // and Shift+Tab upward through earlier controls (e.g. #url-input).
+      const asideControls = page
+        .locator('aside button:visible, aside input:visible, aside a:visible')
+        .filter({ hasNot: page.locator('[data-sticky-header] *') });
+      const lastAsideControl = asideControls.last();
+      await lastAsideControl.focus();
+      await page.evaluate(() => window.scrollTo(0, 450));
+
+      let checkedControls = 0;
+      for (let step = 0; step < 30; step++) {
+        await page.keyboard.press('Shift+Tab');
+        const info = await measureActiveAgainstOverlay(page, '[data-sticky-header]');
+        if (!info) continue;
+        // Only check controls inside the scrollable control column (below the sticky header's pinned region).
+        const inAside = await page.evaluate(() => {
+          const active = document.activeElement;
+          const header = document.querySelector('[data-sticky-header]');
+          return Boolean(active?.closest('aside') && !header?.contains(active));
+        });
+        if (!inAside) break;
+        expect(info.activeTop, `${route} step ${step} (${info.activeTag}#${info.activeId})`).toBeGreaterThanOrEqual(
+          info.overlayBottom - 1,
+        );
+        checkedControls++;
+      }
+      expect(checkedControls, `${route} should verify controls in aside`).toBeGreaterThan(0);
+    }
+  });
+
+  test('desktop ResizeObserver updates --sticky-header-offset when header wraps at 200% text scale', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/file-transfer');
+    await page.waitForSelector('main[data-hydrated="true"]');
+
+    const initialOffset = await page.evaluate(() =>
+      Number.parseFloat(document.documentElement.style.getPropertyValue('--sticky-header-offset')),
+    );
+    expect(initialOffset).toBeGreaterThan(100);
+
+    // Simulate 200% text scaling so the sticky header wraps and grows taller.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => Number.parseFloat(document.documentElement.style.getPropertyValue('--sticky-header-offset'))),
+      )
+      .toBeGreaterThan(initialOffset + 20);
+
+    // Scroll down and focus an earlier control; it must remain completely below the taller sticky header.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const firstAsideInput = page.locator('aside input, aside button').filter({ hasNot: page.locator('[data-sticky-header] *') }).first();
+    await firstAsideInput.focus();
+    const info = await measureActiveAgainstOverlay(page, '[data-sticky-header]');
+    expect(info).not.toBeNull();
+    expect(info!.activeTop).toBeGreaterThanOrEqual(info!.overlayBottom - 1);
+  });
+
+  test('mobile /free-forever footer link scrolls completely above the fixed ExportBar', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.waitForSelector('main[data-hydrated="true"]');
+
+    const exportBar = page.getByTestId('export-actions');
+    await expect(exportBar).toHaveAttribute('data-docked-bar', 'true');
+
+    const footer = page.getByTestId('app-footer');
+    const footerPaddingBottom = await footer.evaluate((el) => Number.parseFloat(getComputedStyle(el).paddingBottom));
+    const barBox = await exportBar.boundingBox();
+    expect(barBox).not.toBeNull();
+    expect(footerPaddingBottom).toBeGreaterThanOrEqual(barBox!.height);
+
+    // Focus the /free-forever link at the bottom of AppFooter and scroll it into view via keyboard/focus.
+    const freeForeverLink = footer.locator('a[href="/free-forever"]').last();
+    await freeForeverLink.scrollIntoViewIfNeeded();
+    await freeForeverLink.focus();
+
+    const info = await measureActiveAgainstOverlay(page, '[data-testid="export-actions"]');
+    expect(info).not.toBeNull();
+    expect(info!.activeBottom, '/free-forever link must clear ExportBar').toBeLessThanOrEqual(info!.overlayTop + 1);
+  });
+
+  test('receiver feedback overlay reserves bottom clearance and collapses via Escape or button without moving focus', async ({ page: receiver, context }) => {
+    await installSyntheticCamera(context);
+    const sender = await context.newPage();
+    await sender.setViewportSize({ width: 1400, height: 1000 });
+    await receiver.setViewportSize({ width: 1280, height: 800 });
+
+    // Start sender with multi-code + receiver steering enabled.
+    await sender.goto('/file-transfer');
+    await sender.waitForSelector('main[data-hydrated="true"]');
+    await sender.getByLabel('Choose a file to send').setInputFiles({
+      name: 'tiny.bin',
+      mimeType: 'application/octet-stream',
+      buffer: randomBytes(256),
+    });
+    await sender.getByRole('button', { name: 'Advanced', exact: true }).click();
+    await sender.getByText('Several codes per frame (preview)', { exact: true }).click();
+    await sender.getByText('Let the receiver steer (preview)', { exact: true }).click();
+    await sender.getByRole('button', { name: 'Start file transfer' }).click();
+    await expect(sender.getByRole('button', { name: 'Stop file transfer' })).toBeVisible({ timeout: 20_000 });
+
+    // Open receiver with multi-code + steering enabled and activate camera.
+    await receiver.goto('/file-transfer/receive');
+    await receiver.waitForSelector('main[data-hydrated="true"]');
+    await receiver.getByText('Read several codes per frame (preview)', { exact: true }).click();
+    await receiver.getByText('Help the sender pick its speed (preview)', { exact: true }).click();
+    await receiver.getByRole('button', { name: 'Activate camera scanner' }).click();
+    await expect(receiver.getByRole('button', { name: 'Deactivate camera scanner' })).toBeVisible();
+
+    // Relay frames until the feedback overlay appears.
+    await relayFrames(sender, receiver, {
+      until: () => receiver.getByTestId('feedback-overlay').isVisible(),
+      timeoutMs: 30_000,
+    });
+
+    const overlay = receiver.getByTestId('feedback-overlay');
+    const canvas = receiver.getByTestId('feedback-code');
+    await expect(overlay).toHaveAttribute('data-bottom-overlay', '');
+    await expect(canvas).toBeVisible();
+
+    // Verify 10rem (160px) bottom clearance is applied to html and AppFooter while expanded.
+    const clearance = await receiver.evaluate(() => ({
+      scrollPaddingBottom: Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),
+      footerPaddingBottom: Number.parseFloat(
+        getComputedStyle(document.querySelector('[data-testid="app-footer"]')!).paddingBottom,
+      ),
+    }));
+    expect(clearance.scrollPaddingBottom).toBeGreaterThanOrEqual(159);
+    expect(clearance.footerPaddingBottom).toBeGreaterThanOrEqual(159);
+
+    // Focus the /free-forever link in AppFooter and verify it stays clear above the feedback overlay.
+    const freeForeverLink = receiver.getByTestId('app-footer').locator('a[href="/free-forever"]').last();
+    await freeForeverLink.scrollIntoViewIfNeeded();
+    await freeForeverLink.focus();
+    const info = await measureActiveAgainstOverlay(receiver, '[data-testid="feedback-overlay"]');
+    expect(info).not.toBeNull();
+    expect(info!.activeBottom).toBeLessThanOrEqual(info!.overlayTop + 1);
+
+    // Press Escape: feedback canvas hides without moving keyboard focus from /free-forever.
+    await receiver.keyboard.press('Escape');
+    await expect(canvas).not.toBeVisible();
+    await expect(overlay).not.toHaveAttribute('data-bottom-overlay');
+    await expect(freeForeverLink).toBeFocused();
+
+    // Re-expand via button, then collapse via button.
+    await receiver.getByRole('button', { name: 'Show feedback code' }).click();
+    await expect(canvas).toBeVisible();
+    await expect(overlay).toHaveAttribute('data-bottom-overlay', '');
+
+    await receiver.getByRole('button', { name: 'Hide feedback code' }).click();
+    await expect(canvas).not.toBeVisible();
+    await expect(overlay).not.toHaveAttribute('data-bottom-overlay');
+
+    await sender.close();
   });
 });

@@ -16,7 +16,9 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import type React from 'react';
+import { useEffect, useState, type RefObject } from 'react';
+import { ChevronDown, QrCode } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import type { CameraInfo } from '@/packages/optical-scanner/client';
 import { unlockChime } from '@/utils/feedback';
@@ -35,7 +37,77 @@ export interface ReceiveOptionsProps {
   onSteerSenderChange: (on: boolean) => void;
   /** The feedback code is shown (#1146). */
   feedbackActive: boolean;
-  feedbackCanvasRef: React.RefObject<HTMLCanvasElement | null>;
+  feedbackCanvasRef: RefObject<HTMLCanvasElement | null>;
+}
+
+/**
+ * Floating corner overlay for the receiver's feedback QR code.
+ * Marks itself with `data-bottom-overlay` while expanded so the shell reserves bottom scroll
+ * padding and footer clearance, and collapses on Escape or button press without moving focus
+ * (WCAG 2.4.11 Note 2).
+ */
+function FeedbackOverlay({ canvasRef }: { canvasRef: RefObject<HTMLCanvasElement | null> }) {
+  const [minimized, setMinimized] = useState(false);
+
+  useEffect(() => {
+    if (minimized) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        setMinimized(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [minimized]);
+
+  return (
+    <div
+      className={
+        minimized
+          ? 'fixed right-4 bottom-4 z-50'
+          : 'fixed right-4 bottom-4 z-50 flex items-start gap-1 rounded-xl border border-line bg-surface p-1.5 shadow-overlay'
+      }
+      data-testid="feedback-overlay"
+      data-bottom-overlay={minimized ? undefined : ''}
+    >
+      <canvas
+        ref={canvasRef}
+        hidden={minimized}
+        className="size-32 rounded-lg bg-surface"
+        role="img"
+        aria-label="Feedback code for the sender"
+        data-testid="feedback-code"
+        width={256}
+        height={256}
+      />
+      {minimized ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={false}
+          onClick={() => setMinimized(false)}
+          className="shadow-overlay"
+        >
+          <QrCode className="size-4" aria-hidden="true" />
+          Show feedback code
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          variant="icon"
+          size="xs"
+          iconOnly
+          aria-label="Hide feedback code"
+          aria-expanded={true}
+          title="Hide feedback code (Esc)"
+          onClick={() => setMinimized(true)}
+        >
+          <ChevronDown className="size-4" aria-hidden="true" />
+        </Button>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -81,20 +153,9 @@ export function ReceiveOptions({ soundOn, onSoundChange, multiCode, onMultiCodeC
             ? 'Shows a small code in the corner of this screen with how well this device reads, so a sender with “Let the receiver steer” on can change speed and stop once you have the file. Keep that corner in view of the sender’s camera.'
             : 'Needs “Read several codes per frame”.'}
         </p>
+        {/* The feedback code sits in a corner, where the sender's webcam can see it. */}
+        {feedbackActive && <FeedbackOverlay canvasRef={feedbackCanvasRef} />}
       </div>
-
-      {/* The feedback code sits in a corner, where the sender's webcam can see it. */}
-      {feedbackActive && (
-        <canvas
-          ref={feedbackCanvasRef}
-          className="fixed right-4 bottom-4 z-50 size-32 rounded-lg bg-surface shadow-overlay"
-          role="img"
-          aria-label="Feedback code for the sender"
-          data-testid="feedback-code"
-          width={256}
-          height={256}
-        />
-      )}
     </>
   );
 }

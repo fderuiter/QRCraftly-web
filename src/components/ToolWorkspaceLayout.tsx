@@ -69,6 +69,9 @@ export interface ToolWorkspaceLayoutProps {
  * @param props.previewId - DOM id of the preview region.
  * @returns The workspace layout.
  */
+/** Breathing room (in px) added below the sticky workspace header for focus rings. */
+const STICKY_HEADER_CLEARANCE_PX = 16;
+
 export function ToolWorkspaceLayout({
   header,
   controls,
@@ -80,6 +83,45 @@ export function ToolWorkspaceLayout({
   previewFocusable = false,
 }: ToolWorkspaceLayoutProps) {
   const previewScrollRef = useRef<HTMLDivElement>(null);
+  const stickyHeaderRef = useRef<HTMLDivElement>(null);
+
+  // Publish the sticky header's measured height (+ breathing room) to `--sticky-header-offset`
+  // so `scroll-padding-top` keeps keyboard-focused controls clear of the header even when it wraps
+  // or includes a mode switcher (WCAG 2.4.11, Technique C43).
+  useEffect(() => {
+    const headerEl = stickyHeaderRef.current;
+    if (!headerEl || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.setAttribute('data-has-sticky-header', '');
+
+    const updateOffset = (measuredHeight?: number) => {
+      const height =
+        measuredHeight !== undefined && measuredHeight > 0
+          ? measuredHeight
+          : headerEl.getBoundingClientRect().height;
+      if (height > 0) {
+        root.style.setProperty('--sticky-header-offset', `${Math.ceil(height) + STICKY_HEADER_CLEARANCE_PX}px`);
+      }
+    };
+
+    updateOffset();
+
+    const observer =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver((entries) => {
+            const entry = entries[0];
+            const blockSize = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect?.height;
+            updateOffset(blockSize);
+          })
+        : null;
+    observer?.observe(headerEl);
+
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--sticky-header-offset');
+      root.removeAttribute('data-has-sticky-header');
+    };
+  }, []);
 
   // The preview only scrolls on desktop. When the viewport shrinks to mobile, clear any
   // retained desktop scroll offset so the in-flow preview never starts part-way down.
@@ -105,7 +147,11 @@ export function ToolWorkspaceLayout({
         aria-label={controlsLabel}
         className="relative z-10 flex min-w-0 flex-col border-line bg-surface transition-colors duration-300 md:col-start-1 md:row-start-1 md:border-r"
       >
-        <div className="z-20 border-b border-line-subtle bg-surface transition-colors duration-300 md:sticky md:top-0">
+        <div
+          ref={stickyHeaderRef}
+          data-sticky-header=""
+          className="z-20 border-b border-line-subtle bg-surface transition-colors duration-300 md:sticky md:top-0"
+        >
           {header}
         </div>
         <div className="space-y-8 p-4 sm:p-6">
