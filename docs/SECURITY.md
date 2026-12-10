@@ -26,7 +26,7 @@ The owner confirms the repository settings that code cannot check: Dependabot al
 
 ## Privacy & Compliance
 
-This application is designed with a "Privacy First" architecture. All visual styling choices (including error correction levels, quiet zone margins from 2 to 10 modules, pattern selection, and colors in `QRConfig`) remain local to the browser. Please refer to [COMPLIANCE.md](public/COMPLIANCE.md) for detailed information on how this application handles data and aligns with regulations like HIPAA.
+All visual styling choices (including error correction levels, quiet zone margins from 2 to 10 modules, pattern selection, and colors in `QRConfig`) remain local to the browser. Please refer to [COMPLIANCE.md](public/COMPLIANCE.md) for detailed information on how this application handles data and aligns with regulations like HIPAA.
 
 ## Content Security Policy (CSP)
 

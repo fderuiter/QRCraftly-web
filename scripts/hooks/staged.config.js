@@ -111,6 +111,11 @@ export default [
         run: ['node', 'scripts/validate_adrs.js'],
         files: false,
       },
+      {
+        label: 'README audit',
+        run: ['node', 'scripts/readme_audit.js'],
+        files: false,
+      },
     ],
   },
 ];
