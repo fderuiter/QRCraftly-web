@@ -396,6 +396,7 @@ describe('scripts/hooks/staged.config.js', () => {
       ['prettier --write', true],
       ['node scripts/audit_markdown.js', false],
       ['node scripts/validate_adrs.js', false],
+      ['node scripts/readme_audit.js', false],
     ]);
 
     const everyStaged = stagedRules.find((rule) => rule.name === 'every staged file');

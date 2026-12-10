@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+  <title id="title">QRCraftly social preview</title>
+  <desc id="desc">The QRCraftly logo and name, the line: free QR codes made in your browser, and nothing you type leaves your device, and the address qrcraftly.com.</desc>
+  <style>
+    .bg { fill: #f0fdfa; }
+    .band { fill: #0f766e; }
+    .tile { fill: #0f766e; }
+    .mark { fill: #ffffff; }
+    .name { fill: #0f172a; }
+    .line { fill: #334155; }
+    .pill { fill: #ffffff; stroke: #5eead4; }
+    .pill-text { fill: #115e59; }
+    .url { fill: #ffffff; }
+    .ghost { fill: #0f766e; opacity: 0.08; }
+    text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0b1f24; }
+      .band { fill: #134e4a; }
+      .tile { fill: #2dd4bf; }
+      .mark { fill: #0f172a; }
+      .name { fill: #f1f5f9; }
+      .line { fill: #cbd5e1; }
+      .pill { fill: #042f2e; stroke: #0f766e; }
+      .pill-text { fill: #5eead4; }
+      .ghost { fill: #2dd4bf; opacity: 0.07; }
+    }
+  </style>
+  <rect class="bg" width="1280" height="640"/>
+  <path class="ghost" transform="translate(860 60) scale(26)" d="M0 0h7v1h-7zM0 6h7v1h-7zM0 1h1v5h-1zM6 1h1v5h-1zM2 2h3v3h-3zM8 0h7v1h-7zM8 6h7v1h-7zM8 1h1v5h-1zM14 1h1v5h-1zM10 2h3v3h-3zM0 8h7v1h-7zM0 14h7v1h-7zM0 9h1v5h-1zM6 9h1v5h-1zM2 10h3v3h-3zM8 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM14 8h1v1h-1zM9 9h1v1h-1zM12 9h1v1h-1zM14 9h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM13 10h1v1h-1zM10 11h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM8 12h1v1h-1zM10 12h1v1h-1zM11 12h1v1h-1zM14 12h1v1h-1zM9 13h1v1h-1zM12 13h1v1h-1zM14 13h1v1h-1zM8 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM13 14h1v1h-1zM14 14h1v1h-1z"/>
+  <rect class="tile" x="96" y="112" width="192" height="192" rx="42"/>
+  <path class="mark" transform="translate(136 152) scale(7.4667)" d="M0 0h7v1h-7zM0 6h7v1h-7zM0 1h1v5h-1zM6 1h1v5h-1zM2 2h3v3h-3zM8 0h7v1h-7zM8 6h7v1h-7zM8 1h1v5h-1zM14 1h1v5h-1zM10 2h3v3h-3zM0 8h7v1h-7zM0 14h7v1h-7zM0 9h1v5h-1zM6 9h1v5h-1zM2 10h3v3h-3zM8 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM14 8h1v1h-1zM9 9h1v1h-1zM12 9h1v1h-1zM14 9h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM13 10h1v1h-1zM10 11h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM8 12h1v1h-1zM10 12h1v1h-1zM11 12h1v1h-1zM14 12h1v1h-1zM9 13h1v1h-1zM12 13h1v1h-1zM14 13h1v1h-1zM8 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM13 14h1v1h-1zM14 14h1v1h-1z"/>
+  <text class="name" x="96" y="410" font-size="96" font-weight="700" letter-spacing="-2">QRCraftly</text>
+  <text class="line" x="98" y="466" font-size="32">Free QR codes made in your browser.</text>
+  <text class="line" x="98" y="508" font-size="32">Nothing you type leaves your device.</text>
+  <rect class="band" y="560" width="1280" height="80"/>
+  <text class="url" x="96" y="612" font-size="30" font-weight="600">qrcraftly.com</text>
+  <g font-size="22" font-weight="600">
+    <rect class="pill" x="700" y="580" width="140" height="42" rx="21" stroke-width="1.5"/>
+    <text class="pill-text" x="770" y="608" text-anchor="middle">No sign-up</text>
+    <rect class="pill" x="852" y="580" width="110" height="42" rx="21" stroke-width="1.5"/>
+    <text class="pill-text" x="907" y="608" text-anchor="middle">No ads</text>
+    <rect class="pill" x="974" y="580" width="210" height="42" rx="21" stroke-width="1.5"/>
+    <text class="pill-text" x="1079" y="608" text-anchor="middle">Static codes only</text>
+  </g>
+</svg>

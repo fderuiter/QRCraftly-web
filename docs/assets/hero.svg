@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
+  <title id="title">QRCraftly</title>
+  <desc id="desc">The QRCraftly logo beside the line: free QR codes made in your browser, and nothing you type leaves your device.</desc>
+  <style>
+    .card { fill: #f0fdfa; stroke: #99f6e4; }
+    .tile { fill: #0f766e; }
+    .mark { fill: #ffffff; }
+    .name { fill: #0f172a; }
+    .line { fill: #334155; }
+    .pill { fill: #ffffff; stroke: #5eead4; }
+    .pill-text { fill: #115e59; }
+    text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      .card { fill: #0b1f24; stroke: #115e59; }
+      .tile { fill: #2dd4bf; }
+      .mark { fill: #0f172a; }
+      .name { fill: #f1f5f9; }
+      .line { fill: #cbd5e1; }
+      .pill { fill: #042f2e; stroke: #0f766e; }
+      .pill-text { fill: #5eead4; }
+    }
+  </style>
+  <rect class="card" x="1" y="1" width="1278" height="318" rx="24" stroke-width="2"/>
+  <rect class="tile" x="64" y="72" width="176" height="176" rx="38"/>
+  <path class="mark" transform="translate(104 112) scale(6.4)" d="M0 0h7v1h-7zM0 6h7v1h-7zM0 1h1v5h-1zM6 1h1v5h-1zM2 2h3v3h-3zM8 0h7v1h-7zM8 6h7v1h-7zM8 1h1v5h-1zM14 1h1v5h-1zM10 2h3v3h-3zM0 8h7v1h-7zM0 14h7v1h-7zM0 9h1v5h-1zM6 9h1v5h-1zM2 10h3v3h-3zM8 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM14 8h1v1h-1zM9 9h1v1h-1zM12 9h1v1h-1zM14 9h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM13 10h1v1h-1zM10 11h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM8 12h1v1h-1zM10 12h1v1h-1zM11 12h1v1h-1zM14 12h1v1h-1zM9 13h1v1h-1zM12 13h1v1h-1zM14 13h1v1h-1zM8 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM13 14h1v1h-1zM14 14h1v1h-1z"/>
+  <text class="name" x="280" y="146" font-size="76" font-weight="700" letter-spacing="-1.5">QRCraftly</text>
+  <text class="line" x="282" y="196" font-size="27">Free QR codes made in your browser. Nothing you type leaves your device.</text>
+  <g font-size="19" font-weight="600">
+    <rect class="pill" x="282" y="222" width="122" height="38" rx="19" stroke-width="1.5"/>
+    <text class="pill-text" x="343" y="247" text-anchor="middle">Generator</text>
+    <rect class="pill" x="416" y="222" width="108" height="38" rx="19" stroke-width="1.5"/>
+    <text class="pill-text" x="470" y="247" text-anchor="middle">Checker</text>
+    <rect class="pill" x="536" y="222" width="150" height="38" rx="19" stroke-width="1.5"/>
+    <text class="pill-text" x="611" y="247" text-anchor="middle">File transfer</text>
+    <rect class="pill" x="698" y="222" width="104" height="38" rx="19" stroke-width="1.5"/>
+    <text class="pill-text" x="750" y="247" text-anchor="middle">Arcade</text>
+  </g>
+</svg>

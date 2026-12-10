@@ -60,6 +60,7 @@ export const AUDITED_DOC_DIRS = ['docs', 'docs/public', 'docs/adr', 'docs/agents
  */
 export const AUDITED_DOC_FILES = [
   'README.md',
+  'CONTRIBUTING.md',
   'CONTEXT.md',
   'AGENTS.md',
   'src/components/inputs/README.md',
