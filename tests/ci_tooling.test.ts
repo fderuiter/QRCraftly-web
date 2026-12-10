@@ -62,12 +62,21 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
     expect(fs.existsSync(path.join(root, '.github/workflows/audit-moderate.yml'))).toBe(false);
   });
 
-  it('fails the CI aggregate on a failed plan or job, passes planned skips, and merges unit coverage', () => {
+  it('fails the CI aggregate on a failed plan or unexpectedly skipped planned job, and verifies unit shards and coverage', () => {
     const ci = jobBlock('ci');
     expect(ci).toMatch(/needs: \[plan, static-validation, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse\]/);
     expect(ci).toContain('if: ${{ !cancelled() }}');
-    expect(ci).toContain('[ "$PLAN_RESULT" != "success" ]');
-    expect(ci).toContain('[ "$result" != "skipped" ]');
+    expect(ci).toContain('run: node .ci-gate/scripts/ci/ci_gate.js plan');
+    expect(ci).toContain('PLAN_UNIT_TESTS: ${{ needs.plan.outputs.unit_tests }}');
+    expect(ci).toContain('RESULT_TEST_SHARD: ${{ needs.test-shard.result }}');
+    expect(ci).toContain('RESULT_WASM_REPRODUCIBLE: ${{ needs.wasm-reproducible.result }}');
+    expect(ci).toContain('RESULT_BUILD: ${{ needs.build.result }}');
+    expect(ci).toContain('RESULT_E2E: ${{ needs.e2e.result }}');
+    expect(ci).toContain('RESULT_LIGHTHOUSE: ${{ needs.lighthouse.result }}');
+    expect(ci).not.toContain('join(needs.*.result');
+    expect(ci).not.toContain("needs.test-shard.result == 'success'");
+    expect(ci).toContain('run: node scripts/ci/ci_gate.js shards');
+    expect(ci).toContain('run: node scripts/ci/ci_gate.js coverage');
     expect(ci).toContain('contents: read');
     expect(ci).not.toContain('issues: write');
     expect(ci).toContain('pnpm exec vitest run --merge-reports --coverage');

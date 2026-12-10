@@ -154,10 +154,10 @@ export function planRun({ eventName = '', isDraft = '', headRef = '', labels = '
 
   if (eventName !== 'pull_request') return FULL;
 
+  if (headRef.startsWith('release/') || parseLabels(labels).includes(FULL_E2E_LABEL)) return FULL;
   if (changedFiles && changedFiles.length > 0 && changedFiles.every(isDocsOnlyFile)) {
     return { runChecks: true, codeChanged: false, unitTests: false, wasmReproducible: false, slowTests: false, e2e: 'none', lighthouse: 'none' };
   }
-  if (headRef.startsWith('release/') || parseLabels(labels).includes(FULL_E2E_LABEL)) return FULL;
   const wasmReproducible = !changedFiles || changedFiles.length === 0 || changedFiles.some(isWasmTrigger);
   if (isDraft === 'true') return { ...QUICK, wasmReproducible };
   return { ...PR, wasmReproducible, slowTests: !changedFiles || changedFiles.length === 0 || changedFiles.some(isSlowTestTrigger) };

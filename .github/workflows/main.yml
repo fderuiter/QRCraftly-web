@@ -530,10 +530,11 @@ jobs:
   # Single required check for rulesets. Branch rules require "CI" instead of every
   # job name, so renaming or adding jobs never leaves a PR waiting on a check that
   # no longer reports. It is also what auto-merge waits on (see RELEASING.md).
-  # A job the plan skipped (E2E on a draft, unit/build on a docs-only PR) counts as a
-  # pass; a failed or cancelled job, or a plan that did not succeed, fails it.
-  # When unit test shards ran and passed, this gate also merges their blob reports and
-  # enforces the full-suite coverage thresholds, avoiding a separate merge runner.
+  # Every job scheduled by `plan` must finish with `success` (an unexpectedly skipped
+  # planned job fails the gate), while intentional skips permitted by the plan pass.
+  # When `unit_tests` is enabled, this gate also verifies both Vitest shard reports
+  # arrived, merges them, enforces the full-suite coverage thresholds, verifies the
+  # merged coverage output exists, and writes the coverage summary.
   ci:
     name: CI
     needs: [plan, static-validation, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse]
@@ -543,48 +544,65 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Check out CI gate script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci
+          path: .ci-gate
+          persist-credentials: false
+
       - name: Require every planned quality job to succeed
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
-          NEEDS_RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "Plan: $PLAN_RESULT. Job results: $NEEDS_RESULTS"
-          if [ "$PLAN_RESULT" != "success" ]; then
-            echo "::error::The Plan job finished with '$PLAN_RESULT'."
-            exit 1
-          fi
-          for result in $NEEDS_RESULTS; do
-            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
-              echo "::error::A required CI job finished with '$result'."
-              exit 1
-            fi
-          done
+          PLAN_RUN_CHECKS: ${{ needs.plan.outputs.run_checks }}
+          PLAN_CODE_CHANGED: ${{ needs.plan.outputs.code_changed }}
+          PLAN_UNIT_TESTS: ${{ needs.plan.outputs.unit_tests }}
+          PLAN_WASM_REPRODUCIBLE: ${{ needs.plan.outputs.wasm_reproducible }}
+          PLAN_SLOW_TESTS: ${{ needs.plan.outputs.slow_tests }}
+          PLAN_E2E: ${{ needs.plan.outputs.e2e }}
+          PLAN_LIGHTHOUSE: ${{ needs.plan.outputs.lighthouse }}
+          RESULT_STATIC_VALIDATION: ${{ needs.static-validation.result }}
+          RESULT_TEST_SHARD: ${{ needs.test-shard.result }}
+          RESULT_SLOW_TESTS: ${{ needs.slow-tests.result }}
+          RESULT_WASM_REPRODUCIBLE: ${{ needs.wasm-reproducible.result }}
+          RESULT_BUILD: ${{ needs.build.result }}
+          RESULT_E2E: ${{ needs.e2e.result }}
+          RESULT_LIGHTHOUSE: ${{ needs.lighthouse.result }}
+        run: node .ci-gate/scripts/ci/ci_gate.js plan
 
       - name: Checkout for coverage merge
-        if: needs.plan.outputs.unit_tests == 'true' && needs.test-shard.result == 'success'
+        if: needs.plan.outputs.unit_tests == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Environment
-        if: needs.plan.outputs.unit_tests == 'true' && needs.test-shard.result == 'success'
+        if: needs.plan.outputs.unit_tests == 'true'
         uses: ./.github/actions/setup
 
       - name: Download the shard reports
-        if: needs.plan.outputs.unit_tests == 'true' && needs.test-shard.result == 'success'
+        if: needs.plan.outputs.unit_tests == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: vitest-blob-*
           path: .vitest-reports/
           merge-multiple: true
 
+      - name: Verify both unit-test shard reports exist
+        if: needs.plan.outputs.unit_tests == 'true'
+        run: node scripts/ci/ci_gate.js shards
+
       - name: Merge reports and check coverage
         id: merge-coverage
-        if: needs.plan.outputs.unit_tests == 'true' && needs.test-shard.result == 'success'
+        if: needs.plan.outputs.unit_tests == 'true'
         run: pnpm exec vitest run --merge-reports --coverage
         env:
           VITEST_COVERAGE: "true"
+
+      - name: Verify merged coverage output
+        if: needs.plan.outputs.unit_tests == 'true'
+        run: node scripts/ci/ci_gate.js coverage
 
       # Our own script instead of a third-party action (#1185). It writes the
       # coverage table to this run's summary page and needs no write permission.

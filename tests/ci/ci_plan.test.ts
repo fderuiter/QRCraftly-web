@@ -71,11 +71,43 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: [] }).codeChanged).toBe(true);
   });
 
-  it('runs the full tier for release branches and the full-e2e label', () => {
+  it('runs the full tier for release branches and the full-e2e label, even on docs-only diffs', () => {
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', headRef: 'release/v1.2.0', changedFiles: ['package.json'] }).e2e).toBe('full');
     const labelled = planRun({ eventName: 'pull_request', isDraft: 'true', labels: '["bug","full-e2e"]', changedFiles: ['src/App.tsx'] });
     expect(labelled).toMatchObject({ e2e: 'full', lighthouse: 'full', wasmReproducible: true });
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', labels: 'not json', changedFiles: ['src/App.tsx'] }).e2e).toBe('pr');
+
+    const docsOnlyFullLabel = planRun({
+      eventName: 'pull_request',
+      isDraft: 'false',
+      labels: '["full-e2e"]',
+      changedFiles: ['README.md', 'docs/RUST.md'],
+    });
+    expect(docsOnlyFullLabel).toEqual({
+      runChecks: true,
+      codeChanged: true,
+      unitTests: true,
+      wasmReproducible: true,
+      slowTests: true,
+      e2e: 'full',
+      lighthouse: 'full',
+    });
+
+    const docsOnlyReleaseBranch = planRun({
+      eventName: 'pull_request',
+      isDraft: 'false',
+      headRef: 'release/v1.2.0',
+      changedFiles: ['README.md', 'CHANGELOG.md'],
+    });
+    expect(docsOnlyReleaseBranch).toEqual({
+      runChecks: true,
+      codeChanged: true,
+      unitTests: true,
+      wasmReproducible: true,
+      slowTests: true,
+      e2e: 'full',
+      lighthouse: 'full',
+    });
   });
 
   it('runs the scheduled full tier only when main has moved', () => {
