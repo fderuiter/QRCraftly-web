@@ -52,14 +52,27 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
     expect(jobBlock('lighthouse')).toContain('temporaryPublicStorage: false');
   });
 
-  it('folds dependency audits into static-validation and deduplicates pip install', () => {
+  it('folds dependency audits into static-validation after static checks and deduplicates pip install', () => {
     const staticVal = jobBlock('static-validation');
     expect(staticVal).toContain('run: pnpm audit --audit-level=high');
     expect(staticVal).toContain('pip-audit -r requirements.txt');
     const pipInstallMatches = staticVal.match(/pip install --require-hashes -r requirements\.txt/g) ?? [];
     expect(pipInstallMatches).toHaveLength(1);
     expect(workflow).not.toMatch(/^ {2}dependency-audit:/m);
-    expect(fs.existsSync(path.join(root, '.github/workflows/audit-moderate.yml'))).toBe(false);
+
+    // Dependency audits run after all static checks with continue-on-error so a newly
+    // published upstream advisory never hides lint, ShellCheck, secret scan, or Semgrep results.
+    const semgrepTestsIdx = staticVal.indexOf('name: Test Semgrep rules');
+    const nodeAuditIdx = staticVal.indexOf('name: Audit Node Dependencies');
+    const pythonAuditIdx = staticVal.indexOf('name: Audit Python Dependencies');
+    const failAuditIdx = staticVal.indexOf('name: Fail When Dependency Audit Failed');
+    expect(semgrepTestsIdx).toBeGreaterThan(-1);
+    expect(nodeAuditIdx).toBeGreaterThan(semgrepTestsIdx);
+    expect(pythonAuditIdx).toBeGreaterThan(nodeAuditIdx);
+    expect(failAuditIdx).toBeGreaterThan(pythonAuditIdx);
+    expect(staticVal).toContain('id: node-audit\n        continue-on-error: true');
+    expect(staticVal).toContain('id: python-audit\n        continue-on-error: true');
+    expect(staticVal).toContain("if: steps.node-audit.outcome == 'failure' || steps.python-audit.outcome == 'failure'");
   });
 
   it('fails the CI aggregate on a failed plan or unexpectedly skipped planned job, and verifies unit shards and coverage', () => {
@@ -224,12 +237,21 @@ describe('playwright browser caching in workflows', () => {
   });
 });
 
-describe('consolidated dependency audit in static-validation', () => {
+describe('dependency audits in static-validation and audit-moderate.yml', () => {
   it('runs Node and Python dependency audits inside main.yml without SMTP email', () => {
     const staticVal = jobBlock('static-validation');
     expect(staticVal).toContain('pnpm audit --audit-level=high');
     expect(staticVal).toContain('pip-audit -r requirements.txt');
     expect(staticVal).not.toMatch(/action-send-mail|SMTP_|MAIL_TO|MAIL_FROM/);
+  });
+
+  it('keeps the daily moderate dependency audit workflow with issue sync and no SMTP email', () => {
+    const auditModerate = read('.github/workflows/audit-moderate.yml');
+    expect(auditModerate).toMatch(/schedule:\n\s+- cron: '0 4 \* \* \*'/);
+    expect(auditModerate).toContain('pnpm audit --audit-level=moderate');
+    expect(auditModerate).toContain('pip-audit -r requirements.txt');
+    expect(auditModerate).toContain('run: node scripts/ci/audit_issue.js');
+    expect(auditModerate).not.toMatch(/action-send-mail|SMTP_|MAIL_TO|MAIL_FROM/);
   });
 });
 
