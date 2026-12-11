@@ -447,6 +447,12 @@ jobs:
           # of uploading them to Google's public temporary storage.
           temporaryPublicStorage: false
 
+      # The reports are only in the run's artifacts; print why a page missed the
+      # performance minimum so the cause shows in the log.
+      - name: Explain low performance scores
+        if: failure() && steps.lighthouse_audit.outcome == 'failure'
+        run: node scripts/ci/lighthouse_failures.js .lighthouseci dist/lighthouserc.json
+
       - name: Post Lighthouse Comment
         if: always()
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
