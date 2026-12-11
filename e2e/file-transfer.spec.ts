@@ -68,6 +68,9 @@ async function openSender(sender: Page, file: TransferFile, speed?: 'Steady' | '
 async function openReceiver(receiver: Page, options: { multiCode?: boolean; steer?: boolean } = {}) {
   await receiver.goto('/file-transfer/receive');
   await receiver.waitForSelector('main[data-hydrated="true"]');
+  if (options.multiCode || options.steer) {
+    await receiver.getByRole('button', { name: 'Advanced', exact: true }).click();
+  }
   if (options.multiCode) {
     await receiver.getByText('Read several codes per frame (preview)', { exact: true }).click();
     await expect(receiver.getByLabel('Read several codes per frame (preview)')).toBeChecked();
@@ -76,8 +79,8 @@ async function openReceiver(receiver: Page, options: { multiCode?: boolean; stee
     await receiver.getByText('Help the sender pick its speed (preview)', { exact: true }).click();
     await expect(receiver.getByLabel('Help the sender pick its speed (preview)')).toBeChecked();
   }
-  await receiver.getByRole('button', { name: 'Activate camera scanner' }).click();
-  await expect(receiver.getByRole('button', { name: 'Deactivate camera scanner' })).toBeVisible();
+  await receiver.getByRole('button', { name: 'Start camera' }).click();
+  await expect(receiver.getByRole('button', { name: 'Stop camera' })).toBeVisible();
 }
 
 const isComplete = (receiver: Page) => () => receiver.getByTestId('inline-complete-panel').isVisible();
@@ -252,14 +255,14 @@ test.describe('Optical file transfer', () => {
         return needed > 0 && scanned >= Math.ceil(needed / 2);
       };
       await relayFrames(sender, receiver, { until: halfway, timeoutMs: 60_000 });
-      await receiver.getByRole('button', { name: 'Deactivate camera scanner' }).click();
+      await receiver.getByRole('button', { name: 'Stop camera' }).click();
       await sender.getByRole('button', { name: 'Stop file transfer' }).click();
       const before = await decodeProgress(receiver);
       expect(before.scanned).toBeGreaterThanOrEqual(Math.ceil(before.needed / 2));
       expect(before.decoded).toBeLessThan(before.needed);
 
       await sender.getByRole('button', { name: 'Start file transfer' }).click();
-      await receiver.getByRole('button', { name: 'Activate camera scanner' }).click();
+      await receiver.getByRole('button', { name: 'Start camera' }).click();
       await relayUntilComplete(sender, receiver);
       await expectDownloadedCopy(receiver, file);
     });
@@ -291,7 +294,7 @@ test.describe('Optical file transfer', () => {
       await sender.getByRole('button', { name: 'Start file transfer' }).click();
       await receiver.getByRole('button', { name: 'Receive another file' }).click();
       await expect(receiver.getByTestId('inline-complete-panel')).not.toBeVisible();
-      await expect(receiver.getByRole('button', { name: 'Deactivate camera scanner' })).toBeVisible();
+      await expect(receiver.getByRole('button', { name: 'Stop camera' })).toBeVisible();
       await relayUntilComplete(sender, receiver);
       await expectDownloadedCopy(receiver, second);
     });
@@ -307,7 +310,7 @@ test.describe('Optical file transfer', () => {
 
       // The sender keeps looping the finished file while the receiver gets ready for the next one.
       await receiver.getByRole('button', { name: 'Receive another file' }).click();
-      await expect(receiver.getByRole('button', { name: 'Deactivate camera scanner' })).toBeVisible();
+      await expect(receiver.getByRole('button', { name: 'Stop camera' })).toBeVisible();
       const deadline = Date.now() + 4_000;
       await relayFrames(sender, receiver, { until: async () => Date.now() > deadline || (await isComplete(receiver)()), timeoutMs: 10_000 });
       await expect(receiver.getByTestId('inline-complete-panel')).not.toBeVisible();
@@ -460,12 +463,12 @@ test.describe('Optical file transfer', () => {
     await installSyntheticCamera(context, { deny: true });
     await page.goto('/file-transfer/receive');
     await page.waitForSelector('main[data-hydrated="true"]');
-    await page.getByRole('button', { name: 'Activate camera scanner' }).click();
+    await page.getByRole('button', { name: 'Start camera' }).click();
 
     const alert = page.getByTestId('camera-error');
     await expect(alert).toContainText('Camera access was blocked');
     await alert.getByRole('button', { name: 'Use a video file instead' }).click();
-    await expect(page.getByRole('button', { name: 'Select Video File' })).toBeVisible();
+    await expect(page.getByTestId('sidebar-dropzone')).toBeVisible();
     await expect(alert).toBeHidden();
   });
 });

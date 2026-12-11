@@ -23,7 +23,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../../../tests/utils/axe';
 import { ReceiveOptions } from './ReceiveOptions';
 
-function renderReceiveOptions(feedbackActive = true) {
+function renderReceiveOptions(feedbackActive = true, overrides: Partial<Parameters<typeof ReceiveOptions>[0]> = {}) {
   const feedbackCanvasRef = createRef<HTMLCanvasElement>();
   return render(
     <div>
@@ -39,10 +39,41 @@ function renderReceiveOptions(feedbackActive = true) {
         onSteerSenderChange={vi.fn()}
         feedbackActive={feedbackActive}
         feedbackCanvasRef={feedbackCanvasRef}
+        {...overrides}
       />
     </div>,
   );
 }
+
+describe('ReceiveOptions Advanced accordion', () => {
+  it('starts collapsed while keeping chime toggle, active layer hint, and feedback code visible', async () => {
+    const user = userEvent.setup();
+    const { container } = renderReceiveOptions(true, {
+      multiCode: true,
+      layerHint: 'Reading fast layer',
+      steerSender: true,
+    });
+
+    expect(screen.getByLabelText('Play a chime when the file arrives')).toBeVisible();
+
+    const advancedButton = screen.getByRole('button', { name: 'Advanced' });
+    expect(advancedButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText('Read several codes per frame (preview)')).not.toBeVisible();
+    expect(screen.getByLabelText('Help the sender pick its speed (preview)')).not.toBeVisible();
+
+    // Active status hint and feedback code stay visible while Advanced is collapsed.
+    expect(screen.getByTestId('layer-hint')).toBeVisible();
+    expect(screen.getByTestId('layer-hint')).toHaveTextContent('Reading fast layer');
+    expect(screen.getByTestId('feedback-code')).toBeVisible();
+    expect(await axe(container)).toHaveNoViolations();
+
+    await user.click(advancedButton);
+    expect(advancedButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Read several codes per frame (preview)')).toBeVisible();
+    expect(screen.getByLabelText('Help the sender pick its speed (preview)')).toBeVisible();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
 
 describe('ReceiveOptions feedback overlay', () => {
   it('does not render the feedback overlay when feedbackActive is false', () => {

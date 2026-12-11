@@ -25,10 +25,10 @@ import { CameraPanel } from './CameraPanel';
 const handlers = () => ({ onStart: vi.fn(), onStop: vi.fn(), onClear: vi.fn() });
 
 describe('CameraPanel', () => {
-  it('activates the scanner, and offers Clear only once something was received', async () => {
+  it('starts the camera, and offers Clear only once something was received', async () => {
     const on = handlers();
     const { container, rerender } = render(<CameraPanel scanning={false} canClear={false} {...on} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Activate camera scanner' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
     expect(on.onStart).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Clear transfer progress' })).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
@@ -37,11 +37,11 @@ describe('CameraPanel', () => {
     expect(on.onClear).toHaveBeenCalledTimes(1);
   });
 
-  it('deactivates while scanning', async () => {
+  it('stops while scanning', async () => {
     const on = handlers();
     const { container } = render(<CameraPanel scanning canClear {...on} />);
-    expect(screen.queryByRole('button', { name: 'Activate camera scanner' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Deactivate camera scanner' }));
+    expect(screen.queryByRole('button', { name: 'Start camera' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop camera' }));
     expect(on.onStop).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();
   });

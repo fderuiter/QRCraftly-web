@@ -97,8 +97,9 @@ describe('File Transfer Receive Page & Pipeline', () => {
     expect(screen.getByText('Start an animated QR file transfer from the sender.')).toBeInTheDocument();
     
     // Check buttons
-    expect(screen.getByRole('button', { name: /activate camera scanner/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Start camera' })).toHaveLength(1);
     expect(screen.getByRole('button', { name: /simulate prism stream/i })).toBeInTheDocument();
+    expect(screen.getByText(/Position the transfer QR inside the guide/)).toBeInTheDocument();
   });
 
   it('does not expose simulation or security-testing controls in production', () => {
@@ -120,7 +121,7 @@ describe('File Transfer Receive Page & Pipeline', () => {
       </ToastProvider>
     );
 
-    const activateButton = screen.getByRole('button', { name: /activate camera scanner/i });
+    const activateButton = screen.getByRole('button', { name: 'Start camera' });
     
     await act(async () => {
       fireEvent.click(activateButton);
@@ -129,7 +130,7 @@ describe('File Transfer Receive Page & Pipeline', () => {
     // Scanner is active
     expect(screen.getByText('Active Scanning')).toBeInTheDocument();
     
-    const deactivateButton = screen.getByRole('button', { name: /deactivate camera scanner/i });
+    const deactivateButton = screen.getByRole('button', { name: 'Stop camera' });
     expect(deactivateButton).toBeInTheDocument();
 
     await act(async () => {
@@ -148,7 +149,7 @@ describe('File Transfer Receive Page & Pipeline', () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /activate camera scanner/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
     });
 
     const alert = await screen.findByTestId('camera-error');
@@ -371,7 +372,7 @@ describe('File Transfer Receive Page & Pipeline', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Receive another file' }));
       });
       expect(screen.queryByTestId('inline-complete-panel')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /deactivate camera scanner/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Stop camera' })).toBeInTheDocument();
     });
 
     it('announces a finished transfer once, with the sound switch as it stood at the finish', async () => {
@@ -470,7 +471,8 @@ describe('File Transfer Receive Page & Pipeline', () => {
 
       expect(cameraRadio).toHaveAttribute('aria-checked', 'true');
       expect(fileRadio).toHaveAttribute('aria-checked', 'false');
-      expect(screen.getByRole('button', { name: /activate camera scanner/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Start camera' })).toBeInTheDocument();
+      expect(screen.getByText(/Position the transfer QR inside the guide/)).toBeInTheDocument();
 
       // Switch to Video File mode
       await act(async () => {
@@ -481,6 +483,8 @@ describe('File Transfer Receive Page & Pipeline', () => {
       expect(cameraRadio).toHaveAttribute('aria-checked', 'false');
       expect(screen.getByTestId('sidebar-dropzone')).toBeInTheDocument();
       expect(screen.getByTestId('viewport-dropzone')).toBeInTheDocument();
+      expect(screen.queryByText(/Position the transfer QR inside the guide/)).not.toBeInTheDocument();
+      expect(screen.getByText(/The video plays on a loop while frames are scanned/)).toBeInTheDocument();
 
       // Switch back to Camera mode
       await act(async () => {
@@ -488,7 +492,8 @@ describe('File Transfer Receive Page & Pipeline', () => {
       });
 
       expect(cameraRadio).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByRole('button', { name: /activate camera scanner/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Start camera' })).toBeInTheDocument();
+      expect(screen.getByText(/Position the transfer QR inside the guide/)).toBeInTheDocument();
     });
 
     it('loads a valid video file when selected via file input and starts scanning', async () => {

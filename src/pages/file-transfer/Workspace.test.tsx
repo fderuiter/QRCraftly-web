@@ -78,26 +78,28 @@ describe('File transfer workspaces (#796, #978)', () => {
     expect(screen.queryByRole('button', { name: 'Pattern & Colors' })).not.toBeInTheDocument();
   });
 
-  it('receiver: descriptive h1, and mobile order Activate Camera > viewport > progress', () => {
+  it('receiver: descriptive h1, and mobile order Start camera > viewport > progress', () => {
     render(<ToastProvider><ReceiverPage /></ToastProvider>);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Receive a File by QR Code' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expectSingleScrollSurface();
 
-    const activate = screen.getByRole('button', { name: 'Activate camera scanner' });
+    const start = screen.getByRole('button', { name: 'Start camera' });
     const viewport = screen.getByRole('region', { name: 'Camera Capture Viewport' });
     const progress = screen.getByRole('heading', { name: /Transfer Progress/ });
 
-    expect(follows(activate, viewport)).toBe(true);
+    expect(follows(start, viewport)).toBe(true);
     expect(follows(viewport, progress)).toBe(true);
   });
 
-  it('receiver: the idle camera is a viewfinder with one Start camera action, and nothing to clear (#1055)', async () => {
+  it('receiver: the idle camera is a passive viewfinder with one Start camera action in step 1, and nothing to clear (#1055)', async () => {
     render(<ToastProvider><ReceiverPage /></ToastProvider>);
     const empty = screen.getByTestId('camera-empty-state');
     expect(within(empty).getByRole('heading', { name: 'Camera is off' })).toBeInTheDocument();
-    expect(within(empty).getAllByRole('button').map((b) => b.textContent)).toEqual(['Start camera']);
+    expect(within(empty).queryAllByRole('button')).toEqual([]);
+    expect(within(empty).getByText(/Press Start camera in step 1/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Start camera' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Clear transfer progress' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('note')).toHaveLength(1);
     expect(await axe(empty)).toHaveNoViolations();

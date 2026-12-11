@@ -18,57 +18,44 @@
 
 import type React from 'react';
 import { useRef } from 'react';
-import { Camera, Play, Upload } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { Camera, Upload } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LockOnBrackets } from '@/components/transfer/LockOnBrackets';
 import type { useFileDrop } from '@/hooks/useFileDrop';
 import type { ScanCorners } from '@/packages/optical-scanner/client';
 
 /**
- * The preview's drop target in video mode, before a video is chosen.
- * @returns The drop zone.
+ * The preview's passive drop target in video mode, before a video is chosen.
+ * @returns The drop zone empty state.
  */
 function VideoDropTarget({ drop }: { drop: ReturnType<typeof useFileDrop> }) {
-  const { isDragging, dropProps, browseProps } = drop;
+  const { isDragging, dropProps } = drop;
   return (
-    <div
-      {...browseProps}
-      {...dropProps}
-      className={`flex size-full cursor-pointer flex-col items-center justify-center gap-3 border-2 border-dashed p-6 text-center transition-colors ${
-        isDragging
-          ? 'border-teal-500 bg-teal-950/40 text-teal-300'
-          : 'border-slate-800 text-slate-400 hover:border-teal-500 hover:text-slate-300'
-      }`}
-      data-testid="viewport-dropzone"
-    >
-      <Upload className="size-12 text-teal-500 opacity-50" />
-      <div>
-        <p className="text-sm font-semibold text-slate-200">Drop pre-recorded video here</p>
-        <p className="mt-1 text-xs text-slate-400">or click to browse video files (MP4, WebM)</p>
-      </div>
+    <div {...dropProps} className="size-full" data-testid="viewport-dropzone">
+      <EmptyState
+        level={3}
+        className={`size-full transition-colors ${isDragging ? 'border-accent bg-accent-soft' : ''}`}
+        illustration={<Upload className={`size-6 text-accent ${isDragging ? 'motion-safe:animate-pulse' : ''}`} />}
+        title="Drop a recorded video"
+        body="Choose a video in step 1, or drop one here to scan its QR frames."
+      />
     </div>
   );
 }
 
 /**
- * Camera mode before the camera starts: a start button inside viewfinder corners.
+ * Camera mode before the camera starts: a passive viewfinder inside corner brackets.
  * @returns The empty state.
  */
-function CameraOffState({ onStart }: { onStart: () => void }) {
+function CameraOffState() {
   return (
     <div className="relative size-full" data-testid="camera-empty-state">
       <EmptyState
+        level={3}
         className="size-full"
         illustration={<Camera className="size-6" />}
         title="Camera is off"
-        body="Start the camera, then point it at the animated QR on the sending screen."
-        action={
-          <Button variant="primary" onClick={onStart}>
-            <Play className="size-4" aria-hidden="true" />
-            Start camera
-          </Button>
-        }
+        body="Press Start camera in step 1, then point it at the animated QR on the sending screen."
       />
       {/* Viewfinder corners. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-6">
@@ -110,7 +97,6 @@ export interface ReceiveViewportProps {
   /** Corners of the code the camera read a moment ago, for the lock-on brackets. */
   lockOn: ScanCorners | null;
   drop: ReturnType<typeof useFileDrop>;
-  onStartCamera: () => void;
 }
 
 /**
@@ -118,11 +104,11 @@ export interface ReceiveViewportProps {
  * scanning, the video drop target, or the camera that is off.
  * @returns The viewport box.
  */
-export function ReceiveViewport({ receiverMode, scanning, complete, completion, videoFile, videoRef, lockOn, drop, onStartCamera }: ReceiveViewportProps) {
+export function ReceiveViewport({ receiverMode, scanning, complete, completion, videoFile, videoRef, lockOn, drop }: ReceiveViewportProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const live = scanning || (receiverMode === 'file' && videoFile);
   return (
-    <div ref={viewportRef} className={`relative w-full overflow-hidden rounded-2xl ${receiverMode === 'camera' && !scanning && !complete ? '' : 'border border-line-subtle bg-slate-950'} ${complete ? '' : 'aspect-square'}`}>
+    <div ref={viewportRef} className={`relative w-full overflow-hidden rounded-2xl ${!live && !complete ? '' : 'border border-line-subtle bg-slate-950'} ${complete ? '' : 'aspect-square'}`}>
       {completion ?? (live ? (
         <>
           <video
@@ -137,7 +123,7 @@ export function ReceiveViewport({ receiverMode, scanning, complete, completion, 
       ) : receiverMode === 'file' ? (
         <VideoDropTarget drop={drop} />
       ) : (
-        <CameraOffState onStart={onStartCamera} />
+        <CameraOffState />
       ))}
 
       {/* Target Frame Overlay */}

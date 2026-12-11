@@ -145,7 +145,7 @@ test.describe('File transfer workspaces on phones (#796)', () => {
 
       await gotoHydrated(page, '/file-transfer/receive');
       expect(await nestedScrollers(page)).toEqual([]);
-      const activate = page.getByRole('button', { name: 'Activate camera scanner' });
+      const activate = page.getByRole('button', { name: 'Start camera' });
       await expect(activate).toBeInViewport();
       const viewportBox = await page.getByRole('region', { name: 'Camera Capture Viewport' }).boundingBox();
       const activateBox = await activate.boundingBox();

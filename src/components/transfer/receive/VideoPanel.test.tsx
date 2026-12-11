@@ -18,21 +18,32 @@
 
 // @vitest-environment jsdom
 import { createRef } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { axe } from '../../../../tests/utils/axe';
 import { VideoPanel, type VideoPanelProps } from './VideoPanel';
 
 /** A drop zone with no file dragged over it. */
 const drop = () =>
-  ({ isDragging: false, dropProps: {}, browseProps: {}, inputProps: { type: 'file' }, inputRef: createRef<HTMLInputElement>() }) as unknown as VideoPanelProps['drop'];
+  ({ isDragging: false, dropProps: {}, browseProps: { role: 'button', tabIndex: 0 }, inputProps: { type: 'file' }, inputRef: createRef<HTMLInputElement>() }) as unknown as VideoPanelProps['drop'];
 
 describe('VideoPanel', () => {
-  it('names the picker by its visible text, before and after a video is chosen (#1593)', () => {
-    const { rerender } = render(<VideoPanel videoFile={null} drop={drop()} canClear={false} onClear={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Select Video File' })).toBeInTheDocument();
+  it('shows only the dropzone while idle, then file info, Replace Video, and Clear once a video is loaded', async () => {
+    const onClear = vi.fn();
+    const { container, rerender } = render(<VideoPanel videoFile={null} drop={drop()} canClear={false} onClear={onClear} />);
+    expect(screen.getByTestId('sidebar-dropzone')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Select Video File' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Replace Video' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear transfer progress' })).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
 
-    rerender(<VideoPanel videoFile={new File(['mp4'], 'clip.mp4', { type: 'video/mp4' })} drop={drop()} canClear={false} onClear={vi.fn()} />);
+    rerender(<VideoPanel videoFile={new File(['mp4'], 'clip.mp4', { type: 'video/mp4' })} drop={drop()} canClear onClear={onClear} />);
+    expect(screen.getByText('clip.mp4')).toBeInTheDocument();
+    expect(screen.getByText('3 B')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Replace Video' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select Video File' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear transfer progress' }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

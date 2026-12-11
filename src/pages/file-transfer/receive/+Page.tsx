@@ -190,11 +190,12 @@ function FileTransferReceiveInner() {
                 videoRef={receiver.videoRef}
                 lockOn={receiver.lockOn}
                 drop={drop}
-                onStartCamera={startCameraSession}
               />
 
               <div className="mt-4 text-center text-xs leading-relaxed text-fg-muted">
-                Position the transfer QR inside the guide. Use good lighting and avoid glare for faster scanning.
+                {receiverMode === 'camera'
+                  ? 'Position the transfer QR inside the guide. Use good lighting and avoid glare for faster scanning.'
+                  : 'The video plays on a loop while frames are scanned. Keep this tab active until the transfer completes.'}
               </div>
             </Card>
         }

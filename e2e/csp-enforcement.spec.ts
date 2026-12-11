@@ -258,9 +258,10 @@ test.describe('Trusted Types enforced (#1172)', { tag: '@prod' }, () => {
     await receiver.goto('/file-transfer/receive');
     await receiver.waitForSelector('main[data-hydrated="true"]');
     // The multi-code reader runs its tile workers next to the reassembly worker (#1142).
+    await receiver.getByRole('button', { name: 'Advanced', exact: true }).click();
     await receiver.getByText('Read several codes per frame (preview)', { exact: true }).click();
     await expect(receiver.getByLabel('Read several codes per frame (preview)')).toBeChecked();
-    await receiver.getByRole('button', { name: 'Activate camera scanner' }).click();
+    await receiver.getByRole('button', { name: 'Start camera' }).click();
     const started = (prefix: string) => receiverWorkers.some((name) => name.startsWith(prefix));
     await relayFrames(sender, receiver, { until: async () => started('worker-reassembly-') && started('worker-tiles-'), timeoutMs: 60_000 });
     expect(started('worker-reassembly-')).toBe(true);
