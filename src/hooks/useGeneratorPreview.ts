@@ -52,6 +52,17 @@ export interface GeneratorPreview {
   recovering: boolean;
 }
 
+/** Safely closes an ImageBitmap handle that arrived after the form became empty or refused. */
+function releaseImageHandle(handle?: ImageBitmap | null): void {
+  if (handle && typeof handle.close === 'function') {
+    try {
+      handle.close();
+    } catch {
+      // Ignore errors if the bitmap was already closed or detached.
+    }
+  }
+}
+
 /**
  * The generator preview's state: the effective and debounced configs, the scan verdict and the
  * canvas callbacks. Must be used within `QRProvider`.
@@ -83,12 +94,16 @@ export function useGeneratorPreview(canvasRef: React.RefObject<HTMLCanvasElement
   const onRendered = useCallback((info: RenderedInfo = { moduleCount: 0 }) => {
     setPreviewFailure(null);
     if (info.moduleCount) setModuleCount(info.moduleCount);
+    if (isEmpty || refused) {
+      releaseImageHandle(info.virtualImageBitmap);
+      return;
+    }
     if (info.virtualImageBitmap) {
       checkScannability(undefined, info.virtualImageBitmap, info.moduleCount);
     } else if (info.virtualImageData) {
       checkScannability(info.virtualImageData, undefined, info.moduleCount);
     }
-  }, [setModuleCount, checkScannability]);
+  }, [isEmpty, refused, setModuleCount, checkScannability]);
 
   // Debounce the effective config for QRCanvas to prevent lag during rapid typing or style changes.
   const debouncedConfig = useLeadingDebounce(effectiveConfig, 100);

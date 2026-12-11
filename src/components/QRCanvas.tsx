@@ -55,6 +55,8 @@ interface QRCanvasProps {
   isAnimating?: boolean;
   /** Playback rate in frames per second. If omitted, falls back to config.animationFps. */
   animationFps?: number;
+  /** Whether to capture an off-screen scan copy for scannability evaluation. Defaults to true. */
+  captureScanCopy?: boolean;
   /** Optional ref forwarded to the underlying canvas element. */
   ref?: React.Ref<HTMLCanvasElement>;
 }
@@ -82,6 +84,7 @@ function QRCanvas({
   animationValues,
   isAnimating,
   animationFps,
+  captureScanCopy = true,
   ref,
 }: QRCanvasProps) {
   const activeIsAnimating = isAnimating !== undefined ? isAnimating : (config.isAnimating || false);
@@ -140,6 +143,7 @@ function QRCanvas({
   // Set when the content does not fit the chosen error-correction level, so the preview can say so.
   const [isTooLong, setIsTooLong] = useState(false);
   const sizeRef = useRef(size);
+  const captureScanCopyRef = useRef(captureScanCopy);
   const virtualRenderTimerRef = useRef<ScheduledRender | null>(null);
 
   /**
@@ -162,6 +166,7 @@ function QRCanvas({
     onRenderedRef.current = onRendered;
     onRenderFailedRef.current = onRenderFailed;
     sizeRef.current = size;
+    captureScanCopyRef.current = captureScanCopy;
   });
 
   // Web Worker setup and configuration calculation
@@ -238,14 +243,18 @@ function QRCanvas({
 
     cancelVirtualRender();
     if (currentOnRendered) {
-      virtualRenderTimerRef.current = scheduleVirtualRender({
-        modules,
-        config: currentConfig,
-        logoImg: currentLogoImg,
-        borderLogoImg: currentBorderLogoImg,
-        mazeData: computedMazeDataRef.current,
-        onRendered: currentOnRendered,
-      });
+      if (captureScanCopyRef.current) {
+        virtualRenderTimerRef.current = scheduleVirtualRender({
+          modules,
+          config: currentConfig,
+          logoImg: currentLogoImg,
+          borderLogoImg: currentBorderLogoImg,
+          mazeData: computedMazeDataRef.current,
+          onRendered: currentOnRendered,
+        });
+      } else {
+        currentOnRendered({ moduleCount: modules.size });
+      }
     }
   }, [computedMazeDataRef, cancelVirtualRender]);
 
@@ -371,6 +380,33 @@ function QRCanvas({
       }
     };
   }, [paintMatrix, clearCanvasAndResize, requestMatrixCalculation]);
+
+  // Cancel any in-flight virtual capture when captureScanCopy turns off, and schedule one
+  // promptly when it turns on (if config.value also changed, requestMatrixCalculation below
+  // supersedes and cancels this capture before it runs).
+  const prevCaptureScanCopyRef = useRef(captureScanCopy);
+  useLayoutEffect(() => {
+    const prev = prevCaptureScanCopyRef.current;
+    prevCaptureScanCopyRef.current = captureScanCopy;
+    if (prev === captureScanCopy) return;
+
+    if (!captureScanCopy) {
+      cancelVirtualRender();
+      return;
+    }
+
+    if (!activeIsAnimating && lastModulesRef.current && onRenderedRef.current) {
+      cancelVirtualRender();
+      virtualRenderTimerRef.current = scheduleVirtualRender({
+        modules: lastModulesRef.current,
+        config: configRef.current,
+        logoImg: logoImgRef.current,
+        borderLogoImg: borderLogoImgRef.current,
+        mazeData: computedMazeDataRef.current,
+        onRendered: onRenderedRef.current,
+      });
+    }
+  }, [captureScanCopy, activeIsAnimating, cancelVirtualRender, computedMazeDataRef]);
 
   // Monitor type, value, and error correction level to request calculations
   useLayoutEffect(() => {
