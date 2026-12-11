@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Bug Fixes
 
+- fix(a11y): keep focused controls clear of the sticky header in Safari (#1839) (`9b01881`)
+- fix(perf): bring the WhatsApp page back over the Lighthouse minimum (#1840) (`477b45a`)
 - fix(readme-audit): escape every regex character in the filler word list (#1837) (`e3b1015`)
 - fix(tooling): fix Windows shell handling and resolve local lint binaries (#1831) (`c34ec9f`)
 - fix(e2e): read foundry WASM modules inside the test so @prod runs collect (#1830) (`306d2b9`)
@@ -107,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Maintenance
 
+- ci(release): open weekly release PRs without RELEASE_PR_TOKEN (#1842) (`ad48739`)
 - ci: redesign GitHub Actions CI for speed, cost, and clarity (#1833) (`f77f018`)
 - docs(readme): rebuild the README with real screenshots and a style audit (#1832) (`e22ff6a`)
 - ci(snapshots): split baseline generation and publish into isolated jobs (#1829) (`db9cf86`)
