@@ -1,7 +1,9 @@
 import { execFileSync, execSync, spawn, spawnSync } from 'child_process';
 import fs from 'fs';
+import path from 'path';
 
-const WINDOWS_CMD_EXECUTABLES = new Set(['npx', 'npm', 'pnpm', 'yarn', 'tsc', 'wrangler']);
+const WINDOWS_CMD_EXECUTABLES = new Set(['npx', 'npm', 'pnpm', 'yarn', 'tsc', 'wrangler', 'eslint', 'knip', 'prettier']);
+const PACKAGE_BY_BIN = new Map([['tsc', 'typescript']]);
 let cachedBash = null;
 
 /**
@@ -68,14 +70,50 @@ export function spawnBinary(file, args = [], options = {}) {
 export function runBinary(file, args = [], options = {}) {
   return new Promise((resolve) => {
     let output = '';
-    const child = spawn(resolveCommand(file), args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stdout.on('data', (chunk) => (output += chunk));
-    child.stderr.on('data', (chunk) => (output += chunk));
+    let settled = false;
+    const finish = (status) => {
+      if (settled) return;
+      settled = true;
+      resolve({ status, output: output.replace(/\r\n/g, '\n') });
+    };
+    // path-invariance: allow -- this helper is where platform differences live
+    const isWin = process.platform === 'win32';
+    const child = spawn(resolveCommand(file), args, {
+      shell: isWin,
+      ...options,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stdout?.on('data', (chunk) => (output += chunk));
+    child.stderr?.on('data', (chunk) => (output += chunk));
     child.on('error', (err) => {
       output += `${err.message}\n`;
+      finish(1);
     });
-    child.on('close', (code) => resolve({ status: code ?? 1, output: output.replace(/\r\n/g, '\n') }));
+    child.on('close', (code) => finish(code ?? 1));
   });
+}
+
+/**
+ * Turns a command's first entry into an executable and its leading arguments:
+ * `node` is this Node binary, anything else is a package's Node `bin` script.
+ *
+ * @param {string} name
+ * @param {string} root Repository root.
+ * @returns {string[]}
+ */
+export function resolveExecutable(name, root) {
+  if (name === 'node') return [process.execPath];
+  const packageName = PACKAGE_BY_BIN.get(name) ?? name;
+  const manifestPath = path.join(root, 'node_modules', packageName, 'package.json');
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`Cannot find the '${packageName}' package in node_modules. Run 'pnpm install'.`);
+  }
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const bin = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.[name];
+  if (typeof bin !== 'string') {
+    throw new Error(`The '${packageName}' package has no '${name}' bin script.`);
+  }
+  return [process.execPath, path.join(root, 'node_modules', packageName, bin)];
 }
 
 /**
