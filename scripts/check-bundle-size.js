@@ -27,11 +27,26 @@ export const ON_DEMAND_WASM_PAGES = [
   'qr-code-checker/index.html',
   'qr-code-scanner/index.html',
 ];
-// Pages that start a shared worker in a mode that skips optional Rust modules on open (for
-// example, Arcade runs the Scannability Worker in 'digital' mode and never fetches `optical-sim`).
-// e2e/startup-wasm.spec.ts verifies this map against what Chromium really fetches.
+// Pages that skip optional Rust modules on open: Arcade runs the Scannability Worker in 'digital'
+// mode (never fetching `optical-sim`), and the 14 non-URL generator pages open with empty forms
+// and defer virtual scan capture until the visitor types content (skipping `optical-sim` and
+// `qr-decode` on open). e2e/startup-wasm.spec.ts verifies this map against what Chromium really fetches.
 export const PAGE_SKIPPED_WASM_MODULES = {
   'arcade/index.html': ['optical-sim'],
+  'bulk-csv-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'email-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'event-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'instagram-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'location-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'meeting-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'payment-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'phone-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'sms-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'social-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'text-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'vcard-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'whatsapp-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'wifi-qr-code/index.html': ['optical-sim', 'qr-decode'],
 };
 // A loose backstop on the JavaScript and CSS in dist/client, so shipped code cannot grow unseen.
 // Pre-rendered HTML is left out: every new page adds some, and the per-page budget already

@@ -32,6 +32,7 @@ const PAGES = [
   { route: '/', html: 'index.html' },
   { route: '/mosaic-qr-code/', html: 'mosaic-qr-code/index.html' },
   { route: '/bulk-csv-qr-code/', html: 'bulk-csv-qr-code/index.html' },
+  { route: '/vcard-qr-code/', html: 'vcard-qr-code/index.html' },
   { route: '/arcade/', html: 'arcade/index.html' },
   { route: '/qr-code-size-calculator/', html: 'qr-code-size-calculator/index.html' },
   { route: '/qr-code-scanner/', html: 'qr-code-scanner/index.html' },
@@ -61,4 +62,21 @@ test.describe('WebAssembly fetched on open', () => {
       expect([...fetched].sort()).toEqual(expected);
     });
   }
+
+  test('/vcard-qr-code/ loads scannability WebAssembly on demand and renders a scan verdict once content is entered', async ({ page, context }) => {
+    const fetched = new Set<string>();
+    context.on('request', (request) => {
+      const name = wasmModuleName(new URL(request.url()).pathname);
+      if (name) fetched.add(name);
+    });
+
+    await page.goto('/vcard-qr-code/', { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('sample-preview-badge')).toBeVisible();
+    await expect.poll(() => [...fetched].sort(), { timeout: 15_000 }).toEqual(['qr-encode']);
+
+    await page.getByLabel('First Name').fill('Jane');
+    await expect(page.getByTestId('sample-preview-badge')).toBeHidden();
+    await expect.poll(() => [...fetched].sort(), { timeout: 15_000 }).toEqual(['optical-sim', 'qr-decode', 'qr-encode']);
+    await expect(page.getByTestId('preview-status')).toContainText('Scans reliably', { timeout: 15_000 });
+  });
 });

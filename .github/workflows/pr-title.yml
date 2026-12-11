@@ -12,6 +12,10 @@ on:
   # the pull request before it could join the queue, so the group run only reports it.
   merge_group:
     types: [checks_requested]
+  # The weekly Release run opens its PR with the built-in token, which starts no
+  # pull_request runs, so it starts this check on the release branch instead (ADR 0054).
+  # A dispatched run checks the open PR into main whose head is the commit it runs on.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,15 +30,43 @@ jobs:
     name: PR Title
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # a dispatched run reads its PR's title
     steps:
       - name: Check the title is a Conventional Commit
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          BRANCH: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
           if [[ "$EVENT_NAME" == "merge_group" ]]; then
             echo "OK: titles were checked on each pull request before it joined the merge queue."
             exit 0
+          fi
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            # Only an open PR into main whose head is this exact commit counts, so a run
+            # started on another branch or an older commit cannot pass for it. GitHub can
+            # take a few seconds to move a PR's head after a push, so it looks up to 5 times.
+            title=""
+            for attempt in 1 2 3 4 5; do
+              title=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f base=main -f "head=$OWNER:$BRANCH" \
+                | jq -r --arg sha "$HEAD_SHA" '[.[] | select(.head.sha == $sha)] | if length == 1 then .[0].title else empty end')
+              if [[ -n "$title" || "$attempt" == 5 ]]; then
+                break
+              fi
+              sleep 10
+            done
+            if [[ -z "$title" ]]; then
+              echo "::error::No single open pull request into main has $BRANCH at $HEAD_SHA as its head, so there is no title to check."
+              exit 1
+            fi
+            PR_TITLE="$title"
           fi
           pattern='^(feat|fix|perf|refactor|docs|chore|test|ci|build|style|revert)(\([a-z0-9._/-]+\))?!?: .+'
           if [[ "$PR_TITLE" =~ $pattern ]]; then

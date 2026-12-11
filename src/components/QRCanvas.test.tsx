@@ -20,6 +20,7 @@ import { render, screen, waitFor, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach, onTestFinished, type Mock } from 'vitest';
 import QRCanvas from './QRCanvas';
 import { calculateCanvasDimensions } from './qr-canvas/canvasDimensions';
+import * as virtualRender from './qr-canvas/virtualRender';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { EyeShape, QRStyle, type LogoPaddingStyle, QRErrorCorrectionLevel, SocialFormat, TemplateStyle, QRType, type QRConfig } from '@/packages/core/types';
 import { createFakeQrEncoder, useCanvasEncoder } from '../../tests/fixtures/fakeQrEncoder';
@@ -2258,5 +2259,71 @@ describe('calculateCanvasDimensions', () => {
     const dims0 = calculateCanvasDimensions(config, 800);
     expect(dims0.pixelRatio).toBe(1);
     expect(dims0.pixelWidth).toBe(800);
+  });
+});
+
+describe('QRCanvas captureScanCopy gating', () => {
+  useCanvasEncoder(QRCode);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    const mockContext = createMockContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId) => {
+      if (contextId === '2d') return mockContext as unknown as CanvasRenderingContext2D;
+      return null;
+    });
+    const mockModules = {
+      size: 21,
+      get: vi.fn((r: number, c: number) => r === 0 && c === 0),
+    };
+    (QRCode.create as unknown as Mock).mockReturnValue({ modules: mockModules });
+  });
+
+  it('skips scheduleVirtualRender and reports moduleCount directly when captureScanCopy is false', async () => {
+    const scheduleSpy = vi.spyOn(virtualRender, 'scheduleVirtualRender');
+    const onRendered = vi.fn();
+
+    render(<QRCanvas config={DEFAULT_CONFIG} onRendered={onRendered} captureScanCopy={false} />);
+
+    await waitFor(() => {
+      expect(onRendered).toHaveBeenCalledWith({ moduleCount: 21 });
+    });
+    expect(scheduleSpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels an in-flight virtual render when captureScanCopy flips from true to false', async () => {
+    const cancel = vi.fn();
+    const scheduleSpy = vi.spyOn(virtualRender, 'scheduleVirtualRender').mockReturnValue({ cancel });
+    const onRendered = vi.fn();
+
+    const { rerender } = render(<QRCanvas config={DEFAULT_CONFIG} onRendered={onRendered} captureScanCopy={true} />);
+
+    await waitFor(() => {
+      expect(scheduleSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(cancel).not.toHaveBeenCalled();
+
+    rerender(<QRCanvas config={DEFAULT_CONFIG} onRendered={onRendered} captureScanCopy={false} />);
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('schedules virtual capture promptly when captureScanCopy flips from false to true', async () => {
+    const cancel = vi.fn();
+    const scheduleSpy = vi.spyOn(virtualRender, 'scheduleVirtualRender').mockReturnValue({ cancel });
+    const onRendered = vi.fn();
+
+    const { rerender } = render(<QRCanvas config={DEFAULT_CONFIG} onRendered={onRendered} captureScanCopy={false} />);
+
+    await waitFor(() => {
+      expect(onRendered).toHaveBeenCalledWith({ moduleCount: 21 });
+    });
+    expect(scheduleSpy).not.toHaveBeenCalled();
+
+    rerender(<QRCanvas config={DEFAULT_CONFIG} onRendered={onRendered} captureScanCopy={true} />);
+
+    await waitFor(() => {
+      expect(scheduleSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

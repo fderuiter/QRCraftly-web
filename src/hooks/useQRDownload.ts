@@ -217,16 +217,27 @@ export interface UseQRDownloadReturn {
   handleCopy: (options?: AssetOptions) => Promise<ExportStatus>;
 }
 
+/** Optional settings for {@link useQRDownload}. */
+export interface UseQRDownloadOptions {
+  /** Whether to pre-warm the export scannability check when idle. Defaults to true. */
+  warmScan?: boolean;
+}
+
 /**
  * Hook to handle downloading, sharing, and copying of the QR code.
  * Extracts this logic from the main component to reduce cognitive load.
  * @param config - Current QR configuration; raster and vector files are drawn from it.
+ * @param options - Optional hook behavior flags.
  * @returns Object containing download and share handlers.
  */
-export function useQRDownload(config: QRConfig): UseQRDownloadReturn {
+export function useQRDownload(config: QRConfig, options: UseQRDownloadOptions = {}): UseQRDownloadReturn {
+  const { warmScan = true } = options;
   const { canSaveFilePicker, canShare } = useCapabilities();
 
-  useEffect(() => warmScannabilityCheck(), []);
+  useEffect(() => {
+    if (!warmScan) return;
+    return warmScannabilityCheck();
+  }, [warmScan]);
 
   /**
    * Validates digital QR decodability and URL safety on the rendered canvas.

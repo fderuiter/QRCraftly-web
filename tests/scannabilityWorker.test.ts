@@ -71,6 +71,7 @@ describe('scannabilityWorker', () => {
   beforeEach(() => {
     originalPostMessage = scope.postMessage;
     vi.clearAllMocks();
+    qrRead.mockReset();
   });
 
   afterEach(() => {
@@ -118,8 +119,7 @@ describe('scannabilityWorker', () => {
     scope.postMessage = postMessageSpy;
 
     qrRead.mockReturnValueOnce([fakeQrRead('https://safe.com')]) // digital
-                  .mockReturnValueOnce([]); // physical fails (dontInvert)
-    qrRead.mockReturnValueOnce([]); // physical fails (onlyInvert)
+                  .mockReturnValueOnce([]); // physical fails
 
     await workerHandler({ data: createDummyRequest() } as MessageEvent);
 
@@ -148,16 +148,17 @@ describe('scannabilityWorker', () => {
     }));
   });
 
-  it('handles case where first digital scan fails but second (onlyInvert) passes', async () => {
+  it('handles inverted QR codes in a single dual-polarity digital scan', async () => {
     const postMessageSpy = vi.fn();
     scope.postMessage = postMessageSpy;
 
-    qrRead.mockReturnValueOnce([]) // digital 1 fails
-                  .mockReturnValueOnce([fakeQrRead('https://safe.com')]) // digital 2 passes
+    qrRead.mockReturnValueOnce([{ ...fakeQrRead('https://safe.com'), inverted: true }]) // digital (dual-polarity) passes
                   .mockReturnValueOnce([fakeQrRead('https://safe.com')]); // physical passes
 
     await workerHandler({ data: createDummyRequest() } as MessageEvent);
 
+    expect(qrRead).toHaveBeenCalledTimes(2);
+    expect(qrRead.mock.calls[0][3]).toEqual({ inverted: true });
     expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({
       success: true,
       physicalReady: true,
@@ -165,15 +166,16 @@ describe('scannabilityWorker', () => {
     }));
   });
 
-  it('handles case where both digital scans fail', async () => {
+  it('handles case where digital scan fails', async () => {
     const postMessageSpy = vi.fn();
     scope.postMessage = postMessageSpy;
 
-    qrRead.mockReturnValueOnce([]) // digital 1 fails
-                  .mockReturnValueOnce([]); // digital 2 fails
+    qrRead.mockReturnValueOnce([]); // digital (dual-polarity) fails
 
     await workerHandler({ data: createDummyRequest() } as MessageEvent);
 
+    expect(qrRead).toHaveBeenCalledTimes(1);
+    expect(qrRead.mock.calls[0][3]).toEqual({ inverted: true });
     expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({
       success: false,
       physicalReady: false,

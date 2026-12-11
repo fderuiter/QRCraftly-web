@@ -9,7 +9,8 @@ name: Release
 # 2. `weekly` (Tuesdays 10:00 UTC or workflow_dispatch with mode=weekly):
 #    Evaluates releasable commits (`scripts/ci/weekly_release_plan.js`), runs the
 #    pre-release CI gate (`verify`), and opens/updates the `chore(release): vX.Y.Z` PR
-#    into `main` using `secrets.RELEASE_PR_TOKEN`. Merging that PR by hand triggers
+#    into `main` with the built-in GITHUB_TOKEN, then starts `CI` and `PR Title` on the
+#    release branch with workflow_dispatch (ADR 0054). Merging that PR by hand triggers
 #    the `publish` mode below.
 #
 # 3. `publish` (push to `main` touching `package.json` or workflow_dispatch with mode=publish):
@@ -178,20 +179,17 @@ jobs:
     if: needs.weekly-plan.outputs.should_release == 'true' && inputs.dry_run != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The built-in token opens the PR (ADR 0054). Pushes and PRs it makes start no
+    # pull_request workflows, so the last step starts the two required GitHub Actions
+    # checks in .github/rulesets/main.json (`CI` and `PR Title`) with workflow_dispatch,
+    # which this token may trigger; their check runs land on the release branch's head
+    # commit, the commit the PR tests. Workers Builds is a GitHub App, not a workflow, so
+    # it still builds the pushed branch and reports `Workers Builds: qrcraftly` itself.
     permissions:
       contents: write
       pull-requests: write
+      actions: write # workflow_dispatch for main.yml and pr-title.yml
     steps:
-      - name: Verify release PR token
-        env:
-          HAS_RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PR_TOKEN != '' }}
-        run: |
-          set -euo pipefail
-          if [ "$HAS_RELEASE_PR_TOKEN" != "true" ]; then
-            echo "::error::RELEASE_PR_TOKEN repository secret is required to open automated weekly release PRs. The default GITHUB_TOKEN cannot trigger required pull_request checks (CI, PR Title, and Workers Builds: qrcraftly) enforced by .github/rulesets/main.json. Configure a fine-grained PAT or GitHub App token with contents: write and pull-requests: write as the RELEASE_PR_TOKEN secret (Settings -> Secrets and variables -> Actions)."
-            exit 1
-          fi
-
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,8 +205,9 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Bump version, update changelog, and push release branch
+        id: push
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.weekly-plan.outputs.version }}
           RELEASE_TAG: ${{ needs.weekly-plan.outputs.tag }}
           RELEASE_BUMP: ${{ needs.weekly-plan.outputs.bump }}
@@ -232,16 +231,19 @@ jobs:
 
           if git diff --cached --quiet; then
             echo "package.json and CHANGELOG.md are already up to date for ${RELEASE_TAG}."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           git commit -m "chore(release): ${RELEASE_TAG}"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             push origin "$RELEASE_BRANCH" --force-with-lease
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
 
       - name: Open or update release pull request
+        id: pr
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.weekly-plan.outputs.version }}
           RELEASE_TAG: ${{ needs.weekly-plan.outputs.tag }}
           RELEASE_BUMP: ${{ needs.weekly-plan.outputs.bump }}
@@ -273,10 +275,28 @@ jobs:
           if [ -n "$EXISTING_PR" ]; then
             gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body-file "$RUNNER_TEMP/release_pr_body.md"
             echo "Updated existing release PR #${EXISTING_PR} for ${RELEASE_TAG}." >> "$GITHUB_STEP_SUMMARY"
+            echo "created=false" >> "$GITHUB_OUTPUT"
           else
             PR_URL=$(gh pr create --base main --head "$RELEASE_BRANCH" --title "$PR_TITLE" --body-file "$RUNNER_TEMP/release_pr_body.md")
             echo "Opened release PR for ${RELEASE_TAG}: ${PR_URL}" >> "$GITHUB_STEP_SUMMARY"
+            echo "created=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # A new commit or a new PR needs fresh checks. An unchanged branch and an existing PR
+      # keep the check runs an earlier run already started on that commit.
+      - name: Start the required checks on the release branch
+        if: steps.push.outputs.pushed == 'true' || steps.pr.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.weekly-plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          RELEASE_BRANCH="release/${RELEASE_TAG}"
+          # Release PRs run the full tier (ADR 0050), as a pull_request run from release/ would.
+          gh workflow run main.yml --ref "$RELEASE_BRANCH" -f full=true
+          gh workflow run pr-title.yml --ref "$RELEASE_BRANCH"
+          echo "Started \`CI\` (full tier) and \`PR Title\` on \`${RELEASE_BRANCH}\`. Cloudflare Workers Builds reports \`Workers Builds: qrcraftly\` on the same commit." >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
   # Mode 3: Tag, Promote & Publish Release (push to main / mode=publish)

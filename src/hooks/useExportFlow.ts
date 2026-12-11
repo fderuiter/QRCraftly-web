@@ -83,7 +83,7 @@ export interface ExportFlowInput {
  */
 export function useExportFlow({ config, effectiveConfig, isEmpty, refused, previewFailure, verdict, health }: ExportFlowInput) {
   const { addToast } = useToast();
-  const { exportAsset: runExport } = useQRDownload(effectiveConfig);
+  const { exportAsset: runExport } = useQRDownload(effectiveConfig, { warmScan: !isEmpty && !refused });
 
   // Focus returns to the button that started an export.
   const downloadButtonRef = useRef<HTMLButtonElement>(null);

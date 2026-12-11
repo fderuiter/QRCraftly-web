@@ -98,4 +98,50 @@ describe('useGeneratorPreview', () => {
     expect(result.current.preview.previewFailure).toBeNull();
     expect(checkScannability).not.toHaveBeenCalled();
   });
+
+  it('skips checkScannability and closes a raced bitmap when the form is empty while updating moduleCount and clearing failures', () => {
+    const { result } = renderPreview({ type: QRType.VCARD, value: '' });
+    const close = vi.fn();
+    const bitmap: ImageBitmap = { width: 512, height: 512, close };
+
+    act(() => result.current.preview.onRenderFailed('failed'));
+    expect(result.current.preview.previewFailure).toBe('failed');
+
+    act(() => result.current.preview.onRendered({ moduleCount: 33, virtualImageBitmap: bitmap }));
+    expect(result.current.preview.previewFailure).toBeNull();
+    expect(result.current.preview.moduleCount).toBe(33);
+    expect(checkScannability).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips checkScannability and closes a raced bitmap when content is refused while updating moduleCount and clearing failures', () => {
+    const { result } = renderPreview({ type: QRType.URL, value: 'https://example.com' });
+    const close = vi.fn();
+    const bitmap: ImageBitmap = { width: 512, height: 512, close };
+
+    act(() => result.current.store.setContentRefused(true));
+    act(() => result.current.preview.onRenderFailed('blocked'));
+    expect(result.current.preview.previewFailure).toBe('blocked');
+
+    act(() => result.current.preview.onRendered({ moduleCount: 25, virtualImageBitmap: bitmap }));
+    expect(result.current.preview.previewFailure).toBeNull();
+    expect(result.current.preview.moduleCount).toBe(25);
+    expect(checkScannability).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs checkScannability once content is entered into a previously empty form', () => {
+    const { result } = renderPreview({ type: QRType.TEXT, value: '' });
+    const image: ImageData = { data: new Uint8ClampedArray(4), width: 1, height: 1, colorSpace: 'srgb' };
+
+    act(() => result.current.preview.onRendered({ moduleCount: 21, virtualImageData: image }));
+    expect(checkScannability).not.toHaveBeenCalled();
+
+    act(() => result.current.store.updateConfig({ value: 'Hello world' }));
+    act(() => result.current.preview.onRendered({ moduleCount: 25, virtualImageData: image }));
+    expect(result.current.preview.isEmpty).toBe(false);
+    expect(result.current.preview.moduleCount).toBe(25);
+    expect(checkScannability).toHaveBeenCalledTimes(1);
+    expect(checkScannability).toHaveBeenCalledWith(image, undefined, 25);
+  });
 });

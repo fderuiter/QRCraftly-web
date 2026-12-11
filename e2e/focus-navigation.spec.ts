@@ -282,7 +282,9 @@ test.describe('Focus Not Obscured — sticky headers, docked bars, and overlays 
     expect(info!.activeBottom, '/free-forever link must clear ExportBar').toBeLessThanOrEqual(info!.overlayTop + 1);
   });
 
-  test('receiver feedback overlay reserves bottom clearance and collapses via Escape or button without moving focus', async ({ page: receiver, context }) => {
+  test('receiver feedback overlay reserves bottom clearance and collapses via Escape or button without moving focus', async ({ page: receiver, context, browserName }) => {
+    // Same limit as the other synthetic-camera tests (file-transfer.spec.ts, scanner.spec.ts).
+    test.skip(browserName !== 'chromium', 'synthetic camera relay is Chromium-only');
     await installSyntheticCamera(context);
     const sender = await context.newPage();
     await sender.setViewportSize({ width: 1400, height: 1000 });

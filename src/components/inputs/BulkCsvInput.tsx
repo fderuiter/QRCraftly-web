@@ -583,6 +583,7 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
     };
 
     try {
+      let reportedDrawSkipped = 0;
       const result = await runBatch(batchRows(report, filenameCol, rowNumbers), {
         format: exportFormat,
         render,
@@ -593,11 +594,16 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
         isCancelled: () => run.cancelled,
         onProgress: (done, drawSkipped) => {
           setCompletedCount(done);
-          if (drawSkipped.length > 0) setSkippedRows([...preflightSkipped, ...drawSkipped]);
+          if (drawSkipped.length > reportedDrawSkipped) {
+            reportedDrawSkipped = drawSkipped.length;
+            setSkippedRows([...preflightSkipped, ...drawSkipped]);
+          }
         },
       });
       const skippedCount = preflightSkipped.length + result.skipped.length;
-      if (!run.unmounted && result.skipped.length > 0) setSkippedRows([...preflightSkipped, ...result.skipped]);
+      if (!run.unmounted && result.skipped.length > reportedDrawSkipped) {
+        setSkippedRows([...preflightSkipped, ...result.skipped]);
+      }
 
       if (result.stoppedBy) {
         addToast({

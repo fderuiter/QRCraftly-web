@@ -159,7 +159,7 @@ export function decodeCameraCode(
     if (strategy === 'frame' && longest > FRAME_PASS_MAX_DIMENSION) {
       image = downscaleRgba(image.data, image.width, image.height, FRAME_PASS_MAX_DIMENSION / longest);
     }
-    const [code] = reader.read(image.data, image.width, image.height, strategy === 'inverted' ? { inverted: true } : undefined);
+    const [code] = reader.read(image.data, image.width, image.height, strategy === 'inverted' ? { invertedOnly: true } : undefined);
     if (!code) return null;
     return toDecodedCode(code, {
       offsetX: cut.left,

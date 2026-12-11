@@ -41,6 +41,8 @@ export interface QrPoint {
 export interface QrReadOptions {
   /** Also look for light-on-dark codes. */
   inverted?: boolean;
+  /** Look for light-on-dark codes only, skipping the normal-polarity pass. Mutually exclusive with `inverted`. */
+  invertedOnly?: boolean;
   /** If nothing is found, try once more with one threshold for the whole frame. */
   global?: boolean;
   /** If nothing is found, try once more at half size (for noise and large modules). */
@@ -116,6 +118,7 @@ const FLAG_DENSE = 1;
 const FLAG_INVERTED = 2;
 const FLAG_GLOBAL = 4;
 const FLAG_HALF = 8;
+const FLAG_INVERTED_ONLY = 16;
 const RESULT_MIRRORED = 1;
 const RESULT_INVERTED = 2;
 const RESULT_STRUCTURED = 4;
@@ -126,6 +129,7 @@ function flagsOf(options: QrReadOptions): number {
   return (
     (options.dense ? FLAG_DENSE : 0) |
     (options.inverted ? FLAG_INVERTED : 0) |
+    (options.invertedOnly ? FLAG_INVERTED_ONLY : 0) |
     (options.global ? FLAG_GLOBAL : 0) |
     (options.half ? FLAG_HALF : 0)
   );

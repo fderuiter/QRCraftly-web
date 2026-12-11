@@ -33,7 +33,8 @@
 //! - bytes 0 to 3: width as u32; bytes 4 to 7: height as u32.
 //! - byte 8: channels per pixel, 1 (grey) or 4 (RGBA); byte 9: flags (1 scan
 //!   every other row, 2 also try light-on-dark, 4 also try one global
-//!   threshold, 8 also try at half size); byte 10: the most codes to return
+//!   threshold, 8 also try at half size, 16 light-on-dark only; 2 and 16 are
+//!   mutually exclusive); byte 10: the most codes to return
 //!   (1 to 8); byte 11: 0.
 //! - Then `width * height * channels` pixel bytes, row by row.
 //!
@@ -95,6 +96,7 @@ pub const FLAG_DENSE: u8 = 1;
 pub const FLAG_INVERTED: u8 = 2;
 pub const FLAG_GLOBAL: u8 = 4;
 pub const FLAG_HALF: u8 = 8;
+pub const FLAG_INVERTED_ONLY: u8 = 16;
 
 pub const RESULT_MIRRORED: u8 = 1;
 pub const RESULT_INVERTED: u8 = 2;
@@ -125,6 +127,7 @@ const SEARCH_MIN_PERCENT: usize = 55;
 pub struct Options {
     pub dense: bool,
     pub inverted: bool,
+    pub inverted_only: bool,
     pub global: bool,
     pub half: bool,
     pub max_codes: usize,
@@ -135,6 +138,7 @@ impl Default for Options {
         Options {
             dense: false,
             inverted: false,
+            inverted_only: false,
             global: false,
             half: false,
             max_codes: 1,
@@ -301,31 +305,55 @@ pub fn decode(luma: &Luma, options: &Options) -> Vec<Decoded> {
     let max = options.max_codes.clamp(1, MAX_CODES);
     let mut out = Vec::new();
     let mut binary = Binary::hybrid(luma);
-    scan(&binary, luma, options.dense, max, &mut out);
-    if out.len() < max && options.inverted {
+    if options.inverted_only {
         binary.invert();
-        let before = out.len();
         scan(&binary, luma, options.dense, max, &mut out);
-        for d in &mut out[before..] {
+        for d in &mut out {
             d.inverted = true;
+        }
+    } else {
+        scan(&binary, luma, options.dense, max, &mut out);
+        if out.len() < max && options.inverted {
+            binary.invert();
+            let before = out.len();
+            scan(&binary, luma, options.dense, max, &mut out);
+            for d in &mut out[before..] {
+                d.inverted = true;
+            }
         }
     }
     drop(binary);
     if out.is_empty() && options.global {
         let mut binary = Binary::global(luma);
-        scan(&binary, luma, true, max, &mut out);
-        if out.is_empty() && options.inverted {
+        if options.inverted_only {
             binary.invert();
             scan(&binary, luma, true, max, &mut out);
             for d in &mut out {
                 d.inverted = true;
             }
+        } else {
+            scan(&binary, luma, true, max, &mut out);
+            if out.is_empty() && options.inverted {
+                binary.invert();
+                scan(&binary, luma, true, max, &mut out);
+                for d in &mut out {
+                    d.inverted = true;
+                }
+            }
         }
     }
     if out.is_empty() && options.half && luma.width >= 2 * 40 && luma.height >= 2 * 40 {
         let half = luma.half();
-        let binary = Binary::hybrid(&half);
-        scan(&binary, &half, options.dense, max, &mut out);
+        let mut binary = Binary::hybrid(&half);
+        if options.inverted_only {
+            binary.invert();
+            scan(&binary, &half, options.dense, max, &mut out);
+            for d in &mut out {
+                d.inverted = true;
+            }
+        } else {
+            scan(&binary, &half, options.dense, max, &mut out);
+        }
         for d in &mut out {
             for p in d
                 .corners
@@ -356,7 +384,8 @@ pub fn parse_request(bytes: &[u8]) -> Option<(Luma, Options)> {
         return None;
     }
     if !(channels == 1 || channels == 4)
-        || flags & !(FLAG_DENSE | FLAG_INVERTED | FLAG_GLOBAL | FLAG_HALF) != 0
+        || flags & !(FLAG_DENSE | FLAG_INVERTED | FLAG_GLOBAL | FLAG_HALF | FLAG_INVERTED_ONLY) != 0
+        || (flags & FLAG_INVERTED != 0 && flags & FLAG_INVERTED_ONLY != 0)
     {
         return None;
     }
@@ -379,6 +408,7 @@ pub fn parse_request(bytes: &[u8]) -> Option<(Luma, Options)> {
     let options = Options {
         dense: flags & FLAG_DENSE != 0,
         inverted: flags & FLAG_INVERTED != 0,
+        inverted_only: flags & FLAG_INVERTED_ONLY != 0,
         global: flags & FLAG_GLOBAL != 0,
         half: flags & FLAG_HALF != 0,
         max_codes,

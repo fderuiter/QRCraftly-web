@@ -82,6 +82,15 @@ export function proseOnly(text) {
 }
 
 /**
+ * Escapes every character that has a meaning in a regular expression.
+ * @param {string} text
+ * @returns {string}
+ */
+export function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+}
+
+/**
  * Finds dash punctuation and filler words in prose.
  * @param {string} file - Repository-relative path, for messages
  * @param {string} text - File contents
@@ -89,7 +98,7 @@ export function proseOnly(text) {
  */
 export function auditProse(file, text) {
   const problems = [];
-  const wordPattern = new RegExp(`\\b(${BANNED_WORDS.map((word) => word.replace(/-/g, '\\-')).join('|')})\\b`, 'gi');
+  const wordPattern = new RegExp(`\\b(${BANNED_WORDS.map(escapeRegExp).join('|')})\\b`, 'gi');
   proseOnly(text)
     .split(/\r?\n/)
     .forEach((line, index) => {
