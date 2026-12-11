@@ -61,6 +61,8 @@ describe('supply chain policy (#1351)', () => {
     }
     expect(read('.github/workflows/main.yml')).toMatch(/pnpm audit --audit-level=high/);
     expect(read('.github/workflows/main.yml')).toMatch(/pip-audit -r requirements\.txt/);
+    expect(read('.github/workflows/audit-moderate.yml')).toMatch(/pnpm audit --audit-level=moderate/);
+    expect(read('.github/workflows/audit-moderate.yml')).toMatch(/pip-audit -r requirements\.txt/);
   });
 
   it('audits the emitted assets as the last step of every build', () => {
