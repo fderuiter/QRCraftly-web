@@ -84,7 +84,7 @@ describe('camera-frame decoding', () => {
     expect(decodeCameraFrame(shifted, frame.width, frame.height, 'frame')).toBe(TEXT);
   });
 
-  it('passes inverted option to reader without mutating frame data for inverted strategy', () => {
+  it('passes invertedOnly option to reader without mutating frame data for inverted strategy', () => {
     let capturedOptions: unknown;
     const testReader: QrReader = {
       read: (_data, _w, _h, options) => {
@@ -96,7 +96,10 @@ describe('camera-frame decoding', () => {
     const frameData = new Uint8ClampedArray([10, 20, 30, 255]);
     const originalCopy = new Uint8ClampedArray(frameData);
     decodeWith(testReader, frameData, 1, 1, 'inverted');
-    expect(capturedOptions).toEqual({ inverted: true });
+    expect(capturedOptions).toEqual({ invertedOnly: true });
     expect(frameData).toEqual(originalCopy);
+
+    const normal = renderCorpusFrame({ text: TEXT });
+    expect(decodeCameraFrame(normal.data, normal.width, normal.height, 'inverted')).toBeNull();
   });
 });

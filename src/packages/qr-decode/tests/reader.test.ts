@@ -103,6 +103,11 @@ describe('qr-decode reader (#1178)', () => {
     const grey = new Uint8Array(240 * 240);
     for (let i = 0; i < grey.length; i++) grey[i] = dark.data[i * 4];
     expect(reader.read(grey, 240, 240, { inverted: true })[0].text).toBe('inverted');
+
+    // invertedOnly decodes light-on-dark codes, skips normal dark-on-light codes, and rejects inverted + invertedOnly.
+    expect(reader.read(dark.data, 240, 240, { invertedOnly: true })[0]).toMatchObject({ text: 'inverted', inverted: true });
+    expect(reader.read(frame.data, frame.width, frame.height, { invertedOnly: true })).toEqual([]);
+    expect(() => reader.read(dark.data, 240, 240, { inverted: true, invertedOnly: true })).toThrow(/status/);
   });
 
   it('reads tracked tiles from their corners, versions and levels (the Prism fast path)', async () => {

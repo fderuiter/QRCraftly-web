@@ -183,9 +183,9 @@ describe('High-Fidelity Worker Concurrency & Serialization Tests', () => {
     expect(finishedAt[2] - finishedAt[1]).toBeGreaterThanOrEqual(25);
   });
 
-  // Requirement 1, 2, 4 & Acceptance Criteria 1, 2: Two-pass sequence of a dark-on-light pass followed
-  // by a both-polarities fallback, in both the digital and the physical check (see scannabilitySteps).
-  it('should execute standard decoding followed by an inverted fallback pass', async () => {
+  // Requirement 1, 2, 4 & Acceptance Criteria 1, 2: Single dual-polarity digital read followed
+  // by a camera-style physical read of the simulated print (see scannabilitySteps).
+  it('should execute a single dual-polarity digital pass followed by the physical pass', async () => {
     const worker = await createScannabilityWorker();
     let receivedResponse: any = null;
     worker.onmessage = (e: any) => {
@@ -211,9 +211,9 @@ describe('High-Fidelity Worker Concurrency & Serialization Tests', () => {
 
     await vi.waitFor(() => expect(receivedResponse?.configId).toBe('inverted-test'), WAIT);
 
-    // Two passes for the digital check, the second in both polarities, then one camera-style read
+    // One dual-polarity pass for the digital check, then one camera-style read
     // of the simulated print, which always looks for both polarities
-    expect(optionsPassed).toEqual([false, true, true]);
+    expect(optionsPassed).toEqual([true, true]);
     expect(receivedResponse).toEqual({
       success: true,
       physicalReady: true,
