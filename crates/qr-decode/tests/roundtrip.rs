@@ -23,7 +23,11 @@ mod common;
 
 use common::{code, draw, plain, read, Rng};
 use qr_decode::image::Luma;
-use qr_decode::{decode, Options};
+use qr_decode::{
+    decode, parse_request, qr_decode, qr_decode_capacity, Options, FLAG_GLOBAL, FLAG_HALF,
+    FLAG_INVERTED, FLAG_INVERTED_ONLY, RESULT_INVERTED,
+};
+use qrcraftly_core::abi::{STATUS_BAD_INPUT, STATUS_OK};
 
 fn text(rng: &mut Rng, len: usize) -> Vec<u8> {
     const CHARS: &[u8] =
@@ -183,6 +187,78 @@ fn light_on_dark_needs_the_inverted_pass() {
 }
 
 #[test]
+fn inverted_only_decodes_light_on_dark_and_skips_normal() {
+    let c = code(b"inverted-only", 0, 2, 3);
+    let normal = plain(&c, 6);
+    let mut inverted = Luma {
+        width: normal.width,
+        height: normal.height,
+        data: normal.data.clone(),
+    };
+    for v in &mut inverted.data {
+        *v = 255 - *v;
+    }
+
+    let options = Options {
+        inverted_only: true,
+        global: true,
+        half: true,
+        ..Options::default()
+    };
+
+    // Light-on-dark decodes with inverted == true.
+    let found = decode(&inverted, &options);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].inverted);
+    assert_eq!(found[0].content.bytes, b"inverted-only");
+
+    // Normal dark-on-light is skipped across hybrid, global, and half-size stages.
+    assert!(decode(&normal, &options).is_empty());
+
+    // ABI validation: FLAG_INVERTED_ONLY alone works; combined with FLAG_INVERTED returns STATUS_BAD_INPUT.
+    let make_req = |luma: &Luma, flags: u8| {
+        let mut req = Vec::with_capacity(12 + luma.data.len());
+        req.extend_from_slice(&(luma.width as u32).to_le_bytes());
+        req.extend_from_slice(&(luma.height as u32).to_le_bytes());
+        req.extend_from_slice(&[1, flags, 1, 0]);
+        req.extend_from_slice(&luma.data);
+        req
+    };
+
+    let bad_req = make_req(&inverted, FLAG_INVERTED | FLAG_INVERTED_ONLY);
+    assert!(parse_request(&bad_req).is_none());
+    let mut out = vec![0u8; qr_decode_capacity(1)];
+    // SAFETY: slices are valid for their lengths.
+    let bad_status =
+        unsafe { qr_decode(bad_req.as_ptr(), bad_req.len(), out.as_mut_ptr(), out.len()) };
+    assert_eq!(bad_status, STATUS_BAD_INPUT);
+
+    let inv_req = make_req(&inverted, FLAG_INVERTED_ONLY | FLAG_GLOBAL | FLAG_HALF);
+    let (_, parsed_opts) = parse_request(&inv_req).expect("FLAG_INVERTED_ONLY request parses");
+    assert!(parsed_opts.inverted_only);
+    assert!(!parsed_opts.inverted);
+    // SAFETY: slices are valid for their lengths.
+    let ok_status =
+        unsafe { qr_decode(inv_req.as_ptr(), inv_req.len(), out.as_mut_ptr(), out.len()) };
+    assert_eq!(ok_status, STATUS_OK);
+    assert_eq!(out[0], 1);
+    assert_ne!(out[4 + 3] & RESULT_INVERTED, 0);
+
+    let norm_req = make_req(&normal, FLAG_INVERTED_ONLY | FLAG_GLOBAL | FLAG_HALF);
+    // SAFETY: slices are valid for their lengths.
+    let norm_status = unsafe {
+        qr_decode(
+            norm_req.as_ptr(),
+            norm_req.len(),
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    };
+    assert_eq!(norm_status, STATUS_OK);
+    assert_eq!(out[0], 0);
+}
+
+#[test]
 fn mirrored_codes_read() {
     let c = code(b"mirror image", 1, 3, 1);
     let mut luma = plain(&c, 5);
@@ -274,6 +350,7 @@ fn blank_and_random_frames_decode_nothing_and_never_panic() {
         let options = Options {
             dense: true,
             inverted: true,
+            inverted_only: false,
             global: true,
             half: true,
             max_codes: 8,
@@ -313,6 +390,7 @@ fn damaged_codes_never_panic() {
         let options = Options {
             dense: rng.below(2) == 0,
             inverted: true,
+            inverted_only: false,
             global: true,
             half: true,
             max_codes: 1 + rng.below(8) as usize,

@@ -85,9 +85,9 @@ const CAMERA_READ: QrReadOptions = { inverted: true, global: true, half: true };
  * the main-thread fallback runs the exact same steps synchronously. Every `yield` marks a point
  * where the caller may stop iterating.
  *
- * Stages: localized module contrast audit, two-pass (normal, then inverted) digital decode, the
- * dangerous-URL security check, the optical print simulation of the code the decode found, then
- * a physical decode, read as the camera scanner reads, that must find the same text.
+ * Stages: localized module contrast audit, dual-polarity (normal, then inverted in place) digital
+ * decode, the dangerous-URL security check, the optical print simulation of the code the decode
+ * found, then a physical decode, read as the camera scanner reads, that must find the same text.
  *
  * @param reader - The QR reader, from `loadQrReader`.
  * @param frame - Pixels to evaluate.
@@ -116,12 +116,8 @@ export function* scannabilitySteps(
   const metrics = mode === 'full' ? { localContrastViolations, minLocalContrast } : {};
   const page = onWhite(frame);
 
-  // 1. Digital check (pass 1: normal polarity, pass 2: inverted polarity)
-  let digital = tryRead(reader, page, { inverted: false });
-  if (digital === null) {
-    yield;
-    digital = tryRead(reader, page, { inverted: true });
-  }
+  // 1. Digital check (normal polarity, falling back to inverted polarity in place)
+  const digital = tryRead(reader, page, { inverted: true });
 
   if (digital === null) {
     return { success: false, physicalReady: false, error: 'NOT_FOUND', ...metrics };
