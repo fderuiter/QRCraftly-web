@@ -942,7 +942,7 @@ describe('Windows shell handling and local lint binary resolution', () => {
     });
   });
 
-  it('sets runBinary shell default from platform and respects explicit caller overrides', async () => {
+  it('limits runBinary default shell: true on Windows to .cmd shims and respects explicit caller overrides', async () => {
     const spawnMock = vi.fn(() => {
       const child = createFakeChild();
       queueMicrotask(() => {
@@ -970,10 +970,18 @@ describe('Windows shell handling and local lint binary resolution', () => {
         expect.objectContaining({ shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
       );
 
-      await runBinary(process.execPath, ['scripts/lint.js'], { shell: false });
+      const argWithSpace = path.join('dir with space', 'script&name.js');
+      await runBinary(process.execPath, [argWithSpace]);
       expect(spawnMock).toHaveBeenLastCalledWith(
         process.execPath,
-        ['scripts/lint.js'],
+        [argWithSpace],
+        expect.objectContaining({ shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+      );
+
+      await runBinary('pnpm', ['run', 'docs:lint'], { shell: false });
+      expect(spawnMock).toHaveBeenLastCalledWith(
+        'pnpm.cmd',
+        ['run', 'docs:lint'],
         expect.objectContaining({ shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
       );
     });

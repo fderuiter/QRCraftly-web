@@ -62,6 +62,12 @@ export function spawnBinary(file, args = [], options = {}) {
  * Runs a binary without blocking and collects its stdout and stderr, interleaved as they
  * arrive, so several commands can run at once and each prints as one block afterwards.
  *
+ * On Windows, commands that resolve to a `.cmd` shim (those in `WINDOWS_CMD_EXECUTABLES`)
+ * default to `shell: true` so Node can launch them; all other commands default to
+ * `shell: false`. When invoking a `.cmd` shim with the default shell, Node concatenates
+ * `args` without escaping, so callers must not pass untrusted, space-containing, or
+ * shell-metacharacter arguments.
+ *
  * @param {string} file - Binary/command name or path
  * @param {string[]} [args=[]] - Arguments array
  * @param {import('child_process').SpawnOptions} [options={}] - Node child_process options
@@ -76,10 +82,9 @@ export function runBinary(file, args = [], options = {}) {
       settled = true;
       resolve({ status, output: output.replace(/\r\n/g, '\n') });
     };
-    // path-invariance: allow -- this helper is where platform differences live
-    const isWin = process.platform === 'win32';
-    const child = spawn(resolveCommand(file), args, {
-      shell: isWin,
+    const resolved = resolveCommand(file);
+    const child = spawn(resolved, args, {
+      shell: resolved !== file,
       ...options,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
