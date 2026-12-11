@@ -25,7 +25,13 @@ import type { GeneratorPreview } from '@/hooks/useGeneratorPreview';
 import { PreviewCard } from './PreviewCard';
 
 vi.mock('@/components/QRCanvas', () => ({
-  default: (props: { config: { value: string } }) => <canvas data-testid="qr-canvas-mock" data-encoded-value={props.config.value} />,
+  default: (props: { config: { value: string }; captureScanCopy?: boolean }) => (
+    <canvas
+      data-testid="qr-canvas-mock"
+      data-encoded-value={props.config.value}
+      data-capture-scan-copy={String(props.captureScanCopy)}
+    />
+  ),
 }));
 
 const config: QRConfig = { ...DEFAULT_CONFIG, type: QRType.URL, value: 'https://example.com' };
@@ -65,6 +71,7 @@ describe('PreviewCard', () => {
   it('shows the QR, the export bar under it and the stress test for a real code', async () => {
     const { container } = renderCard(preview());
     expect(screen.getByTestId('qr-canvas-mock')).toHaveAttribute('data-encoded-value', 'https://example.com');
+    expect(screen.getByTestId('qr-canvas-mock')).toHaveAttribute('data-capture-scan-copy', 'true');
     expect(screen.getByTestId('qr-stage').compareDocumentPosition(screen.getByTestId('export-bar')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('button', { name: /Stress Test/i })).toBeInTheDocument();
     expect(screen.queryByTestId('sample-preview-badge')).not.toBeInTheDocument();
@@ -73,6 +80,7 @@ describe('PreviewCard', () => {
 
   it('shows the Sample Preview badge and no stress test for the sample', async () => {
     const { container } = renderCard(preview({ isEmpty: true, noVerdict: true, verdict: 'idle', health: undefined }));
+    expect(screen.getByTestId('qr-canvas-mock')).toHaveAttribute('data-capture-scan-copy', 'false');
     expect(screen.getByTestId('sample-preview-badge')).toHaveAttribute('id');
     expect(screen.queryByRole('button', { name: /Stress Test/i })).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
@@ -80,6 +88,7 @@ describe('PreviewCard', () => {
 
   it('asks to fix the highlighted field while a value is refused', async () => {
     const { container } = renderCard(preview({ refused: true, noVerdict: true, verdict: 'idle', health: undefined }));
+    expect(screen.getByTestId('qr-canvas-mock')).toHaveAttribute('data-capture-scan-copy', 'false');
     expect(screen.getByTestId('refused-content-badge')).toHaveAttribute('id');
     expect(await axe(container)).toHaveNoViolations();
   });
