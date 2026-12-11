@@ -16,6 +16,8 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, it, expect } from 'vitest';
 import { QRType } from '@/packages/core/types';
 import { CryptoNetwork, SocialPlatform, getSamplePayload } from '@/packages/qr-payload';
@@ -194,5 +196,21 @@ describe('validate', () => {
     expect(
       validateInput(QRType.SOCIAL, { platform: SocialPlatform.WHATSAPP, handle: 'not-a-phone' })
     ).toEqual(expect.any(String));
+  });
+});
+
+describe('social form on prerendered pages', () => {
+  // A code-split form left a Suspense boundary that hydration swapped for a skeleton and back,
+  // shifting /whatsapp-qr-code twice (CLS 0.26) and failing its Lighthouse performance minimum.
+  it('renders the whole WhatsApp form on the server without a Suspense boundary', () => {
+    const html = renderToString(
+      createElement(INPUT_REGISTRY[QRType.SOCIAL].Component, {
+        data: { platform: SocialPlatform.WHATSAPP, handle: '', message: '' },
+        onChange: () => {},
+      })
+    );
+    expect(html).toContain('id="social-handle"');
+    expect(html).toContain('id="social-message"');
+    expect(html).not.toContain('<!--$');
   });
 });
