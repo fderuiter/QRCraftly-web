@@ -9,15 +9,11 @@ name: README Assets
 # the same source commit on a clean runner, accepts only WebP and PNG files at the expected
 # paths, commits them and pushes with an expected-tip lease.
 #
-# Two ways to run it, both on a branch, never on main:
-# - add the `readme-assets` label to a pull request from this repository;
-# - run it by hand on a branch (Actions > README Assets > Run workflow).
+# Run it by hand on a branch (Actions > README Assets > Run workflow), never on main.
 # GitHub holds the CI runs for the bot commit as "action
 # required" until a maintainer approves them. Only Chromium is installed and no tests run,
 # so a run takes a few minutes (ADR 0050).
 on:
-  pull_request:
-    types: [labeled]
   workflow_dispatch:
     inputs:
       shots:
@@ -29,17 +25,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: readme-assets-${{ github.head_ref || github.ref }}
+  group: readme-assets-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   generate:
     name: Capture README assets
-    # Fork PRs get a read-only token and cannot receive the commit, so only same-repo PRs run.
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') ||
-      (github.event_name == 'pull_request' && github.event.label.name == 'readme-assets' &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

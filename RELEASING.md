@@ -20,17 +20,15 @@ release/vX.Y.Z    ──release PR (chore(release): vX.Y.Z)──►  main ─�
                                                                      → publish the GitHub Release
 ```
 
-| Piece                                    | Owner                     | What it does                                                                                                                                                                |
-| ---------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main`                                   | Pull requests only        | The trunk and repository default. Every commit on it passed CI through a squash-merged PR.                                                                                  |
-| Deploys                                  | Cloudflare Workers Builds | Builds every push. `production` deploys to production; every other branch, `main` included, gets a preview with its own URL.                                                |
-| `package.json` `version`, `CHANGELOG.md` | Release PR                | Written by `pnpm run release:prepare`, reviewed and merged like any other change.                                                                                           |
-| `vX.Y.Z` tags                            | Release workflow          | Created on the release commit when the release PR merges. Protected from being moved or deleted.                                                                            |
-| `.github/workflows/main.yml`             | GitHub Actions            | Quality gate on PRs, plus the nightly full tier on `main` (see [CI tiers](#ci-tiers)). The `CI` job aggregates every quality job.                                           |
-| `.github/workflows/deploy-verify.yml`    | GitHub Actions            | After each push to `main`, waits for the staging preview to serve it and smoke tests it.                                                                                    |
-| `.github/workflows/release.yml`          | GitHub Actions            | Tags a new `package.json` version, moves `production` to it, smoke tests production for it, and publishes the GitHub Release once Cloudflare serves it.                     |
-| `.github/workflows/release-preview.yml`  | GitHub Actions            | Weekly read-only preview of the next version and changelog. Opens no PR and creates no tag.                                                                                 |
-| `.github/workflows/weekly-release.yml`   | GitHub Actions            | Weekly release workflow (Tuesdays 10:00 UTC + manual): checks releasable changes, runs CI gates, and opens or updates the release PR. Merging that PR is the weekly deploy. |
+| Piece                                    | Owner                     | What it does                                                                                                                                                                                |
+| ---------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main`                                   | Pull requests only        | The trunk and repository default. Every commit on it passed CI through a squash-merged PR.                                                                                                  |
+| Deploys                                  | Cloudflare Workers Builds | Builds every push. `production` deploys to production; every other branch, `main` included, gets a preview with its own URL.                                                                |
+| `package.json` `version`, `CHANGELOG.md` | Release PR                | Written by `pnpm run release:prepare`, reviewed and merged like any other change.                                                                                                           |
+| `vX.Y.Z` tags                            | Release workflow          | Created on the release commit when the release PR merges. Protected from being moved or deleted.                                                                                            |
+| `.github/workflows/main.yml`             | GitHub Actions            | Quality gate on PRs, plus the weekly full tier on `main` (see [CI tiers](#ci-tiers)). The `CI` job aggregates every quality job.                                                            |
+| `.github/workflows/deploy-verify.yml`    | GitHub Actions            | After each push to `main`, waits for the staging preview to serve it and smoke tests it.                                                                                                    |
+| `.github/workflows/release.yml`          | GitHub Actions            | Unified release workflow (`preview`, `weekly`, and `publish` modes): previews the next release, opens the weekly release PR, tags `vX.Y.Z`, moves `production`, smoke tests, and publishes. |
 
 ## Environments
 
@@ -64,11 +62,11 @@ Prefer fewer, larger PRs that each carry a complete, tested change, over many sm
 
 The repository is private, so Actions minutes are metered ([ADR 0050](docs/adr/0050-ci-tiers-for-a-private-repository.md)). `main.yml` does not run on pushes to `main`, and on PRs it runs in tiers:
 
-- **Draft PRs** run static checks, the dependency audit, the build and the WebAssembly build. The pre-commit hook already ran the unit tests. Keep work in draft until it is ready.
-- **Ready PRs** add unit tests with the coverage gate, Chromium E2E (`chromium` and `chromium-csp`) and Lighthouse on eight sample pages.
-- **PRs that only change Markdown** the build does not read run static checks and unit tests only.
-- **Release PRs and PRs labelled `full-e2e`** run E2E on all four projects and Lighthouse on every page. Add the label to changes that may differ by browser.
-- **Nightly at 07:00 UTC**, `main` gets the full tier, unless it has not changed since the last green nightly run. A red nightly run is fixed before the next merge.
+- **Draft PRs** run static checks (including dependency audits), the build, and the WebAssembly build when Rust/WASM files change. The pre-commit hook already ran the unit tests. Keep work in draft until it is ready.
+- **Ready PRs** add 2-shard unit tests with the coverage gate (merged in `CI`), 2-shard Chromium E2E (`chromium` and `chromium-csp`), and Lighthouse on 5 representative sample pages (2 runs each).
+- **PRs that only change Markdown** the build does not read run static checks and the `CI` gate only (skipping unit tests, build, E2E and Lighthouse).
+- **Release PRs and PRs labelled `full-e2e`** run E2E on all four projects and Lighthouse on every page (3 runs each). Add the label to changes that may differ by browser.
+- **Weekly on Sunday at 07:00 UTC**, `main` gets the full tier, unless it has not changed since the last green scheduled run. A red scheduled run is fixed before the next merge.
 
 Run `pnpm run lint`, `pnpm test` and, for navigation, rendering or input changes, `pnpm test:e2e` locally before pushing.
 
@@ -96,9 +94,10 @@ While the version is `0.x`, breaking changes still bump the major version. Pass 
 
 Production updates when a release PR merges, so the release cadence is the deploy cadence: once a week when `main` has user-visible changes (`feat`, `fix` or breaking) since the last tag, and right away after any security fix. Release PRs still wait for the maintainer.
 
-The **Release Preview** workflow (`.github/workflows/release-preview.yml`) shows whether one is due. Every Monday at 08:00 UTC, and on demand from **Actions → Release Preview → Run workflow**, it runs `pnpm run release:dry-run` on `main` and writes the next version, the commit count, whether a release is due and the changelog section it would add to the run summary. It has only `contents: read`: it changes no file, opens no PR and creates no tag.
+The unified **Release** workflow (`.github/workflows/release.yml`) automates all three release stages:
 
-The **Weekly Release** workflow (`.github/workflows/weekly-release.yml`) automates the weekly release cadence every **Tuesday at 10:00 UTC** (mid-week morning to avoid Friday/weekend deployments and leave business hours to monitor and roll back) and supports manual dispatch (**Actions → Weekly Release → Run workflow**) for ad-hoc or hotfix releases:
+- **Preview (`mode=preview`, Mondays 08:00 UTC + manual via Actions → Release → Run workflow):** runs `pnpm run release:dry-run` on `main` and writes the next version, the commit count, whether a release is due and the changelog section it would add to the run summary. It has only `contents: read`: it changes no file, opens no PR and creates no tag.
+- **Weekly (`mode=weekly`, Tuesdays 10:00 UTC + manual via Actions → Release → Run workflow):** mid-week morning to avoid Friday/weekend deployments and leave business hours to monitor and roll back, and supports manual dispatch for ad-hoc or hotfix releases:
 
 1. **Plan & empty-release guard (`scripts/ci/weekly_release_plan.js`)**: inspects commits since the latest SemVer tag using `scripts/release_engine.js`. Skips cleanly when zero commits or only maintenance commits (`docs`, `chore`, `ci`, `refactor`, `test`, `build`) have landed since the last tag, unless `force: true` is passed on manual dispatch. Also skips if the computed `vX.Y.Z` tag already exists.
 2. **Pre-release CI gate**: runs `pnpm audit --audit-level=high`, `pnpm run lint`, `pnpm exec vitest run`, `pnpm run wasm:check`, `pnpm run build`, `node scripts/check-bundle-size.js`, and `pnpm run test:build` on `main` before opening a release PR.
@@ -201,4 +200,4 @@ These settings live in GitHub and Cloudflare, not in the repository, so an admin
 - **Merge button** (Settings → General → Pull Requests): allow squash merging, with the default commit message set to **Pull request title**. Enable **Automatically delete head branches**. Enable **Allow auto-merge**, but only after the `main` ruleset is imported: auto-merge waits for required checks, and without them it merges straight away.
 - **Cloudflare Workers Builds** (Workers & Pages → qrcraftly → Settings → Build): check that the production branch is `production` (not `main`, see [ADR 0053](docs/adr/0053-weekly-production-deploys.md)), **Builds for non-production branches** is on (this is what serves PR previews and staging), the build command is `pnpm run build`, and the deploy command is `npx wrangler deploy`.
 - **Required Weekly Release Secret** (Settings → Secrets and variables → Actions):
-  - `RELEASE_PR_TOKEN` (Secret, required for automated weekly release PRs): fine-grained PAT or GitHub App token with `contents: write` and `pull-requests: write` so release PRs opened by `weekly-release.yml` automatically trigger the required `CI`, `PR Title`, and `Workers Builds: qrcraftly` checks enforced by `.github/rulesets/main.json`. The workflow fails fast if `RELEASE_PR_TOKEN` is unset instead of falling back to `GITHUB_TOKEN`, which cannot trigger `pull_request` workflows.
+  - `RELEASE_PR_TOKEN` (Secret, required for automated weekly release PRs): fine-grained PAT or GitHub App token with `contents: write` and `pull-requests: write` so release PRs opened by `release.yml` (`mode=weekly`) automatically trigger the required `CI`, `PR Title`, and `Workers Builds: qrcraftly` checks enforced by `.github/rulesets/main.json`. The workflow fails fast if `RELEASE_PR_TOKEN` is unset instead of falling back to `GITHUB_TOKEN`, which cannot trigger `pull_request` workflows.

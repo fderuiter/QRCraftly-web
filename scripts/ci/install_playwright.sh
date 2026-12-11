@@ -29,5 +29,7 @@ retry() {
   return 1
 }
 
-retry pnpm exec playwright install-deps "$@"
+if [ "${PLAYWRIGHT_SKIP_INSTALL_DEPS:-0}" != "1" ]; then
+  retry pnpm exec playwright install-deps "$@"
+fi
 retry pnpm exec playwright install "$@"
