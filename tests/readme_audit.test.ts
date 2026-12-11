@@ -5,6 +5,7 @@ import {
   auditReadmeStructure,
   auditAssets,
   auditRepository,
+  escapeRegExp,
   localImageSources,
   pngSize,
   proseOnly,
@@ -54,6 +55,15 @@ describe('scripts/readme_audit.js', () => {
 
     it('reads curly apostrophes in phrases', () => {
       expect(auditProse('a.md', 'Whether you’re new or not')).toHaveLength(1);
+    });
+  });
+
+  describe('escapeRegExp', () => {
+    it('escapes backslashes, hyphens and every other special character', () => {
+      const raw = 'a\\b-c.d*e+f?g^h$i{j}k(l)m|n[o]p';
+      expect(new RegExp(`^${escapeRegExp(raw)}$`).test(raw)).toBe(true);
+      expect(escapeRegExp('blazing-fast')).toBe('blazing\\-fast');
+      expect(escapeRegExp('')).toBe('');
     });
   });
 
