@@ -17,7 +17,7 @@ import { LazyPaymentInput } from "./LazyPaymentInput";
 import { LazyEventInput } from "./LazyEventInput";
 import { LocationInput } from "./LocationInput";
 import { MeetingInput } from "./MeetingInput";
-import { LazySocialInput } from "./LazySocialInput";
+import { SocialInput } from "./SocialInput";
 import { LazyBulkCsvInput } from "./LazyBulkCsvInput";
 
 export type InputDataMap = {
@@ -245,7 +245,9 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.MEETING].matches,
   },
   [QRType.SOCIAL]: {
-    Component: LazySocialInput,
+    // Not code-split: a landing page prerenders this form, and a lazy one swapped the prerendered
+    // form for its skeleton during hydration and back, shifting the page twice.
+    Component: SocialInput,
     initialState: {
       platform: SocialPlatform.INSTAGRAM,
       handle: "",

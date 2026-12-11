@@ -371,6 +371,24 @@ describe('runner queue hygiene', () => {
   });
 });
 
+describe('PR Title started by the weekly Release run (ADR 0054)', () => {
+  const title = read('.github/workflows/pr-title.yml');
+
+  it('can be dispatched and then reads the title of the PR whose head is this commit', () => {
+    expect(title).toContain('workflow_dispatch:');
+    expect(title).toContain('pull-requests: read');
+    expect(title).toContain('-f base=main -f "head=$OWNER:$BRANCH"');
+    expect(title).toContain('select(.head.sha == $sha)');
+    expect(title).toContain('HEAD_SHA: ${{ github.sha }}');
+  });
+
+  it('fails a dispatched run that finds no PR instead of passing it', () => {
+    const dispatchBlock = title.slice(title.indexOf('"$EVENT_NAME" == "workflow_dispatch"'), title.indexOf('pattern='));
+    expect(dispatchBlock).toContain('if [[ -z "$title" ]]; then');
+    expect(dispatchBlock).toMatch(/::error::No single open pull request[^\n]*\n\s+exit 1/);
+  });
+});
+
 describe('visual baseline refresh (#1426)', () => {
   const workflowFile = '.github/workflows/update-snapshots.yml';
   const workflow = read(workflowFile);
