@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { axe } from '../../tests/utils/axe';
 import { ToolWorkspaceLayout, ToolWorkspaceHeader, DESKTOP_WORKSPACE_QUERY } from './ToolWorkspaceLayout';
@@ -152,5 +152,42 @@ describe('ToolWorkspaceLayout', () => {
     expect(disconnect).toHaveBeenCalledTimes(1);
     expect(document.documentElement.style.getPropertyValue('--sticky-header-offset')).toBe('');
     expect(document.documentElement.hasAttribute('data-has-sticky-header')).toBe(false);
+  });
+
+  it('scrolls a focused control clear of the pinned header on desktop, where WebKit ignores scroll-padding on focus', () => {
+    const media = mockMatchMedia(true);
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+
+    const { container } = render(
+      <ToolWorkspaceLayout
+        controlsLabel="Tool settings"
+        previewLabel="Tool preview"
+        previewId="tool-preview"
+        header={<ToolWorkspaceHeader title="Make a QR Code" subtitle="Type a link" previewId="tool-preview" />}
+        controls={<input aria-label="Website address" />}
+        preview={<p>Preview surface</p>}
+      />
+    );
+    const stickyHeader = container.querySelector<HTMLElement>('[data-sticky-header]')!;
+    vi.spyOn(stickyHeader, 'getBoundingClientRect').mockReturnValue({ bottom: 80 } as DOMRect);
+    const input = screen.getByLabelText('Website address');
+    const inputRect = vi.spyOn(input, 'getBoundingClientRect');
+
+    // Tucked under the 80px header: scroll up until it sits 16px below the header.
+    inputRect.mockReturnValue({ top: 18 } as DOMRect);
+    fireEvent.focusIn(input);
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(scrollBy).toHaveBeenCalledWith(0, 18 - 96);
+
+    // Already clear of the header: leave the page where it is.
+    inputRect.mockReturnValue({ top: 300 } as DOMRect);
+    fireEvent.focusIn(input);
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+
+    // On mobile the header is not sticky, so nothing to clear.
+    media.set(false);
+    inputRect.mockReturnValue({ top: 18 } as DOMRect);
+    fireEvent.focusIn(input);
+    expect(scrollBy).toHaveBeenCalledTimes(1);
   });
 });
