@@ -234,11 +234,50 @@ describe('release.yml weekly-release structural invariants', () => {
     expect(prepareJob).toContain('http.https://github.com/.extraheader=AUTHORIZATION: basic $auth');
     expect(prepareJob).toContain('node scripts/release_engine.js --generate-changelog');
     expect(prepareJob).toContain('chore(release): ${RELEASE_TAG}');
-    expect(prepareJob).toContain('secrets.RELEASE_PR_TOKEN');
     expect(prepareJob).toContain('.github/rulesets/main.json');
-    expect(prepareJob).not.toContain('|| github.token');
-    expect(prepareJob).not.toContain('github.token');
     expect(prepareJob).not.toContain('--auto');
+  });
+
+  // ADR 0054: the built-in token opens the PR, then starts the two required Actions checks.
+  it('opens the release PR with the built-in token and needs no release secret', () => {
+    expect(WORKFLOW).not.toContain('RELEASE_PR_TOKEN');
+    const prepareJob = WORKFLOW.slice(WORKFLOW.indexOf('\n  prepare-release-pr:'), WORKFLOW.indexOf('\n  build:'));
+    expect(prepareJob).not.toContain('secrets.');
+    expect(prepareJob).toContain('GH_TOKEN: ${{ github.token }}');
+    expect(prepareJob).toContain('actions: write');
+  });
+
+  it('starts CI (full tier) and PR Title on the release branch after a new push or a new PR', () => {
+    const prepareJob = WORKFLOW.slice(WORKFLOW.indexOf('\n  prepare-release-pr:'), WORKFLOW.indexOf('\n  build:'));
+    const pushAt = prepareJob.indexOf('push origin "$RELEASE_BRANCH" --force-with-lease');
+    const createAt = prepareJob.indexOf('gh pr create');
+    const dispatchAt = prepareJob.indexOf('- name: Start the required checks on the release branch');
+    expect(pushAt).toBeGreaterThan(-1);
+    expect(createAt).toBeGreaterThan(pushAt);
+    expect(dispatchAt).toBeGreaterThan(createAt);
+
+    expect(prepareJob).toContain('echo "pushed=true" >> "$GITHUB_OUTPUT"');
+    expect(prepareJob).toContain('echo "created=true" >> "$GITHUB_OUTPUT"');
+    const dispatchStep = prepareJob.slice(dispatchAt);
+    expect(dispatchStep).toContain("if: steps.push.outputs.pushed == 'true' || steps.pr.outputs.created == 'true'");
+    expect(dispatchStep).toContain('gh workflow run main.yml --ref "$RELEASE_BRANCH" -f full=true');
+    expect(dispatchStep).toContain('gh workflow run pr-title.yml --ref "$RELEASE_BRANCH"');
+  });
+
+  it('dispatches only workflows that accept workflow_dispatch and report the required checks', () => {
+    const ci = fs.readFileSync(path.join(repoRoot, '.github/workflows/main.yml'), 'utf8');
+    const title = fs.readFileSync(path.join(repoRoot, '.github/workflows/pr-title.yml'), 'utf8');
+    const ruleset: { rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[] } =
+      JSON.parse(fs.readFileSync(path.join(repoRoot, '.github/rulesets/main.json'), 'utf8'));
+    const required = ruleset.rules
+      .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
+      .map((check) => check.context);
+    expect(required).toEqual(expect.arrayContaining(['CI', 'PR Title']));
+
+    expect(ci).toContain('workflow_dispatch:');
+    expect(ci).toMatch(/\n {4}name: CI\n/);
+    expect(title).toContain('workflow_dispatch:');
+    expect(title).toMatch(/\n {4}name: PR Title\n/);
   });
 
   it('pins all third-party actions to full 40-char commit SHAs', () => {
