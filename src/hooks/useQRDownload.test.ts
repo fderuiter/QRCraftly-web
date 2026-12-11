@@ -967,5 +967,52 @@ describe('useQRDownload', () => {
         })
       ).toBe('#000000');
     });
+
+    it('skips idle scan check warming when warmScan is false and warms once warmScan becomes true', async () => {
+      const scanModule = await import('@/packages/scannability/scan');
+      const warmSpy = vi.spyOn(scanModule, 'warmScanCheck').mockResolvedValue();
+      const originalRic = window.requestIdleCallback;
+      const originalCic = window.cancelIdleCallback;
+      Object.defineProperty(window, 'requestIdleCallback', {
+        value: (cb: IdleRequestCallback) => {
+          cb({ didTimeout: false, timeRemaining: () => 50 });
+          return 1;
+        },
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(window, 'cancelIdleCallback', {
+        value: vi.fn(),
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        const { rerender, unmount } = renderHook(
+          ({ warmScan }: { warmScan: boolean }) => useQRDownload(DEFAULT_CONFIG, { warmScan }),
+          { wrapper: ToastProvider, initialProps: { warmScan: false } },
+        );
+
+        expect(warmSpy).not.toHaveBeenCalled();
+
+        rerender({ warmScan: true });
+        await waitFor(() => {
+          expect(warmSpy).toHaveBeenCalledTimes(1);
+        });
+        unmount();
+      } finally {
+        warmSpy.mockRestore();
+        Object.defineProperty(window, 'requestIdleCallback', {
+          value: originalRic,
+          configurable: true,
+          writable: true,
+        });
+        Object.defineProperty(window, 'cancelIdleCallback', {
+          value: originalCic,
+          configurable: true,
+          writable: true,
+        });
+      }
+    });
   });
 });

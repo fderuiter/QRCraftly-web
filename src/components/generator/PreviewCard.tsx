@@ -118,7 +118,7 @@ export function PreviewCard({
          data-testid="qr-stage"
        >
           {/* Pass debounced config to QRCanvas to prevent heavy rendering on every keystroke */}
-          <QRCanvas ref={canvasRef} onRendered={onRendered} onRenderFailed={onRenderFailed} config={debouncedConfig} className={`rounded-lg shadow-raised ${STAGE_SIZE_CLASSES[debouncedConfig.socialFormat] ?? STAGE_SIZE_CLASSES[SocialFormat.SQUARE_1_1]}`} />
+          <QRCanvas ref={canvasRef} onRendered={onRendered} onRenderFailed={onRenderFailed} config={debouncedConfig} captureScanCopy={!preview.isEmpty && !preview.refused} className={`rounded-lg shadow-raised ${STAGE_SIZE_CLASSES[debouncedConfig.socialFormat] ?? STAGE_SIZE_CLASSES[SocialFormat.SQUARE_1_1]}`} />
        </div>
 
        {exportBar}
