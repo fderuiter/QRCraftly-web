@@ -20,13 +20,19 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../../../tests/utils/axe';
-import { REDUCED_MOTION_CONFIRM_TITLE } from '@/utils/photosensitivity';
+import {
+  REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY,
+  REDUCED_MOTION_CONFIRM_BODY,
+  REDUCED_MOTION_CONFIRM_TITLE,
+} from '@/utils/photosensitivity';
 import { MotionConfirm } from './MotionConfirm';
 
 describe('MotionConfirm', () => {
-  it('is a named group that takes focus on its confirm button', async () => {
-    const { container } = render(<MotionConfirm onConfirm={vi.fn()} onCancel={vi.fn()} />);
+  it('is a named group that takes focus on its confirm button and states the 2 fps safe pace', async () => {
+    const { container } = render(<MotionConfirm onConfirm={vi.fn()} onCancel={vi.fn()} fps={2} onUseSafePace={vi.fn()} />);
     expect(screen.getByRole('group', { name: REDUCED_MOTION_CONFIRM_TITLE })).toBeInTheDocument();
+    expect(screen.getByText(REDUCED_MOTION_CONFIRM_BODY)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use Safe (2 fps)' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start anyway' })).toHaveFocus();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -39,5 +45,16 @@ describe('MotionConfirm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a one-click return to 2 fps when fps is above 3', async () => {
+    const onUseSafePace = vi.fn();
+    const { container } = render(
+      <MotionConfirm onConfirm={vi.fn()} onCancel={vi.fn()} fps={12} onUseSafePace={onUseSafePace} />,
+    );
+    expect(screen.getByText(REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use Safe (2 fps)' }));
+    expect(onUseSafePace).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

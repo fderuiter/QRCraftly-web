@@ -30,9 +30,11 @@ import {
   useSenderSettings,
   planStream,
   PROFILE_FOR_DENSITY,
+  tileScreenOf,
   type SenderRefs,
   type SliceWorkerEvents,
 } from '../client';
+import { TILE_CANVAS_CHROME_REM } from '../index';
 
 /** Shared refs with a spy renderer and a gate that always passes. */
 function useTestRefs() {
@@ -100,6 +102,52 @@ describe('useSenderSettings', () => {
 
   it('pairs each density with its speed profile', () => {
     expect(PROFILE_FOR_DENSITY).toEqual({ reliable: 'steady', balanced: 'balanced', fast: 'fast' });
+  });
+
+  it('caps steered targetFps at 3 when Safe mode (fps <= 3) or reduced motion is active', () => {
+    const wrapper = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    wrapper.appendChild(canvas);
+    Object.defineProperty(wrapper, 'clientWidth', { value: 900, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+
+    const safePlan = planStream(canvas, { multiCode: true, steer: true, density: 'reliable', fps: 2 });
+    expect(safePlan.plan).not.toBeNull();
+    expect(safePlan.targetFps).toBe(3);
+
+    const reducedPlan = planStream(canvas, { multiCode: true, steer: true, density: 'fast', fps: 24, reducedMotion: true });
+    expect(reducedPlan.plan).not.toBeNull();
+    expect(reducedPlan.targetFps).toBe(3);
+
+    const normalPlan = planStream(canvas, { multiCode: true, steer: true, density: 'balanced', fps: 15 });
+    expect(normalPlan.plan).not.toBeNull();
+    expect(normalPlan.targetFps).toBe(30);
+  });
+
+  it('sizes tileScreenOf and planStream to the active chrome-capped box on short desktop viewports', () => {
+    const readyWrapper = document.createElement('div');
+    const readyCanvas = document.createElement('canvas');
+    readyWrapper.appendChild(readyCanvas);
+    // Short desktop window (720px tall) with a wide Ready wrapper (640px).
+    Object.defineProperty(readyWrapper, 'clientWidth', { value: 640, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true });
+
+    const expectedSide = 720 - TILE_CANVAS_CHROME_REM * 16; // 496px at 16px root font
+    expect(tileScreenOf(readyCanvas)).toEqual({ width: expectedSide, height: expectedSide });
+
+    // Active capped wrapper (as measured during steering switches) agrees with the Ready measurement.
+    const activeWrapper = document.createElement('div');
+    const activeCanvas = document.createElement('canvas');
+    activeWrapper.appendChild(activeCanvas);
+    Object.defineProperty(activeWrapper, 'clientWidth', { value: expectedSide, configurable: true });
+    expect(tileScreenOf(activeCanvas)).toEqual(tileScreenOf(readyCanvas));
+
+    // At 496px, planStream picks a layout whose modules stay >= 3 CSS px (1xv30 = 145 modules -> 3.42 px/module,
+    // rather than 1xv40 = 185 modules which would shrink to 2.68 px/module).
+    const planned = planStream(readyCanvas, { multiCode: true, steer: false, density: 'balanced', fps: 15 }).plan;
+    expect(planned).not.toBeNull();
+    expect(planned?.layout.id).toBe('1xv30');
+    expect(planned?.modulePx).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -364,5 +412,33 @@ describe('useSteering', () => {
     unmount();
     expect(webcam.track.stop).toHaveBeenCalledTimes(1);
     expect(clear).toHaveBeenCalled();
+  });
+
+  it('caps targetFps at 3 on finishSwitch when Safe mode or maxTargetFps is active', () => {
+    const { result } = renderHook(() => {
+      const refs = useTestRefs();
+      return {
+        refs,
+        steering: useSteering(refs, {
+          requestWebcam: undefined,
+          onAllDone: vi.fn(),
+          runTileLoop: vi.fn(),
+          setTileInfo: vi.fn(),
+          maxTargetFps: 3,
+        }),
+      };
+    });
+    const wrapper = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    wrapper.appendChild(canvas);
+    Object.defineProperty(wrapper, 'clientWidth', { value: 900, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+    const plan = planStream(canvas, { multiCode: true, steer: true, density: 'fast', fps: 24, reducedMotion: true }).plan;
+    expect(plan).not.toBeNull();
+    if (!plan) return;
+
+    result.current.refs.switchingRef.current = { plan, beacon: null, profile: 'fast' };
+    act(() => result.current.steering.finishSwitch(plan.layout.id));
+    expect(result.current.refs.targetFpsRef.current).toBe(3);
   });
 });

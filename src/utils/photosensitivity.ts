@@ -18,18 +18,23 @@
 
 /**
  * Wording of the photosensitivity safeguards for the animated transfer stream (#1148). The stream
- * changes a large high-contrast pattern many times a second, which WCAG 2.1 SC 2.3.1 treats as a
+ * changes a large high-contrast pattern many times a second, which WCAG 2.2 SC 2.3.1 treats as a
  * seizure risk when it passes three flashes a second.
  */
 
+/** Maximum frames per second permitted under WCAG 2.2 SC 2.3.1 (three flashes or below threshold). */
+export const SAFE_FLASH_MAX_FPS = 3;
+
 /** Shown once per page visit, before the first transfer starts. */
 export const PHOTOSENSITIVITY_NOTICE =
-  'This screen will flash a rapidly changing pattern. If flashing light affects you, look away or ask someone else to hold the phone.';
+  'This screen will flash a rapidly changing pattern. If flashing light affects you, choose Safe (2 fps), look away, or ask someone else to hold the phone.';
 
 /** Shown instead of starting at once when the device asks for reduced motion. */
 export const REDUCED_MOTION_CONFIRM_TITLE = 'Your device asks for reduced motion';
 export const REDUCED_MOTION_CONFIRM_BODY =
-  'The transfer plays a rapidly changing pattern even so. The pace is set to Steady, the slowest. Start only if flashing does not bother you.';
+  'The pace is set to Safe (2 frames/sec, below 3 flashes per second). Start only if changing QR frames do not bother you.';
+export const REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY =
+  'The current pace is above 3 flashes per second, which may trigger photosensitive reactions. Return to Safe (2 frames/sec) or start only if flashing does not bother you.';
 
 /** What a person can do while the stream plays. */
 export const PAUSE_HINT = 'Press Pause or the Escape key to stop the flashing at once.';

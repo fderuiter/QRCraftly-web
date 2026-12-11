@@ -128,8 +128,20 @@ test.describe('File transfer workspaces on phones (#796)', () => {
       await expect(page.getByRole('heading', { name: 'Drop a file to beam it' })).toBeVisible();
       await page.getByLabel('Choose a file to send').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
       const start = await page.getByRole('button', { name: 'Start file transfer' }).boundingBox();
+      const readyPlaceholder = await page.getByTestId('send-ready-placeholder').boundingBox();
+      expect(start).not.toBeNull();
+      expect(readyPlaceholder).not.toBeNull();
+      expect(start!.y).toBeLessThan(readyPlaceholder!.y);
+
+      await page.getByRole('button', { name: 'Start file transfer' }).click();
+      const stopButton = page.getByRole('button', { name: 'Stop file transfer' });
+      await expect(stopButton).toBeVisible({ timeout: 20_000 });
+      const stop = await stopButton.boundingBox();
       const canvas = await page.getByRole('img', { name: 'Transfer QR code' }).boundingBox();
-      expect(start!.y).toBeLessThan(canvas!.y);
+      expect(stop).not.toBeNull();
+      expect(canvas).not.toBeNull();
+      expect(stop!.y).toBeLessThan(canvas!.y);
+      expect(await nestedScrollers(page)).toEqual([]);
 
       await gotoHydrated(page, '/file-transfer/receive');
       expect(await nestedScrollers(page)).toEqual([]);

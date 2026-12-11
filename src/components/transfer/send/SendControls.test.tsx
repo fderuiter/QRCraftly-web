@@ -86,4 +86,13 @@ describe('SendControls', () => {
     const { container } = renderControls({ hidden: true });
     expect(container.firstElementChild).toHaveClass('hidden');
   });
+
+  it('supports compact header-row layout while keeping Escape pause active', async () => {
+    const { container, props } = renderControls({ running: true, compact: true });
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop file transfer' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(props.onPause).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

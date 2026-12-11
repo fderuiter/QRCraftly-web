@@ -38,5 +38,6 @@ export {
 export { formatDuration } from './lib/format';
 export { describeCameraError } from './lib/camera';
 export { steerMessage } from './lib/feedback/steerMessage';
+export { TILE_CANVAS_CHROME_REM } from './lib/sender/tiles';
 export type { SenderPhase } from './lib/sender/machine';
 export type { ReceiverPhase, ReceiverResult, ReceiverFailure } from './lib/receiver/machine';

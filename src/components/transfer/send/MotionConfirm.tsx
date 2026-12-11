@@ -18,11 +18,20 @@
 
 import React from 'react';
 import { Button } from '@/components/ui/Button';
-import { REDUCED_MOTION_CONFIRM_BODY, REDUCED_MOTION_CONFIRM_TITLE } from '@/utils/photosensitivity';
+import {
+  REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY,
+  REDUCED_MOTION_CONFIRM_BODY,
+  REDUCED_MOTION_CONFIRM_TITLE,
+  SAFE_FLASH_MAX_FPS,
+} from '@/utils/photosensitivity';
 
 export interface MotionConfirmProps {
   onConfirm: () => void;
   onCancel: () => void;
+  /** Current frames per second; above 3 fps shows a one-click option to return to Safe (2 fps). */
+  fps?: number;
+  /** Restores the Safe (2 fps) preset when the user raised the pace above 3 fps. */
+  onUseSafePace?: () => void;
 }
 
 /**
@@ -30,26 +39,32 @@ export interface MotionConfirmProps {
  * button and takes focus, so keyboard users land on the choice.
  * @returns The confirm group.
  */
-export function MotionConfirm({ onConfirm, onCancel }: MotionConfirmProps) {
+export function MotionConfirm({ onConfirm, onCancel, fps, onUseSafePace }: MotionConfirmProps) {
   const confirmButtonRef = React.useRef<HTMLButtonElement | null>(null);
   React.useEffect(() => {
     confirmButtonRef.current?.focus();
   }, []);
+  const aboveSafe = fps !== undefined && fps > SAFE_FLASH_MAX_FPS;
   return (
     <div
       role="group"
       aria-labelledby="motion-confirm-title"
-      className="mb-4 rounded-xl border border-warning-line bg-warning-soft p-3 text-sm text-warning"
+      className="mb-3 rounded-xl border border-warning-line bg-warning-soft p-3 text-sm text-warning"
       data-testid="reduced-motion-confirm"
     >
       <p id="motion-confirm-title" className="font-semibold">
         {REDUCED_MOTION_CONFIRM_TITLE}
       </p>
-      <p className="mt-1">{REDUCED_MOTION_CONFIRM_BODY}</p>
-      <div className="mt-3 flex gap-3">
+      <p className="mt-1">{aboveSafe ? REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY : REDUCED_MOTION_CONFIRM_BODY}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
         <Button ref={confirmButtonRef} variant="primary" size="sm" onClick={onConfirm}>
           Start anyway
         </Button>
+        {aboveSafe && onUseSafePace && (
+          <Button variant="secondary" size="sm" onClick={onUseSafePace}>
+            Use Safe (2 fps)
+          </Button>
+        )}
         <Button variant="secondary" size="sm" onClick={onCancel}>
           Cancel
         </Button>

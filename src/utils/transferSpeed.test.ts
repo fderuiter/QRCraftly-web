@@ -24,8 +24,9 @@ import {
 } from './transferSpeed';
 
 describe('transfer speeds', () => {
-  it('offers Steady, Balanced and Fast, each faster than the last', () => {
-    expect(TRANSFER_SPEEDS.map((speed) => speed.label)).toEqual(['Steady', 'Balanced', 'Fast']);
+  it('offers Safe, Steady, Balanced and Fast, each faster than the last', () => {
+    expect(TRANSFER_SPEEDS.map((speed) => speed.label)).toEqual(['Safe', 'Steady', 'Balanced', 'Fast']);
+    expect(TRANSFER_SPEEDS[0]).toMatchObject({ id: 'safe', label: 'Safe', density: 'reliable', fps: 2 });
     const rates = TRANSFER_SPEEDS.map((speed) => speed.fps);
     expect([...rates].sort((a, b) => a - b)).toEqual(rates);
   });
@@ -35,6 +36,7 @@ describe('transfer speeds', () => {
   });
 
   it('matches only an exact density and frame rate', () => {
+    expect(matchTransferSpeed('reliable', 2)?.id).toBe('safe');
     expect(matchTransferSpeed('reliable', 8)?.id).toBe('steady');
     expect(matchTransferSpeed('fast', 24)?.id).toBe('fast');
     expect(matchTransferSpeed('fast', 25)).toBeUndefined();

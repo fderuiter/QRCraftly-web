@@ -24,6 +24,8 @@ import { ToastProvider } from '@/components/ui/Toast';
 import {
   PAUSED_ANNOUNCEMENT,
   PHOTOSENSITIVITY_NOTICE,
+  REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY,
+  REDUCED_MOTION_CONFIRM_BODY,
   REDUCED_MOTION_CONFIRM_TITLE,
 } from '@/utils/photosensitivity';
 
@@ -176,15 +178,18 @@ describe('photosensitivity safeguards (#1148)', () => {
     setItem.mockRestore();
   });
 
-  it('under reduced motion, defaults to the slowest pace and asks once more before starting', async () => {
+  it('under reduced motion, defaults to the Safe (2 fps) pace and asks once more before starting', async () => {
     emulateReducedMotion(true);
+    sender.state = { density: 'reliable', fps: 2 };
     await renderPage();
     expect(sender.setDensity).toHaveBeenCalledWith('reliable');
-    expect(sender.setFps).toHaveBeenCalledWith(8);
+    expect(sender.setFps).toHaveBeenCalledWith(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Start file transfer' }));
     const confirm = screen.getByTestId('reduced-motion-confirm');
     expect(confirm).toHaveTextContent(REDUCED_MOTION_CONFIRM_TITLE);
+    expect(confirm).toHaveTextContent(REDUCED_MOTION_CONFIRM_BODY);
+    expect(screen.queryByRole('button', { name: 'Use Safe (2 fps)' })).not.toBeInTheDocument();
     expect(sender.startTransfer).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start anyway' }));
 
@@ -195,6 +200,22 @@ describe('photosensitivity safeguards (#1148)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start file transfer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start anyway' }));
     expect(sender.startTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a one-click return to Safe (2 fps) in MotionConfirm when the pace is raised above 3 fps', async () => {
+    emulateReducedMotion(true);
+    sender.state = { density: 'balanced', fps: 15 };
+    await renderPage();
+    sender.setDensity.mockClear();
+    sender.setFps.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start file transfer' }));
+    const confirm = screen.getByTestId('reduced-motion-confirm');
+    expect(confirm).toHaveTextContent(REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use Safe (2 fps)' }));
+    expect(sender.setDensity).toHaveBeenCalledWith('reliable');
+    expect(sender.setFps).toHaveBeenCalledWith(2);
   });
 
   it('keeps Pause visible while sending, and Pause and Escape both stop the animation', async () => {

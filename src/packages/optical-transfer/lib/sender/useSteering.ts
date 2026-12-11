@@ -29,6 +29,7 @@ import { createTileReader, type TileReader } from '../receiver/tileReader';
 import { tileScreenOf } from './tiles';
 import type { SenderRefs } from './senderRefs';
 import type { SenderTileInfo } from './senderTypes';
+import { SAFE_STEERING_MAX_FPS } from './useSenderSettings';
 
 export interface SteeringOptions {
   /** Opens the sending device's webcam; without it, steering is unavailable. */
@@ -38,6 +39,8 @@ export interface SteeringOptions {
   /** Starts the tile loop for a new layout. */
   runTileLoop: (plan: MultiCodePlan) => void;
   setTileInfo: Dispatch<SetStateAction<SenderTileInfo | null>>;
+  /** Optional upper bound on steered frames/sec (e.g. 3 under Safe mode or reduced motion). */
+  maxTargetFps?: number | null;
 }
 
 /**
@@ -46,7 +49,7 @@ export interface SteeringOptions {
  * @param refs - The sender's shared refs.
  * @param options - The webcam opener and what to do when the receivers are done.
  */
-export function useSteering(refs: SenderRefs, { requestWebcam, onAllDone, runTileLoop, setTileInfo }: SteeringOptions) {
+export function useSteering(refs: SenderRefs, { requestWebcam, onAllDone, runTileLoop, setTileInfo, maxTargetFps = null }: SteeringOptions) {
   const {
     canvasRef, workerRef, framePoolRef, isTransferringRef, isPausedRef, tilePlanRef, holdRef, tileShownRef,
     lastDenseRef, beaconPlanRef, beaconPoolRef, beaconShownRef, targetFpsRef, profileRef, switchingRef,
@@ -61,6 +64,7 @@ export function useSteering(refs: SenderRefs, { requestWebcam, onAllDone, runTil
 
   const requestWebcamRef = useRef(requestWebcam);
   const onAllDoneRef = useRef(onAllDone);
+  const maxTargetFpsRef = useRef<number | null>(maxTargetFps);
   const linkRef = useRef<FeedbackLink | null>(null);
   const controllerRef = useRef<SpeedController | null>(null);
   const webcamRef = useRef<{ stream: MediaStream; video: HTMLVideoElement } | null>(null);
@@ -95,19 +99,29 @@ export function useSteering(refs: SenderRefs, { requestWebcam, onAllDone, runTil
     targetFpsRef.current = null;
   }, [endSteering, profileRef, targetFpsRef]);
 
+  /** Caps steered targetFps at 3 fps whenever Safe mode (`fps <= 3`) or an explicit cap is active. */
+  const capTargetFps = useCallback((candidate: number): number => {
+    const explicitCap = maxTargetFpsRef.current;
+    const safeCap = refs.fpsRef.current <= SAFE_STEERING_MAX_FPS ? SAFE_STEERING_MAX_FPS : null;
+    const cap = explicitCap !== null && safeCap !== null
+      ? Math.min(explicitCap, safeCap)
+      : (explicitCap ?? safeCap);
+    return cap !== null ? Math.min(candidate, cap) : candidate;
+  }, [refs.fpsRef]);
+
   /** Asks the worker for a profile's layout; the stream changes over when SWITCHED comes back. */
   const requestSwitch = useCallback((name: MultiRateProfileName) => {
     const canvas = canvasRef.current;
     const worker = workerRef.current;
     if (!canvas || !worker || switchingRef.current) return;
     const profile = switchableProfile(name);
-    const plan = planMultiCode({ enabled: true, screen: tileScreenOf(canvas), refreshHz: 60, targetFps: profile.targetFps, layoutId: profile.layoutId });
+    const plan = planMultiCode({ enabled: true, screen: tileScreenOf(canvas), refreshHz: 60, targetFps: capTargetFps(profile.targetFps), layoutId: profile.layoutId });
     // A screen too small for the profile's layout stays where it is.
     if (!plan || plan.layout.id !== profile.layoutId) return;
     const beacon = profile.beaconVersion > plan.layout.version ? { version: profile.beaconVersion, every: profile.beaconEvery } : null;
     switchingRef.current = { plan, beacon, profile: name };
     worker.postMessage({ type: 'SWITCH', payload: { tiles: plan.layout.id, beacon: beacon ?? undefined } });
-  }, [canvasRef, workerRef, switchingRef]);
+  }, [canvasRef, workerRef, switchingRef, capTargetFps]);
 
   /** Shows the new layout from its first frame once the worker has switched. */
   const finishSwitch = useCallback((tiles: TileLayoutId) => {
@@ -124,14 +138,14 @@ export function useSteering(refs: SenderRefs, { requestWebcam, onAllDone, runTil
     lastRefreshRef.current = -1;
     tilePlanRef.current = next.plan;
     beaconPlanRef.current = next.beacon;
-    targetFpsRef.current = MULTI_RATE_PROFILES[next.profile].targetFps;
+    targetFpsRef.current = capTargetFps(MULTI_RATE_PROFILES[next.profile].targetFps);
     holdRef.current = 1;
     profileRef.current = next.profile;
     switchingRef.current = null;
     setSteeredProfile(next.profile);
     setTileInfo({ layout: next.plan.layout.id, hold: null, refreshHz: null });
     if (isTransferringRef.current && !isPausedRef.current) runTileLoop(next.plan);
-  }, [runTileLoop, setTileInfo, switchingRef, pacerRef, framePoolRef, tileShownRef, lastDenseRef, beaconPoolRef, beaconShownRef, refreshBaseRef, lastRefreshRef, tilePlanRef, beaconPlanRef, targetFpsRef, holdRef, profileRef, isTransferringRef, isPausedRef]);
+  }, [runTileLoop, setTileInfo, switchingRef, pacerRef, framePoolRef, tileShownRef, lastDenseRef, beaconPoolRef, beaconShownRef, refreshBaseRef, lastRefreshRef, tilePlanRef, beaconPlanRef, targetFpsRef, holdRef, profileRef, isTransferringRef, isPausedRef, capTargetFps]);
 
   /** Follows the speed controller: stops once every receiver is done, else shows the profile it asks for. */
   const applyDecision = useCallback((decision: ControllerDecision) => {
@@ -273,7 +287,8 @@ export function useSteering(refs: SenderRefs, { requestWebcam, onAllDone, runTil
     requestWebcamRef.current = requestWebcam;
     onAllDoneRef.current = onAllDone;
     applyDecisionRef.current = applyDecision;
-  }, [requestWebcam, onAllDone, applyDecision]);
+    maxTargetFpsRef.current = maxTargetFps;
+  }, [requestWebcam, onAllDone, applyDecision, maxTargetFps]);
 
   // The webcam and the reader are released on unmount.
   useEffect(() => endSteering, [endSteering]);

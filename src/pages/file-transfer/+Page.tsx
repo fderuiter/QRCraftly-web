@@ -34,7 +34,7 @@ import { SendEmptyState } from '@/components/transfer/send/SendEmptyState';
 import { SendStatus } from '@/components/transfer/send/SendStatus';
 import { phaseSections } from '@/components/transfer/send/phaseNotice';
 import { TransferStats } from '@/components/transfer/send/TransferStats';
-import { TRANSFER_SPEEDS } from '@/utils/transferSpeed';
+import { TRANSFER_SPEEDS, formatFileSize } from '@/utils/transferSpeed';
 import { useFileDrop } from '@/hooks/useFileDrop';
 import { BetaNotice } from '@/components/BetaNotice';
 import { ToolWorkspaceLayout, ToolWorkspaceHeader } from '@/components/ToolWorkspaceLayout';
@@ -68,7 +68,11 @@ function openSenderWebcam(): Promise<MediaStream> {
  * @returns The FileTransferToolInner component.
  */
 function FileTransferToolInner() {
-  const sender = useOpticalSender({ renderFrame: paintTransferFrame, requestWebcam: openSenderWebcam });
+  // Photosensitivity safeguards (#1148).
+  const reducedMotion = usePrefersReducedMotion();
+  const [noticeSeen, setNoticeSeen] = React.useState(photosensitivityNoticeSeen);
+
+  const sender = useOpticalSender({ renderFrame: paintTransferFrame, requestWebcam: openSenderWebcam, reducedMotion });
   const { selectedFile, selectedFiles, setSelectedFiles, phase, isTransferring, isPaused, settingsLocked, handshakeError, fountainInfo, setDensity, setFps, stopTransfer, startTransfer } = sender;
 
   // Only some browsers can pick a folder; the button appears once the page knows.
@@ -77,17 +81,19 @@ function FileTransferToolInner() {
     setFolderSupported('webkitdirectory' in document.createElement('input'));
   }, []);
 
-  // Photosensitivity safeguards (#1148).
-  const reducedMotion = usePrefersReducedMotion();
-  const [noticeSeen, setNoticeSeen] = React.useState(photosensitivityNoticeSeen);
-
-  // Reduced motion starts at the slowest pace.
+  // Reduced motion starts at the Safe (2 fps) pace.
   React.useEffect(() => {
     if (!reducedMotion) return;
-    const slowest = TRANSFER_SPEEDS[0];
-    setDensity(slowest.density);
-    setFps(slowest.fps);
+    const safe = TRANSFER_SPEEDS[0];
+    setDensity(safe.density);
+    setFps(safe.fps);
   }, [reducedMotion, setDensity, setFps]);
+
+  const handleUseSafePace = () => {
+    const safe = TRANSFER_SPEEDS[0];
+    setDensity(safe.density);
+    setFps(safe.fps);
+  };
 
   const beginTransfer = () => {
     photosensitivityNoticeSeen = true;
@@ -115,7 +121,10 @@ function FileTransferToolInner() {
     disabled: settingsLocked,
   });
 
-  const { notice, alert } = phaseSections(phase, <MotionConfirm onConfirm={beginTransfer} onCancel={sender.cancelMotion} />);
+  const { notice, alert } = phaseSections(
+    phase,
+    <MotionConfirm onConfirm={beginTransfer} onCancel={sender.cancelMotion} fps={sender.fps} onUseSafePace={handleUseSafePace} />,
+  );
 
   return (
     <div className="w-full">
@@ -171,41 +180,72 @@ function FileTransferToolInner() {
           </>
         }
         preview={
-            <Card>
-              <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-semibold text-fg-soft">
-                  Transfer QR
-                </h2>
-                {hasFile && <TransferStatusBadge active={isTransferring && !isPaused} label={isPaused ? 'Paused' : isTransferring ? 'Transmitting' : 'Ready'} />}
+            <Card padding="p-4 sm:p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-semibold text-fg-soft">
+                    Transfer QR
+                  </h2>
+                  {hasFile && <TransferStatusBadge active={isTransferring && !isPaused} label={isPaused ? 'Paused' : isTransferring ? 'Transmitting' : 'Ready'} />}
+                </div>
+                {/* Start / Pause / Stop sit in the compact header row on desktop and directly above the preview on mobile. */}
+                <SendControls
+                  running={isTransferring}
+                  paused={isPaused}
+                  checking={sender.isVerifyingHandshake}
+                  hidden={!hasFile}
+                  compact
+                  describedBy={showNotice ? 'photosensitivity-notice' : undefined}
+                  onStart={handleStart}
+                  onPause={sender.pauseTransfer}
+                  onResume={sender.resumeTransfer}
+                  onStop={stopTransfer}
+                />
               </div>
 
               {!hasFile && <SendEmptyState dropProps={dropProps} isDragging={isDraggingFile} />}
 
-              {/* Start / Pause / Stop come before the stream so they follow the settings directly on mobile. */}
-              <SendControls
-                running={isTransferring}
-                paused={isPaused}
-                checking={sender.isVerifyingHandshake}
-                hidden={!hasFile}
-                describedBy={showNotice ? 'photosensitivity-notice' : undefined}
-                onStart={handleStart}
-                onPause={sender.pauseTransfer}
-                onResume={sender.resumeTransfer}
-                onStop={stopTransfer}
-              />
-
               <SendStatus showNotice={showNotice} paused={isPaused} />
 
-              {notice}
-
-              {selectedFile && !isTransferring && !handshakeError && <PairingGuide />}
+              {!isTransferring && notice}
 
               {alert}
 
               {/* Handshake scannability failure alert */}
               {handshakeError && <HandshakeErrorAlert message={handshakeError} />}
 
-              {/* Active Transfer Stats */}
+              <SendPreview
+                canvasRef={sender.canvasRef}
+                hidden={!hasFile}
+                active={isTransferring}
+                tiled={sender.tileInfo !== null}
+                playing={isTransferring && !isPaused}
+                readyContent={
+                  selectedFile ? (
+                    <>
+                      <div className="flex flex-wrap items-baseline justify-between gap-1 text-left">
+                        <p className="text-sm font-semibold text-fg">
+                          Ready to send {selectedLabel} ({formatFileSize(selectedSize)})
+                        </p>
+                        <p className="text-xs text-fg-muted">
+                          Press Start transfer when the receiver camera is aimed.
+                        </p>
+                      </div>
+                      {!handshakeError && <PairingGuide />}
+                    </>
+                  ) : null
+                }
+              />
+
+              {isTransferring && notice}
+
+              {hasFile && (
+                <p className="text-xs text-fg-muted">
+                  Transfer codes are always plain black on white, so every frame scans.
+                </p>
+              )}
+
+              {/* Active Transfer Stats and Private key controls sit below the QR canvas so they never clip it. */}
               {isTransferring && (
                 <TransferStats
                   percent={senderPercent}
@@ -221,14 +261,6 @@ function FileTransferToolInner() {
                   fingerprint={fountainInfo?.fingerprint ?? null}
                   steerStatus={sender.steerState.status !== 'off' ? steerMessage(sender.steerState, sender.steeredProfile, sender.steeringReceivers) : null}
                 />
-              )}
-
-              <SendPreview canvasRef={sender.canvasRef} hidden={!hasFile} tiled={sender.tileInfo !== null} playing={isTransferring && !isPaused} />
-
-              {hasFile && (
-                <p className="text-xs text-fg-muted">
-                  Transfer codes are always plain black on white, so every frame scans.
-                </p>
               )}
             </Card>
         }
