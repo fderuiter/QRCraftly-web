@@ -116,7 +116,24 @@ export function ToolWorkspaceLayout({
         : null;
     observer?.observe(headerEl);
 
+    // WebKit ignores `scroll-padding-top` when it scrolls a keyboard-focused control into view,
+    // so Safari would leave the control under the pinned header. `focusin` fires before the
+    // browser reveals the control: scroll it clear of the header first, and the browser then
+    // finds it already in view and leaves it there. Other browsers end up in the same place.
+    const controlsColumn = headerEl.parentElement;
+    const keepFocusClearOfHeader = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || headerEl.contains(target)) return;
+      // The header is only sticky on the desktop workspace.
+      if (typeof window.matchMedia !== 'function' || !window.matchMedia(DESKTOP_WORKSPACE_QUERY).matches) return;
+      const clearance = headerEl.getBoundingClientRect().bottom + STICKY_HEADER_CLEARANCE_PX;
+      const top = target.getBoundingClientRect().top;
+      if (top < clearance) window.scrollBy(0, top - clearance);
+    };
+    controlsColumn?.addEventListener('focusin', keepFocusClearOfHeader);
+
     return () => {
+      controlsColumn?.removeEventListener('focusin', keepFocusClearOfHeader);
       observer?.disconnect();
       root.style.removeProperty('--sticky-header-offset');
       root.removeAttribute('data-has-sticky-header');
