@@ -24,6 +24,9 @@ import type { BeaconPlan } from '../contracts';
 import { tileScreenOf } from './tiles';
 import type { OuterCode } from '../prism/session';
 
+/** Maximum steered frames per second when Safe mode or reduced motion is active (WCAG 2.2 SC 2.3.1). */
+export const SAFE_STEERING_MAX_FPS = 3;
+
 /** The multi-rate profile (#1143) that goes with each density, as the page's speed presets pair them. */
 export const PROFILE_FOR_DENSITY: Readonly<Record<TransferDensity, MultiRateProfileName>> = { reliable: 'steady', balanced: 'balanced', fast: 'fast' };
 
@@ -41,21 +44,25 @@ export interface StreamPlan {
 /**
  * Plans a new stream. A screen too small for 3 CSS px modules keeps one code per frame. The speed
  * profile of the same name as the density (#1143) prefers a layout and sets how often a beacon
- * comes; a steered stream (#1146) starts on that profile and runs at its pace.
+ * comes; a steered stream (#1146) starts on that profile and runs at its pace, capped at 3 fps
+ * whenever Safe mode (`fps <= 3`) or reduced motion is active.
  * @param canvas - The transfer canvas, or null before it mounts.
  * @param settings - The stream's settings.
  */
 export function planStream(
   canvas: HTMLCanvasElement | null,
-  { multiCode, steer, density, fps }: { multiCode: boolean; steer: boolean; density: TransferDensity; fps: number },
+  { multiCode, steer, density, fps, reducedMotion = false }: { multiCode: boolean; steer: boolean; density: TransferDensity; fps: number; reducedMotion?: boolean },
 ): StreamPlan {
+  const safeCapped = reducedMotion || fps <= SAFE_STEERING_MAX_FPS;
   const profile = MULTI_RATE_PROFILES[PROFILE_FOR_DENSITY[density]];
+  const plannedFps = safeCapped ? Math.min(fps, SAFE_STEERING_MAX_FPS) : fps;
   const plan = multiCode && canvas
-    ? planMultiCode({ enabled: true, screen: tileScreenOf(canvas), refreshHz: 60, targetFps: fps, layoutId: profile.layoutId })
+    ? planMultiCode({ enabled: true, screen: tileScreenOf(canvas), refreshHz: 60, targetFps: plannedFps, layoutId: profile.layoutId })
     : null;
   const beacon = plan && profile.beaconVersion > plan.layout.version ? { version: profile.beaconVersion, every: profile.beaconEvery } : null;
   const steered = plan !== null && steer;
-  return { plan, beacon, profile: steered ? PROFILE_FOR_DENSITY[density] : null, targetFps: steered ? profile.targetFps : null };
+  const targetFps = steered ? (safeCapped ? Math.min(profile.targetFps, SAFE_STEERING_MAX_FPS) : profile.targetFps) : null;
+  return { plan, beacon, profile: steered ? PROFILE_FOR_DENSITY[density] : null, targetFps };
 }
 
 /**

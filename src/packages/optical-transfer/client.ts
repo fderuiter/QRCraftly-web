@@ -30,6 +30,7 @@ export { useFrameLoop } from './lib/sender/useFrameLoop';
 export { useSliceWorker, type SliceWorkerEvents } from './lib/sender/useSliceWorker';
 export { useSteering, type SteeringOptions } from './lib/sender/useSteering';
 export { useSenderSettings, planStream, PROFILE_FOR_DENSITY, type StreamPlan } from './lib/sender/useSenderSettings';
+export { tileScreenOf } from './lib/sender/tiles';
 export {
   type UseOpticalSenderOptions,
   type SenderFountainInfo,

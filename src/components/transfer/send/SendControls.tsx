@@ -30,6 +30,8 @@ export interface SendControlsProps {
   hidden: boolean;
   /** The id of the photosensitivity notice while it shows, so Start points to it. */
   describedBy: string | undefined;
+  /** Compact inline layout for the preview card header row on desktop, full-width on narrow viewports. */
+  compact?: boolean;
   onStart: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -41,7 +43,7 @@ export interface SendControlsProps {
  * focus is, so the flashing can always be stopped at once.
  * @returns The transfer buttons.
  */
-export function SendControls({ running, paused, checking, hidden, describedBy, onStart, onPause, onResume, onStop }: SendControlsProps) {
+export function SendControls({ running, paused, checking, hidden, describedBy, compact = false, onStart, onPause, onResume, onStop }: SendControlsProps) {
   // Escape stops the flashing at once, wherever focus is.
   React.useEffect(() => {
     if (!running || paused) return undefined;
@@ -52,12 +54,20 @@ export function SendControls({ running, paused, checking, hidden, describedBy, o
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [running, paused, onPause]);
 
+  const containerClass = compact
+    ? `flex w-full gap-2 sm:w-auto ${hidden ? 'hidden' : ''}`
+    : `mb-4 flex gap-3 ${hidden ? 'hidden' : ''}`;
+  const buttonSize = compact ? 'sm' : 'md';
+  const buttonClass = compact ? 'flex-1 sm:flex-initial' : undefined;
+
   return (
-    <div className={`mb-4 flex gap-3 ${hidden ? 'hidden' : ''}`}>
+    <div className={containerClass}>
       {!running ? (
         <Button
           variant="primary"
-          fullWidth
+          size={buttonSize}
+          fullWidth={!compact}
+          className={buttonClass}
           onClick={onStart}
           disabled={checking}
           aria-label="Start file transfer"
@@ -70,14 +80,23 @@ export function SendControls({ running, paused, checking, hidden, describedBy, o
         <>
           <Button
             variant="secondary"
-            fullWidth
+            size={buttonSize}
+            fullWidth={!compact}
+            className={buttonClass}
             onClick={paused ? onResume : onPause}
             aria-keyshortcuts={paused ? undefined : 'Escape'}
           >
             {paused ? <Play className="size-4" aria-hidden="true" /> : <Pause className="size-4" aria-hidden="true" />}
             {paused ? 'Resume' : 'Pause'}
           </Button>
-          <Button variant="error" fullWidth onClick={onStop} aria-label="Stop file transfer">
+          <Button
+            variant="error"
+            size={buttonSize}
+            fullWidth={!compact}
+            className={buttonClass}
+            onClick={onStop}
+            aria-label="Stop file transfer"
+          >
             <Square className="size-4" aria-hidden="true" />
             Stop transfer
           </Button>

@@ -110,9 +110,6 @@ jobs:
       - name: Run Static Validation
         run: pnpm run lint
 
-      - name: Audit Node Dependencies
-        run: pnpm audit --audit-level=high
-
       - name: Run ShellCheck Static Analysis
         run: shellcheck scripts/ci/*.sh scripts/wizards/*.sh .githooks/pre-commit
 
@@ -133,7 +130,24 @@ jobs:
         # requirements.txt is a pip-compile lock with hashes (source: requirements.in).
         run: pip install --require-hashes -r requirements.txt
 
+      - name: Run Semgrep
+        run: semgrep ci --config=semgrep.yml --metrics=off --disable-version-check
+        env:
+          SEMGREP_APP_TOKEN: "" # Local run only
+
+      - name: Test Semgrep rules
+        run: pnpm run test:semgrep
+
+      # Run dependency audits last with continue-on-error so a newly published upstream
+      # advisory never skips lint, ShellCheck, secret scanning, Semgrep, or the other audit.
+      - name: Audit Node Dependencies
+        id: node-audit
+        continue-on-error: true
+        run: pnpm audit --audit-level=high
+
       - name: Audit Python Dependencies
+        id: python-audit
+        continue-on-error: true
         # Upstream Semgrep 1.188.0 pins mcp==1.29.0 and wcmatch~=8.3 (see .github/dependabot.yml);
         # ignore known CVEs in those pinned versions until Semgrep upgrades them upstream.
         run: |
@@ -145,13 +159,11 @@ jobs:
             --ignore-vuln CVE-2026-115563 \
             --ignore-vuln CVE-2026-132276
 
-      - name: Run Semgrep
-        run: semgrep ci --config=semgrep.yml --metrics=off --disable-version-check
-        env:
-          SEMGREP_APP_TOKEN: "" # Local run only
-
-      - name: Test Semgrep rules
-        run: pnpm run test:semgrep
+      - name: Fail When Dependency Audit Failed
+        if: steps.node-audit.outcome == 'failure' || steps.python-audit.outcome == 'failure'
+        run: |
+          echo "::error::Dependency audit found a high or critical vulnerability."
+          exit 1
 
   # Unit Tests split into 2 parallel shards. Each shard writes a Vitest blob report with its
   # coverage; the final `CI` gate job merges them and checks the coverage floors once, on the

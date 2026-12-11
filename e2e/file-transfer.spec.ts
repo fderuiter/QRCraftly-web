@@ -441,12 +441,13 @@ test.describe('Optical file transfer', () => {
     test.describe('with reduced motion', () => {
       test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
-      test('starts at the slowest pace and needs a second confirm', async ({ page }) => {
+      test('starts at the Safe pace and needs a second confirm', async ({ page }) => {
         await chooseFile(page);
-        await expect(page.getByRole('radio', { name: 'Steady', exact: true })).toBeChecked();
+        await expect(page.getByRole('radio', { name: 'Safe', exact: true })).toBeChecked();
 
         await page.getByRole('button', { name: 'Start file transfer' }).click();
         await expect(page.getByTestId('reduced-motion-confirm')).toContainText('Your device asks for reduced motion');
+        await expect(page.getByTestId('reduced-motion-confirm')).toContainText('2 frames/sec');
         await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
 
         await page.getByRole('button', { name: 'Start anyway' }).click();

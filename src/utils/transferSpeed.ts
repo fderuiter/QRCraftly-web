@@ -18,8 +18,8 @@
 
 import type { TransferDensity } from '@/packages/optical-transfer';
 
-/** The three speeds the sender offers. */
-export type TransferSpeedId = 'steady' | 'balanced' | 'fast';
+/** The four speeds the sender offers, starting with the WCAG 2.2 SC 2.3.1 safe pace. */
+export type TransferSpeedId = 'safe' | 'steady' | 'balanced' | 'fast';
 
 /** A speed: the QR density and frame rate it sets. */
 interface TransferSpeed {
@@ -30,8 +30,9 @@ interface TransferSpeed {
   fps: number;
 }
 
-/** Steady is for older phones and dim rooms, Fast for a sharp camera held close. */
+/** Safe stays below 3 flashes/sec; Steady is for older phones and dim rooms, Fast for a sharp camera held close. */
 export const TRANSFER_SPEEDS: readonly TransferSpeed[] = [
+  { id: 'safe', label: 'Safe', hint: 'Small QR codes at 2 frames/sec (below 3 flashes/sec). Designed for reduced motion and photosensitive viewers.', density: 'reliable', fps: 2 },
   { id: 'steady', label: 'Steady', hint: 'Small QR codes at a gentle pace. Best for older phones, dim rooms or a shaky hand.', density: 'reliable', fps: 8 },
   { id: 'balanced', label: 'Balanced', hint: 'Medium QR codes. Works for most phones held steady.', density: 'balanced', fps: 15 },
   { id: 'fast', label: 'Fast', hint: 'Large QR codes at a quick pace. Needs a sharp camera close to a bright screen.', density: 'fast', fps: 24 },
