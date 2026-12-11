@@ -105,7 +105,7 @@ export function SegmentedControl<T extends string>({
   };
 
   const groupClasses = isTrack
-    ? `relative grid auto-cols-fr grid-flow-col rounded-xl bg-surface-hover p-1 ${className}`
+    ? `relative grid auto-cols-fr grid-flow-col rounded-xl border border-line-strong bg-surface-sunken p-1 ${className}`
     : `grid gap-2 ${className}`;
 
   return (
@@ -114,7 +114,7 @@ export function SegmentedControl<T extends string>({
         <span aria-hidden="true" className="pointer-events-none absolute inset-1">
           <span
             data-testid="segmented-thumb"
-            className={`block h-full rounded-lg bg-surface-raised shadow-raised ring-1 ring-line motion-safe:transition-transform motion-safe:duration-(--duration-base) motion-safe:ease-standard ${THUMB_WIDTH[options.length]} ${THUMB_OFFSET[selectedIndex]}`}
+            className={`block h-full rounded-lg bg-surface-raised shadow-raised ring-1 ring-line-strong motion-safe:transition-transform motion-safe:duration-(--duration-base) motion-safe:ease-standard ${THUMB_WIDTH[options.length]} ${THUMB_OFFSET[selectedIndex]}`}
           />
         </span>
       )}
