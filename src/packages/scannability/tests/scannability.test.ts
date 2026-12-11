@@ -484,7 +484,7 @@ describe('Scannability Deep Module (Public Entry Points)', () => {
       expect(printSpy).not.toHaveBeenCalled();
       expect(contrastSpy).not.toHaveBeenCalled();
       expect(readSpy).toHaveBeenCalledTimes(1);
-      expect(readSpy).toHaveBeenCalledWith(expect.any(Uint8ClampedArray), 400, 400, { inverted: false });
+      expect(readSpy).toHaveBeenCalledWith(expect.any(Uint8ClampedArray), 400, 400, { inverted: true });
     });
 
     it('matches full-mode boolean outcomes for valid, inverted, transparent, blank, and dangerous-URL frames', () => {
