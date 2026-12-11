@@ -304,13 +304,14 @@ test.describe('Focus Not Obscured — sticky headers, docked bars, and overlays 
     await sender.getByRole('button', { name: 'Start file transfer' }).click();
     await expect(sender.getByRole('button', { name: 'Stop file transfer' })).toBeVisible({ timeout: 20_000 });
 
-    // Open receiver with multi-code + steering enabled and activate camera.
+    // Open receiver with multi-code + steering enabled and start camera.
     await receiver.goto('/file-transfer/receive');
     await receiver.waitForSelector('main[data-hydrated="true"]');
+    await receiver.getByRole('button', { name: 'Advanced', exact: true }).click();
     await receiver.getByText('Read several codes per frame (preview)', { exact: true }).click();
     await receiver.getByText('Help the sender pick its speed (preview)', { exact: true }).click();
-    await receiver.getByRole('button', { name: 'Activate camera scanner' }).click();
-    await expect(receiver.getByRole('button', { name: 'Deactivate camera scanner' })).toBeVisible();
+    await receiver.getByRole('button', { name: 'Start camera' }).click();
+    await expect(receiver.getByRole('button', { name: 'Stop camera' })).toBeVisible();
 
     // Relay frames until the feedback overlay appears.
     await relayFrames(sender, receiver, {

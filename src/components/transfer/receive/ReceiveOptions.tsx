@@ -18,6 +18,7 @@
 
 import { useEffect, useState, type RefObject } from 'react';
 import { ChevronDown, QrCode } from 'lucide-react';
+import { AccordionItem } from '@/components/ui/Accordion';
 import { Button } from '@/components/ui/Button';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import type { CameraInfo } from '@/packages/optical-scanner/client';
@@ -64,8 +65,8 @@ function FeedbackOverlay({ canvasRef }: { canvasRef: RefObject<HTMLCanvasElement
     <div
       className={
         minimized
-          ? 'fixed right-4 bottom-4 z-50'
-          : 'fixed right-4 bottom-4 z-50 flex items-start gap-1 rounded-xl border border-line bg-surface p-1.5 shadow-overlay'
+          ? 'fixed right-4 bottom-4 z-50 m-0'
+          : 'fixed right-4 bottom-4 z-50 m-0 flex items-start gap-1 rounded-xl border border-line bg-surface p-1.5 shadow-overlay'
       }
       data-testid="feedback-overlay"
       data-bottom-overlay={minimized ? undefined : ''}
@@ -126,36 +127,42 @@ export function ReceiveOptions({ soundOn, onSoundChange, multiCode, onMultiCodeC
         }}
       />
 
-      <div className="space-y-1">
-        <ToggleSwitch id="receive-multi-code" label="Read several codes per frame (preview)" checked={multiCode} onChange={onMultiCodeChange} />
-        <p className="text-xs text-fg-muted" data-testid="receive-multi-code-hint">
-          {multiCode && camera && camera.width > 0
-            ? `The camera streams ${camera.width}×${camera.height}${camera.frameRate > 0 ? ` at ${Math.round(camera.frameRate)} frames/sec` : ''}.`
-            : 'For a sender showing several codes at once. Asks the camera for 60 frames a second.'}
-        </p>
-        {multiCode && (
-          <p role="status" className="text-sm font-medium text-fg" data-testid="layer-hint">
-            {layerHint ?? ''}
-          </p>
-        )}
-      </div>
+      <AccordionItem title="Advanced" headingLevel={3} defaultOpen={false}>
+        <div className="space-y-4">
+          <div className="space-y-1">
+            <ToggleSwitch id="receive-multi-code" label="Read several codes per frame (preview)" checked={multiCode} onChange={onMultiCodeChange} />
+            <p className="text-xs text-fg-muted" data-testid="receive-multi-code-hint">
+              {multiCode && camera && camera.width > 0
+                ? `The camera streams ${camera.width}×${camera.height}${camera.frameRate > 0 ? ` at ${Math.round(camera.frameRate)} frames/sec` : ''}.`
+                : 'For a sender showing several codes at once. Asks the camera for 60 frames a second.'}
+            </p>
+          </div>
 
-      <div className="space-y-1">
-        <ToggleSwitch
-          id="receive-steer"
-          label="Help the sender pick its speed (preview)"
-          checked={steerSender && multiCode}
-          onChange={onSteerSenderChange}
-          disabled={!multiCode}
-        />
-        <p className="text-xs text-fg-muted" data-testid="receive-steer-hint">
-          {multiCode
-            ? 'Shows a small code in the corner of this screen with how well this device reads, so a sender with “Let the receiver steer” on can change speed and stop once you have the file. Keep that corner in view of the sender’s camera.'
-            : 'Needs “Read several codes per frame”.'}
+          <div className="space-y-1">
+            <ToggleSwitch
+              id="receive-steer"
+              label="Help the sender pick its speed (preview)"
+              checked={steerSender && multiCode}
+              onChange={onSteerSenderChange}
+              disabled={!multiCode}
+            />
+            <p className="text-xs text-fg-muted" data-testid="receive-steer-hint">
+              {multiCode
+                ? 'Shows a small code in the corner of this screen with how well this device reads, so a sender with “Let the receiver steer” on can change speed and stop once you have the file. Keep that corner in view of the sender’s camera.'
+                : 'Needs “Read several codes per frame”.'}
+            </p>
+          </div>
+        </div>
+      </AccordionItem>
+
+      {multiCode && (
+        <p role="status" className="text-sm font-medium text-fg" data-testid="layer-hint">
+          {layerHint ?? ''}
         </p>
-        {/* The feedback code sits in a corner, where the sender's webcam can see it. */}
-        {feedbackActive && <FeedbackOverlay canvasRef={feedbackCanvasRef} />}
-      </div>
+      )}
+
+      {/* The feedback code sits in a corner, where the sender's webcam can see it. */}
+      {feedbackActive && <FeedbackOverlay canvasRef={feedbackCanvasRef} />}
     </>
   );
 }

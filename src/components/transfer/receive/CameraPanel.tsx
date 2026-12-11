@@ -30,7 +30,7 @@ export interface CameraPanelProps {
 }
 
 /**
- * Camera mode's controls: activate or deactivate the scanner, and clear.
+ * Camera mode's controls: start or stop the camera scanner, and clear.
  * @returns The control row.
  */
 export function CameraPanel({ scanning, canClear, onStart, onStop, onClear }: CameraPanelProps) {
@@ -41,20 +41,18 @@ export function CameraPanel({ scanning, canClear, onStart, onStop, onClear }: Ca
           variant="primary"
           fullWidth
           onClick={onStart}
-          aria-label="Activate camera scanner"
         >
-          <Play className="size-4" />
-          Activate Camera Scanner
+          <Play className="size-4" aria-hidden="true" />
+          Start camera
         </Button>
       ) : (
         <Button
           variant="error"
           fullWidth
           onClick={onStop}
-          aria-label="Deactivate camera scanner"
         >
-          <Square className="size-4" />
-          Deactivate Scanner
+          <Square className="size-4" aria-hidden="true" />
+          Stop camera
         </Button>
       )}
       {canClear && <ClearProgressButton onClear={onClear} />}

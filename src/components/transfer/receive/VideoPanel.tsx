@@ -49,32 +49,37 @@ export function VideoPanel({ videoFile, drop, canClear, onClear }: VideoPanelPro
         }`}
         data-testid="sidebar-dropzone"
       >
-        <Upload className="mb-2 size-6 text-accent" />
+        <Upload className="mb-2 size-6 text-accent" aria-hidden="true" />
         <p className="text-xs font-semibold text-fg-soft">
           {videoFile ? videoFile.name : 'Drop video file here or click to browse'}
         </p>
         <p className="mt-1 text-xs text-fg-muted">
           {videoFile ? formatFileSize(videoFile.size) : 'MP4, WebM, MOV, etc.'}
         </p>
-        <input
-          {...inputProps}
-          ref={inputRef}
-          className="hidden"
-          data-testid="video-file-input"
-        />
       </div>
+      <input
+        {...inputProps}
+        ref={inputRef}
+        className="hidden"
+        aria-label="Choose a video file"
+        data-testid="video-file-input"
+      />
 
-      <div className="flex gap-2">
-        <Button
-          variant="outline"
-          fullWidth
-          onClick={() => inputRef.current?.click()}
-        >
-          <Upload className="size-4" />
-          {videoFile ? 'Replace Video' : 'Select Video File'}
-        </Button>
-        {canClear && <ClearProgressButton onClear={onClear} />}
-      </div>
+      {(videoFile || canClear) && (
+        <div className="flex gap-2">
+          {videoFile && (
+            <Button
+              variant="outline"
+              fullWidth
+              onClick={() => inputRef.current?.click()}
+            >
+              <Upload className="size-4" aria-hidden="true" />
+              Replace Video
+            </Button>
+          )}
+          {canClear && <ClearProgressButton onClear={onClear} />}
+        </div>
+      )}
     </div>
   );
 }
