@@ -17,6 +17,10 @@
 */
 
 import type React from 'react';
+import { TILE_CANVAS_CHROME_REM } from '@/packages/optical-transfer';
+
+/** Extra 1 rem headroom for single-code transfers so controls and caption sit comfortably above the fold. */
+const SINGLE_CANVAS_CHROME_REM = TILE_CANVAS_CHROME_REM + 1;
 
 export interface SendPreviewProps {
   canvasRef: React.Ref<HTMLCanvasElement>;
@@ -46,11 +50,8 @@ export function SendPreview({ canvasRef, hidden, active = true, tiled, playing, 
         </div>
       )}
       <div
-        className={
-          active
-            ? `relative mx-auto aspect-square w-full overflow-hidden rounded-lg ${tiled ? 'max-w-[calc(100dvh-14rem)]' : 'max-w-[calc(100dvh-15rem)]'}`
-            : 'w-full'
-        }
+        className={active ? 'relative mx-auto aspect-square w-full overflow-hidden rounded-lg' : 'w-full'}
+        style={active ? { maxWidth: `calc(100dvh - ${tiled ? TILE_CANVAS_CHROME_REM : SINGLE_CANVAS_CHROME_REM}rem)` } : undefined}
       >
         <canvas
           ref={canvasRef}

@@ -20,6 +20,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { TILE_CANVAS_CHROME_REM } from '@/packages/optical-transfer';
 import { axe } from '../../../../tests/utils/axe';
 import { DevSimulateButton } from './DevSimulateButton';
 import { SendDropZone, type SendDropZoneProps } from './SendDropZone';
@@ -169,6 +170,19 @@ describe('SendPreview and SendStatus', () => {
     );
     expect(screen.queryByTestId('send-ready-placeholder')).not.toBeInTheDocument();
     expect(canvas).not.toHaveClass('hidden');
+    expect(canvas.parentElement).toHaveStyle({ maxWidth: `calc(100dvh - ${TILE_CANVAS_CHROME_REM + 1}rem)` });
+
+    rerender(
+      <SendPreview
+        canvasRef={{ current: null }}
+        hidden={false}
+        active
+        tiled
+        playing
+        readyContent={<p>Ready to send report.pdf (48 KB)</p>}
+      />,
+    );
+    expect(canvas.parentElement).toHaveStyle({ maxWidth: `calc(100dvh - ${TILE_CANVAS_CHROME_REM}rem)` });
   });
 
   it('keeps the live region present and announces a pause', () => {

@@ -26,8 +26,22 @@ import { TILE_QUIET_MODULES, layoutFootprint, type TileLayout } from '../multico
 const TILE_LIGHT = '#ffffff';
 const TILE_DARK = '#000000';
 
-/** Share of the window height the transfer canvas may take while it shows tiles. */
-const TILE_CANVAS_VIEWPORT_SHARE = 0.85;
+/**
+ * Vertical chrome (in rem) reserved around the transmitting tiled QR canvas so the square canvas
+ * stays visible above the fold. Shared with `SendPreview` so `planStream` (Ready state), steering
+ * switches (`requestSwitch`), and the rendered active canvas box always agree on the same size.
+ */
+export const TILE_CANVAS_CHROME_REM = 14;
+
+/** Default root font size in CSS pixels when computed styles are unavailable (e.g. jsdom). */
+const DEFAULT_ROOT_FONT_PX = 16;
+
+/** Current root `1rem` size in CSS pixels, matching how CSS evaluates `calc(100dvh - Nrem)`. */
+function rootFontSizePx(): number {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return DEFAULT_ROOT_FONT_PX;
+  const parsed = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_ROOT_FONT_PX;
+}
 
 /** One QR module matrix, row by row, 1 for dark. */
 export interface TileMatrix {
@@ -120,12 +134,15 @@ export function paintBeacon(canvas: HTMLCanvasElement, matrix: TileMatrix): void
 
 /**
  * The square the transfer canvas can fill while it shows tiles, in CSS pixels: as wide as its
- * container and at most {@link TILE_CANVAS_VIEWPORT_SHARE} of the window height.
+ * container and at most `window.innerHeight - TILE_CANVAS_CHROME_REM * 1rem`, matching
+ * `SendPreview`'s active `maxWidth: calc(100dvh - 14rem)` cap whether measured from Ready state
+ * (`planStream`) or active state (`requestSwitch`).
  * @param canvas - The transfer canvas.
  * @returns Width and height in CSS pixels.
  */
 export function tileScreenOf(canvas: HTMLCanvasElement): { width: number; height: number } {
   const available = canvas.parentElement?.clientWidth || canvas.clientWidth;
-  const side = Math.floor(Math.min(available, window.innerHeight * TILE_CANVAS_VIEWPORT_SHARE));
+  const maxHeight = Math.max(0, window.innerHeight - TILE_CANVAS_CHROME_REM * rootFontSizePx());
+  const side = Math.floor(Math.min(available, maxHeight));
   return { width: side, height: side };
 }
