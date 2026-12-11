@@ -45,7 +45,7 @@ export interface TransferStatsProps {
  */
 export function TransferStats({ percent, fountain, currentFrameIndex, framesNeeded, totalFrames, currentPass, frameBufferMemory, keyPanel, fingerprint, steerStatus }: TransferStatsProps) {
   return (
-    <div className="mb-4 space-y-3 rounded-xl border border-line-subtle bg-surface-sunken p-4 text-xs" data-testid="sender-progress">
+    <div className="mt-3 space-y-3 rounded-xl border border-line-subtle bg-surface-sunken p-4 text-xs" data-testid="sender-progress">
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1 font-medium text-fg-muted">
           <Activity className="size-3.5 text-accent" aria-hidden="true" /> {fountain ? 'First pass:' : 'Progress:'}

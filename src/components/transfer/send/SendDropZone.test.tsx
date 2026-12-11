@@ -142,6 +142,35 @@ describe('SendPreview and SendStatus', () => {
     expect(container.firstElementChild).toHaveClass('hidden');
   });
 
+  it('shows the Ready placeholder and keeps the canvas mounted but hidden until active', () => {
+    const { rerender } = render(
+      <SendPreview
+        canvasRef={{ current: null }}
+        hidden={false}
+        active={false}
+        tiled={false}
+        playing={false}
+        readyContent={<p>Ready to send report.pdf (48 KB)</p>}
+      />,
+    );
+    expect(screen.getByTestId('send-ready-placeholder')).toHaveTextContent('Ready to send report.pdf (48 KB)');
+    const canvas = screen.getByRole('img', { name: 'Transfer QR code' });
+    expect(canvas).toHaveClass('hidden');
+
+    rerender(
+      <SendPreview
+        canvasRef={{ current: null }}
+        hidden={false}
+        active
+        tiled={false}
+        playing
+        readyContent={<p>Ready to send report.pdf (48 KB)</p>}
+      />,
+    );
+    expect(screen.queryByTestId('send-ready-placeholder')).not.toBeInTheDocument();
+    expect(canvas).not.toHaveClass('hidden');
+  });
+
   it('keeps the live region present and announces a pause', () => {
     const { rerender } = render(<SendStatus showNotice={false} paused={false} />);
     expect(screen.getByRole('status')).toBeEmptyDOMElement();

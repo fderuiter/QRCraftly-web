@@ -101,6 +101,26 @@ describe('useSenderSettings', () => {
   it('pairs each density with its speed profile', () => {
     expect(PROFILE_FOR_DENSITY).toEqual({ reliable: 'steady', balanced: 'balanced', fast: 'fast' });
   });
+
+  it('caps steered targetFps at 3 when Safe mode (fps <= 3) or reduced motion is active', () => {
+    const wrapper = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    wrapper.appendChild(canvas);
+    Object.defineProperty(wrapper, 'clientWidth', { value: 900, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+
+    const safePlan = planStream(canvas, { multiCode: true, steer: true, density: 'reliable', fps: 2 });
+    expect(safePlan.plan).not.toBeNull();
+    expect(safePlan.targetFps).toBe(3);
+
+    const reducedPlan = planStream(canvas, { multiCode: true, steer: true, density: 'fast', fps: 24, reducedMotion: true });
+    expect(reducedPlan.plan).not.toBeNull();
+    expect(reducedPlan.targetFps).toBe(3);
+
+    const normalPlan = planStream(canvas, { multiCode: true, steer: true, density: 'balanced', fps: 15 });
+    expect(normalPlan.plan).not.toBeNull();
+    expect(normalPlan.targetFps).toBe(30);
+  });
 });
 
 describe('useFrameLoop', () => {
@@ -364,5 +384,33 @@ describe('useSteering', () => {
     unmount();
     expect(webcam.track.stop).toHaveBeenCalledTimes(1);
     expect(clear).toHaveBeenCalled();
+  });
+
+  it('caps targetFps at 3 on finishSwitch when Safe mode or maxTargetFps is active', () => {
+    const { result } = renderHook(() => {
+      const refs = useTestRefs();
+      return {
+        refs,
+        steering: useSteering(refs, {
+          requestWebcam: undefined,
+          onAllDone: vi.fn(),
+          runTileLoop: vi.fn(),
+          setTileInfo: vi.fn(),
+          maxTargetFps: 3,
+        }),
+      };
+    });
+    const wrapper = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    wrapper.appendChild(canvas);
+    Object.defineProperty(wrapper, 'clientWidth', { value: 900, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+    const plan = planStream(canvas, { multiCode: true, steer: true, density: 'fast', fps: 24, reducedMotion: true }).plan;
+    expect(plan).not.toBeNull();
+    if (!plan) return;
+
+    result.current.refs.switchingRef.current = { plan, beacon: null, profile: 'fast' };
+    act(() => result.current.steering.finishSwitch(plan.layout.id));
+    expect(result.current.refs.targetFpsRef.current).toBe(3);
   });
 });

@@ -29,7 +29,7 @@ export function SendStatus({ showNotice, paused }: { showNotice: boolean; paused
       {showNotice && (
         <p
           id="photosensitivity-notice"
-          className="mb-4 rounded-xl border border-warning-line bg-warning-soft p-3 text-sm text-warning"
+          className="mb-3 rounded-xl border border-warning-line bg-warning-soft p-3 text-sm text-warning"
           data-testid="photosensitivity-notice"
         >
           {PHOTOSENSITIVITY_NOTICE}

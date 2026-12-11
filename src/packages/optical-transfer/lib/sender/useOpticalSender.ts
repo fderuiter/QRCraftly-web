@@ -25,7 +25,7 @@ import { INITIAL_SENDER_STATE, senderReducer } from './machine';
 import { useSenderRefs } from './senderRefs';
 import type { TransferFrame, UseOpticalSenderOptions } from './senderTypes';
 import { useFrameLoop } from './useFrameLoop';
-import { planStream, useSenderSettings } from './useSenderSettings';
+import { planStream, SAFE_STEERING_MAX_FPS, useSenderSettings } from './useSenderSettings';
 import { useSliceWorker } from './useSliceWorker';
 import { useSteering } from './useSteering';
 import { formatMegabytes } from './workers';
@@ -45,6 +45,7 @@ export function useOpticalSender({
   renderFrame,
   verifyFrame = verifyHandshakeFrame,
   requestWebcam,
+  reducedMotion = false,
 }: UseOpticalSenderOptions) {
   const [{ phase }, dispatch] = useReducer(senderReducer, INITIAL_SENDER_STATE);
   const [selectedFiles, setSelectedFilesState] = useState<File[]>([]);
@@ -88,7 +89,13 @@ export function useOpticalSender({
     teardownBox.current();
     dispatch({ type: 'autoStop' });
   }, [teardownBox]);
-  const steering = useSteering(refs, { requestWebcam, onAllDone: autoStop, runTileLoop, setTileInfo });
+  const steering = useSteering(refs, {
+    requestWebcam,
+    onAllDone: autoStop,
+    runTileLoop,
+    setTileInfo,
+    maxTargetFps: reducedMotion || fps <= SAFE_STEERING_MAX_FPS ? SAFE_STEERING_MAX_FPS : null,
+  });
   const { setSteeredProfile, resetSteering } = steering;
 
   /** Runs the scannability gate on the first frame, then starts or refuses playback. */
@@ -244,7 +251,7 @@ export function useOpticalSender({
 
     ensureWorker();
 
-    const { plan, beacon, profile, targetFps } = planStream(canvasRef.current, { multiCode, steer, density, fps: refs.fpsRef.current });
+    const { plan, beacon, profile, targetFps } = planStream(canvasRef.current, { multiCode, steer, density, fps: refs.fpsRef.current, reducedMotion });
     refs.tilePlanRef.current = plan;
     refs.beaconPlanRef.current = beacon;
     refs.holdRef.current = 1;
@@ -267,7 +274,7 @@ export function useOpticalSender({
         steer: profile !== null,
       },
     });
-  }, [refs, selectedFiles, density, isPrivate, outerCode, multiCode, steer, walletCompat, stopTransfer, startWalletTransfer, ensureWorker, post, canvasRef, framePoolRef, passCountRef, isVerifyingHandshakeRef, settingsLockedRef, setCurrentPass, setTileInfo, setSteeredProfile]);
+  }, [refs, selectedFiles, density, isPrivate, outerCode, multiCode, steer, walletCompat, reducedMotion, stopTransfer, startWalletTransfer, ensureWorker, post, canvasRef, framePoolRef, passCountRef, isVerifyingHandshakeRef, settingsLockedRef, setCurrentPass, setTileInfo, setSteeredProfile]);
 
   /** Under reduced motion, asks once more before the stream flashes; the confirmed start is `startTransfer`. */
   const askToStart = useCallback(() => dispatch({ type: 'start', reducedMotion: true }), []);

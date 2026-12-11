@@ -45,6 +45,8 @@ export interface UseOpticalSenderOptions {
    * turned on "Let the receiver steer" and started a transfer. Without it, steering is unavailable.
    */
   requestWebcam?: () => Promise<MediaStream>;
+  /** True when the user prefers reduced motion; caps steered frame rate to 3 fps. */
+  reducedMotion?: boolean;
 }
 
 /** Session details reported by the slice worker. */

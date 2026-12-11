@@ -35,7 +35,7 @@ export function phaseSections(phase: SenderPhase, confirm: React.ReactNode): { n
     case 'paused':
       return {
         notice: (
-          <p className="mb-4 text-xs text-fg-muted" data-testid="pause-hint">
+          <p className="mb-2 text-xs text-fg-muted" data-testid="pause-hint">
             {PAUSE_HINT}
           </p>
         ),
