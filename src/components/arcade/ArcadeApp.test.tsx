@@ -516,6 +516,63 @@ describe('Responsive ergonomics (#926)', () => {
     expect(mobileVerification.compareDocumentPosition(mobileTarget) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  describe('arena canvas across the 1024px switch', () => {
+    let painted: Set<HTMLCanvasElement>;
+
+    beforeEach(() => {
+      Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+      painted = new Set();
+      // Every paint goes through the arena's draw helper, which sets the transform first.
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+        const ctx = fastContext(this);
+        ctx.setTransform = () => {
+          painted.add(this);
+        };
+        return ctx;
+      } as unknown as typeof HTMLCanvasElement.prototype.getContext);
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(window, 'devicePixelRatio');
+    });
+
+    it.each([
+      ['simulator', 'arcade-simulator-canvas', BOARD_RECT],
+      ['blaster', 'arcade-blaster-canvas', ARENA_RECT],
+    ] as const)('sizes, paints and keeps focus on the rebuilt %s board', (mode, testId, rect) => {
+      window.history.replaceState(null, '', `/arcade?mode=${mode}`);
+      const setMatch = stubMatchMedia((query) => query === '(min-width: 1024px)');
+      render(<ArcadeApp />);
+
+      const before = screen.getByTestId(testId) as HTMLCanvasElement;
+      expect(before.width).toBe(rect.width * 2);
+      before.focus();
+
+      act(() => setMatch('(min-width: 1024px)', false));
+      const after = screen.getByTestId(testId) as HTMLCanvasElement;
+      // The two layouts are separate trees, so the arena canvas is a new element.
+      expect(after).not.toBe(before);
+      expect(after.width).toBe(rect.width * 2);
+      expect(after.height).toBe(rect.height * 2);
+      if (mode === 'simulator') expect(painted.has(after)).toBe(true);
+      expect(after).toHaveFocus();
+
+      act(() => setMatch('(min-width: 1024px)', true));
+      const back = screen.getByTestId(testId) as HTMLCanvasElement;
+      expect(back.width).toBe(rect.width * 2);
+      if (mode === 'simulator') expect(painted.has(back)).toBe(true);
+      expect(back).toHaveFocus();
+    });
+
+    it('does not take focus from another control when the layout switches', () => {
+      const setMatch = stubMatchMedia((query) => query === '(min-width: 1024px)');
+      render(<ArcadeApp />);
+      payloadField().focus();
+      act(() => setMatch('(min-width: 1024px)', false));
+      expect(screen.getByTestId('arcade-blaster-canvas')).not.toHaveFocus();
+    });
+  });
+
   it('locks touch gestures on both arenas', () => {
     render(<ArcadeApp />);
     expect(screen.getByTestId('arcade-blaster-canvas').style.touchAction).toBe('none');

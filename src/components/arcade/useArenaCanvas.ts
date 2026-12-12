@@ -17,7 +17,7 @@
 */
 
 import type React from 'react';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { useTheme } from '@/context/ThemeContext';
 import { backingStoreSize, mapPointerToArena, type ParticleTone, type Point } from '@/packages/arcade';
 import { useLatestRef } from '@/packages/arcade/client';
@@ -78,8 +78,12 @@ export function useArenaPalette(): ArenaPalette {
 
 /** Output of {@link useArenaCanvas}. */
 export interface ArenaCanvas {
-  /** Attach to the canvas. */
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  /**
+   * Attach to the canvas. It is a callback ref, so it follows whichever canvas element is
+   * mounted: the responsive cockpit builds a new arena canvas when the layout crosses its
+   * breakpoint, and that canvas has to be sized, watched and painted too.
+   */
+  canvasRef: React.RefCallback<HTMLCanvasElement>;
   /**
    * Runs a draw function in logical arena coordinates (the transform maps the logical arena
    * onto the device-pixel backing store).
@@ -92,39 +96,65 @@ export interface ArenaCanvas {
 /**
  * Keeps a canvas's backing store matched to its displayed size and device pixel ratio so it
  * renders crisply, and maps pointer coordinates 1:1 onto the logical arena.
+ *
+ * When a canvas replaces an earlier one (a layout switch rebuilds the arena), the new canvas
+ * is sized and observed, `onResize` repaints it, and it takes keyboard focus if the canvas it
+ * replaced had focus and focus would otherwise fall to the page body.
  * @param width - Logical arena width.
  * @param height - Logical arena height.
- * @param onResize - Called after the backing store changes (to repaint).
+ * @param onResize - Called after the backing store changes or a new canvas is attached (to repaint).
  * @returns Canvas ref, draw helper and pointer mapper.
  */
 export function useArenaCanvas(width: number, height: number, onResize?: () => void): ArenaCanvas {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const elementRef = useRef<HTMLCanvasElement | null>(null);
   const onResizeRef = useLatestRef(onResize);
+  // Set when a focused canvas is detached, so the canvas that replaces it can take focus back.
+  const hadFocusRef = useRef(false);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      const cssWidth = rect.width || width;
-      const cssHeight = rect.height || height;
-      const next = backingStoreSize(cssWidth, cssHeight, typeof window !== 'undefined' ? window.devicePixelRatio : 1);
-      if (canvas.width !== next.width || canvas.height !== next.height) {
-        canvas.width = next.width;
-        canvas.height = next.height;
-        onResizeRef.current?.();
+  const canvasRef = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      if (!canvas) return undefined;
+      elementRef.current = canvas;
+
+      const resize = (force: boolean) => {
+        const rect = canvas.getBoundingClientRect();
+        const cssWidth = rect.width || width;
+        const cssHeight = rect.height || height;
+        const next = backingStoreSize(cssWidth, cssHeight, typeof window !== 'undefined' ? window.devicePixelRatio : 1);
+        const changed = canvas.width !== next.width || canvas.height !== next.height;
+        if (changed) {
+          canvas.width = next.width;
+          canvas.height = next.height;
+        }
+        if (changed || force) onResizeRef.current?.();
+      };
+      // A newly attached canvas is blank even when its size already matches, so paint it.
+      resize(true);
+
+      if (hadFocusRef.current) {
+        const active = document.activeElement;
+        if (active === null || active === document.body || active === document.documentElement) {
+          canvas.focus({ preventScroll: true });
+        }
       }
-    };
-    resize();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, [width, height, onResizeRef]);
+      hadFocusRef.current = false;
+
+      const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => resize(false));
+      observer?.observe(canvas);
+
+      return () => {
+        observer?.disconnect();
+        // React detaches the ref before it removes the element, so focus is still readable here.
+        hadFocusRef.current = document.activeElement === canvas;
+        if (elementRef.current === canvas) elementRef.current = null;
+      };
+    },
+    [width, height, onResizeRef]
+  );
 
   const draw = useCallback(
     (paint: (ctx: CanvasRenderingContext2D) => void) => {
-      const canvas = canvasRef.current;
+      const canvas = elementRef.current;
       const ctx = canvas?.getContext('2d');
       if (!canvas || !ctx) return;
       ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
@@ -135,7 +165,7 @@ export function useArenaCanvas(width: number, height: number, onResize?: () => v
 
   const toArena = useCallback(
     (event: { clientX: number; clientY: number }) => {
-      const canvas = canvasRef.current;
+      const canvas = elementRef.current;
       if (!canvas) return { x: 0, y: 0 };
       return mapPointerToArena(event.clientX, event.clientY, canvas.getBoundingClientRect(), width, height);
     },

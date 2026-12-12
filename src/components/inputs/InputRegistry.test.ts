@@ -214,3 +214,36 @@ describe('social form on prerendered pages', () => {
     expect(html).not.toContain('<!--$');
   });
 });
+
+/** Renders a form as the prerenderer does, from its registry entry and initial state. */
+function renderOnServer<K extends QRType>(type: K): string {
+  const { Component, initialState } = INPUT_REGISTRY[type];
+  return renderToString(createElement(Component, { data: initialState, onChange: () => {} }));
+}
+
+describe('forms on prerendered landing pages', () => {
+  // #1849 code-split these forms, so each landing page prerendered a skeleton and painted its form
+  // only after the chunk loaded. On /vcard-qr-code that made the form the late largest paint
+  // (LCP 3.8 s) and shifted the page, taking it under its Lighthouse performance minimum.
+  it.each([
+    QRType.TEXT,
+    QRType.WIFI,
+    QRType.EMAIL,
+    QRType.VCARD,
+    QRType.PHONE,
+    QRType.SMS,
+    QRType.LOCATION,
+    QRType.MEETING,
+  ])('renders the whole %s form on the server without a skeleton or Suspense boundary', (type) => {
+    const html = renderOnServer(type);
+    expect(html).toMatch(/<(input|textarea|select)\b/);
+    expect(html).not.toContain('animate-pulse');
+    expect(html).not.toContain('<!--$');
+  });
+
+  it('renders the vCard file import on the server', () => {
+    const html = renderOnServer(QRType.VCARD);
+    expect(html).toContain('id="vcard-firstname"');
+    expect(html).toContain('Drop a .vcf file here');
+  });
+});
