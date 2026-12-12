@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'node:crypto';
-import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
+import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, measureSwPrecache, runCheck, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
+import { buildSwContent } from '../scripts/generate_sw.js';
 
 const TEMP_TEST_DIR = path.resolve(import.meta.dirname, './temp_bundle_size_test');
 
@@ -236,5 +237,106 @@ describe('Bundle Size Verification Script Tests', () => {
     const result = await verifyLinkSafetyBundleSize(MAX_LINK_SAFETY_GZIPPED_SIZE_KB);
     expect(result.exceeds).toBe(false);
     expect(result.gzipSize).toBeLessThan(MAX_LINK_SAFETY_GZIPPED_SIZE_KB * 1024);
+  });
+
+  describe('service worker precache budgets', () => {
+    it('measures CORE_PRECACHE_ASSETS and GENERATOR_WARM_ASSETS within budgets', () => {
+      fs.mkdirSync(path.join(TEMP_TEST_DIR, 'assets'), { recursive: true });
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'index.html'), '<html><body>ok</body></html>');
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'assets', 'app.js'), 'console.log(1);');
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'assets', 'worker.js'), 'self.onmessage=()=>{};');
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'assets', 'mod.wasm'), randomBytes(512));
+
+      const sw = buildSwContent(
+        [
+          { url: '/', revision: '11111111' },
+          { url: '/assets/app.js', revision: '22222222' },
+        ],
+        'abcdef123456',
+        [
+          { url: '/assets/worker.js', revision: '33333333' },
+          { url: '/assets/mod.wasm', revision: '44444444' },
+        ]
+      );
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'sw.js'), sw);
+
+      const result = measureSwPrecache(TEMP_TEST_DIR, {
+        coreKb: 10,
+        coreEntries: 5,
+        warmKb: 10,
+        warmEntries: 5,
+      });
+      expect(result.exceeds).toBe(false);
+      expect(result.core.count).toBe(2);
+      expect(result.warm.count).toBe(2);
+      expect(result.core.missing).toEqual([]);
+      expect(result.warm.missing).toEqual([]);
+      expect(result.core.gzipSize).toBeGreaterThan(0);
+      expect(result.warm.gzipSize).toBeGreaterThan(500);
+    });
+
+    it('flags core and warm precache budget violations for size, entry count, and missing files', () => {
+      fs.mkdirSync(path.join(TEMP_TEST_DIR, 'assets'), { recursive: true });
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'index.html'), randomBytes(3000));
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'assets', 'a.js'), 'export const a = 1;');
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'assets', 'worker.js'), randomBytes(2500));
+
+      const sw = buildSwContent(
+        [
+          { url: '/', revision: '11111111' },
+          { url: '/assets/a.js', revision: '22222222' },
+        ],
+        'abcdef123456',
+        [
+          { url: '/assets/worker.js', revision: '33333333' },
+          { url: '/assets/missing.wasm', revision: '44444444' },
+        ]
+      );
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'sw.js'), sw);
+
+      const result = measureSwPrecache(TEMP_TEST_DIR, {
+        coreKb: 1,
+        coreEntries: 1,
+        warmKb: 1,
+        warmEntries: 1,
+      });
+      expect(result.exceeds).toBe(true);
+      expect(result.exceedsCoreSize).toBe(true);
+      expect(result.exceedsCoreEntries).toBe(true);
+      expect(result.exceedsWarmSize).toBe(true);
+      expect(result.exceedsWarmEntries).toBe(true);
+      expect(result.warm.missing).toEqual(['/assets/missing.wasm']);
+    });
+
+    it('exits non-zero from runCheck when a fixture exceeds the precache entry budget', async () => {
+      const assets = path.join(TEMP_TEST_DIR, 'assets');
+      fs.mkdirSync(path.join(assets, 'chunks'), { recursive: true });
+      fs.mkdirSync(path.join(assets, 'entries'), { recursive: true });
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'index.html'), '<script src="/assets/entries/entry-client-routing.Ab12Cd34.js"></script>');
+      fs.writeFileSync(path.join(assets, 'entries', 'entry-client-routing.Ab12Cd34.js'), 'import"../chunks/vendor.Ef56Gh78.js";');
+      fs.writeFileSync(path.join(assets, 'chunks', 'vendor.Ef56Gh78.js'), 'function hydrateRoot(){}');
+
+      const coreManifest = Array.from({ length: 60 }, (_, i) => {
+        const rel = `assets/chunks/c-${i}.js`;
+        fs.writeFileSync(path.join(TEMP_TEST_DIR, rel), `export const x${i}=${i};`);
+        return { url: `/${rel}`, revision: `rev${i}` };
+      });
+      fs.writeFileSync(path.join(TEMP_TEST_DIR, 'sw.js'), buildSwContent(coreManifest, 'deadbeef1234', []));
+
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        await runCheck(TEMP_TEST_DIR);
+        expect(exitSpy).toHaveBeenCalledTimes(1);
+        expect(exitSpy).toHaveBeenCalledWith(1);
+        const stderr = errorSpy.mock.calls.map((args) => args.join(' ')).join('\n');
+        expect(stderr).toMatch(/SW core precache.*exceeds budget/);
+      } finally {
+        exitSpy.mockRestore();
+        logSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
   });
 });

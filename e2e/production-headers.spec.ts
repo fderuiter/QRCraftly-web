@@ -178,11 +178,14 @@ test.describe('Production headers and deployment integrity (#1353)', { tag: '@pr
     // (#1261). Each one must still be served byte for byte; anything else means production has
     // drifted from the build Workers Builds deployed.
     const worker = await (await fetchRaw(request, '/sw.js')).text();
-    const start = worker.indexOf('const PRECACHE_ASSETS = ');
-    expect(start, 'sw.js precache manifest').toBeGreaterThan(-1);
-    const listStart = worker.indexOf('[', start);
-    const listEnd = worker.indexOf('];', listStart);
-    const assets = JSON.parse(worker.slice(listStart, listEnd + 1)) as Array<{ url: string; revision: string }>;
+    const parseManifest = (name: string) => {
+      const start = worker.indexOf(`const ${name} = `);
+      expect(start, `sw.js ${name} manifest`).toBeGreaterThan(-1);
+      const listStart = worker.indexOf('[', start);
+      const listEnd = worker.indexOf('];', listStart);
+      return JSON.parse(worker.slice(listStart, listEnd + 1)) as Array<{ url: string; revision: string }>;
+    };
+    const assets = [...parseManifest('CORE_PRECACHE_ASSETS'), ...parseManifest('GENERATOR_WARM_ASSETS')];
     expect(assets.length).toBeGreaterThan(10);
 
     const drifted: string[] = [];

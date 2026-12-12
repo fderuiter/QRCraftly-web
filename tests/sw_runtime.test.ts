@@ -68,6 +68,7 @@ function createCacheStorage(initial: Record<string, Record<string, unknown>> = {
 
 function loadWorker(options: {
   manifest?: Array<{ url: string; revision: string }>;
+  warmManifest?: Array<{ url: string; revision: string }>;
   hash?: string;
   caches: ReturnType<typeof createCacheStorage>;
   fetchImpl?: (req: unknown) => Promise<unknown>;
@@ -90,7 +91,8 @@ function loadWorker(options: {
       { url: '/index.pageContext.json', revision: 'c' },
       { url: '/assets/app-123.js', revision: 'd' },
     ],
-    options.hash ?? 'new'
+    options.hash ?? 'new',
+    options.warmManifest ?? []
   );
   const run = new Function('self', 'caches', 'fetch', 'Response', source);
   run(self, options.caches.api, fetchImpl, Response);
@@ -387,6 +389,108 @@ describe('generated service worker runtime', () => {
     expect(await sw.dispatch('fetch', { request: { url: 'https://example.com/a.js', method: 'GET' } })).toBeUndefined();
     expect(await sw.fetchEvent('/about', 'navigate', 'POST')).toBeUndefined();
   });
+
+  it('bounds precache install concurrency instead of fetching all assets at once', async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const added: string[] = [];
+    const baseCaches = createCacheStorage();
+    const instrumentedApi = {
+      ...baseCaches.api,
+      open: async (name: string) => {
+        const inner = await baseCaches.api.open(name);
+        return {
+          ...inner,
+          add: async (url: string) => {
+            inFlight += 1;
+            peakInFlight = Math.max(peakInFlight, inFlight);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            added.push(url);
+            await inner.add(url);
+            inFlight -= 1;
+          },
+        };
+      },
+    };
+    const manifest = Array.from({ length: 18 }, (_, i) => ({
+      url: `/assets/chunk-${i}.js`,
+      revision: `r${i}`,
+    }));
+    const sw = loadWorker({
+      caches: { store: baseCaches.store, api: instrumentedApi },
+      manifest,
+    });
+    await sw.dispatch('install');
+
+    expect(added).toHaveLength(18);
+    expect(peakInFlight).toBeGreaterThanOrEqual(4);
+    expect(peakInFlight).toBeLessThanOrEqual(6);
+  });
+
+  it('warms GENERATOR_WARM_ASSETS on WARM_GENERATOR_CACHE idempotently with bounded concurrency', async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const addCalls: string[] = [];
+    const baseCaches = createCacheStorage();
+    const instrumentedApi = {
+      ...baseCaches.api,
+      open: async (name: string) => {
+        const inner = await baseCaches.api.open(name);
+        return {
+          ...inner,
+          add: async (url: string) => {
+            inFlight += 1;
+            peakInFlight = Math.max(peakInFlight, inFlight);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            addCalls.push(url);
+            await inner.add(url);
+            inFlight -= 1;
+          },
+        };
+      },
+    };
+    const warmManifest = Array.from({ length: 9 }, (_, i) => ({
+      url: i < 4 ? `/assets/worker-${i}.js` : `/assets/mod-${i}.wasm`,
+      revision: `w${i}`,
+    }));
+    const sw = loadWorker({
+      caches: { store: baseCaches.store, api: instrumentedApi },
+      manifest: [{ url: '/', revision: 'a' }],
+      warmManifest,
+    });
+
+    await sw.dispatch('install');
+    // Install only caches core assets, never warm generator workers/WASM.
+    expect(addCalls).toEqual(['/']);
+    expect(baseCaches.store.get('qrcraftly-precache-new')?.has('/assets/worker-0.js')).toBe(false);
+
+    // Concurrent WARM_GENERATOR_CACHE messages deduplicate and bound concurrency.
+    await Promise.all([
+      sw.dispatch('message', { data: { type: 'WARM_GENERATOR_CACHE' } }),
+      sw.dispatch('message', { data: { type: 'WARM_GENERATOR_CACHE' } }),
+    ]);
+    expect(addCalls).toHaveLength(10);
+    expect(peakInFlight).toBeGreaterThanOrEqual(4);
+    expect(peakInFlight).toBeLessThanOrEqual(6);
+    for (const entry of warmManifest) {
+      expect(baseCaches.store.get('qrcraftly-precache-new')?.has(entry.url)).toBe(true);
+    }
+
+    // A subsequent WARM_GENERATOR_CACHE skips already-cached assets with zero extra fetches.
+    await sw.dispatch('message', { data: { type: 'WARM_GENERATOR_CACHE' } });
+    expect(addCalls).toHaveLength(10);
+  });
+
+  it('caches oversized maskable icons on demand when requested', async () => {
+    const response = { ok: true, redirected: false, clone: () => 'cached-icon' };
+    const fetchImpl = vi.fn(async () => response);
+    const sw = loadWorker({ caches, fetchImpl });
+    await sw.dispatch('install');
+
+    expect(await sw.fetchEvent('/icon-512x512-maskable.png')).toBe(response);
+    expect(await sw.fetchEvent('/icon-512x512-maskable.png')).toBe('cached-icon');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('service worker precache manifest', () => {
@@ -430,7 +534,7 @@ describe('service worker precache manifest', () => {
     expect(readWorkerReferences('index.html', 'new URL("/assets/w.js",import.meta.url)')).toEqual([]);
   });
 
-  it('precaches the workers and wasm the homepage generator starts, so it draws offline after one visit (#1262)', () => {
+  it('splits homepage shell core from generator workers and wasm warm tier (#1262)', () => {
     const files: Record<string, string> = {
       'index.html': '<script src="/assets/entries/e.js"></script>',
       'assets/entries/e.js': 'import"../chunks/m.js";',
@@ -442,20 +546,21 @@ describe('service worker precache manifest', () => {
       'assets/chunks/lazy.js': 'new Worker(new URL("/assets/worker-slice-1.js",import.meta.url))',
       'assets/worker-slice-1.js': '',
       'assets/modem-1.wasm': '\0asm',
+      'favicon.svg': '<svg/>',
+      'icon-512x512-maskable.png': 'png',
     };
     const read = vi.fn((file: string) => files[file]);
-    const shell = selectShell(Object.keys(files), read);
-    expect([...shell].sort()).toEqual(
-      [
-        'assets/chunks/m.js',
-        'assets/entries/e.js',
-        'assets/qr-encode-1.wasm',
-        'assets/static/qr-encode.1.wasm',
-        'assets/worker-matrix-1.js',
-        'index.html',
-      ].sort()
+    const { core, warm } = selectShell(Object.keys(files), read);
+    expect([...core].sort()).toEqual(
+      ['assets/chunks/m.js', 'assets/entries/e.js', 'favicon.svg', 'index.html'].sort()
     );
-    // WebAssembly is binary: it is precached but never parsed for references.
+    expect([...warm].sort()).toEqual(
+      ['assets/qr-encode-1.wasm', 'assets/static/qr-encode.1.wasm', 'assets/worker-matrix-1.js'].sort()
+    );
+    // Oversized maskable icons stay out of eager precaching.
+    expect(core.has('icon-512x512-maskable.png')).toBe(false);
+    expect(warm.has('icon-512x512-maskable.png')).toBe(false);
+    // WebAssembly is binary: it is warmed but never parsed for references.
     expect(read).not.toHaveBeenCalledWith('assets/qr-encode-1.wasm');
   });
 
@@ -496,10 +601,11 @@ describe('service worker precache manifest', () => {
       'index.pageContext.json': '{}',
       'manifest.json': '{}',
     };
-    const shell = selectShell(Object.keys(files), (file) => files[file]);
-    expect([...shell].sort()).toEqual(
+    const { core, warm } = selectShell(Object.keys(files), (file) => files[file]);
+    expect([...core].sort()).toEqual(
       ['assets/chunks/a.js', 'assets/entries/e.js', 'assets/static/s.css', 'index.html', 'index.pageContext.json', 'manifest.json'].sort()
     );
+    expect([...warm]).toEqual([]);
   });
 
   it('reads redirect sources so retired routes are not precached as redirects', () => {

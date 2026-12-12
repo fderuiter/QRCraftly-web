@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
 import { trustedScriptUrl } from '@/packages/core/security';
 
+const IDLE_REGISTER_TIMEOUT_MS = 2000;
+const FALLBACK_IDLE_DELAY_MS = 200;
+
 /**
  * Minimal slice of the ServiceWorkerContainer API used for registration,
  * so tests can pass a fake.
@@ -8,12 +11,72 @@ import { trustedScriptUrl } from '@/packages/core/security';
 export interface ServiceWorkerContainerLike {
   /** Worker controlling this page, or null on the first visit. */
   controller: unknown;
+  /** Resolves once an active service worker is ready for this scope. */
+  ready?: Promise<{ active: Pick<ServiceWorker, 'postMessage'> | null }>;
   /** Registers a service worker script. */
   register: (url: string) => Promise<ServiceWorkerRegistration>;
   /** Subscribes to controller changes. */
   addEventListener: (type: 'controllerchange', listener: () => void) => void;
   /** Unsubscribes from controller changes. */
   removeEventListener: (type: 'controllerchange', listener: () => void) => void;
+}
+
+/**
+ * Runs a callback after the document has reached `load` and the browser enters
+ * an idle period (falling back to a short `setTimeout` when `requestIdleCallback`
+ * is unavailable). Returns a cancellation function that cleans up any pending
+ * `load` listener, idle callback, or timer.
+ * @param callback Work to run once the page is loaded and idle.
+ * @returns Cleanup function that cancels pending scheduling.
+ */
+function scheduleAfterLoadAndIdle(callback: () => void): () => void {
+  let cancelled = false;
+  let idleId: number | undefined;
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  let waitingForLoad = false;
+
+  const run = () => {
+    if (cancelled) return;
+    callback();
+  };
+
+  const scheduleIdle = () => {
+    if (cancelled) return;
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.requestIdleCallback === 'function' &&
+      typeof window.cancelIdleCallback === 'function'
+    ) {
+      idleId = window.requestIdleCallback(run, { timeout: IDLE_REGISTER_TIMEOUT_MS });
+      return;
+    }
+    timerId = setTimeout(run, FALLBACK_IDLE_DELAY_MS);
+  };
+
+  const onLoad = () => {
+    waitingForLoad = false;
+    scheduleIdle();
+  };
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.readyState !== 'complete') {
+    waitingForLoad = true;
+    window.addEventListener('load', onLoad, { once: true });
+  } else {
+    scheduleIdle();
+  }
+
+  return () => {
+    cancelled = true;
+    if (waitingForLoad && typeof window !== 'undefined') {
+      window.removeEventListener('load', onLoad);
+    }
+    if (idleId !== undefined && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+      window.cancelIdleCallback(idleId);
+    }
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+    }
+  };
 }
 
 /** Options for {@link useServiceWorkerUpdate}. */
@@ -30,6 +93,11 @@ interface ServiceWorkerUpdateOptions {
 
 /**
  * Registers `/sw.js` and reports when a new build is waiting.
+ *
+ * On first-time (uncontrolled) visits, registration is deferred until after
+ * `window.load` and browser idle time so hydration does not compete with
+ * background precaching. Returning (controlled) visits register immediately
+ * for prompt update checks.
  *
  * The service worker never activates itself over open tabs. When a new
  * version has installed, `onUpdateAvailable` receives an `applyUpdate`
@@ -82,30 +150,83 @@ export function useServiceWorkerUpdate(options: ServiceWorkerUpdateOptions): voi
       });
     };
 
-    sw.register(trustedScriptUrl('/sw.js'))
-      .then((registration) => {
-        if (cancelled) return;
-        // A worker already waiting from an earlier visit.
-        if (registration.waiting) {
-          announce(registration.waiting);
-        }
-        registration.addEventListener('updatefound', () => {
-          const installing = registration.installing;
-          if (!installing) return;
-          installing.addEventListener('statechange', () => {
-            if (installing.state === 'installed') {
-              announce(installing);
-            }
+    const registerWorker = () => {
+      if (cancelled) return;
+      sw.register(trustedScriptUrl('/sw.js'))
+        .then((registration) => {
+          if (cancelled) return;
+          // A worker already waiting from an earlier visit.
+          if (registration.waiting) {
+            announce(registration.waiting);
+          }
+          registration.addEventListener('updatefound', () => {
+            const installing = registration.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed') {
+                announce(installing);
+              }
+            });
           });
+        })
+        .catch((err: unknown) => {
+          console.error('SW registration failed:', err);
         });
-      })
-      .catch((err: unknown) => {
-        console.error('SW registration failed:', err);
-      });
+    };
+
+    const cancelDeferred = startedControlled ? undefined : scheduleAfterLoadAndIdle(registerWorker);
+    if (startedControlled) {
+      registerWorker();
+    }
 
     return () => {
       cancelled = true;
+      cancelDeferred?.();
       sw.removeEventListener('controllerchange', onControllerChange);
     };
   }, [onUpdateAvailable, reload, container, enabled]);
+}
+
+/** Options for {@link useWarmGeneratorCache}. */
+interface WarmGeneratorCacheOptions {
+  /** Warming is skipped when false (for example in the Vite dev server). */
+  enabled?: boolean;
+  /** Service worker container; defaults to `navigator.serviceWorker`. */
+  container?: Pick<ServiceWorkerContainerLike, 'ready'>;
+}
+
+/**
+ * Triggers the service worker's idempotent `WARM_GENERATOR_CACHE` message
+ * after the page has loaded and entered idle time, so generator routes cache
+ * their Web Workers and WebAssembly modules for offline use without forcing
+ * non-generator routes to download them during install.
+ * @param options Enable flag and injectable service worker container.
+ */
+export function useWarmGeneratorCache(options: WarmGeneratorCacheOptions = {}): void {
+  const { enabled = true, container } = options;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const sw =
+      container ??
+      (typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : undefined);
+    if (!sw?.ready) return;
+
+    let cancelled = false;
+    const cancelScheduled = scheduleAfterLoadAndIdle(() => {
+      sw.ready
+        ?.then((registration) => {
+          if (cancelled) return;
+          registration.active?.postMessage({ type: 'WARM_GENERATOR_CACHE' });
+        })
+        .catch(() => {
+          // Warming is best-effort; ignore if service worker registration is unavailable.
+        });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelScheduled();
+    };
+  }, [enabled, container]);
 }
