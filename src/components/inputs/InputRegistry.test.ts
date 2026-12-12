@@ -16,11 +16,21 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { createElement } from 'react';
+import { createElement, type ComponentType } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, it, expect } from 'vitest';
 import { QRType } from '@/packages/core/types';
 import { CryptoNetwork, SocialPlatform, getSamplePayload } from '@/packages/qr-payload';
+import { ThemeProvider } from '@/context/ThemeContext';
+import { ToastProvider } from '@/components/ui/Toast';
+import TextQRPage from '@/pages/text-qr-code/+Page';
+import WifiQRPage from '@/pages/wifi-qr-code/+Page';
+import EmailQRPage from '@/pages/email-qr-code/+Page';
+import VCardQRPage from '@/pages/vcard-qr-code/+Page';
+import PhoneQRPage from '@/pages/phone-qr-code/+Page';
+import SmsQRPage from '@/pages/sms-qr-code/+Page';
+import LocationQRPage from '@/pages/location-qr-code/+Page';
+import MeetingQRPage from '@/pages/meeting-qr-code/+Page';
 import { INPUT_REGISTRY, constructInput, hydrateInput, validateInput } from './InputRegistry';
 
 const TYPES = Object.values(QRType);
@@ -213,4 +223,77 @@ describe('social form on prerendered pages', () => {
     expect(html).toContain('id="social-message"');
     expect(html).not.toContain('<!--$');
   });
+});
+
+/** Extracts the `#qr-content-input` container HTML from a server-rendered landing page. */
+function extractContentInputHtml(html: string): string {
+  const start = html.indexOf('id="qr-content-input"');
+  if (start === -1) return '';
+  const openTagStart = html.lastIndexOf('<div', start);
+  let depth = 0;
+  const tagPattern = /<\/?div\b/g;
+  tagPattern.lastIndex = openTagStart;
+  for (let match = tagPattern.exec(html); match; match = tagPattern.exec(html)) {
+    depth += match[0].startsWith('</') ? -1 : 1;
+    if (depth === 0) {
+      const end = html.indexOf('>', match.index) + 1;
+      return html.slice(openTagStart, end);
+    }
+  }
+  return '';
+}
+
+/** Renders a generator landing page as the prerenderer does and returns its form region HTML. */
+function renderLandingFormOnServer(Page: ComponentType): string {
+  const html = renderToString(
+    createElement(ThemeProvider, null, createElement(ToastProvider, null, createElement(Page)))
+  );
+  return extractContentInputHtml(html);
+}
+
+/** Renders a registry entry directly on the server without a landing-page eager override. */
+function renderRegistryOnServer<K extends QRType>(type: K): string {
+  const { Component, initialState } = INPUT_REGISTRY[type];
+  return renderToString(createElement(Component, { data: initialState, onChange: () => {} }));
+}
+
+const EAGER_LANDING_PAGES: ReadonlyArray<[QRType, ComponentType]> = [
+  [QRType.TEXT, TextQRPage],
+  [QRType.WIFI, WifiQRPage],
+  [QRType.EMAIL, EmailQRPage],
+  [QRType.VCARD, VCardQRPage],
+  [QRType.PHONE, PhoneQRPage],
+  [QRType.SMS, SmsQRPage],
+  [QRType.LOCATION, LocationQRPage],
+  [QRType.MEETING, MeetingQRPage],
+];
+
+describe('forms on prerendered landing pages', () => {
+  // Each landing page imports its own form eagerly via QRTypePage's `inputComponent` prop so its
+  // prerendered HTML contains the real form (no skeleton swap or late LCP), while every other
+  // route keeps the form code-split behind `createLazyInput` in INPUT_REGISTRY (#1849, #1854, #1855).
+  it.each(EAGER_LANDING_PAGES)(
+    'renders the whole %s form on its landing page on the server without a skeleton or Suspense boundary',
+    (_type, Page) => {
+      const html = renderLandingFormOnServer(Page);
+      expect(html).toMatch(/<(input|textarea|select)\b/);
+      expect(html).not.toContain('animate-pulse');
+      expect(html).not.toContain('<!--$');
+    }
+  );
+
+  it('renders the vCard file import on /vcard-qr-code on the server', () => {
+    const html = renderLandingFormOnServer(VCardQRPage);
+    expect(html).toContain('id="vcard-firstname"');
+    expect(html).toContain('Drop a .vcf file here');
+  });
+
+  it.each(EAGER_LANDING_PAGES.map(([type]) => type))(
+    'keeps %s code-split behind a non-suspending skeleton in INPUT_REGISTRY for other routes',
+    (type) => {
+      const html = renderRegistryOnServer(type);
+      expect(html).toContain('animate-pulse');
+      expect(html).not.toContain('<!--$');
+    }
+  );
 });
