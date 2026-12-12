@@ -445,7 +445,7 @@ describe('LocationInput component', () => {
       const config = { ...DEFAULT_CONFIG, type: QRType.LOCATION, value: '' };
 
       rRender(<InputPanel config={config} onChange={mockOnChange} />);
-      rFire.click(rScreen.getByRole('button', { name: /use current location/i }));
+      rFire.click(await rScreen.findByRole('button', { name: /use current location/i }));
 
       await rWait(() => {
         const latInput = rScreen.getByLabelText('Latitude');

@@ -7,18 +7,86 @@ import { isDangerousUrl } from "@/packages/core/security";
 import { findBlockingViolation } from "./linkViolations";
 
 import { UrlInput } from "./UrlInput";
-import { TextInput } from "./TextInput";
-import { WifiInput } from "./WifiInput";
-import { EmailInput } from "./EmailInput";
-import { VCardInput } from "./VCardInput";
-import { PhoneInput } from "./PhoneInput";
-import { SmsInput } from "./SmsInput";
 import { LazyPaymentInput } from "./LazyPaymentInput";
 import { LazyEventInput } from "./LazyEventInput";
-import { LocationInput } from "./LocationInput";
-import { MeetingInput } from "./MeetingInput";
 import { SocialInput } from "./SocialInput";
 import { LazyBulkCsvInput } from "./LazyBulkCsvInput";
+import { createLazyInput, createSkeletonPlaceholder } from "./createLazyInput";
+
+const SINGLE_FIELD_PLACEHOLDER = createSkeletonPlaceholder(["h-10 w-full rounded-lg"]);
+const TEXT_PLACEHOLDER = createSkeletonPlaceholder(["h-32 w-full rounded-lg"]);
+const WIFI_PLACEHOLDER = createSkeletonPlaceholder([
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-6 w-40 rounded-lg",
+]);
+const EMAIL_PLACEHOLDER = createSkeletonPlaceholder([
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-24 w-full rounded-lg",
+]);
+const VCARD_PLACEHOLDER = createSkeletonPlaceholder([
+  "h-24 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+]);
+const SMS_PLACEHOLDER = createSkeletonPlaceholder([
+  "h-10 w-full rounded-lg",
+  "h-24 w-full rounded-lg",
+]);
+const LOCATION_PLACEHOLDER = createSkeletonPlaceholder([
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+]);
+
+const LazyTextInput = createLazyInput<InputProps<typeof QRType.TEXT>>(
+  () => import("./TextInput").then((module) => ({ default: module.TextInput })),
+  TEXT_PLACEHOLDER,
+  "LazyTextInput"
+);
+const LazyWifiInput = createLazyInput<InputProps<typeof QRType.WIFI>>(
+  () => import("./WifiInput").then((module) => ({ default: module.WifiInput })),
+  WIFI_PLACEHOLDER,
+  "LazyWifiInput"
+);
+const LazyEmailInput = createLazyInput<InputProps<typeof QRType.EMAIL>>(
+  () => import("./EmailInput").then((module) => ({ default: module.EmailInput })),
+  EMAIL_PLACEHOLDER,
+  "LazyEmailInput"
+);
+const LazyVCardInput = createLazyInput<InputProps<typeof QRType.VCARD>>(
+  () => import("./VCardInput").then((module) => ({ default: module.VCardInput })),
+  VCARD_PLACEHOLDER,
+  "LazyVCardInput"
+);
+const LazyPhoneInput = createLazyInput<InputProps<typeof QRType.PHONE>>(
+  () => import("./PhoneInput").then((module) => ({ default: module.PhoneInput })),
+  SINGLE_FIELD_PLACEHOLDER,
+  "LazyPhoneInput"
+);
+const LazySmsInput = createLazyInput<InputProps<typeof QRType.SMS>>(
+  () => import("./SmsInput").then((module) => ({ default: module.SmsInput })),
+  SMS_PLACEHOLDER,
+  "LazySmsInput"
+);
+const LazyLocationInput = createLazyInput<InputProps<typeof QRType.LOCATION>>(
+  () => import("./LocationInput").then((module) => ({ default: module.LocationInput })),
+  LOCATION_PLACEHOLDER,
+  "LazyLocationInput"
+);
+const LazyMeetingInput = createLazyInput<InputProps<typeof QRType.MEETING>>(
+  () => import("./MeetingInput").then((module) => ({ default: module.MeetingInput })),
+  SINGLE_FIELD_PLACEHOLDER,
+  "LazyMeetingInput"
+);
 
 export type InputDataMap = {
   [QRType.URL]: UrlData;
@@ -114,7 +182,7 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.URL].matches,
   },
   [QRType.TEXT]: {
-    Component: TextInput,
+    Component: LazyTextInput,
     initialState: {
       text: "",
     },
@@ -124,7 +192,7 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.TEXT].matches,
   },
   [QRType.WIFI]: {
-    Component: WifiInput,
+    Component: LazyWifiInput,
     initialState: {
       ssid: "",
       password: "",
@@ -154,7 +222,7 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.EVENT].matches,
   },
   [QRType.EMAIL]: {
-    Component: EmailInput,
+    Component: LazyEmailInput,
     initialState: {
       email: "",
       cc: "",
@@ -168,7 +236,7 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.EMAIL].matches,
   },
   [QRType.VCARD]: {
-    Component: VCardInput,
+    Component: LazyVCardInput,
     initialState: {
       version: "3.0",
       firstName: "",
@@ -190,7 +258,7 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.VCARD].matches,
   },
   [QRType.PHONE]: {
-    Component: PhoneInput,
+    Component: LazyPhoneInput,
     initialState: {
       number: "",
     },
@@ -200,7 +268,7 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.PHONE].matches,
   },
   [QRType.SMS]: {
-    Component: SmsInput,
+    Component: LazySmsInput,
     initialState: {
       number: "",
       message: "",
@@ -224,7 +292,7 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.PAYMENT].matches,
   },
   [QRType.LOCATION]: {
-    Component: LocationInput,
+    Component: LazyLocationInput,
     initialState: {
       latitude: "",
       longitude: "",
@@ -235,7 +303,7 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.LOCATION].matches,
   },
   [QRType.MEETING]: {
-    Component: MeetingInput,
+    Component: LazyMeetingInput,
     initialState: {
       url: "",
     },
