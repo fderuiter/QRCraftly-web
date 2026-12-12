@@ -5,7 +5,9 @@ import { walkFiles } from './utils/sourceFiles.js';
 // The service worker generator already knows how to follow a page's startup assets.
 import { readAssetReferences, readWorkerReferences } from './generate_sw.js';
 
-const DIST_DIR = path.resolve(import.meta.dirname, '../dist/client');
+const DIST_DIR = process.env.BUNDLE_SIZE_DIST_DIR
+  ? path.resolve(process.env.BUNDLE_SIZE_DIST_DIR)
+  : path.resolve(import.meta.dirname, '../dist/client');
 const WASM_DIR = path.resolve(import.meta.dirname, '../src/wasm');
 // The code one visitor downloads to open one page (#1106): its HTML, the CSS and the scripts it
 // loads at startup (static imports, not lazy chunks or workers). The worst page is the number that
@@ -54,6 +56,15 @@ export const PAGE_SKIPPED_WASM_MODULES = {
 export const MAX_GZIPPED_SIZE_KB = 650;
 /** Gzipped budget in KB for the pure TypeScript link safety engine (@/packages/link-safety). */
 export const MAX_LINK_SAFETY_GZIPPED_SIZE_KB = 6;
+
+/**
+ * Budgets for the generated service worker's precache tiers in `dist/client/sw.js`.
+ * Core assets install eagerly on every first visit; warm assets cache on idle from generator routes.
+ */
+export const MAX_SW_CORE_PRECACHE_KB = 265;
+export const MAX_SW_CORE_PRECACHE_ENTRIES = 55;
+export const MAX_SW_WARM_PRECACHE_KB = 68;
+export const MAX_SW_WARM_PRECACHE_ENTRIES = 10;
 
 /**
  * Gzipped budget in KB for each of our own Rust modules in `src/wasm/` (#1182, ADR 0033). Each
@@ -299,6 +310,116 @@ export function verifyBundleSize(distDir, limitKb) {
 }
 
 /**
+ * Parses a JSON array constant (`const NAME = [...];`) from generated `sw.js` source.
+ * @param {string} swSource Contents of `dist/client/sw.js`.
+ * @param {string} constName Constant identifier to extract.
+ * @returns {Array<{ url: string, revision?: string }>} Parsed manifest entries.
+ */
+function parseSwAssetList(swSource, constName) {
+  const marker = `const ${constName} = `;
+  const start = swSource.indexOf(marker);
+  if (start === -1) {
+    throw new Error(`Service worker is missing ${constName} manifest.`);
+  }
+  const listStart = swSource.indexOf('[', start + marker.length);
+  const listEnd = swSource.indexOf('];', listStart);
+  if (listStart === -1 || listEnd === -1) {
+    throw new Error(`Service worker has malformed ${constName} manifest.`);
+  }
+  return JSON.parse(swSource.slice(listStart, listEnd + 1));
+}
+
+/**
+ * Maps a canonical precache URL back to its built file inside `distDir`.
+ * @param {string} distDir Path to `dist/client`.
+ * @param {string} url Canonical precache URL starting with `/`.
+ * @returns {string | null} Absolute path to the file, or null if missing.
+ */
+function resolvePrecacheFile(distDir, url) {
+  if (url === '/') {
+    const index = path.join(distDir, 'index.html');
+    return fs.existsSync(index) ? index : null;
+  }
+  const relative = url.replace(/^\/+/, '');
+  const direct = path.join(distDir, relative);
+  if (fs.existsSync(direct) && fs.statSync(direct).isFile()) return direct;
+  const nestedIndex = path.join(distDir, relative, 'index.html');
+  if (fs.existsSync(nestedIndex)) return nestedIndex;
+  const htmlSibling = path.join(distDir, `${relative}.html`);
+  if (fs.existsSync(htmlSibling)) return htmlSibling;
+  return null;
+}
+
+/**
+ * Measures `CORE_PRECACHE_ASSETS` and `GENERATOR_WARM_ASSETS` declared in `dist/client/sw.js`
+ * against their gzipped byte and entry-count budgets.
+ * @param {string} [distDir] Built client directory containing `sw.js`.
+ * @param {{ coreKb?: number, coreEntries?: number, warmKb?: number, warmEntries?: number }} [budgets] Budget overrides.
+ * @returns {{
+ *   core: { count: number, rawSize: number, gzipSize: number, missing: string[] },
+ *   warm: { count: number, rawSize: number, gzipSize: number, missing: string[] },
+ *   limits: { coreBytes: number, coreEntries: number, warmBytes: number, warmEntries: number },
+ *   exceedsCoreSize: boolean,
+ *   exceedsCoreEntries: boolean,
+ *   exceedsWarmSize: boolean,
+ *   exceedsWarmEntries: boolean,
+ *   exceeds: boolean
+ * }} Measured tier totals and budget flags.
+ */
+export function measureSwPrecache(distDir = DIST_DIR, budgets = {}) {
+  const swPath = path.join(distDir, 'sw.js');
+  if (!fs.existsSync(swPath)) {
+    throw new Error(`Service worker not found at ${swPath}`);
+  }
+  const swSource = fs.readFileSync(swPath, 'utf8');
+  const coreAssets = parseSwAssetList(swSource, 'CORE_PRECACHE_ASSETS');
+  const warmAssets = parseSwAssetList(swSource, 'GENERATOR_WARM_ASSETS');
+
+  const measureTier = (entries) => {
+    let rawSize = 0;
+    let gzipSize = 0;
+    const missing = [];
+    for (const entry of entries) {
+      const filePath = resolvePrecacheFile(distDir, entry.url);
+      if (!filePath) {
+        missing.push(entry.url);
+        continue;
+      }
+      const content = fs.readFileSync(filePath);
+      rawSize += content.length;
+      gzipSize += zlib.gzipSync(content).length;
+    }
+    return { count: entries.length, rawSize, gzipSize, missing };
+  };
+
+  const core = measureTier(coreAssets);
+  const warm = measureTier(warmAssets);
+  const limits = {
+    coreBytes: (budgets.coreKb ?? MAX_SW_CORE_PRECACHE_KB) * 1024,
+    coreEntries: budgets.coreEntries ?? MAX_SW_CORE_PRECACHE_ENTRIES,
+    warmBytes: (budgets.warmKb ?? MAX_SW_WARM_PRECACHE_KB) * 1024,
+    warmEntries: budgets.warmEntries ?? MAX_SW_WARM_PRECACHE_ENTRIES,
+  };
+
+  const exceedsCoreSize = core.gzipSize > limits.coreBytes;
+  const exceedsCoreEntries = core.count > limits.coreEntries;
+  const exceedsWarmSize = warm.gzipSize > limits.warmBytes;
+  const exceedsWarmEntries = warm.count > limits.warmEntries;
+  const hasMissing = core.missing.length > 0 || warm.missing.length > 0;
+
+  return {
+    core,
+    warm,
+    limits,
+    exceedsCoreSize,
+    exceedsCoreEntries,
+    exceedsWarmSize,
+    exceedsWarmEntries,
+    exceeds: exceedsCoreSize || exceedsCoreEntries || exceedsWarmSize || exceedsWarmEntries || hasMissing,
+  };
+}
+
+/**
  * Measures the standalone gzipped bundle size of `@/packages/link-safety`.
  * Confirms the package operates purely via TypeScript and remains under 6 KB gzipped.
  * @param {number} [limitKb]
@@ -423,6 +544,32 @@ export async function runCheck() {
     if (over) {
       console.error(
         `\n❌ ERROR: The Rust module ${over.name} (${(over.gzipSize / 1024).toFixed(2)} KB gzipped) exceeds its ${(over.limitBytes / 1024).toFixed(2)} KB budget!`
+      );
+      process.exit(1);
+    }
+
+    const swPrecache = measureSwPrecache(DIST_DIR);
+    console.log(
+      `SW core precache: ${(swPrecache.core.gzipSize / 1024).toFixed(2)} KB gzipped / ${swPrecache.core.count} entries (budget ${(swPrecache.limits.coreBytes / 1024).toFixed(2)} KB / ${swPrecache.limits.coreEntries} entries)`
+    );
+    console.log(
+      `SW warm precache: ${(swPrecache.warm.gzipSize / 1024).toFixed(2)} KB gzipped / ${swPrecache.warm.count} entries (budget ${(swPrecache.limits.warmBytes / 1024).toFixed(2)} KB / ${swPrecache.limits.warmEntries} entries)`
+    );
+    if (swPrecache.core.missing.length > 0 || swPrecache.warm.missing.length > 0) {
+      console.error(
+        `\n❌ ERROR: Service worker precache references missing files: ${[...swPrecache.core.missing, ...swPrecache.warm.missing].join(', ')}`
+      );
+      process.exit(1);
+    }
+    if (swPrecache.exceedsCoreSize || swPrecache.exceedsCoreEntries) {
+      console.error(
+        `\n❌ ERROR: SW core precache (${(swPrecache.core.gzipSize / 1024).toFixed(2)} KB gzipped, ${swPrecache.core.count} entries) exceeds budget (${(swPrecache.limits.coreBytes / 1024).toFixed(2)} KB, ${swPrecache.limits.coreEntries} entries)!`
+      );
+      process.exit(1);
+    }
+    if (swPrecache.exceedsWarmSize || swPrecache.exceedsWarmEntries) {
+      console.error(
+        `\n❌ ERROR: SW warm precache (${(swPrecache.warm.gzipSize / 1024).toFixed(2)} KB gzipped, ${swPrecache.warm.count} entries) exceeds budget (${(swPrecache.limits.warmBytes / 1024).toFixed(2)} KB, ${swPrecache.limits.warmEntries} entries)!`
       );
       process.exit(1);
     }

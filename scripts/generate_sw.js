@@ -42,23 +42,19 @@ function isRuntimeCached(relativePath) {
   return relativePath.endsWith(RUNTIME_CACHED_EXTENSION);
 }
 
-// What a first visit precaches (#1058): the homepage shell, the assets it loads and the workers
-// and WebAssembly modules those start, so the generator draws a code offline after one visit
-// (#1262). Every other page, chunk and worker is cached the first time it is requested, so a
-// visitor on mobile data does not download the whole site in the background.
+// What a first visit precaches (#1058): the core homepage shell (HTML, navigation data,
+// manifest, primary favicon, stylesheet, and static JS chunks). Generator Web Workers and
+// WebAssembly modules are split into a separate warm tier cached on idle from generator routes,
+// so content pages (/privacy, /about, /guides/*) never download them during install, while the
+// homepage still draws a code offline after one visit (#1262). Oversized and maskable icons are
+// cached on demand when requested.
 const SHELL_PAGE = 'index.html';
 const SHELL_EXTRAS = [
   'index.pageContext.json',
   'manifest.json',
-  'favicon.png',
   'favicon.svg',
-  'favicon-32x32.png',
-  'apple-touch-icon.png',
-  'icon-192x192.png',
-  'icon-192x192-maskable.png',
-  'icon-512x512.png',
-  'icon-512x512-maskable.png',
 ];
+const PRECACHE_CONCURRENCY = 5;
 
 /**
  * Reads the hashed assets a built file references: `/assets/...` URLs in HTML, and the static
@@ -99,29 +95,46 @@ function readWorkerReferences(relativePath, source) {
 }
 
 /**
- * Picks the files a first visit precaches: the homepage, everything it loads at startup (found
- * by following static imports), the workers and WebAssembly modules those files start, and the
- * install files. Lazily imported chunks, other pages and developer-only routes are left to the
- * runtime cache.
+ * Splits the homepage shell into two tiers:
+ * - `core`: the homepage HTML, stylesheet, static JS chunks, `index.pageContext.json`,
+ *   `manifest.json`, and primary `favicon.svg` precached during service worker install.
+ * - `warm`: the Web Workers and WebAssembly modules started by the generator (plus any
+ *   worker-only static chunks), warmed after idle from generator routes via `WARM_GENERATOR_CACHE`.
+ * Lazily imported chunks, other pages, oversized/maskable icons, and developer-only routes are
+ * left to the runtime cache.
  * @param {string[]} files POSIX paths relative to dist/client that exist in the build.
  * @param {(relativePath: string) => string} readText Reads a built text file.
- * @returns {Set<string>} The shell, as POSIX paths relative to dist/client.
+ * @returns {{ core: Set<string>, warm: Set<string> }} Core and warm asset sets as POSIX paths.
  */
 function selectShell(files, readText) {
   const available = new Set(files);
-  const shell = new Set();
-  const queue = [SHELL_PAGE];
-  while (queue.length > 0) {
-    const next = queue.pop();
-    if (!available.has(next) || shell.has(next)) continue;
-    shell.add(next);
+  const core = new Set();
+  const warm = new Set();
+  const coreQueue = [SHELL_PAGE];
+  const warmQueue = [];
+
+  while (coreQueue.length > 0) {
+    const next = coreQueue.pop();
+    if (!available.has(next) || core.has(next)) continue;
+    core.add(next);
     if (next.endsWith('.wasm')) continue;
     const source = readText(next);
-    for (const ref of readAssetReferences(next, source)) queue.push(ref);
-    for (const ref of readWorkerReferences(next, source)) queue.push(ref);
+    for (const ref of readAssetReferences(next, source)) coreQueue.push(ref);
+    for (const ref of readWorkerReferences(next, source)) warmQueue.push(ref);
   }
-  for (const extra of SHELL_EXTRAS) if (available.has(extra)) shell.add(extra);
-  return shell;
+  for (const extra of SHELL_EXTRAS) if (available.has(extra)) core.add(extra);
+
+  while (warmQueue.length > 0) {
+    const next = warmQueue.pop();
+    if (!available.has(next) || core.has(next) || warm.has(next)) continue;
+    warm.add(next);
+    if (next.endsWith('.wasm')) continue;
+    const source = readText(next);
+    for (const ref of readAssetReferences(next, source)) warmQueue.push(ref);
+    for (const ref of readWorkerReferences(next, source)) warmQueue.push(ref);
+  }
+
+  return { core, warm };
 }
 
 // Version 2: pages are precached by canonical URL (fix for #1086).
@@ -172,11 +185,12 @@ function readRedirectSources(redirectsFile) {
  * build can load its hashed chunks; older caches are deleted. Only those
  * hashed /assets/ files are ever answered from another build's cache.
  * Navigations go to the network first and use the cache only offline.
- * @param {Array<{url: string, revision: string}>} precacheManifest Files to precache.
+ * @param {Array<{url: string, revision: string}>} coreManifest Core shell files to precache on install.
  * @param {string} buildHash Unique hash of this build.
+ * @param {Array<{url: string, revision: string}>} [warmManifest] Generator worker/WASM files warmed on demand.
  * @returns {string} Service worker JavaScript source.
  */
-function buildSwContent(precacheManifest, buildHash) {
+function buildSwContent(coreManifest, buildHash, warmManifest = []) {
   return `/**
  * QRCraftly Service Worker
  * Generated at build time with automated precaching
@@ -193,7 +207,9 @@ const CACHE_HISTORY_LIMIT = 2;
 const SCHEMA_KEY = '/__qrcraftly_sw_schema__';
 const SCHEMA_VERSION = ${SW_SCHEMA_VERSION};
 const RUNTIME_CACHED_EXTENSION = ${JSON.stringify(RUNTIME_CACHED_EXTENSION)};
-const PRECACHE_ASSETS = ${JSON.stringify(precacheManifest, null, 2)};
+const PRECACHE_CONCURRENCY = ${PRECACHE_CONCURRENCY};
+const CORE_PRECACHE_ASSETS = ${JSON.stringify(coreManifest, null, 2)};
+const GENERATOR_WARM_ASSETS = ${JSON.stringify(warmManifest, null, 2)};
 
 // Pages are precached under their canonical URL (/about, not
 // /about/index.html), because the host answers the .html path with a redirect
@@ -238,17 +254,49 @@ async function writeCacheHistory(history) {
   await meta.put(META_KEY, new Response(JSON.stringify(history), { headers: { 'Content-Type': 'application/json' } }));
 }
 
+async function cacheAssetsWithConcurrency(cache, assets, options = {}) {
+  const { skipExisting = false, concurrency = PRECACHE_CONCURRENCY } = options;
+  if (!assets.length) return;
+  let index = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), assets.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (index < assets.length) {
+      const asset = assets[index++];
+      if (skipExisting) {
+        try {
+          const existing = await cache.match(asset.url, { ignoreSearch: true, ignoreVary: true });
+          if (existing) continue;
+        } catch (err) {
+          // Fall through to caching if match fails.
+        }
+      }
+      await cache.add(asset.url).catch((err) => {
+        console.warn('Failed to precache asset:', asset.url, err);
+      });
+    }
+  });
+  await Promise.all(workers);
+}
+
+let warmGeneratorPromise = null;
+
+function warmGeneratorCache() {
+  if (!warmGeneratorPromise) {
+    warmGeneratorPromise = (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      await cacheAssetsWithConcurrency(cache, GENERATOR_WARM_ASSETS, { skipExisting: true });
+    })().finally(() => {
+      warmGeneratorPromise = null;
+    });
+  }
+  return warmGeneratorPromise;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      await Promise.all(
-        PRECACHE_ASSETS.map((asset) => {
-          return cache.add(asset.url).catch((err) => {
-            console.warn('Failed to precache asset:', asset.url, err);
-          });
-        })
-      );
+      await cacheAssetsWithConcurrency(cache, CORE_PRECACHE_ASSETS);
       const replacesOlderSchema = Boolean(self.registration && self.registration.active) && (await readSchemaVersion()) < SCHEMA_VERSION;
       if (replacesOlderSchema) self.skipWaiting();
     })()
@@ -258,6 +306,13 @@ self.addEventListener('install', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+  if (event.data && event.data.type === 'WARM_GENERATOR_CACHE') {
+    const work = warmGeneratorCache();
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(work);
+    }
   }
 });
 
@@ -330,6 +385,10 @@ async function handleNavigation(request, url) {
   }
 }
 
+function isRuntimeCachedIcon(pathname) {
+  return /^\\/(?:icon-[^/]+|apple-touch-icon|favicon[^/]*)\\.(?:png|svg|ico)$/.test(pathname);
+}
+
 async function handleRequest(request, url) {
   if (url.pathname.endsWith('.pageContext.json')) {
     // Client-side navigation data: the network first, so it is never stale (#1260), and the
@@ -346,10 +405,9 @@ async function handleRequest(request, url) {
   }
   const cached = await matchPrecache(url.pathname);
   if (cached) return cached;
-  if (url.pathname.startsWith('/assets/')) {
-    // Chunks, workers and the scanner's WebAssembly reader are not precached, so they are
-    // kept the first time they load. Their file names carry a content hash, so a cached
-    // copy is never stale.
+  if (url.pathname.startsWith('/assets/') || isRuntimeCachedIcon(url.pathname)) {
+    // Chunks, workers, WebAssembly modules, and non-precached icons are kept the first time
+    // they load.
     const response = await fetch(request);
     await remember(url.pathname, response);
     return response;
@@ -422,26 +480,32 @@ function generateSW() {
 
   const allFiles = getFilesRecursively(DIST_DIR);
   const redirectedPaths = readRedirectSources(path.join(DIST_DIR, '_redirects'));
-  const precacheManifest = [];
+  const coreManifest = [];
+  const warmManifest = [];
   const relativeFiles = allFiles.map((file) => path.relative(DIST_DIR, file).replace(/\\/g, '/'));
-  const shell = selectShell(relativeFiles, (relativePath) => fs.readFileSync(path.join(DIST_DIR, relativePath), 'utf8'));
+  const { core, warm } = selectShell(relativeFiles, (relativePath) => fs.readFileSync(path.join(DIST_DIR, relativePath), 'utf8'));
 
   allFiles.forEach(file => {
     const relativePath = path.relative(DIST_DIR, file).replace(/\\/g, '/');
-    if (!shell.has(relativePath)) return;
+    const inCore = core.has(relativePath);
+    const inWarm = !inCore && warm.has(relativePath);
+    if (!inCore && !inWarm) return;
 
     const hash = computeHash(file);
     // Standardize URL to start with a forward slash
     const url = toPrecacheUrl(relativePath);
     // A page the host redirects (a retired route) would be cached as a redirect.
     if (redirectedPaths.has(url)) return;
-    precacheManifest.push({
+    const entry = {
       url,
       revision: hash
-    });
+    };
+    if (inCore) coreManifest.push(entry);
+    else warmManifest.push(entry);
   });
 
-  const duplicates = findDuplicateContent(precacheManifest);
+  const combinedManifest = [...coreManifest, ...warmManifest];
+  const duplicates = findDuplicateContent(combinedManifest);
   if (duplicates.length > 0) {
     for (const urls of duplicates) console.error(`The precache lists the same file under ${urls.length} URLs: ${urls.join(', ')}`);
     console.error('Load each asset through one URL (see vite.config.ts worker.rollupOptions).');
@@ -452,14 +516,24 @@ function generateSW() {
   // changes headers (a CSP or Permissions-Policy fix) or redirects still ships a new worker and
   // replaces the cached homepage (#1261). This runs last in postbuild, after every step that
   // rewrites HTML or _headers.
-  const buildHash = computeBuildHash(precacheManifest, (name) => {
+  const buildHash = computeBuildHash(combinedManifest, (name) => {
     const file = path.join(DIST_DIR, name);
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   });
 
-  const swContent = buildSwContent(precacheManifest, buildHash);
+  const swContent = buildSwContent(coreManifest, buildHash, warmManifest);
   fs.writeFileSync(OUTPUT_FILE, swContent, 'utf8');
-  console.log('✅ Compiled vanilla service worker written to ' + OUTPUT_FILE + ' with ' + precacheManifest.length + ' assets mapped (Build Hash: ' + buildHash + ').');
+  console.log(
+    '✅ Compiled vanilla service worker written to ' +
+      OUTPUT_FILE +
+      ' with ' +
+      coreManifest.length +
+      ' core + ' +
+      warmManifest.length +
+      ' warm assets mapped (Build Hash: ' +
+      buildHash +
+      ').'
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
