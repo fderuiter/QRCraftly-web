@@ -1,9 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'node:crypto';
-import { execFile } from './utils/execHelper';
-import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, measureSwPrecache, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
+import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, measureSwPrecache, runCheck, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
 import { buildSwContent } from '../scripts/generate_sw.js';
 
 const TEMP_TEST_DIR = path.resolve(import.meta.dirname, './temp_bundle_size_test');
@@ -309,7 +308,7 @@ describe('Bundle Size Verification Script Tests', () => {
       expect(result.warm.missing).toEqual(['/assets/missing.wasm']);
     });
 
-    it('exits non-zero from scripts/check-bundle-size.js when a fixture exceeds the precache entry budget', () => {
+    it('exits non-zero from runCheck when a fixture exceeds the precache entry budget', async () => {
       const assets = path.join(TEMP_TEST_DIR, 'assets');
       fs.mkdirSync(path.join(assets, 'chunks'), { recursive: true });
       fs.mkdirSync(path.join(assets, 'entries'), { recursive: true });
@@ -324,21 +323,20 @@ describe('Bundle Size Verification Script Tests', () => {
       });
       fs.writeFileSync(path.join(TEMP_TEST_DIR, 'sw.js'), buildSwContent(coreManifest, 'deadbeef1234', []));
 
-      let status = 0;
-      let stderr = '';
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       try {
-        execFile('node', ['scripts/check-bundle-size.js'], {
-          cwd: path.resolve(import.meta.dirname, '..'),
-          env: { ...process.env, BUNDLE_SIZE_DIST_DIR: TEMP_TEST_DIR },
-          stdio: 'pipe',
-        });
-      } catch (error) {
-        const failed = error as { status?: number; stderr?: Buffer | string };
-        status = failed.status ?? 1;
-        stderr = String(failed.stderr ?? '');
+        await runCheck(TEMP_TEST_DIR);
+        expect(exitSpy).toHaveBeenCalledTimes(1);
+        expect(exitSpy).toHaveBeenCalledWith(1);
+        const stderr = errorSpy.mock.calls.map((args) => args.join(' ')).join('\n');
+        expect(stderr).toMatch(/SW core precache.*exceeds budget/);
+      } finally {
+        exitSpy.mockRestore();
+        logSpy.mockRestore();
+        errorSpy.mockRestore();
       }
-      expect(status).not.toBe(0);
-      expect(stderr).toMatch(/SW core precache.*exceeds budget/);
     });
   });
 });

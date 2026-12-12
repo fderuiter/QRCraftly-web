@@ -481,14 +481,14 @@ describe('generated service worker runtime', () => {
     expect(addCalls).toHaveLength(10);
   });
 
-  it('caches non-precached icons on demand when requested', async () => {
+  it('caches oversized maskable icons on demand when requested', async () => {
     const response = { ok: true, redirected: false, clone: () => 'cached-icon' };
     const fetchImpl = vi.fn(async () => response);
     const sw = loadWorker({ caches, fetchImpl });
     await sw.dispatch('install');
 
-    expect(await sw.fetchEvent('/apple-touch-icon.png')).toBe(response);
-    expect(await sw.fetchEvent('/apple-touch-icon.png')).toBe('cached-icon');
+    expect(await sw.fetchEvent('/icon-512x512-maskable.png')).toBe(response);
+    expect(await sw.fetchEvent('/icon-512x512-maskable.png')).toBe('cached-icon');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
@@ -547,20 +547,19 @@ describe('service worker precache manifest', () => {
       'assets/worker-slice-1.js': '',
       'assets/modem-1.wasm': '\0asm',
       'favicon.svg': '<svg/>',
-      'icon-192x192.png': 'png',
-      'apple-touch-icon.png': 'png',
+      'icon-512x512-maskable.png': 'png',
     };
     const read = vi.fn((file: string) => files[file]);
     const { core, warm } = selectShell(Object.keys(files), read);
     expect([...core].sort()).toEqual(
-      ['assets/chunks/m.js', 'assets/entries/e.js', 'favicon.svg', 'icon-192x192.png', 'index.html'].sort()
+      ['assets/chunks/m.js', 'assets/entries/e.js', 'favicon.svg', 'index.html'].sort()
     );
     expect([...warm].sort()).toEqual(
       ['assets/qr-encode-1.wasm', 'assets/static/qr-encode.1.wasm', 'assets/worker-matrix-1.js'].sort()
     );
-    // Non-manifest icons stay out of eager precaching and are cached on demand.
-    expect(core.has('apple-touch-icon.png')).toBe(false);
-    expect(warm.has('apple-touch-icon.png')).toBe(false);
+    // Oversized maskable icons stay out of eager precaching.
+    expect(core.has('icon-512x512-maskable.png')).toBe(false);
+    expect(warm.has('icon-512x512-maskable.png')).toBe(false);
     // WebAssembly is binary: it is warmed but never parsed for references.
     expect(read).not.toHaveBeenCalledWith('assets/qr-encode-1.wasm');
   });

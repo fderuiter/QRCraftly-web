@@ -43,20 +43,16 @@ function isRuntimeCached(relativePath) {
 }
 
 // What a first visit precaches (#1058): the core homepage shell (HTML, navigation data,
-// manifest, manifest-declared PWA icons, primary favicon, stylesheet, and static JS chunks).
-// Generator Web Workers and WebAssembly modules are split into a separate warm tier cached on
-// idle from generator routes, so content pages (/privacy, /about, /guides/*) never download them
-// during install, while the homepage still draws a code offline after one visit (#1262).
-// Non-manifest icons (favicon.png, favicon-32x32.png, apple-touch-icon.png) are cached on demand.
+// manifest, primary favicon, stylesheet, and static JS chunks). Generator Web Workers and
+// WebAssembly modules are split into a separate warm tier cached on idle from generator routes,
+// so content pages (/privacy, /about, /guides/*) never download them during install, while the
+// homepage still draws a code offline after one visit (#1262). Oversized and maskable icons are
+// cached on demand when requested.
 const SHELL_PAGE = 'index.html';
 const SHELL_EXTRAS = [
   'index.pageContext.json',
   'manifest.json',
   'favicon.svg',
-  'icon-192x192.png',
-  'icon-192x192-maskable.png',
-  'icon-512x512.png',
-  'icon-512x512-maskable.png',
 ];
 const PRECACHE_CONCURRENCY = 5;
 
@@ -101,11 +97,10 @@ function readWorkerReferences(relativePath, source) {
 /**
  * Splits the homepage shell into two tiers:
  * - `core`: the homepage HTML, stylesheet, static JS chunks, `index.pageContext.json`,
- *   `manifest.json`, manifest-declared PWA icons, and primary `favicon.svg` precached during
- *   service worker install.
+ *   `manifest.json`, and primary `favicon.svg` precached during service worker install.
  * - `warm`: the Web Workers and WebAssembly modules started by the generator (plus any
  *   worker-only static chunks), warmed after idle from generator routes via `WARM_GENERATOR_CACHE`.
- * Lazily imported chunks, other pages, non-manifest icons, and developer-only routes are
+ * Lazily imported chunks, other pages, oversized/maskable icons, and developer-only routes are
  * left to the runtime cache.
  * @param {string[]} files POSIX paths relative to dist/client that exist in the build.
  * @param {(relativePath: string) => string} readText Reads a built text file.

@@ -5,9 +5,7 @@ import { walkFiles } from './utils/sourceFiles.js';
 // The service worker generator already knows how to follow a page's startup assets.
 import { readAssetReferences, readWorkerReferences } from './generate_sw.js';
 
-const DIST_DIR = process.env.BUNDLE_SIZE_DIST_DIR
-  ? path.resolve(process.env.BUNDLE_SIZE_DIST_DIR)
-  : path.resolve(import.meta.dirname, '../dist/client');
+const DIST_DIR = path.resolve(import.meta.dirname, '../dist/client');
 const WASM_DIR = path.resolve(import.meta.dirname, '../src/wasm');
 // The code one visitor downloads to open one page (#1106): its HTML, the CSS and the scripts it
 // loads at startup (static imports, not lazy chunks or workers). The worst page is the number that
@@ -61,8 +59,8 @@ export const MAX_LINK_SAFETY_GZIPPED_SIZE_KB = 6;
  * Budgets for the generated service worker's precache tiers in `dist/client/sw.js`.
  * Core assets install eagerly on every first visit; warm assets cache on idle from generator routes.
  */
-export const MAX_SW_CORE_PRECACHE_KB = 275;
-export const MAX_SW_CORE_PRECACHE_ENTRIES = 58;
+export const MAX_SW_CORE_PRECACHE_KB = 265;
+export const MAX_SW_CORE_PRECACHE_ENTRIES = 55;
 export const MAX_SW_WARM_PRECACHE_KB = 68;
 export const MAX_SW_WARM_PRECACHE_ENTRIES = 10;
 
@@ -454,9 +452,9 @@ export async function verifyLinkSafetyBundleSize(limitKb = MAX_LINK_SAFETY_GZIPP
   };
 }
 
-export async function runCheck() {
+export async function runCheck(distDir = DIST_DIR) {
   try {
-    const result = verifyBundleSize(DIST_DIR, MAX_GZIPPED_SIZE_KB);
+    const result = verifyBundleSize(distDir, MAX_GZIPPED_SIZE_KB);
     
     console.log('Calculating Gzipped sizes for client distribution files...\n');
     console.log(
@@ -472,16 +470,17 @@ export async function runCheck() {
 
     console.log('-'.repeat(91));
 
-    const vendorChunk = checkVendorChunk(DIST_DIR);
+    const vendorChunk = checkVendorChunk(distDir);
     if (!vendorChunk.vendor || vendorChunk.entryHasReact) {
       console.error(
         `\n❌ ERROR: React is not in its own vendor chunk (vendor: ${vendorChunk.vendor ?? 'none'}, React in the client entry: ${vendorChunk.entryHasReact}). Fix: check that manualChunks and the vendor chunk name plugin in vite.config.ts still match the module ids Vite passes.`
       );
       process.exit(1);
+      return;
     }
     console.log(`\nVendor chunk: ${vendorChunk.vendor}`);
 
-    const pageLoads = measurePageLoads(DIST_DIR);
+    const pageLoads = measurePageLoads(distDir);
     const kb = (bytes) => (bytes / 1024).toFixed(2).padStart(7);
     console.log('\nFirst load per page (gzipped): code is HTML + startup scripts + CSS; WebAssembly is the Rust modules fetched on open\n');
     console.log(`${'Page'.padEnd(40)} | ${'files'.padStart(5)} | ${'code'.padStart(10)} | ${'wasm'.padStart(10)} | ${'total'.padStart(10)} | modules`);
@@ -500,12 +499,14 @@ export async function runCheck() {
         `\n❌ ERROR: The first load of /${worstCode.page} (${kb(worstCode.gzipSize).trim()} KB gzipped) exceeds the ${MAX_PAGE_FIRST_LOAD_KB} KB per-page budget! Fix: lazy-load what the page does not need to draw, or move it out of the shared chunks.`
       );
       process.exit(1);
+      return;
     }
     if (worstTotal && worstTotal.totalGzipSize > MAX_PAGE_FIRST_LOAD_WITH_WASM_KB * 1024) {
       console.error(
         `\n❌ ERROR: The first load of /${worstTotal.page} with WebAssembly (${kb(worstTotal.totalGzipSize).trim()} KB gzipped: ${worstTotal.wasm.join(', ')}) exceeds the ${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB} KB budget! Fix: fetch the module when the feature first runs, or cut the page's code.`
       );
       process.exit(1);
+      return;
     }
 
     console.log(
@@ -521,6 +522,7 @@ export async function runCheck() {
         `\n❌ ERROR: Total Gzipped net transfer size of client-side assets (${(result.totalGzipSize / 1024).toFixed(2)} KB) exceeds the limit of ${MAX_GZIPPED_SIZE_KB} KB!`
       );
       process.exit(1);
+      return;
     }
 
     if (result.unbudgetedWasm.length > 0) {
@@ -528,6 +530,7 @@ export async function runCheck() {
         `\n❌ ERROR: dist/client ships WebAssembly that is not one of our Rust modules: ${result.unbudgetedWasm.join(', ')}. Fix: build it from crates/ into src/wasm/ and add a line to WASM_MODULE_BUDGETS_KB in scripts/check-bundle-size.js.`
       );
       process.exit(1);
+      return;
     }
 
     const own = checkWasmModuleBudgets();
@@ -539,6 +542,7 @@ export async function runCheck() {
     if (own.unbudgeted.length > 0) {
       console.error(`\n❌ ERROR: src/wasm/ has modules without a budget: ${own.unbudgeted.join(', ')}. Fix: add a line to WASM_MODULE_BUDGETS_KB in scripts/check-bundle-size.js.`);
       process.exit(1);
+      return;
     }
     const over = own.modules.find((module) => module.exceeds);
     if (over) {
@@ -546,9 +550,10 @@ export async function runCheck() {
         `\n❌ ERROR: The Rust module ${over.name} (${(over.gzipSize / 1024).toFixed(2)} KB gzipped) exceeds its ${(over.limitBytes / 1024).toFixed(2)} KB budget!`
       );
       process.exit(1);
+      return;
     }
 
-    const swPrecache = measureSwPrecache(DIST_DIR);
+    const swPrecache = measureSwPrecache(distDir);
     console.log(
       `SW core precache: ${(swPrecache.core.gzipSize / 1024).toFixed(2)} KB gzipped / ${swPrecache.core.count} entries (budget ${(swPrecache.limits.coreBytes / 1024).toFixed(2)} KB / ${swPrecache.limits.coreEntries} entries)`
     );
@@ -560,18 +565,21 @@ export async function runCheck() {
         `\n❌ ERROR: Service worker precache references missing files: ${[...swPrecache.core.missing, ...swPrecache.warm.missing].join(', ')}`
       );
       process.exit(1);
+      return;
     }
     if (swPrecache.exceedsCoreSize || swPrecache.exceedsCoreEntries) {
       console.error(
         `\n❌ ERROR: SW core precache (${(swPrecache.core.gzipSize / 1024).toFixed(2)} KB gzipped, ${swPrecache.core.count} entries) exceeds budget (${(swPrecache.limits.coreBytes / 1024).toFixed(2)} KB, ${swPrecache.limits.coreEntries} entries)!`
       );
       process.exit(1);
+      return;
     }
     if (swPrecache.exceedsWarmSize || swPrecache.exceedsWarmEntries) {
       console.error(
         `\n❌ ERROR: SW warm precache (${(swPrecache.warm.gzipSize / 1024).toFixed(2)} KB gzipped, ${swPrecache.warm.count} entries) exceeds budget (${(swPrecache.limits.warmBytes / 1024).toFixed(2)} KB, ${swPrecache.limits.warmEntries} entries)!`
       );
       process.exit(1);
+      return;
     }
 
     const linkSafety = await verifyLinkSafetyBundleSize();
@@ -583,6 +591,7 @@ export async function runCheck() {
         `\n❌ ERROR: The link-safety package (${(linkSafety.gzipSize / 1024).toFixed(2)} KB gzipped) exceeds its ${MAX_LINK_SAFETY_GZIPPED_SIZE_KB}.00 KB budget!`
       );
       process.exit(1);
+      return;
     }
 
     console.log(`\n✅ Every page is within its first-load budget and the site is within its ${MAX_GZIPPED_SIZE_KB} KB ceiling!`);
