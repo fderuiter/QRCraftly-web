@@ -39,6 +39,7 @@ import { ExportBar } from './generator/ExportBar';
 import { GeneratorCommands } from './command/GeneratorCommands';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import { useTextEntryFocus } from '@/hooks/useTextEntryFocus';
+import { useWarmGeneratorCache } from '@/hooks/useServiceWorkerUpdate';
 
 // The phone wallet dialog (ADR 0048) loads only when it is opened.
 const WalletDialog = React.lazy(() => import('./wallet/WalletDialog'));
@@ -60,6 +61,7 @@ const secondaryControls = sidebarControls.filter((c) => c.placement === 'seconda
 const belowControls = sidebarControls.filter((c) => c.placement === 'below');
 
 function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: string }) {
+  useWarmGeneratorCache({ enabled: !import.meta.env.DEV });
   // Keyword-led H1 from the content registry (e.g. "Free WiFi QR Code Generator"); the brand
   // stays in the header link and the <title>.
   const heading = usePageContent()?.tool?.heading ?? title ?? 'QRCraftly';

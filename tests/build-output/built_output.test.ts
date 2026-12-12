@@ -77,11 +77,41 @@ describe('Built workers (#1172)', () => {
 });
 
 describe('Built service worker', () => {
-  it('precaches every icon the manifest declares', () => {
+  const parseSwManifest = (sw: string, constName: string): Array<{ url: string; revision: string }> => {
+    const marker = `const ${constName} = `;
+    const start = sw.indexOf(marker);
+    expect(start).toBeGreaterThan(-1);
+    const listStart = sw.indexOf('[', start + marker.length);
+    const listEnd = sw.indexOf('];', listStart);
+    expect(listStart).toBeGreaterThan(-1);
+    expect(listEnd).toBeGreaterThan(listStart);
+    return JSON.parse(sw.slice(listStart, listEnd + 1)) as Array<{ url: string; revision: string }>;
+  };
+
+  it('precaches core shell assets, splits generator workers/WASM to warm tier, and runtime-caches manifest PNG icons', () => {
     const sw = readBuilt('sw.js');
+    const coreUrls = new Set(parseSwManifest(sw, 'CORE_PRECACHE_ASSETS').map((entry) => entry.url));
+    const warmUrls = new Set(parseSwManifest(sw, 'GENERATOR_WARM_ASSETS').map((entry) => entry.url));
+
+    expect(coreUrls.has('/')).toBe(true);
+    expect(coreUrls.has('/manifest.json')).toBe(true);
+    expect(coreUrls.has('/favicon.svg')).toBe(true);
+
+    expect([...warmUrls].some((url) => url.endsWith('.js'))).toBe(true);
+    expect([...warmUrls].some((url) => url.endsWith('.wasm'))).toBe(true);
+
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/manifest.json'), 'utf8')) as { icons: Array<{ src: string }> };
     expect(manifest.icons.length).toBeGreaterThan(0);
-    for (const icon of manifest.icons) expect(sw).toContain(icon.src);
+
+    // Oversized/maskable PNG icons stay out of eager precaching and are handled on demand by isRuntimeCachedIcon.
+    const iconMatcherMatch = sw.match(/function isRuntimeCachedIcon\(pathname\)\s*\{\s*return (\/.+\/)\.test\(pathname\);/);
+    expect(iconMatcherMatch).not.toBeNull();
+    const iconPattern = iconMatcherMatch ? new RegExp(iconMatcherMatch[1].slice(1, -1)) : null;
+    for (const icon of manifest.icons) {
+      expect(coreUrls.has(icon.src)).toBe(false);
+      expect(warmUrls.has(icon.src)).toBe(false);
+      expect(iconPattern?.test(icon.src)).toBe(true);
+    }
   });
 });
 
