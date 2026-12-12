@@ -17,6 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { MeetingInput } from '@/components/inputs/MeetingInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/meeting-qr-code';
 
@@ -24,5 +25,5 @@ import { copy } from '@/data/copy/meeting-qr-code';
  * Meeting QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.MEETING} title="Meeting QR Code" toolId="meeting-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.MEETING} inputComponent={MeetingInput} title="Meeting QR Code" toolId="meeting-qr-code" copy={copy} />;
 }

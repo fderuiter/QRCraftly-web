@@ -1,7 +1,10 @@
 import React from "react";
+import { renderToString } from "react-dom/server";
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { PresetSocialPlatform, useInputLogic } from "./useInputLogic";
+import { INPUT_REGISTRY } from "./InputRegistry";
+import { PresetInputComponent, PresetSocialPlatform, useInputLogic } from "./useInputLogic";
+import { WifiInput } from "./WifiInput";
 import { acceptIncomingContent, clearRetainedInputStates, setRetainedInputStates } from "./retainedDrafts";
 import { CryptoNetwork, SocialPlatform, type EmailData } from "@/packages/qr-payload";
 import { type QRConfig, QRType, QRStyle, QRErrorCorrectionLevel, SocialFormat, TemplateStyle } from "@/packages/core/types";
@@ -736,5 +739,54 @@ describe("useInputLogic PresetSocialPlatform", () => {
     expect(onChange).toHaveBeenCalledWith({
       value: "https://wa.me/15551234567?text=Hello%20there",
     });
+  });
+});
+
+describe("useInputLogic PresetInputComponent", () => {
+  beforeEach(() => {
+    clearRetainedInputStates();
+  });
+
+  const withEagerWifi: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+    <PresetInputComponent.Provider value={{ type: QRType.WIFI, Component: WifiInput }}>
+      {children}
+    </PresetInputComponent.Provider>
+  );
+
+  it("uses the eager landing-page component when its type matches config.type", () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(
+      () => useInputLogic(createMockConfig(QRType.WIFI, ""), onChange),
+      { wrapper: withEagerWifi },
+    );
+
+    expect(result.current.InputComponent).toBe(WifiInput);
+    expect(result.current.InputComponent).not.toBe(INPUT_REGISTRY[QRType.WIFI].Component);
+  });
+
+  it("falls back to the lazy registry component when config.type differs from the preset", () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(
+      () => useInputLogic(createMockConfig(QRType.EMAIL, ""), onChange),
+      { wrapper: withEagerWifi },
+    );
+
+    expect(result.current.InputComponent).toBe(INPUT_REGISTRY[QRType.EMAIL].Component);
+  });
+
+  it("prerenders the eager form on the server without a Suspense boundary", () => {
+    const Harness: React.FC = () => {
+      const { InputComponent, inputProps } = useInputLogic(createMockConfig(QRType.WIFI, ""), () => {});
+      return <InputComponent {...inputProps} />;
+    };
+
+    const html = renderToString(
+      <PresetInputComponent.Provider value={{ type: QRType.WIFI, Component: WifiInput }}>
+        <Harness />
+      </PresetInputComponent.Provider>,
+    );
+
+    expect(html).toContain('id="wifi-ssid"');
+    expect(html).not.toContain("<!--$");
   });
 });

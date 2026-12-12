@@ -17,6 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { TextInput } from '@/components/inputs/TextInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/text-qr-code';
 
@@ -24,5 +25,5 @@ import { copy } from '@/data/copy/text-qr-code';
  * Text QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.TEXT} title="Text QR Code" toolId="text-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.TEXT} inputComponent={TextInput} title="Text QR Code" toolId="text-qr-code" copy={copy} />;
 }

@@ -17,6 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { VCardInput } from '@/components/inputs/VCardInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/vcard-qr-code';
 
@@ -24,5 +25,5 @@ import { copy } from '@/data/copy/vcard-qr-code';
  * vCard QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.VCARD} title="vCard QR Code" toolId="vcard-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.VCARD} inputComponent={VCardInput} title="vCard QR Code" toolId="vcard-qr-code" copy={copy} />;
 }

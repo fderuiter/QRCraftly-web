@@ -17,6 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { EmailInput } from '@/components/inputs/EmailInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/email-qr-code';
 
@@ -24,5 +25,5 @@ import { copy } from '@/data/copy/email-qr-code';
  * Email QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.EMAIL} title="Email QR Code" toolId="email-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.EMAIL} inputComponent={EmailInput} title="Email QR Code" toolId="email-qr-code" copy={copy} />;
 }
