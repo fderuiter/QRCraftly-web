@@ -21,7 +21,7 @@ describe('ScannabilityIndicator Component', () => {
     expect(pill).toHaveClass('text-success');
     expect(screen.getByTestId('scannability-meter')).toHaveTextContent('100');
     expect(pill).toHaveAccessibleName('Scans reliably 100');
-    expect(pill).toHaveAccessibleDescription('Health score 100 of 100');
+    expect(pill).toHaveAccessibleDescription('Health score out of 100');
   });
 
   it.each([
@@ -59,6 +59,8 @@ describe('ScannabilityIndicator Component', () => {
     );
 
     const pill = screen.getByTestId('scannability-pill');
+    expect(pill).toHaveAccessibleName('Scans, but fragile 73 Fix');
+    expect(pill).toHaveAccessibleDescription('Health score out of 100. Show how to fix it');
     expect(pill).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(pill);
     expect(pill).toHaveAttribute('aria-expanded', 'true');

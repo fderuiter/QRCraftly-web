@@ -588,6 +588,8 @@ const createMockContext = (canvasEl?: any) => {
       this.fill();
     }),
     fillText: vi.fn(),
+    // Return a proportional non-zero width so axe-core's label-content-name-mismatch
+    // rule in jsdom does not skip text nodes as zero-width icon ligatures.
     measureText: vi.fn().mockImplementation((text: string) => ({ width: String(text ?? '').length * 8 })),
     
     getImageData: vi.fn().mockImplementation(function(this: any, x: number, y: number, w: number, h: number) {

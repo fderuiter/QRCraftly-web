@@ -187,7 +187,7 @@ export const ScannabilityIndicator: React.FC<Props> = ({
   // A weak verdict says there is more inside, so the advice and its fix are not hidden.
   const hint = verdict === 'fragile' || verdict === 'unreliable' ? (fix && onFix ? 'Fix' : 'Why?') : '';
   const pillDescription = health
-    ? `Health score ${health.score} of 100${hint ? `. ${hint === 'Fix' ? 'Show how to fix it' : 'Show why'}` : ''}`
+    ? `Health score out of 100${hint ? `. ${hint === 'Fix' ? 'Show how to fix it' : 'Show why'}` : ''}`
     : hint
       ? hint === 'Fix'
         ? 'Show how to fix it'
