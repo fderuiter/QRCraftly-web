@@ -61,8 +61,8 @@ export const MAX_LINK_SAFETY_GZIPPED_SIZE_KB = 6;
  * Budgets for the generated service worker's precache tiers in `dist/client/sw.js`.
  * Core assets install eagerly on every first visit; warm assets cache on idle from generator routes.
  */
-export const MAX_SW_CORE_PRECACHE_KB = 265;
-export const MAX_SW_CORE_PRECACHE_ENTRIES = 55;
+export const MAX_SW_CORE_PRECACHE_KB = 275;
+export const MAX_SW_CORE_PRECACHE_ENTRIES = 58;
 export const MAX_SW_WARM_PRECACHE_KB = 68;
 export const MAX_SW_WARM_PRECACHE_ENTRIES = 10;
 

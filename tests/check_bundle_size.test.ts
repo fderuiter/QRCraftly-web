@@ -327,7 +327,8 @@ describe('Bundle Size Verification Script Tests', () => {
       let status = 0;
       let stderr = '';
       try {
-        execFile(process.execPath, [path.resolve(import.meta.dirname, '../scripts/check-bundle-size.js')], {
+        execFile('node', ['scripts/check-bundle-size.js'], {
+          cwd: path.resolve(import.meta.dirname, '..'),
           env: { ...process.env, BUNDLE_SIZE_DIST_DIR: TEMP_TEST_DIR },
           stdio: 'pipe',
         });
