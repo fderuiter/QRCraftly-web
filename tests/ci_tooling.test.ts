@@ -218,6 +218,7 @@ describe('setup composite action', () => {
 
   it('supports cache-playwright input with actions/cache for ~/.cache/ms-playwright', () => {
     expect(action).toContain('cache-playwright:');
+    expect(action).toContain('playwright-cache-scope:');
     expect(action).toContain('default: "false"');
     expect(action).toMatch(/uses: actions\/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57/);
     expect(action).toContain('path: ~/.cache/ms-playwright');
@@ -233,6 +234,7 @@ describe('playwright browser caching in workflows', () => {
 
   it('enables cache-playwright in the main.yml e2e job and the deploy check', () => {
     expect(jobBlock('e2e')).toContain('cache-playwright: \'true\'');
+    expect(jobBlock('e2e')).toContain('playwright-cache-scope: ${{ matrix.target.browser }}-ubuntu-24.04');
     expect(read('.github/workflows/deploy-verify.yml')).toContain('cache-playwright: \'true\'');
   });
 });
