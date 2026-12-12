@@ -67,8 +67,8 @@ const getAnnouncementText = (verdict: ScanVerdict | null, health?: HealthScore):
 function ScoreMeter({ score }: { score: number }) {
   const circumference = 2 * Math.PI * 6;
   return (
-    <span className="ml-0.5 inline-flex items-center gap-1" aria-hidden="true" data-testid="scannability-meter">
-      <svg viewBox="0 0 16 16" className="size-4 -rotate-90">
+    <span className="ml-0.5 inline-flex items-center gap-1" data-testid="scannability-meter">
+      <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden="true">
         <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
         <circle
           cx="8"
@@ -113,6 +113,7 @@ export const ScannabilityIndicator: React.FC<Props> = ({
   const [failureMessage, setFailureMessage] = useState('');
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  const descriptionId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -185,6 +186,13 @@ export const ScannabilityIndicator: React.FC<Props> = ({
   const Icon = VERDICT_ICONS[verdict];
   // A weak verdict says there is more inside, so the advice and its fix are not hidden.
   const hint = verdict === 'fragile' || verdict === 'unreliable' ? (fix && onFix ? 'Fix' : 'Why?') : '';
+  const pillDescription = health
+    ? `Health score ${health.score} of 100${hint ? `. ${hint === 'Fix' ? 'Show how to fix it' : 'Show why'}` : ''}`
+    : hint
+      ? hint === 'Fix'
+        ? 'Show how to fix it'
+        : 'Show why'
+      : undefined;
   const pillClasses = `flex h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap select-none motion-safe:transition-colors motion-safe:duration-300 ${VERDICT_TONES[verdict]}`;
   const pillContent = (
     <>
@@ -192,10 +200,16 @@ export const ScannabilityIndicator: React.FC<Props> = ({
       <span data-testid="scannability-verdict">{VERDICT_LABELS[verdict]}</span>
       {health && verdict !== 'checking' && (
         <>
+          {' '}
           <ScoreMeter score={health.score} />
         </>
       )}
-      {hint && <span className="border-l border-current/30 pl-1.5 font-semibold">{hint}</span>}
+      {hint && (
+        <>
+          {' '}
+          <span className="border-l border-current/30 pl-1.5 font-semibold">{hint}</span>
+        </>
+      )}
     </>
   );
 
@@ -206,18 +220,25 @@ export const ScannabilityIndicator: React.FC<Props> = ({
       {verdict === 'checking' ? (
         <div className={pillClasses}>{pillContent}</div>
       ) : (
-        <button
-          ref={triggerRef}
-          type="button"
-          className={`${pillClasses} hover:brightness-95 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none`}
-          aria-label={health ? `${VERDICT_LABELS[verdict]}, health score ${health.score} of 100${hint ? `. ${hint === 'Fix' ? 'Show how to fix it' : 'Show why'}` : ''}` : undefined}
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen((value) => !value)}
-          data-testid="scannability-pill"
-        >
-          {pillContent}
-        </button>
+        <>
+          <button
+            ref={triggerRef}
+            type="button"
+            className={`${pillClasses} hover:brightness-95 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none`}
+            aria-describedby={pillDescription ? descriptionId : undefined}
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={() => setOpen((value) => !value)}
+            data-testid="scannability-pill"
+          >
+            {pillContent}
+          </button>
+          {pillDescription && (
+            <span id={descriptionId} className="sr-only">
+              {pillDescription}
+            </span>
+          )}
+        </>
       )}
 
       {open && verdict !== 'checking' && (

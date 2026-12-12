@@ -301,8 +301,8 @@ test.describe('Focus Not Obscured — sticky headers, docked bars, and overlays 
     await sender.getByRole('button', { name: 'Advanced', exact: true }).click();
     await sender.getByText('Several codes per frame (preview)', { exact: true }).click();
     await sender.getByText('Let the receiver steer (preview)', { exact: true }).click();
-    await sender.getByRole('button', { name: 'Start file transfer' }).click();
-    await expect(sender.getByRole('button', { name: 'Stop file transfer' })).toBeVisible({ timeout: 20_000 });
+    await sender.getByRole('button', { name: 'Start transfer' }).click();
+    await expect(sender.getByRole('button', { name: 'Stop transfer' })).toBeVisible({ timeout: 20_000 });
 
     // Open receiver with multi-code + steering enabled and start camera.
     await receiver.goto('/file-transfer/receive');

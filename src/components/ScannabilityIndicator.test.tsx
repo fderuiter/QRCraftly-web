@@ -20,7 +20,8 @@ describe('ScannabilityIndicator Component', () => {
     expect(screen.getByTestId('scannability-verdict')).toHaveTextContent('Scans reliably');
     expect(pill).toHaveClass('text-success');
     expect(screen.getByTestId('scannability-meter')).toHaveTextContent('100');
-    expect(pill).toHaveAccessibleName('Scans reliably, health score 100 of 100');
+    expect(pill).toHaveAccessibleName('Scans reliably 100');
+    expect(pill).toHaveAccessibleDescription('Health score 100 of 100');
   });
 
   it.each([

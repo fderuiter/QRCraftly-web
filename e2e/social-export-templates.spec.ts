@@ -62,9 +62,9 @@ test.describe('Export Layout section', () => {
 
   test('renders Aspect Ratio label and three format buttons', async ({ page }) => {
     await expect(page.getByText('Aspect Ratio')).toBeVisible();
-    await expect(page.getByRole('radio', { name: /Select Square format/i })).toBeVisible();
-    await expect(page.getByRole('radio', { name: /Select Portrait format/i })).toBeVisible();
-    await expect(page.getByRole('radio', { name: /Select Story format/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Square 1:1' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Portrait 4:5' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Story 9:16' })).toBeVisible();
   });
 
   test('renders Template label and four style buttons', async ({ page }) => {
@@ -76,7 +76,7 @@ test.describe('Export Layout section', () => {
   });
 
   test('Square and None are selected by default (aria-checked=true)', async ({ page }) => {
-    await expect(page.getByRole('radio', { name: /Select Square format/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Square 1:1' })).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByRole('radio', { name: /Select None template/i })).toHaveAttribute('aria-checked', 'true');
   });
 });
@@ -87,27 +87,27 @@ test.describe('Export Layout section', () => {
 
 test.describe('Aspect Ratio selection', () => {
   test('clicking Portrait marks it as pressed and deselects Square', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Portrait format/i }).click();
+    await page.getByRole('radio', { name: 'Portrait 4:5' }).click();
 
-    await expect(page.getByRole('radio', { name: /Select Portrait format/i })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: /Select Square format/i })).toHaveAttribute('aria-checked', 'false');
-    await expect(page.getByRole('radio', { name: /Select Story format/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('radio', { name: 'Portrait 4:5' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Square 1:1' })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('radio', { name: 'Story 9:16' })).toHaveAttribute('aria-checked', 'false');
   });
 
   test('clicking Story marks it as pressed', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
 
-    await expect(page.getByRole('radio', { name: /Select Story format/i })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: /Select Square format/i })).toHaveAttribute('aria-checked', 'false');
-    await expect(page.getByRole('radio', { name: /Select Portrait format/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('radio', { name: 'Story 9:16' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Square 1:1' })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('radio', { name: 'Portrait 4:5' })).toHaveAttribute('aria-checked', 'false');
   });
 
   test('clicking Square after Story restores Square as pressed', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
-    await page.getByRole('radio', { name: /Select Square format/i }).click();
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
+    await page.getByRole('radio', { name: 'Square 1:1' }).click();
 
-    await expect(page.getByRole('radio', { name: /Select Square format/i })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: /Select Story format/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('radio', { name: 'Square 1:1' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Story 9:16' })).toHaveAttribute('aria-checked', 'false');
   });
 });
 
@@ -124,7 +124,7 @@ test.describe('Canvas aspect ratio reflects selected format', () => {
   });
 
   test('canvas wrapper aspect-ratio changes to 1080/1350 for Portrait', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Portrait format/i }).click();
+    await page.getByRole('radio', { name: 'Portrait 4:5' }).click();
 
     // Wait for re-render
     const canvas = page.locator('canvas:not([aria-hidden])');
@@ -135,7 +135,7 @@ test.describe('Canvas aspect ratio reflects selected format', () => {
   });
 
   test('canvas wrapper aspect-ratio changes to 1080/1920 for Story', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
 
     const wrapper = page.locator('.aspect-\\[9\\/16\\]').first();
     await expect(wrapper).toHaveClass(/aspect-\[9\/16\]/);
@@ -158,7 +158,7 @@ test.describe('Canvas internal pixel dimensions', () => {
   });
 
   test('canvas height is 1350/1080 × width after switching to Portrait', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Portrait format/i }).click();
+    await page.getByRole('radio', { name: 'Portrait 4:5' }).click();
     await page.waitForFunction(() => {
       const c = document.querySelector('canvas');
       return c && c.width !== c.height;
@@ -169,7 +169,7 @@ test.describe('Canvas internal pixel dimensions', () => {
   });
 
   test('canvas height is 1920/1080 × width after switching to Story', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
     await page.waitForFunction(() => {
       const c = document.querySelector('canvas');
       return c && c.width !== c.height;
@@ -288,14 +288,14 @@ test.describe('Headline and subtext inputs', () => {
 
 test.describe('Live QR canvas after format/template changes', () => {
   test('QR canvas is visible after switching to Portrait format', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Portrait format/i }).click();
+    await page.getByRole('radio', { name: 'Portrait 4:5' }).click();
 
     await expect(page.getByRole('img', { name: /QR Code for/i })).toBeVisible();
     await expect(page.getByRole('img', { name: /^QR code for [^,]+$/i })).toBeVisible();
   });
 
   test('QR canvas is visible after switching to Story format', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
 
     await expect(page.getByRole('img', { name: /QR Code for/i })).toBeVisible();
     await expect(page.getByRole('img', { name: /^QR code for [^,]+$/i })).toBeVisible();
@@ -320,7 +320,7 @@ test.describe('Live QR canvas after format/template changes', () => {
   });
 
   test('QR canvas still visible after Story format + Minimalist template combination', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
     await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
 
     await expect(page.getByRole('img', { name: /QR Code for/i })).toBeVisible();
@@ -341,8 +341,8 @@ test.describe('Live QR canvas after format/template changes', () => {
 
 test.describe('Format and template persist across QR type changes', () => {
   test('selected format is preserved when switching QR type to Text', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
-    await expect(page.getByRole('radio', { name: /Select Story format/i })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
+    await expect(page.getByRole('radio', { name: 'Story 9:16' })).toHaveAttribute('aria-checked', 'true');
 
     // Switch QR type
     await page.getByRole('navigation', { name: 'QR code types' }).getByRole('link', { name: 'Event' }).click();
@@ -351,7 +351,7 @@ test.describe('Format and template persist across QR type changes', () => {
     await page.getByText('Export Layout').waitFor({ state: 'visible' });
 
     // Story should still be selected after type change
-    await expect(page.getByRole('radio', { name: /Select Story format/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Story 9:16' })).toHaveAttribute('aria-checked', 'true');
   });
 
   test('selected template is preserved when switching QR type', async ({ page }) => {
@@ -390,7 +390,7 @@ test.describe('SVG download', () => {
   });
 
   test('SVG download in Story format still produces a download', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -488,7 +488,7 @@ test.describe('PNG download', () => {
   });
 
   test('PNG download in Portrait format triggers a download', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Portrait format/i }).click();
+    await page.getByRole('radio', { name: 'Portrait 4:5' }).click();
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -501,7 +501,7 @@ test.describe('PNG download', () => {
   });
 
   test('PNG download in Story format triggers a download', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Story format/i }).click();
+    await page.getByRole('radio', { name: 'Story 9:16' }).click();
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -520,9 +520,9 @@ test.describe('PNG download', () => {
 
 test.describe('Keyboard accessibility for layout controls', () => {
   test('format buttons have aria-checked attribute', async ({ page }) => {
-    const squareBtn = page.getByRole('radio', { name: /Select Square format/i });
-    const portraitBtn = page.getByRole('radio', { name: /Select Portrait format/i });
-    const storyBtn = page.getByRole('radio', { name: /Select Story format/i });
+    const squareBtn = page.getByRole('radio', { name: 'Square 1:1' });
+    const portraitBtn = page.getByRole('radio', { name: 'Portrait 4:5' });
+    const storyBtn = page.getByRole('radio', { name: 'Story 9:16' });
 
     // All buttons should have aria-checked defined
     await expect(squareBtn).toHaveAttribute('aria-checked');
@@ -538,13 +538,13 @@ test.describe('Keyboard accessibility for layout controls', () => {
   });
 
   test('format buttons are keyboard-focusable', async ({ page }) => {
-    const storyBtn = page.getByRole('radio', { name: /Select Story format/i });
+    const storyBtn = page.getByRole('radio', { name: 'Story 9:16' });
     await storyBtn.focus();
     await expect(storyBtn).toBeFocused();
   });
 
   test('pressing Enter on a format button activates it', async ({ page }) => {
-    const storyBtn = page.getByRole('radio', { name: /Select Story format/i });
+    const storyBtn = page.getByRole('radio', { name: 'Story 9:16' });
     await storyBtn.focus();
     await storyBtn.press('Enter');
 

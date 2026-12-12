@@ -45,6 +45,12 @@ describe('tests/utils/axe', () => {
     expect(toHaveNoViolations(onlyMinor).pass).toBe(true);
   });
 
+  it('enforces WCAG 2.5.3 label-content-name-mismatch by default', async () => {
+    document.body.innerHTML = '<main><h1>Title</h1><button aria-label="Start file transfer">Start transfer</button></main>';
+    const results = await axe(document.body);
+    expect(results.violations.map(v => v.id)).toContain('label-content-name-mismatch');
+  });
+
   it('rejects something that is not an axe result', () => {
     expect(() => toHaveNoViolations({} as Parameters<typeof toHaveNoViolations>[0])).toThrow(/results of axe/);
   });

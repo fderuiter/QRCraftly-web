@@ -41,8 +41,10 @@ describe('BrandTemplateGallery Component', () => {
   it('allows saving current visual settings as a custom brand template', async () => {
     render(<BrandTemplateGallery config={DEFAULT_CONFIG} onChange={mockOnChange} />);
 
-    // Click "Save as Template"
-    const saveModalButton = screen.getByRole('button', { name: /save current visual settings as brand template/i });
+    // Click "Save as template"
+    const saveModalButton = screen.getByRole('button', { name: 'Save as template' });
+    expect(saveModalButton).toHaveAccessibleName('Save as template');
+    expect(screen.getByRole('button', { name: 'Import JSON' })).toHaveAccessibleName('Import JSON');
     fireEvent.click(saveModalButton);
 
     // Modal opens

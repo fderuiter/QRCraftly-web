@@ -1385,7 +1385,8 @@ describe('QRScanner Component', () => {
 
       await decode('https://example.com/test-scan');
 
-      const exportBtn = screen.getByRole('button', { name: 'Export scan history as CSV' });
+      const exportBtn = screen.getByRole('button', { name: 'Export CSV' });
+      expect(exportBtn).toHaveAccessibleName('Export CSV');
       expect(exportBtn).toBeInTheDocument();
 
       await act(async () => {

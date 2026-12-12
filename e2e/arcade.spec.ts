@@ -90,7 +90,7 @@ test.describe('QR Arcade', () => {
     await page.keyboard.press('Space');
     await expect(details).toHaveAttribute('open', '');
     await page.keyboard.press('2');
-    await expect(page.getByRole('radiogroup', { name: 'Blaster weapons' }).getByRole('radio', { name: 'Plasma Blaster' })).toHaveAttribute(
+    await expect(page.getByRole('radiogroup', { name: 'Blaster weapons' }).getByRole('radio', { name: '1 Plasma Blaster' })).toHaveAttribute(
       'aria-checked',
       'true'
     );
@@ -102,7 +102,7 @@ test.describe('QR Arcade', () => {
     const canvas = page.getByTestId('arcade-blaster-canvas');
     await canvas.focus();
     await page.keyboard.press('2');
-    await expect(page.getByRole('radiogroup', { name: 'Blaster weapons' }).getByRole('radio', { name: 'Thermal Laser' })).toHaveAttribute(
+    await expect(page.getByRole('radiogroup', { name: 'Blaster weapons' }).getByRole('radio', { name: '2 Thermal Laser' })).toHaveAttribute(
       'aria-checked',
       'true'
     );

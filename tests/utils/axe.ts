@@ -19,17 +19,24 @@ let queue: Promise<unknown> = Promise.resolve();
  * copy placed in `document.body`, which is restored afterwards.
  */
 export function axe(target: Element | Document, options: RunOptions = {}): Promise<AxeResults> {
+  const mergedOptions: RunOptions = {
+    ...options,
+    rules: {
+      'label-content-name-mismatch': { enabled: true },
+      ...options.rules,
+    },
+  };
   const run = async (): Promise<AxeResults> => {
     if (target instanceof Element && !target.ownerDocument.contains(target)) {
       const original = document.body.innerHTML;
       document.body.innerHTML = target.outerHTML;
       try {
-        return await axeCore.run(document.body, options);
+        return await axeCore.run(document.body, mergedOptions);
       } finally {
         document.body.innerHTML = original;
       }
     }
-    return axeCore.run(target, options);
+    return axeCore.run(target, mergedOptions);
   };
   const next = queue.then(run, run);
   queue = next.catch(() => undefined);

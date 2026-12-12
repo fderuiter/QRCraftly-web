@@ -251,8 +251,8 @@ test.describe('Trusted Types enforced (#1172)', { tag: '@prod' }, () => {
     await sender.goto('/file-transfer');
     await sender.waitForSelector('main[data-hydrated="true"]');
     await sender.getByLabel('Choose a file to send').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: randomBytes(512) });
-    await sender.getByRole('button', { name: 'Start file transfer' }).click();
-    await expect(sender.getByRole('button', { name: 'Stop file transfer' })).toBeVisible({ timeout: 20_000 });
+    await sender.getByRole('button', { name: 'Start transfer' }).click();
+    await expect(sender.getByRole('button', { name: 'Stop transfer' })).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => senderWorkers.some((name) => name.startsWith('worker-slice-'))).toBe(true);
 
     await receiver.goto('/file-transfer/receive');

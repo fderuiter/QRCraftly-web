@@ -127,14 +127,14 @@ test.describe('File transfer workspaces on phones (#796)', () => {
       // Before a file is chosen the preview is a drop zone; Start appears with the file.
       await expect(page.getByRole('heading', { name: 'Drop a file to beam it' })).toBeVisible();
       await page.getByLabel('Choose a file to send').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
-      const start = await page.getByRole('button', { name: 'Start file transfer' }).boundingBox();
+      const start = await page.getByRole('button', { name: 'Start transfer' }).boundingBox();
       const readyPlaceholder = await page.getByTestId('send-ready-placeholder').boundingBox();
       expect(start).not.toBeNull();
       expect(readyPlaceholder).not.toBeNull();
       expect(start!.y).toBeLessThan(readyPlaceholder!.y);
 
-      await page.getByRole('button', { name: 'Start file transfer' }).click();
-      const stopButton = page.getByRole('button', { name: 'Stop file transfer' });
+      await page.getByRole('button', { name: 'Start transfer' }).click();
+      const stopButton = page.getByRole('button', { name: 'Stop transfer' });
       await expect(stopButton).toBeVisible({ timeout: 20_000 });
       const stop = await stopButton.boundingBox();
       const canvas = await page.getByRole('img', { name: 'Transfer QR code' }).boundingBox();

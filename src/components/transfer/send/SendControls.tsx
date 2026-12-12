@@ -70,7 +70,6 @@ export function SendControls({ running, paused, checking, hidden, describedBy, c
           className={buttonClass}
           onClick={onStart}
           disabled={checking}
-          aria-label="Start file transfer"
           aria-describedby={describedBy}
         >
           <Play className="size-4" aria-hidden="true" />
@@ -95,7 +94,6 @@ export function SendControls({ running, paused, checking, hidden, describedBy, c
             fullWidth={!compact}
             className={buttonClass}
             onClick={onStop}
-            aria-label="Stop file transfer"
           >
             <Square className="size-4" aria-hidden="true" />
             Stop transfer

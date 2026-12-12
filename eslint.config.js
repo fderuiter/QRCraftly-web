@@ -229,7 +229,8 @@ export default tseslint.config(
     ignores: ["src/**/*.test.{ts,tsx}"],
     plugins: { qrcraftly },
     rules: {
-      "qrcraftly/design-tokens": ["error", { legacyFiles: LEGACY_PALETTE_FILES }]
+      "qrcraftly/design-tokens": ["error", { legacyFiles: LEGACY_PALETTE_FILES }],
+      "qrcraftly/label-in-name": "error"
     }
   }
 );

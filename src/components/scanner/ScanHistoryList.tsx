@@ -18,7 +18,7 @@ export function ScanHistoryList({ history, onOpen, onExport }: ScanHistoryListPr
       </summary>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-fg-muted">Kept in memory only. Reloading the page clears them.</p>
-        <Button variant="secondary" size="sm" onClick={onExport} aria-label="Export scan history as CSV">
+        <Button variant="secondary" size="sm" onClick={onExport}>
           <Download className="size-3.5" aria-hidden="true" />
           Export CSV
         </Button>

@@ -256,7 +256,7 @@ describe('File Transfer Page & Pipeline', () => {
     });
 
     // Start streaming
-    const startStreamButton = screen.getByRole('button', { name: /start file transfer/i });
+    const startStreamButton = screen.getByRole('button', { name: 'Start transfer' });
     await act(async () => {
       fireEvent.click(startStreamButton);
     });
@@ -269,7 +269,7 @@ describe('File Transfer Page & Pipeline', () => {
     });
 
     // Stop streaming
-    const stopStreamButton = screen.getByRole('button', { name: /stop file transfer/i });
+    const stopStreamButton = screen.getByRole('button', { name: 'Stop transfer' });
     await act(async () => {
       fireEvent.click(stopStreamButton);
     });
@@ -291,7 +291,7 @@ describe('File Transfer Page & Pipeline', () => {
         }
       });
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /start file transfer/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
       });
 
       expect(await screen.findByText(/failed scannability check/i)).toBeInTheDocument();
@@ -315,9 +315,9 @@ describe('File Transfer Page & Pipeline', () => {
     });
     try {
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /start file transfer/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
       });
-      expect(screen.getByRole('button', { name: /start file transfer/i })).toHaveTextContent('Checking QR…');
+      expect(screen.getByRole('button', { name: 'Checking QR…' })).toBeDisabled();
 
       const privateSwitch = screen.getByRole('switch', { name: 'Private transfer' });
       for (const name of ['Private transfer', 'Wallet-compatible (BC-UR)', 'New transfer format (preview)', 'Several codes per frame (preview)']) {
@@ -357,7 +357,7 @@ describe('File Transfer Page & Pipeline', () => {
     });
     try {
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /start file transfer/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
       });
       const panel = await screen.findByTestId('sender-key-panel');
       expect(within(panel).queryByText(keyCode)).not.toBeInTheDocument();

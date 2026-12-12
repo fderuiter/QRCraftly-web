@@ -143,7 +143,7 @@ describe('photosensitivity safeguards (#1148)', () => {
     const notice = screen.getByTestId('photosensitivity-notice');
     expect(notice).toHaveTextContent(PHOTOSENSITIVITY_NOTICE);
     expect(notice.closest('[role="status"]')).not.toBeNull();
-    const start = screen.getByRole('button', { name: 'Start file transfer' });
+    const start = screen.getByRole('button', { name: 'Start transfer' });
     expect(start.getAttribute('aria-describedby')).toBe('photosensitivity-notice');
     // It is a plain note, not a blocking dialog.
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -159,7 +159,7 @@ describe('photosensitivity safeguards (#1148)', () => {
   it('keeps the notice off later in the same visit, and stores nothing', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const { rerender, unmount } = await renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Start file transfer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
     sender.state = { isTransferring: false };
     rerender(
       <ToastProvider>
@@ -185,7 +185,7 @@ describe('photosensitivity safeguards (#1148)', () => {
     expect(sender.setDensity).toHaveBeenCalledWith('reliable');
     expect(sender.setFps).toHaveBeenCalledWith(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start file transfer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
     const confirm = screen.getByTestId('reduced-motion-confirm');
     expect(confirm).toHaveTextContent(REDUCED_MOTION_CONFIRM_TITLE);
     expect(confirm).toHaveTextContent(REDUCED_MOTION_CONFIRM_BODY);
@@ -197,7 +197,7 @@ describe('photosensitivity safeguards (#1148)', () => {
     expect(screen.queryByTestId('reduced-motion-confirm')).not.toBeInTheDocument();
     expect(sender.startTransfer).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start file transfer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start anyway' }));
     expect(sender.startTransfer).toHaveBeenCalledTimes(1);
   });
@@ -209,7 +209,7 @@ describe('photosensitivity safeguards (#1148)', () => {
     sender.setDensity.mockClear();
     sender.setFps.mockClear();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start file transfer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
     const confirm = screen.getByTestId('reduced-motion-confirm');
     expect(confirm).toHaveTextContent(REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY);
 
@@ -225,7 +225,7 @@ describe('photosensitivity safeguards (#1148)', () => {
     expect(pause).toBeVisible();
     expect(pause).toHaveAttribute('aria-keyshortcuts', 'Escape');
     expect(screen.getByTestId('pause-hint')).toHaveTextContent(/Escape/);
-    expect(screen.getByRole('button', { name: 'Stop file transfer' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop transfer' })).toBeInTheDocument();
 
     fireEvent.click(pause);
     expect(sender.pauseTransfer).toHaveBeenCalledTimes(1);
@@ -260,7 +260,7 @@ describe('photosensitivity safeguards (#1148)', () => {
     document.documentElement.setAttribute('data-theme', theme);
     emulateReducedMotion(true);
     const { container } = await renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Start file transfer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
     expect(screen.getByTestId('reduced-motion-confirm')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
