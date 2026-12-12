@@ -181,6 +181,36 @@ fn range_of(version: u8) -> usize {
     }
 }
 
+/// Sound lower bound on the bits required to encode `text` (plus any
+/// structured-append and ECI headers) at `version`. Numeric mode has the lowest
+/// bit rate of all automatic modes (`ceil(10 * len / 3)`), and for any non-empty
+/// text `4 + count_bits(Numeric) + payload_bits(Numeric, len)` never exceeds the
+/// bit cost of any alphanumeric, byte, or mixed segmentation.
+fn min_text_bits(
+    header: Option<&StructuredAppend>,
+    eci: Option<u32>,
+    text: &[u8],
+    version: u8,
+) -> usize {
+    let mut bits = if header.is_some() {
+        StructuredAppend::BITS
+    } else {
+        0
+    };
+    if let Some(assignment) = eci {
+        if let Some(seg) = Segment::eci(assignment) {
+            bits = bits.saturating_add(seg.total_bits(version).unwrap_or(0));
+        }
+    }
+    if !text.is_empty() {
+        let min_seg = 4usize
+            .saturating_add(Mode::Numeric.count_bits(version) as usize)
+            .saturating_add(Mode::Numeric.payload_bits(text.len()));
+        bits = bits.saturating_add(min_seg);
+    }
+    bits
+}
+
 /// Encodes a request. Errors are ABI status codes.
 pub fn encode<'a>(request: &Request<'a>) -> Result<Symbol<'a>, i32> {
     let header = request.header.as_ref();
@@ -193,6 +223,16 @@ pub fn encode<'a>(request: &Request<'a>) -> Result<Symbol<'a>, i32> {
     let mut found = None;
     for version in versions {
         let range = range_of(version);
+        if range < 2 && by_range[range].is_none() {
+            if let Body::Text(text) = &request.body {
+                let range_max = if range == 0 { 9 } else { 26 };
+                if min_text_bits(header, request.eci, text, range_max)
+                    > data_bits(range_max, request.ecc)
+                {
+                    continue;
+                }
+            }
+        }
         let segments = by_range[range].get_or_insert_with(|| {
             let mut segments = Vec::new();
             if let Some(eci) = request.eci {
@@ -405,6 +445,29 @@ mod tests {
         let both = run(&request(1, 0, 0, FLAG_STRUCTURED_APPEND | FLAG_ECI, &body)).unwrap();
         assert_eq!(read_u32(&both, 8), read_u32(&plain, 8).map(|b| b + 20 + 12));
         assert_eq!(u16::from_le_bytes([both[6], both[7]]), 2);
+    }
+
+    #[test]
+    fn range_skip_preserves_v9_and_v26_boundaries_with_headers() {
+        // Exact numeric capacities of 9-L (552 digits) and 26-L (3283 digits) without headers,
+        // and pushed into v10 / v27 when StructuredAppend + ECI headers push bits over the edge.
+        for (max_v, digits) in [(9u8, 552usize), (26u8, 3283usize)] {
+            let text = vec![b'9'; digits];
+            let plain = run(&request(0, 0, 0, 0, &text)).unwrap();
+            assert_eq!(plain[0], max_v, "plain {digits} digits should fit v{max_v}");
+
+            let mut body = vec![0u8, 2, 0x55];
+            body.extend_from_slice(&26u32.to_le_bytes());
+            body.extend_from_slice(&text);
+            let with_headers =
+                run(&request(0, 0, 0, FLAG_STRUCTURED_APPEND | FLAG_ECI, &body)).unwrap();
+            assert_eq!(
+                with_headers[0],
+                max_v + 1,
+                "headers should push {digits} digits to v{}",
+                max_v + 1
+            );
+        }
     }
 
     #[test]
