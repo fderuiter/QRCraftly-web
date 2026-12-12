@@ -10,6 +10,7 @@ import { UrlInput } from "./UrlInput";
 import { LazyPaymentInput } from "./LazyPaymentInput";
 import { LazyEventInput } from "./LazyEventInput";
 import { SocialInput } from "./SocialInput";
+import { VCardInput } from "./VCardInput";
 import { LazyBulkCsvInput } from "./LazyBulkCsvInput";
 import { createLazyInput, createSkeletonPlaceholder } from "./createLazyInput";
 
@@ -27,14 +28,6 @@ const EMAIL_PLACEHOLDER = createSkeletonPlaceholder([
   "h-10 w-full rounded-lg",
   "h-10 w-full rounded-lg",
   "h-24 w-full rounded-lg",
-]);
-const VCARD_PLACEHOLDER = createSkeletonPlaceholder([
-  "h-24 w-full rounded-lg",
-  "h-10 w-full rounded-lg",
-  "h-10 w-full rounded-lg",
-  "h-10 w-full rounded-lg",
-  "h-10 w-full rounded-lg",
-  "h-10 w-full rounded-lg",
 ]);
 const SMS_PLACEHOLDER = createSkeletonPlaceholder([
   "h-10 w-full rounded-lg",
@@ -61,11 +54,6 @@ const LazyEmailInput = createLazyInput<InputProps<typeof QRType.EMAIL>>(
   () => import("./EmailInput").then((module) => ({ default: module.EmailInput })),
   EMAIL_PLACEHOLDER,
   "LazyEmailInput"
-);
-const LazyVCardInput = createLazyInput<InputProps<typeof QRType.VCARD>>(
-  () => import("./VCardInput").then((module) => ({ default: module.VCardInput })),
-  VCARD_PLACEHOLDER,
-  "LazyVCardInput"
 );
 const LazyPhoneInput = createLazyInput<InputProps<typeof QRType.PHONE>>(
   () => import("./PhoneInput").then((module) => ({ default: module.PhoneInput })),
@@ -236,7 +224,10 @@ export const INPUT_REGISTRY: Registry = {
     canHydrate: QR_GENERATORS[QRType.EMAIL].matches,
   },
   [QRType.VCARD]: {
-    Component: LazyVCardInput,
+    // Not code-split, like the social form: /vcard-qr-code prerenders this form, and a lazy one
+    // painted its skeleton until the chunk loaded, so the form appeared late (LCP 3.8 s) and
+    // shifted the page, failing its Lighthouse performance minimum.
+    Component: VCardInput,
     initialState: {
       version: "3.0",
       firstName: "",

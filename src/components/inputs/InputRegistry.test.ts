@@ -214,3 +214,20 @@ describe('social form on prerendered pages', () => {
     expect(html).not.toContain('<!--$');
   });
 });
+
+describe('vCard form on prerendered pages', () => {
+  // #1849 code-split this form, so /vcard-qr-code prerendered a skeleton and painted the form only
+  // after its chunk loaded: LCP 3.8 s and a layout shift took the page under its Lighthouse minimum.
+  it('renders the whole vCard form on the server without a skeleton or Suspense boundary', () => {
+    const html = renderToString(
+      createElement(INPUT_REGISTRY[QRType.VCARD].Component, {
+        data: INPUT_REGISTRY[QRType.VCARD].initialState,
+        onChange: () => {},
+      })
+    );
+    expect(html).toContain('id="vcard-firstname"');
+    expect(html).toContain('id="vcard-email"');
+    expect(html).toContain('Drop a .vcf file here');
+    expect(html).not.toContain('<!--$');
+  });
+});
