@@ -26,6 +26,13 @@ describe('EmptyState', () => {
     expect(screen.getByRole('heading', { level: 4, name: 'Nothing here' })).toBeInTheDocument();
   });
 
+  it('merges custom border classes without leaving conflicting border-line', () => {
+    const { container } = render(<EmptyState title="Drop video" className="border-line-strong" />);
+    const root = container.firstElementChild;
+    expect(root).toHaveClass('border-line-strong');
+    expect(root).not.toHaveClass('border-line');
+  });
+
   it('has no axe violations', async () => {
     const { container } = render(<EmptyState title="Ready to scan" body="Start a transfer from the sender." />);
     expect(await axe(container)).toHaveNoViolations();

@@ -34,7 +34,7 @@ function VideoDropTarget({ drop }: { drop: ReturnType<typeof useFileDrop> }) {
     <div {...dropProps} className="size-full" data-testid="viewport-dropzone">
       <EmptyState
         level={3}
-        className={`size-full transition-colors ${isDragging ? 'border-accent bg-accent-soft' : ''}`}
+        className={`size-full transition-colors ${isDragging ? 'border-accent bg-accent-soft' : 'border-line-strong'}`}
         illustration={<Upload className={`size-6 text-accent ${isDragging ? 'motion-safe:animate-pulse' : ''}`} />}
         title="Drop a recorded video"
         body="Choose a video in step 1, or drop one here to scan its QR frames."

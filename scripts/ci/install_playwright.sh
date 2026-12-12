@@ -9,11 +9,14 @@ set -euo pipefail
 
 ATTEMPTS="${PLAYWRIGHT_INSTALL_ATTEMPTS:-3}"
 ATTEMPT_SECONDS="${PLAYWRIGHT_INSTALL_ATTEMPT_SECONDS:-240}"
+BACKOFF_SECONDS="${PLAYWRIGHT_INSTALL_BACKOFF_SECONDS:-15}"
+
+export DEBIAN_FRONTEND=noninteractive
 
 # Give up on a dead mirror connection quickly so the attempt limit is spent on retries.
 # `timeout` kills pnpm but not the apt-get it started under sudo, so that apt-get keeps the dpkg lock
 # after an attempt times out; wait for it instead of failing the next attempts at once.
-echo 'Acquire::Retries "3"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; DPkg::Lock::Timeout "200";' |
+echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; DPkg::Lock::Timeout "200";' |
   sudo tee /etc/apt/apt.conf.d/80-playwright-ci >/dev/null
 
 retry() {
@@ -23,8 +26,14 @@ retry() {
       return 0
     fi
     echo "::warning::'$*' failed or timed out (attempt $attempt of $ATTEMPTS)"
-    # A killed apt run can leave dpkg half configured; repair it before the next attempt.
+    # A killed or transient apt run can leave dpkg half configured or partial apt lists corrupt;
+    # repair dpkg, clear partial lists/cache, and back off before retrying so a brief mirror sync clears.
     sudo dpkg --configure -a || true
+    sudo rm -rf /var/lib/apt/lists/partial || true
+    sudo apt-get clean || true
+    if ((attempt < ATTEMPTS && BACKOFF_SECONDS > 0)); then
+      sleep "$((BACKOFF_SECONDS * attempt))"
+    fi
   done
   return 1
 }

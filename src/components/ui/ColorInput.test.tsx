@@ -113,6 +113,22 @@ describe('ColorInput Component Accessibility', () => {
     expect(textInput).toHaveAttribute('aria-describedby', 'test-aria-error');
   });
 
+  it('should render visible border-line-strong and surface styling on the hex input at rest', () => {
+    const handleChange = vi.fn();
+    render(
+      <ColorInput
+        id="test-rest-styles"
+        label="Test Rest Styles"
+        value="#123456"
+        onChange={handleChange}
+      />
+    );
+
+    const textInput = screen.getByLabelText(/test rest styles hex code/i);
+    expect(textInput).toHaveClass('border-line-strong', 'bg-surface', 'text-fg');
+    expect(textInput).not.toHaveClass('border-transparent');
+  });
+
   it('should render standard error styling borders on text input component when error is defined', () => {
     const handleChange = vi.fn();
     render(
@@ -126,8 +142,9 @@ describe('ColorInput Component Accessibility', () => {
     );
 
     const textInput = screen.getByLabelText(/test styles hex code/i);
-    // Should have ERROR_INPUT_CLASSES class (border-danger)
+    // Should have ERROR_INPUT_CLASSES class (border-danger) replacing border-line-strong
     expect(textInput).toHaveClass('border-danger');
+    expect(textInput).not.toHaveClass('border-line-strong');
   });
 
   it('should support visually hiding the input label while keeping it programmatically accessible with sr-only', () => {

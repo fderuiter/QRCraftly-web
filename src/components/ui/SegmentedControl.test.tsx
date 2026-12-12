@@ -68,8 +68,10 @@ describe('SegmentedControl', () => {
 
   it('slides a thumb under the selected segment in the track appearance', () => {
     render(<Harness />);
+    const group = screen.getByRole('radiogroup', { name: 'Letters' });
+    expect(group).toHaveClass('bg-surface-sunken', 'border', 'border-line-strong');
     const thumb = screen.getByTestId('segmented-thumb');
-    expect(thumb).toHaveClass('w-1/3', 'translate-x-full');
+    expect(thumb).toHaveClass('bg-surface-raised', 'ring-1', 'ring-line-strong', 'w-1/3', 'translate-x-full');
     fireEvent.click(screen.getByRole('radio', { name: 'Charlie' }));
     expect(thumb).toHaveClass('translate-x-[200%]');
   });

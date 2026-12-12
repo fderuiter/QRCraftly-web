@@ -13,6 +13,10 @@ inputs:
     description: "Whether to cache Playwright browser binaries in ~/.cache/ms-playwright"
     required: false
     default: "false"
+  playwright-cache-scope:
+    description: "Optional suffix (e.g. browser and runner image) to isolate Playwright browser caches across jobs"
+    required: false
+    default: ""
   ensure-wasm:
     description: "Whether to install the pinned Rust toolchain and build uncommitted WASM modules (src/wasm/modem.wasm)"
     required: false
@@ -45,7 +49,7 @@ runs:
       uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4
       with:
         path: ~/.cache/ms-playwright
-        key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+        key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}${{ inputs.playwright-cache-scope != '' && format('-{0}', inputs.playwright-cache-scope) || '' }}
 
     - name: Install Dependencies
       if: ${{ inputs.install == 'true' }}

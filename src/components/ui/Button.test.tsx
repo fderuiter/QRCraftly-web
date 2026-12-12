@@ -31,13 +31,24 @@ describe('Button pressed state', () => {
       expect(button.className).toContain('border-accent-strong');
       expect(button.className).toContain('bg-accent-soft');
       expect(button.className).toContain('ring-1');
+      expect(button.className).not.toContain('border-line-strong');
       expect(button.className).not.toContain('border-line ');
     },
   );
 
-  it('keeps the variant styles when not pressed', () => {
-    render(<Button variant="outline" pressed={false}>Idle</Button>);
-    expect(screen.getByRole('button', { name: 'Idle' }).className).toContain('border-line');
+  it.each(['outline', 'dropzone', 'tile'] as const)(
+    'uses border-line-strong at rest for the %s variant',
+    (variant) => {
+      render(<Button variant={variant} pressed={false}>Idle</Button>);
+      expect(screen.getByRole('button', { name: 'Idle' })).toHaveClass('border-line-strong');
+    },
+  );
+
+  it('replaces idle tile classes with selected accent classes when pressed', () => {
+    render(<Button variant="tile" pressed>Active tile</Button>);
+    const button = screen.getByRole('button', { name: 'Active tile' });
+    expect(button).toHaveClass('border', 'border-accent-strong', 'bg-accent-soft', 'text-accent-strong', 'font-semibold');
+    expect(button).not.toHaveClass('border-line-strong', 'bg-surface-raised', 'text-fg-soft');
   });
 
   it('has no axe violations in a toggle group', async () => {
@@ -145,7 +156,7 @@ describe('Button icon-only and shape', () => {
       </>,
     );
     expect(screen.getByRole('button', { name: 'Delete' })).toHaveClass('text-danger', 'hover:bg-danger-soft');
-    expect(screen.getByRole('button', { name: 'Upload' })).toHaveClass('border-dashed', 'data-dragover:border-accent');
+    expect(screen.getByRole('button', { name: 'Upload' })).toHaveClass('border-dashed', 'border-line-strong', 'data-dragover:border-accent');
   });
 
   it('has no axe violations as an icon-only link', async () => {

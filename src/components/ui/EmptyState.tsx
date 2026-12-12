@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { mergeClasses } from './styles';
 
 /** Properties for {@link EmptyState}. */
 interface EmptyStateProps {
@@ -28,7 +29,10 @@ export function EmptyState({ illustration, title, body, action, level = 3, bodyI
   const Heading = `h${level}` as const;
   return (
     <div
-      className={`flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line bg-surface-sunken p-6 text-center ${className}`.trim()}
+      className={mergeClasses(
+        'flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line bg-surface-sunken p-6 text-center',
+        className,
+      )}
     >
       {illustration && (
         <div aria-hidden="true" className="mb-1 flex size-12 items-center justify-center rounded-full bg-surface-hover text-fg-muted">

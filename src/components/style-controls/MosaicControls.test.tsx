@@ -48,8 +48,26 @@ describe('MosaicControls', () => {
     const user = userEvent.setup();
     render(<MosaicControls config={withImage} onChange={onChange} />);
 
-    expect(screen.getByRole('radio', { name: /halftone/i })).toBeChecked();
-    await user.click(screen.getByRole('radio', { name: /tiles/i }));
+    expect(screen.getByRole('radiogroup', { name: 'Mosaic Layout' })).toBeInTheDocument();
+    const halftone = screen.getByRole('radio', { name: /halftone/i });
+    const tiles = screen.getByRole('radio', { name: /tiles/i });
+
+    expect(halftone).toBeChecked();
+    expect(halftone).toHaveClass('bg-accent-soft', 'border-accent-strong');
+    expect(tiles).toHaveClass('border-line-strong');
+    // Selected tile displays the built-in check badge (2 SVGs: icon + check) while idle tile has only its icon.
+    expect(halftone.querySelectorAll('svg').length).toBe(2);
+    expect(tiles.querySelectorAll('svg').length).toBe(1);
+    // Hint text renders at full opacity for SC 1.4.3 contrast.
+    expect(screen.getByText('More image detail')).not.toHaveClass('opacity-80');
+    expect(screen.getByText('Bolder, scans further')).not.toHaveClass('opacity-80');
+
+    // Supports Arrow key selection via SegmentedControl roving tabindex.
+    halftone.focus();
+    fireEvent.keyDown(halftone, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenLastCalledWith({ mosaicMode: 'tiles' });
+
+    await user.click(tiles);
     expect(onChange).toHaveBeenCalledWith({ mosaicMode: 'tiles' });
 
     const slider = screen.getByLabelText('Scan Contrast');

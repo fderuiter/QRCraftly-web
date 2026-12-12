@@ -67,8 +67,8 @@ const PRESSED_STYLES =
 
 /** Selected styles of the layout variants used by `SegmentedControl`. */
 const SELECTED_STYLES: Partial<Record<ButtonVariant, string>> = {
-  segment: 'text-fg font-semibold',
-  tile: 'border-accent-strong bg-accent-soft text-accent-strong font-semibold',
+  segment: 'bg-transparent text-fg font-semibold',
+  tile: 'border border-accent-strong bg-accent-soft text-accent-strong font-semibold',
 };
 
 const VARIANT_STYLES: Record<ButtonVariant, string> = {
@@ -76,15 +76,15 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
   secondary: 'bg-accent-soft border border-accent-line hover:bg-surface-hover text-accent',
   error: 'bg-danger-action text-on-action hover:bg-danger-action-hover shadow-raised',
   danger: 'bg-transparent hover:bg-danger-soft text-danger',
-  outline: 'bg-surface-raised border border-line hover:bg-surface-hover text-fg-soft',
+  outline: 'bg-surface-raised border border-line-strong hover:bg-surface-hover text-fg-soft',
   ghost: 'bg-transparent hover:bg-surface-hover text-fg-muted',
   menuitem: 'bg-transparent hover:bg-surface-hover text-fg-soft',
   icon: 'bg-transparent hover:bg-surface-hover hover:text-fg text-fg-muted',
   disclosure: 'bg-transparent hover:bg-surface-hover text-fg',
   dropzone:
-    'bg-surface-raised border-2 border-dashed border-line text-fg-soft hover:border-accent hover:bg-accent-soft data-dragover:border-accent data-dragover:bg-accent-soft',
+    'bg-surface-raised border-2 border-dashed border-line-strong text-fg-soft hover:border-accent hover:bg-accent-soft data-dragover:border-accent data-dragover:bg-accent-soft',
   segment: 'bg-transparent text-fg-muted hover:text-fg',
-  tile: 'bg-surface-raised border border-line text-fg-soft hover:border-line-strong hover:bg-surface-hover',
+  tile: 'bg-surface-raised border border-line-strong text-fg-soft hover:bg-surface-hover',
 };
 
 /** Spinner colour per variant while `loading` (the label itself turns transparent). */
@@ -155,7 +155,7 @@ function buttonClassName({
 
   let variantStyles = VARIANT_STYLES[variant];
   if (pressed === true) {
-    variantStyles = SELECTED_STYLES[variant] ? `${variantStyles} ${SELECTED_STYLES[variant]}` : PRESSED_STYLES;
+    variantStyles = SELECTED_STYLES[variant] ?? PRESSED_STYLES;
   }
 
   const sizeStyles = layout ?? (iconOnly ? ICON_ONLY_SIZE_STYLES[size] : SIZE_STYLES[size]);

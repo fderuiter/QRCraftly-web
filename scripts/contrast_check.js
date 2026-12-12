@@ -87,6 +87,10 @@ export const scenarios = [
     {mode: 'Light', element: 'Token', bg: 'emerald-50', fg: 'emerald-800', text: 'success on success-soft', size: 'normal'},
     {mode: 'Light', element: 'Token', bg: 'amber-50', fg: 'amber-800', text: 'warning on warning-soft', size: 'normal'},
     {mode: 'Light', element: 'Token', bg: 'white', fg: 'slate-600', text: 'line-strong on surface (form borders)', size: 'large'},
+    {mode: 'Light', element: 'Token', bg: 'white', fg: 'slate-600', text: 'line-strong on surface-raised (controls)', size: 'large'},
+    {mode: 'Light', element: 'Token', bg: 'slate-50', fg: 'slate-600', text: 'line-strong on surface-sunken (track/drop)', size: 'large'},
+    {mode: 'Light', element: 'MosaicControls', bg: 'white', fg: 'slate-700', text: 'Mosaic hint on idle tile', size: 'normal'},
+    {mode: 'Light', element: 'MosaicControls', bg: 'teal-50', fg: 'teal-800', text: 'Mosaic hint on selected tile', size: 'normal'},
     {mode: 'Dark', element: 'Token', bg: 'slate-900', fg: 'slate-100', text: 'fg on surface', size: 'normal'},
     {mode: 'Dark', element: 'Token', bg: 'slate-950', fg: 'slate-300', text: 'fg-soft on page', size: 'normal'},
     {mode: 'Dark', element: 'Token', bg: 'slate-950', fg: 'slate-400', text: 'fg-muted on page', size: 'normal'},
@@ -102,6 +106,10 @@ export const scenarios = [
     {mode: 'Dark', element: 'Token', bg: ['emerald-900', 0.3, 'slate-900'], fg: 'emerald-300', text: 'success on success-soft', size: 'normal'},
     {mode: 'Dark', element: 'Token', bg: ['amber-950', 0.3, 'slate-900'], fg: 'amber-400', text: 'warning on warning-soft', size: 'normal'},
     {mode: 'Dark', element: 'Token', bg: 'slate-900', fg: 'slate-400', text: 'line-strong on surface (form borders)', size: 'large'},
+    {mode: 'Dark', element: 'Token', bg: 'slate-800', fg: 'slate-400', text: 'line-strong on surface-raised (controls)', size: 'large'},
+    {mode: 'Dark', element: 'Token', bg: 'slate-950', fg: 'slate-400', text: 'line-strong on surface-sunken (track/drop)', size: 'large'},
+    {mode: 'Dark', element: 'MosaicControls', bg: 'slate-800', fg: 'slate-300', text: 'Mosaic hint on idle tile', size: 'normal'},
+    {mode: 'Dark', element: 'MosaicControls', bg: 'teal-950', fg: 'teal-300', text: 'Mosaic hint on selected tile', size: 'normal'},
 ];
 export function validateKeys(scenariosList, colorsDict) {
     const missingKeys = new Set();

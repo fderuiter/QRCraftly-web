@@ -20,6 +20,7 @@ import React, { useRef } from 'react';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { RangeInput } from '../ui/RangeInput';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import { type QRConfig, QRErrorCorrectionLevel, type MosaicMode } from '@/packages/core/types';
 import { Grid3x3, LayoutGrid, Upload, X } from 'lucide-react';
 import { useImageUpload } from '../../hooks/useImageUpload';
@@ -100,33 +101,29 @@ export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange
             </p>
           </div>
 
-          <fieldset>
-            <legend className="mb-2 block text-xs font-medium text-fg-muted">Mosaic Layout</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {MOSAIC_MODES.map((option) => (
-                <label
-                  key={option.id}
-                  className={`flex cursor-pointer flex-col items-center gap-1 rounded-lg border p-2 text-xs focus-within:ring-2 focus-within:ring-focus ${
-                    mode === option.id
-                      ? 'border-accent bg-accent-soft text-accent-strong'
-                      : 'border-line text-fg-muted hover:bg-surface-hover'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="mosaic-mode"
-                    value={option.id}
-                    checked={mode === option.id}
-                    onChange={() => onChange({ mosaicMode: option.id })}
-                    className="sr-only"
-                  />
-                  <option.icon className="size-4" aria-hidden="true" />
-                  <span className="font-medium">{option.label}</span>
-                  <span className="text-xs opacity-80">{option.hint}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <div>
+            <span id="mosaic-layout-label" className="mb-2 block text-xs font-medium text-fg-muted">
+              Mosaic Layout
+            </span>
+            <SegmentedControl<MosaicMode>
+              appearance="tiles"
+              kind="radiogroup"
+              labelledBy="mosaic-layout-label"
+              className="grid-cols-2"
+              value={mode}
+              onChange={(mosaicMode) => onChange({ mosaicMode })}
+              options={MOSAIC_MODES.map((option) => ({
+                value: option.id,
+                label: (
+                  <>
+                    <option.icon className="size-4" aria-hidden="true" />
+                    <span className="font-medium">{option.label}</span>
+                    <span className="text-xs">{option.hint}</span>
+                  </>
+                ),
+              }))}
+            />
+          </div>
 
           <RangeInput
             id="mosaic-contrast"
