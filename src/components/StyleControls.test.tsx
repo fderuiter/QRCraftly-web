@@ -1121,4 +1121,69 @@ describe('Appearance recovery toolbar', () => {
   });
 });
 
+describe('Logo accordion guard and async MosaicControls focus', () => {
+  it('does not mount LogoControls or MosaicControls while Logo starts collapsed, then loads both when opened', async () => {
+    vi.resetModules();
+    const { default: FreshStyleControls } = await import('./StyleControls');
+
+    render(<FreshStyleControls config={DEFAULT_CONFIG} onChange={vi.fn()} />);
+
+    const logoToggle = screen.getByRole('button', { name: 'Logo' });
+    expect(logoToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Upload logo')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Upload logo image')).not.toBeInTheDocument();
+    expect(document.getElementById('mosaic-upload-button')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Upload mosaic design')).not.toBeInTheDocument();
+
+    fireEvent.click(logoToggle);
+
+    expect(logoToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByLabelText('Upload logo image')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Upload mosaic design')).toBeInTheDocument();
+    expect(document.getElementById('mosaic-upload-button')).toBeInTheDocument();
+  });
+
+  it('focuses #mosaic-upload-button when PresetPrimaryAction is clicked even if MosaicControls resolves asynchronously', async () => {
+    vi.resetModules();
+    let resolveMosaic!: (mod: { MosaicControls: React.FC<{ config: QRConfig; onChange: (u: Partial<QRConfig>) => void }> }) => void;
+    const mosaicPromise = new Promise<{ MosaicControls: React.FC<{ config: QRConfig; onChange: (u: Partial<QRConfig>) => void }> }>((resolve) => {
+      resolveMosaic = resolve;
+    });
+    vi.doMock('./style-controls/MosaicControls', () => mosaicPromise);
+
+    const { default: FreshStyleControls, PresetOpenSections, PresetPrimaryAction } = await import('./StyleControls');
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+
+    try {
+      render(
+        <PresetOpenSections.Provider value={['Logo']}>
+          <PresetPrimaryAction.Provider value={{ label: 'Add your picture', section: 'Logo', focusId: 'mosaic-upload-button' }}>
+            <FreshStyleControls config={DEFAULT_CONFIG} onChange={vi.fn()} />
+          </PresetPrimaryAction.Provider>
+        </PresetOpenSections.Provider>
+      );
+
+      // Click CTA before the lazy MosaicControls chunk resolves.
+      fireEvent.click(screen.getByRole('button', { name: 'Add your picture' }));
+      expect(document.getElementById('mosaic-upload-button')).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveMosaic({
+          MosaicControls: () => <button id="mosaic-upload-button" type="button">Upload mosaic design</button>,
+        });
+      });
+
+      const uploadButton = await screen.findByRole('button', { name: 'Upload mosaic design' });
+      await waitFor(() => {
+        expect(uploadButton).toHaveFocus();
+      });
+      expect(scrollIntoView).toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('./style-controls/MosaicControls');
+    }
+  });
+});
+
+
 

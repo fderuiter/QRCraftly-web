@@ -16,16 +16,10 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { Suspense, useEffect, useState } from 'react';
 import type { BulkCsvInputProps } from './BulkCsvInput';
 import { Skeleton } from '../ui/Skeleton';
 import { BulkCsvDropZone } from './BulkCsvDropZone';
-
-// Code-split: the CSV parser, ZIP writer and batch UI load only when the Bulk CSV
-// type is opened, so every other page keeps its JavaScript budget.
-const BulkCsvInput = React.lazy(() =>
-  import('./BulkCsvInput').then((module) => ({ default: module.BulkCsvInput }))
-);
+import { createLazyInput } from './createLazyInput';
 
 // The drop zone itself, with a stand-in the size of its file picker: its text is the page's
 // largest paint, so it is pre-rendered rather than drawn when the chunk arrives.
@@ -48,16 +42,10 @@ const Placeholder = () => (
  * Registry entry for the Bulk CSV Batch type. Renders a placeholder during
  * prerendering and hydration, then loads the batch generator chunk on the client.
  */
-export const LazyBulkCsvInput: React.FC<BulkCsvInputProps> = (props) => {
-  const [isMounted, setIsMounted] = useState(false);
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  if (!isMounted) return <Placeholder />;
-  return (
-    <Suspense fallback={<Placeholder />}>
-      <BulkCsvInput {...props} />
-    </Suspense>
-  );
-};
+// Code-split: the CSV parser, ZIP writer and batch UI load only when the Bulk CSV
+// type is opened, so every other page keeps its JavaScript budget.
+export const LazyBulkCsvInput = createLazyInput<BulkCsvInputProps>(
+  () => import('./BulkCsvInput').then((module) => ({ default: module.BulkCsvInput })),
+  Placeholder,
+  'LazyBulkCsvInput'
+);

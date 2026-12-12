@@ -17,7 +17,7 @@
 */
 
 
-import React, { createContext, lazy, Suspense, useContext, useEffect, useState } from 'react';
+import React, { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Redo2, RotateCcw, Undo2 } from 'lucide-react';
 import type { QRConfig } from '@/packages/core/types';
 import type { LandingPrimaryAction } from '../data/landingPages';
@@ -27,7 +27,6 @@ import { useUndoToast } from '../hooks/useUndoToast';
 import { isStyleAtBaseline, resetStylePatch } from '../utils/styleFields';
 import { PatternControls } from './style-controls/PatternControls';
 import { ColorControls } from './style-controls/ColorControls';
-import { MosaicControls } from './style-controls/MosaicControls';
 import { AdvancedControls } from './style-controls/AdvancedControls';
 import { Accordion, AccordionItem } from './ui/Accordion';
 import { Button } from './ui/Button';
@@ -44,9 +43,10 @@ const LayoutControls = lazy(() => import('./style-controls/LayoutControls').then
 const BorderControls = lazy(() => import('./style-controls/BorderControls').then((module) => ({ default: module.BorderControls })));
 const FrameControls = lazy(() => import('./style-controls/FrameControls').then((module) => ({ default: module.FrameControls })));
 
-// The logo panel carries the preset marks' markup, so it loads with the Logo section rather than
-// with every page (#1554).
+// The logo panel carries the preset marks' markup and MosaicControls, so both load with the Logo
+// section rather than with every page (#1554).
 const LogoControls = lazy(() => import('./style-controls/LogoControls').then((module) => ({ default: module.LogoControls })));
+const MosaicControls = lazy(() => import('./style-controls/MosaicControls').then((module) => ({ default: module.MosaicControls })));
 
 // Templates starts closed on every page, so its gallery loads when the section is first opened.
 const BrandTemplateGallery = lazy(() => import('./style-controls/BrandTemplateGallery').then((module) => ({ default: module.BrandTemplateGallery })));
@@ -113,6 +113,9 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
   const [templatesOpened, setTemplatesOpened] = useState(sectionOpenState.get('Templates') ?? false);
   const layoutOpenAtStart = sectionOpenState.get('Layout & Border') ?? presetOpen.includes('Layout & Border');
   const [layoutOpened, setLayoutOpened] = useState(layoutOpenAtStart);
+  const logoOpenAtStart = sectionOpenState.get('Logo') ?? presetOpen.includes('Logo');
+  const [logoOpened, setLogoOpened] = useState(logoOpenAtStart);
+  const containerRef = useRef<HTMLDivElement>(null);
   // Each press of the call to action counts up, so the section reopens even after the person closed it.
   const [openRequest, setOpenRequest] = useState<{ section: string; count: number } | null>(null);
   const requestFor = (title: string) => (openRequest?.section === title ? openRequest.count : undefined);
@@ -124,16 +127,29 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
   };
 
   // Runs after the section has opened (its request renders first), so the control is visible.
+  // If the target lives inside a lazy panel that is still resolving (e.g. MosaicControls),
+  // observe the container until the element mounts and then scroll and focus it.
   useEffect(() => {
     if (!openRequest || !primaryAction) return;
-    const target = document.getElementById(primaryAction.focusId);
-    if (!target) return;
-    target.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
-    target.focus({ preventScroll: true });
+    const focusTarget = () => {
+      const target = document.getElementById(primaryAction.focusId);
+      if (!target || target.closest('[hidden]')) return false;
+      target.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+      target.focus({ preventScroll: true });
+      return true;
+    };
+    if (focusTarget()) return;
+    const root = containerRef.current ?? document.body;
+    const observer = new MutationObserver(() => {
+      if (focusTarget()) observer.disconnect();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [openRequest, primaryAction, reduceMotion]);
 
   return (
-    <Accordion>
+    <div ref={containerRef}>
+      <Accordion>
       <div
         role="group"
         aria-label="Appearance actions"
@@ -260,20 +276,32 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
         )}
       </AccordionItem>
 
-      <AccordionItem title="Logo" headingLevel={3} defaultOpen={sectionOpenState.get('Logo') ?? presetOpen.includes('Logo')} onOpenChange={rememberSection('Logo')} openRequest={requestFor('Logo')}>
-        <div className="pt-1">
+      <AccordionItem
+        title="Logo"
+        headingLevel={3}
+        defaultOpen={logoOpenAtStart}
+        onOpenChange={(open) => {
+          rememberSection('Logo')(open);
+          if (open) setLogoOpened(true);
+        }}
+        openRequest={requestFor('Logo')}
+      >
+        {logoOpened && (
           <Suspense fallback={<Skeleton className="h-40 w-full" />}>
-            <LogoControls config={config} onChange={onChange} />
+            <div className="pt-1">
+              <LogoControls config={config} onChange={onChange} />
+              <div className="border-t border-line pt-5">
+                <MosaicControls config={config} onChange={onChange} />
+              </div>
+            </div>
           </Suspense>
-          <div className="border-t border-line pt-5">
-            <MosaicControls config={config} onChange={onChange} />
-          </div>
-        </div>
+        )}
       </AccordionItem>
 
       {/* Advanced Mode (error correction, maze overlay) */}
       <AdvancedControls config={config} onChange={onChange} />
-    </Accordion>
+      </Accordion>
+    </div>
   );
 };
 

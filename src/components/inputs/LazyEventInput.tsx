@@ -16,24 +16,16 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { Suspense, useEffect, useState } from 'react';
 import type { EventData } from '@/packages/qr-payload';
-import { Skeleton } from '../ui/Skeleton';
-import { CONTAINER_SPACING_CLASSES } from '../ui/styles';
+import { createLazyInput, createSkeletonPlaceholder } from './createLazyInput';
 
-const EventInput = React.lazy(() =>
-  import('./EventInput').then((module) => ({ default: module.EventInput }))
-);
-
-const Placeholder = () => (
-  <div className={CONTAINER_SPACING_CLASSES}>
-    <Skeleton className="h-10 w-full rounded-lg" />
-    <Skeleton className="h-10 w-full rounded-lg" />
-    <Skeleton className="h-6 w-32 rounded-lg" />
-    <Skeleton className="h-10 w-full rounded-lg" />
-    <Skeleton className="h-10 w-full rounded-lg" />
-  </div>
-);
+const Placeholder = createSkeletonPlaceholder([
+  'h-10 w-full rounded-lg',
+  'h-10 w-full rounded-lg',
+  'h-6 w-32 rounded-lg',
+  'h-10 w-full rounded-lg',
+  'h-10 w-full rounded-lg',
+]);
 
 interface LazyEventInputProps {
   data: EventData;
@@ -44,16 +36,8 @@ interface LazyEventInputProps {
  * Registry entry for the Event type. Code-splits the EventInput component
  * so every other page keeps its JavaScript budget.
  */
-export const LazyEventInput: React.FC<LazyEventInputProps> = (props) => {
-  const [isMounted, setIsMounted] = useState(false);
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  if (!isMounted) return <Placeholder />;
-  return (
-    <Suspense fallback={<Placeholder />}>
-      <EventInput {...props} />
-    </Suspense>
-  );
-};
+export const LazyEventInput = createLazyInput<LazyEventInputProps>(
+  () => import('./EventInput').then((module) => ({ default: module.EventInput })),
+  Placeholder,
+  'LazyEventInput'
+);

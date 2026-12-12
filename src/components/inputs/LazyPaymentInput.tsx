@@ -16,22 +16,14 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { Suspense, useEffect, useState } from 'react';
 import type { PaymentData } from '@/packages/qr-payload';
-import { Skeleton } from '../ui/Skeleton';
-import { CONTAINER_SPACING_CLASSES } from '../ui/styles';
+import { createLazyInput, createSkeletonPlaceholder } from './createLazyInput';
 
-const PaymentInput = React.lazy(() =>
-  import('./PaymentInput').then((module) => ({ default: module.PaymentInput }))
-);
-
-const Placeholder = () => (
-  <div className={CONTAINER_SPACING_CLASSES}>
-    <Skeleton className="h-10 w-full rounded-lg" />
-    <Skeleton className="h-10 w-full rounded-lg" />
-    <Skeleton className="h-10 w-full rounded-lg" />
-  </div>
-);
+const Placeholder = createSkeletonPlaceholder([
+  'h-10 w-full rounded-lg',
+  'h-10 w-full rounded-lg',
+  'h-10 w-full rounded-lg',
+]);
 
 interface LazyPaymentInputProps {
   data: PaymentData;
@@ -42,16 +34,8 @@ interface LazyPaymentInputProps {
  * Registry entry for the Payment type. Code-splits the PaymentInput component
  * so every other page keeps its JavaScript budget.
  */
-export const LazyPaymentInput: React.FC<LazyPaymentInputProps> = (props) => {
-  const [isMounted, setIsMounted] = useState(false);
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  if (!isMounted) return <Placeholder />;
-  return (
-    <Suspense fallback={<Placeholder />}>
-      <PaymentInput {...props} />
-    </Suspense>
-  );
-};
+export const LazyPaymentInput = createLazyInput<LazyPaymentInputProps>(
+  () => import('./PaymentInput').then((module) => ({ default: module.PaymentInput })),
+  Placeholder,
+  'LazyPaymentInput'
+);
