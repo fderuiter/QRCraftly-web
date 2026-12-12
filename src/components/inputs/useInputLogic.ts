@@ -29,6 +29,18 @@ const COMMIT_DELAY_MS = 100;
 /** Social platform a landing page asks the Social generator to start on. */
 export const PresetSocialPlatform = createContext<SocialPlatform | null>(null);
 
+/**
+ * Eagerly imported input form supplied by a QR type's own landing page so it prerenders
+ * in static HTML without a hydration skeleton swap, while other routes stay lazy.
+ */
+export interface EagerInputOverride {
+  type: QRType;
+  Component: ElementType;
+}
+
+/** Landing-page override that supplies an eager form component for its own QR type. */
+export const PresetInputComponent = createContext<EagerInputOverride | null>(null);
+
 /** Stores one type's form data, keeping the key and the data's type tied together. */
 const withState = <K extends QRType>(states: InputStates, type: K, data: InputDataMap[K]): InputStates => ({ ...states, [type]: data });
 
@@ -64,6 +76,7 @@ export function useInputLogic(
 ): { InputComponent: ElementType; inputProps: InputProps<QRType>; flush: () => void } {
   usePresetLogoPlacement(config.type);
   const presetSocialPlatform = useContext(PresetSocialPlatform);
+  const presetInput = useContext(PresetInputComponent);
   // Initialize state for all types from registry or volatile retained cache
   const [inputStates, setInputStates] = useState<InputStates>(() => {
     let states: InputStates = {};
@@ -235,7 +248,8 @@ export function useInputLogic(
   };
 
   return {
-    InputComponent: INPUT_REGISTRY[config.type].Component,
+    InputComponent:
+      presetInput?.type === config.type ? presetInput.Component : INPUT_REGISTRY[config.type].Component,
     inputProps: {
       data: stateFor(inputStates, config.type, presetSocialPlatform),
       onChange: (updates) => handleInputChange(config.type, updates),

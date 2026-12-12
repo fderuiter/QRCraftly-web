@@ -16,20 +16,27 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React from 'react';
+import React, { useMemo, type ComponentType } from 'react';
 import QRTool from '@/components/QRTool';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRType, type QRConfig } from '@/packages/core/types';
 import type { SocialPlatform } from '@/packages/qr-payload';
-import { PresetSocialPlatform } from '@/components/inputs/useInputLogic';
+import type { InputProps } from '@/components/inputs/InputRegistry';
+import {
+  PresetInputComponent,
+  PresetSocialPlatform,
+  type EagerInputOverride,
+} from '@/components/inputs/useInputLogic';
 import { PresetOpenSections, PresetPrimaryAction } from '@/components/StyleControls';
 import type { LandingPrimaryAction } from '@/data/landingPages';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import type { ToolCopy } from '@/data/copy/types';
 
-interface QRTypePageProps {
+interface QRTypePageProps<K extends QRType = QRType> {
   /** The QR code type to pre-select. */
-  type: QRType;
+  type: K;
+  /** Eagerly imported input form for this landing page's own type, prerendered in static HTML. */
+  inputComponent?: ComponentType<InputProps<K>>;
   /** Social platform to pre-select when opening the Social generator. */
   socialPlatform?: SocialPlatform;
   /** The title to display in the QRTool header. */
@@ -56,7 +63,17 @@ const NO_SECTIONS: readonly string[] = [];
  * A reusable page component for specific QR code type landing pages.
  * It sets up the QRTool with the correct type. Head renders the page's structured data.
  */
-export const QRTypePage: React.FC<QRTypePageProps> = ({ type, socialPlatform = null, title, toolId, copy, presetConfig, openSections = NO_SECTIONS, primaryAction = null }) => {
+export function QRTypePage<K extends QRType = QRType>({
+  type,
+  inputComponent,
+  socialPlatform,
+  title,
+  toolId,
+  copy,
+  presetConfig,
+  openSections = NO_SECTIONS,
+  primaryAction,
+}: QRTypePageProps<K>): React.ReactElement {
   // Only the link generator starts with an example link; every other type starts empty, so its
   // preview shows the type's sample with exports off until something is typed (#1272).
   const config = {
@@ -65,16 +82,23 @@ export const QRTypePage: React.FC<QRTypePageProps> = ({ type, socialPlatform = n
     value: type === QRType.URL ? DEFAULT_CONFIG.value : '',
   };
 
+  const eagerInput = useMemo<EagerInputOverride | null>(
+    () => (inputComponent ? { type, Component: inputComponent } : null),
+    [type, inputComponent],
+  );
+
   return (
     <PageCopyContext.Provider value={copy ?? NO_COPY}>
-      <PresetSocialPlatform.Provider value={socialPlatform}>
-        <PresetOpenSections.Provider value={openSections}>
-          <PresetPrimaryAction.Provider value={primaryAction}>
-            <QRTool initialConfig={config} presetConfig={presetConfig} title={title} toolId={toolId} />
-          </PresetPrimaryAction.Provider>
-        </PresetOpenSections.Provider>
-      </PresetSocialPlatform.Provider>
+      <PresetInputComponent.Provider value={eagerInput}>
+        <PresetSocialPlatform.Provider value={socialPlatform ?? null}>
+          <PresetOpenSections.Provider value={openSections}>
+            <PresetPrimaryAction.Provider value={primaryAction ?? null}>
+              <QRTool initialConfig={config} presetConfig={presetConfig} title={title} toolId={toolId} />
+            </PresetPrimaryAction.Provider>
+          </PresetOpenSections.Provider>
+        </PresetSocialPlatform.Provider>
+      </PresetInputComponent.Provider>
     </PageCopyContext.Provider>
   );
-};
+}
 

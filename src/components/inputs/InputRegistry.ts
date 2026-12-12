@@ -47,6 +47,9 @@ const LOCATION_PLACEHOLDER = createSkeletonPlaceholder([
   "h-10 w-full rounded-lg",
 ]);
 
+// Each of these eight forms is imported eagerly on its own landing page (via QRTypePage's
+// `inputComponent` prop) so that page prerenders the real form in static HTML without a hydration
+// skeleton swap, while every other route keeps the form code-split behind `createLazyInput`.
 const LazyTextInput = createLazyInput<InputProps<typeof QRType.TEXT>>(
   () => import("./TextInput").then((module) => ({ default: module.TextInput })),
   TEXT_PLACEHOLDER,
