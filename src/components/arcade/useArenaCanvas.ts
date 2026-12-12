@@ -17,7 +17,7 @@
 */
 
 import type React from 'react';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTheme } from '@/context/ThemeContext';
 import { backingStoreSize, mapPointerToArena, type ParticleTone, type Point } from '@/packages/arcade';
 import { useLatestRef } from '@/packages/arcade/client';
@@ -79,7 +79,7 @@ export function useArenaPalette(): ArenaPalette {
 /** Output of {@link useArenaCanvas}. */
 export interface ArenaCanvas {
   /** Attach to the canvas. */
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  canvasRef: React.RefCallback<HTMLCanvasElement>;
   /**
    * Runs a draw function in logical arena coordinates (the transform maps the logical arena
    * onto the device-pixel backing store).
@@ -98,11 +98,16 @@ export interface ArenaCanvas {
  * @returns Canvas ref, draw helper and pointer mapper.
  */
 export function useArenaCanvas(width: number, height: number, onResize?: () => void): ArenaCanvas {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const onResizeRef = useLatestRef(onResize);
 
+  const canvasRef = useCallback((node: HTMLCanvasElement | null) => {
+    canvasNodeRef.current = node;
+    setCanvas(node);
+  }, []);
+
   useEffect(() => {
-    const canvas = canvasRef.current;
     if (!canvas) return;
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -113,21 +118,23 @@ export function useArenaCanvas(width: number, height: number, onResize?: () => v
         canvas.width = next.width;
         canvas.height = next.height;
         onResizeRef.current?.();
+        return true;
       }
+      return false;
     };
-    resize();
+    if (!resize()) onResizeRef.current?.();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [width, height, onResizeRef]);
+  }, [canvas, width, height, onResizeRef]);
 
   const draw = useCallback(
     (paint: (ctx: CanvasRenderingContext2D) => void) => {
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (!canvas || !ctx) return;
-      ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+      const current = canvasNodeRef.current;
+      const ctx = current?.getContext('2d');
+      if (!current || !ctx) return;
+      ctx.setTransform(current.width / width, 0, 0, current.height / height, 0, 0);
       paint(ctx);
     },
     [width, height]
@@ -135,9 +142,9 @@ export function useArenaCanvas(width: number, height: number, onResize?: () => v
 
   const toArena = useCallback(
     (event: { clientX: number; clientY: number }) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return { x: 0, y: 0 };
-      return mapPointerToArena(event.clientX, event.clientY, canvas.getBoundingClientRect(), width, height);
+      const current = canvasNodeRef.current;
+      if (!current) return { x: 0, y: 0 };
+      return mapPointerToArena(event.clientX, event.clientY, current.getBoundingClientRect(), width, height);
     },
     [width, height]
   );

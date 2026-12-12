@@ -107,4 +107,59 @@ test.describe('QR Arcade', () => {
       'true'
     );
   });
+
+  test('keeps the arena canvas mounted, painted, and focused when resizing across 1024px', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/arcade?mode=simulator');
+    await page.waitForSelector('main[data-hydrated="true"]');
+
+    const canvas = page.getByTestId('arcade-simulator-canvas');
+    await expect(canvas).toBeVisible();
+    await canvas.focus();
+    await expect(canvas).toBeFocused();
+
+    // Tag the mounted canvas node so we can prove it is never replaced across the breakpoint.
+    const canvasHandle = await canvas.elementHandle();
+    expect(canvasHandle).not.toBeNull();
+    await page.evaluate((el) => {
+      (window as unknown as { __arcadeCanvas?: Element }).__arcadeCanvas = el;
+    }, canvasHandle!);
+
+    const hasPaintedPixels = () =>
+      page.evaluate(() => {
+        const el = document.querySelector<HTMLCanvasElement>('[data-testid="arcade-simulator-canvas"]');
+        if (!el) return false;
+        const ctx = el.getContext('2d');
+        if (!ctx) return false;
+        const { data } = ctx.getImageData(0, 0, el.width, el.height);
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] !== 0) return true;
+        }
+        return false;
+      });
+
+    expect(await hasPaintedPixels()).toBe(true);
+
+    // Desktop -> Mobile (< 1024px)
+    await page.setViewportSize({ width: 800, height: 900 });
+    await expect(page.locator('[data-layout="stacked"]')).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.querySelector('[data-testid="arcade-simulator-canvas"]') === (window as unknown as { __arcadeCanvas?: Element }).__arcadeCanvas
+      )
+    ).toBe(true);
+    expect(await hasPaintedPixels()).toBe(true);
+    await expect(canvas).toBeFocused();
+
+    // Mobile -> Desktop (>= 1024px)
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator('[data-layout="cockpit"]')).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.querySelector('[data-testid="arcade-simulator-canvas"]') === (window as unknown as { __arcadeCanvas?: Element }).__arcadeCanvas
+      )
+    ).toBe(true);
+    expect(await hasPaintedPixels()).toBe(true);
+    await expect(canvas).toBeFocused();
+  });
 });

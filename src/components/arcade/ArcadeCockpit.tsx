@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useMediaQuery } from '@/packages/arcade/client';
@@ -58,84 +58,83 @@ export function ArcadeCockpit({ settings, arsenal, arena, quickBar, hints, hud, 
   const isDesktop = useMediaQuery(COCKPIT_MEDIA_QUERY);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const settingsId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const prevIsDesktopRef = useRef(isDesktop);
+  const activeBeforeCommit =
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   useEffect(() => {
     if (isDesktop) setDrawerOpen(false);
   }, [isDesktop]);
 
+  useLayoutEffect(() => {
+    const layoutChanged = prevIsDesktopRef.current !== isDesktop;
+    prevIsDesktopRef.current = isDesktop;
+    if (!layoutChanged || !activeBeforeCommit) return;
+    const focusDropped =
+      document.activeElement === null ||
+      document.activeElement === document.body ||
+      document.activeElement === document.documentElement;
+    if (focusDropped && activeBeforeCommit.isConnected && containerRef.current?.contains(activeBeforeCommit)) {
+      activeBeforeCommit.focus({ preventScroll: true });
+    }
+  }, [isDesktop, activeBeforeCommit]);
+
   const drawerClass = drawerOpen ? 'block' : 'hidden lg:block';
 
-  if (isDesktop) {
-    return (
-      <div
-        data-layout="cockpit"
-        className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)_minmax(15rem,19rem)] lg:gap-6"
+  const targetPane = (
+    <aside
+      key="target"
+      id={settingsId}
+      aria-label="Target and arsenal"
+      className={`min-w-0 space-y-4 ${drawerClass}`}
+      data-testid="arcade-settings-panel"
+    >
+      {settings}
+      <div className="hidden lg:block">{arsenal}</div>
+      <div className="lg:hidden">{telemetry}</div>
+    </aside>
+  );
+
+  const arenaPane = (
+    <section key="arena" aria-label="Arena" className="min-w-0 space-y-3">
+      {arena}
+      <div className="lg:hidden">{quickBar}</div>
+      <div className="hidden lg:block">{hints}</div>
+    </section>
+  );
+
+  const verificationPane = (
+    <aside key="verification" aria-label="Live verification" className="min-w-0 space-y-4">
+      {hud}
+      {actions}
+      <div className="hidden lg:block">{telemetry}</div>
+    </aside>
+  );
+
+  const drawerToggle = (
+    <div key="drawer-toggle" className="lg:hidden">
+      <Button
+        variant="outline"
+        fullWidth
+        aria-expanded={drawerOpen}
+        aria-controls={settingsId}
+        onClick={() => setDrawerOpen((open) => !open)}
       >
-        <aside
-          id={settingsId}
-          aria-label="Target and arsenal"
-          className="min-w-0 space-y-4"
-          data-testid="arcade-settings-panel"
-        >
-          {settings}
-          {arsenal}
-        </aside>
-
-        <section aria-label="Arena" className="min-w-0 space-y-3">
-          {arena}
-          {hints}
-        </section>
-
-        <aside aria-label="Live verification" className="min-w-0 space-y-4">
-          {hud}
-          {actions}
-          {telemetry}
-        </aside>
-      </div>
-    );
-  }
+        <SlidersHorizontal className="size-4" aria-hidden="true" />
+        Target and stats
+        <ChevronDown className={`size-4 transition-transform ${drawerOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </Button>
+    </div>
+  );
 
   return (
     <div
-      data-layout="stacked"
-      className="grid grid-cols-1 gap-4"
+      ref={containerRef}
+      data-layout={isDesktop ? 'cockpit' : 'stacked'}
+      className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)_minmax(15rem,19rem)] lg:gap-6"
     >
-      <section aria-label="Arena" className="min-w-0 space-y-3">
-        {arena}
-        <div className="lg:hidden">{quickBar}</div>
-        <div className="hidden lg:block">{hints}</div>
-      </section>
-
-      <aside aria-label="Live verification" className="min-w-0 space-y-4">
-        {hud}
-        {actions}
-        <div className="hidden lg:block">{telemetry}</div>
-      </aside>
-
-      <div className="lg:hidden">
-        <Button
-          variant="outline"
-          fullWidth
-          aria-expanded={drawerOpen}
-          aria-controls={settingsId}
-          onClick={() => setDrawerOpen((open) => !open)}
-        >
-          <SlidersHorizontal className="size-4" aria-hidden="true" />
-          Target and stats
-          <ChevronDown className={`size-4 transition-transform ${drawerOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </Button>
-      </div>
-
-      <aside
-        id={settingsId}
-        aria-label="Target and arsenal"
-        className={`min-w-0 space-y-4 ${drawerClass}`}
-        data-testid="arcade-settings-panel"
-      >
-        {settings}
-        <div className="hidden lg:block">{arsenal}</div>
-        <div className="lg:hidden">{telemetry}</div>
-      </aside>
+      {isDesktop ? [targetPane, arenaPane, verificationPane] : [arenaPane, verificationPane, drawerToggle, targetPane]}
     </div>
   );
 }

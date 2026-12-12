@@ -515,6 +515,67 @@ describe('Responsive ergonomics (#926)', () => {
     expect(mobileVerification.compareDocumentPosition(mobileTarget) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it.each([
+    { mode: 'blaster', testId: 'arcade-blaster-canvas', expectedWidth: 1200, expectedHeight: 1440 },
+    { mode: 'simulator', testId: 'arcade-simulator-canvas', expectedWidth: 1024, expectedHeight: 1024 },
+  ])('keeps the $mode arena canvas mounted, crisp, observed, and focused across the 1024px breakpoint', ({ mode, testId, expectedWidth, expectedHeight }) => {
+    const originalDpr = window.devicePixelRatio;
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const observed = new Set<Element>();
+    const disconnectSpy = vi.fn();
+    class SpyResizeObserver {
+      observe = vi.fn((el: Element) => {
+        observed.add(el);
+      });
+      unobserve = vi.fn((el: Element) => {
+        observed.delete(el);
+      });
+      disconnect = vi.fn(() => {
+        disconnectSpy();
+        observed.clear();
+      });
+    }
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+    globalThis.ResizeObserver = SpyResizeObserver as unknown as typeof ResizeObserver;
+    window.history.replaceState(null, '', `/arcade?mode=${mode}`);
+
+    try {
+      const setMatch = stubMatchMedia((query) => query === '(min-width: 1024px)');
+      render(<ArcadeApp />);
+
+      const canvas = screen.getByTestId(testId) as HTMLCanvasElement;
+      expect(canvas.width).toBe(expectedWidth);
+      expect(canvas.height).toBe(expectedHeight);
+      expect(observed.has(canvas)).toBe(true);
+
+      canvas.focus();
+      expect(canvas).toHaveFocus();
+
+      // Desktop -> Mobile: same canvas instance, backing store, observer, and focus.
+      act(() => setMatch('(min-width: 1024px)', false));
+      const mobileCanvas = screen.getByTestId(testId) as HTMLCanvasElement;
+      expect(mobileCanvas).toBe(canvas);
+      expect(mobileCanvas.width).toBe(expectedWidth);
+      expect(mobileCanvas.height).toBe(expectedHeight);
+      expect(observed.has(mobileCanvas)).toBe(true);
+      expect(disconnectSpy).not.toHaveBeenCalled();
+      expect(mobileCanvas).toHaveFocus();
+
+      // Mobile -> Desktop: same canvas instance, backing store, observer, and focus.
+      act(() => setMatch('(min-width: 1024px)', true));
+      const desktopCanvas = screen.getByTestId(testId) as HTMLCanvasElement;
+      expect(desktopCanvas).toBe(canvas);
+      expect(desktopCanvas.width).toBe(expectedWidth);
+      expect(desktopCanvas.height).toBe(expectedHeight);
+      expect(observed.has(desktopCanvas)).toBe(true);
+      expect(disconnectSpy).not.toHaveBeenCalled();
+      expect(desktopCanvas).toHaveFocus();
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: originalDpr });
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+
   it('locks touch gestures on both arenas', () => {
     render(<ArcadeApp />);
     expect(screen.getByTestId('arcade-blaster-canvas').style.touchAction).toBe('none');
