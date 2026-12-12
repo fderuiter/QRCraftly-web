@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Badge, type BadgeTone } from '../ui/Badge';
+import { ScrollableRegion } from '../ui/ScrollableRegion';
 import { triggerFileDownload } from '@/utils/downloadManager';
 
 /** Badge text per row category. A skipped row is not always a safety problem (it may be too long, say). */
@@ -197,9 +198,10 @@ export const BulkCsvPreflightSummary: React.FC<BulkCsvPreflightSummaryProps> = (
           </div>
 
           {isExpanded && (
-            <div
+            <ScrollableRegion
               id="preflight-details-panel"
               data-testid="preflight-details-panel"
+              aria-label="Problematic rows"
               className="mt-2.5 max-h-60 overflow-y-auto rounded-lg border border-line bg-surface p-3"
             >
               <ul className="space-y-2 text-xs" data-testid="preflight-details-list">
@@ -219,7 +221,7 @@ export const BulkCsvPreflightSummary: React.FC<BulkCsvPreflightSummaryProps> = (
                   </li>
                 ))}
               </ul>
-            </div>
+            </ScrollableRegion>
           )}
         </div>
       )}

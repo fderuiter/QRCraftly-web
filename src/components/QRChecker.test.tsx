@@ -38,14 +38,21 @@ describe('QRChecker (#1036)', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('shows what a chosen picture holds with the scan verdict', async () => {
+  it('shows what a chosen picture holds with the scan verdict and manages focus across result and dismiss', async () => {
     vi.mocked(checkQrImage).mockResolvedValue({ kind: 'read', scan: describeScan('https://example.com/menu'), status: 'physical-pass' });
     render(<QRChecker />);
     fireEvent.change(screen.getByLabelText('Choose a picture of a QR code'), { target: { files: [image()] } });
     expect(await screen.findByText('example.com')).toBeInTheDocument();
     expect(screen.getByText('Scans reliably')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /scan another/i }));
-    expect(screen.getByRole('button', { name: 'Choose picture' })).toBeInTheDocument();
+
+    // Primary Scan Check verdict heading receives focus instead of ScanResultSheet.
+    expect(screen.getByRole('heading', { name: 'Scan Check' })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'QR code found' })).not.toHaveFocus();
+
+    const scanAnotherBtn = screen.getByRole('button', { name: /scan another/i });
+    scanAnotherBtn.focus();
+    fireEvent.click(scanAnotherBtn);
+    expect(screen.getByRole('button', { name: 'Choose picture' })).toHaveFocus();
   });
 
   it('shows a blocked code without a verdict', async () => {

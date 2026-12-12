@@ -20,6 +20,7 @@ import { useEffect, useId, useState } from 'react';
 import { loadQrEncoder, QrEncodeError, type QrSymbolEncoder } from '@/packages/qr-matrix/encoder';
 import { TextAreaField } from '@/components/ui/FormFields';
 import { RangeInput } from '@/components/ui/RangeInput';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl';
 import { QRErrorCorrectionLevel } from '@/packages/core/types';
 import { formatDistanceBoth, formatWidth, getPrintGuidance, MIN_MODULE_MM, widthForDistance } from '@/utils/printGuidance';
@@ -134,7 +135,7 @@ export function QRSizeCalculator() {
       </section>
 
       {measured.kind === 'ok' && (
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <ScrollableRegion aria-labelledby={tableCaptionId} className="overflow-x-auto rounded-xl border border-line bg-surface">
           <table className="w-full text-left text-sm" aria-describedby={tableCaptionId}>
             <caption id={tableCaptionId} className="p-4 pb-2 text-left text-base font-semibold text-fg">
               How far this code scans at common sizes
@@ -163,7 +164,7 @@ export function QRSizeCalculator() {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       )}
     </div>
   );

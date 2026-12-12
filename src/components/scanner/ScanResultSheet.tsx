@@ -72,6 +72,8 @@ export interface ScanResultSheetProps {
   editLabel?: string;
   /** Returns to the camera or image input for another code. */
   onScanAnother: () => void;
+  /** Moves keyboard focus to the sheet heading when `scan` changes (default `true`). */
+  autoFocus?: boolean;
 }
 
 /** Whether the browser can share this text with the Web Share API. */
@@ -87,9 +89,16 @@ function canShare(): boolean {
  * @param props.onEdit - Opens the content in the generator.
  * @param props.editLabel - Label of the edit action.
  * @param props.onScanAnother - Starts another scan.
+ * @param props.autoFocus - Moves focus to the sheet heading when `scan` changes.
  * @returns The result sheet.
  */
-export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({ scan, onEdit, editLabel = 'Edit in generator', onScanAnother }) => {
+export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({
+  scan,
+  onEdit,
+  editLabel = 'Edit in generator',
+  onScanAnother,
+  autoFocus = true,
+}) => {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [revealed, setRevealed] = useState(false);
@@ -106,11 +115,11 @@ export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({ scan, onEdit, 
   // with no copy state: a "Copied" or failure note from the last one would not be true (#1588).
   useEffect(() => {
     scanRef.current = scan;
-    headingRef.current?.focus();
+    if (autoFocus) headingRef.current?.focus();
     setRevealed(false);
     setShareSecret(false);
     setCopyState('idle');
-  }, [scan]);
+  }, [scan, autoFocus]);
 
   const copy = async () => {
     const copied = scan;

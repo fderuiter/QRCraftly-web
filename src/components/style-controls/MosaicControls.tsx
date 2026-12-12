@@ -24,6 +24,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { type QRConfig, QRErrorCorrectionLevel, type MosaicMode } from '@/packages/core/types';
 import { Grid3x3, LayoutGrid, Upload, X } from 'lucide-react';
 import { useImageUpload } from '../../hooks/useImageUpload';
+import { useRestoreFocus } from '../../hooks/useRestoreFocus';
 import { IMAGE_UPLOAD_LIMITS } from '@/packages/core/security';
 import { combineIds } from '../../utils/a11y';
 import { DEFAULT_MOSAIC_OPTIONS } from '@/packages/qr-matrix/mosaic';
@@ -53,9 +54,15 @@ const MOSAIC_MODES: { id: MosaicMode; label: string; hint: string; icon: typeof 
  */
 export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
   const { error, handleUpload, setError } = useImageUpload();
   const mode = config.mosaicMode ?? DEFAULT_MOSAIC_OPTIONS.mode;
   const contrast = config.mosaicContrast ?? DEFAULT_MOSAIC_OPTIONS.contrast;
+  const hasImage = Boolean(config.mosaicImageUrl);
+
+  useRestoreFocus(removeButtonRef, hasImage, { fromRef: fileInputRef });
+  useRestoreFocus(uploadButtonRef, !hasImage, { fromRef: fileInputRef });
 
   const handleMosaicUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     // High error correction leaves the most room for the logo and for print damage.
@@ -68,6 +75,7 @@ export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange
         <h3 className="text-sm font-semibold text-fg-soft">Mosaic</h3>
         {config.mosaicImageUrl && (
           <Button
+            ref={removeButtonRef}
             variant="error"
             size="xs"
             onClick={() => { onChange({ mosaicImageUrl: null }); setError(null); }}
@@ -80,6 +88,7 @@ export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange
 
       {!config.mosaicImageUrl ? (
         <Button
+          ref={uploadButtonRef}
           id="mosaic-upload-button"
           variant="dropzone"
           onClick={() => fileInputRef.current?.click()}

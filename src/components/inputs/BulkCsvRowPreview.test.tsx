@@ -203,8 +203,12 @@ describe('BulkCsvRowPreview', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('has no accessibility violations', async () => {
+  it('exposes the preview table wrapper as a keyboard-focusable scrollable region with no accessibility violations', async () => {
     const { container } = render(<BulkCsvRowPreview rows={rows} rowNumbers={rowNumbers} payloadColumn="URL" filenameColumn="Name" />);
+    const region = screen.getByRole('region', { name: 'CSV row preview' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    region.focus();
+    expect(region).toHaveFocus();
     expect(await axe(container)).toHaveNoViolations();
   });
 });

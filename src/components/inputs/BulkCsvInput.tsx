@@ -56,8 +56,10 @@ import { type QRConfig, QRType } from '@/packages/core/types';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
+import { ScrollableRegion } from '../ui/ScrollableRegion';
 import { SelectField } from '../ui/FormFields';
 import { useToast } from '../ui/Toast';
+import { useRestoreFocus } from '@/hooks/useRestoreFocus';
 import { useQRStoreSelector } from '@/context/QRContext';
 import {
   generateQRSvg,
@@ -264,9 +266,15 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
   // The running batch checks this after every row, so Cancel or leaving the page stops it.
   const runRef = useRef<{ cancelled: boolean; unmounted: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const chooseFileButtonRef = useRef<HTMLButtonElement>(null);
+  const changeFileButtonRef = useRef<HTMLButtonElement>(null);
   // Each pick takes the next id; a load that finishes after a newer pick is dropped (#1587).
   const loadIdRef = useRef(0);
   const chooseFile = () => fileInputRef.current?.click();
+  const hasCsv = Boolean(data.csvContent);
+
+  useRestoreFocus(changeFileButtonRef, hasCsv, { fromRef: fileInputRef });
+  useRestoreFocus(chooseFileButtonRef, !hasCsv, { fromRef: fileInputRef });
 
   const outcome = useMemo(() => parseContent(data.csvContent), [data.csvContent]);
   const columns = useMemo(() => outcome.table?.headers ?? [], [outcome]);
@@ -756,7 +764,7 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
             {renderContentTypeSelect('h-10')}
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-            <Button type="button" variant="primary" size="md" onClick={chooseFile} className="flex h-10 items-center gap-2">
+            <Button ref={chooseFileButtonRef} type="button" variant="primary" size="md" onClick={chooseFile} className="flex h-10 items-center gap-2">
               <Upload className="size-4" aria-hidden="true" />
               Choose File
             </Button>
@@ -787,7 +795,7 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
                 </p>
               </div>
             </div>
-            <Button type="button" variant="ghost" size="sm" onClick={chooseFile}>
+            <Button ref={changeFileButtonRef} type="button" variant="ghost" size="sm" onClick={chooseFile}>
               Change File
             </Button>
           </div>
@@ -795,13 +803,15 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
           {skippedRows.length > 0 && (
             <Alert variant="warning" title={`${skippedRows.length} ${skippedRows.length === 1 ? 'row was' : 'rows were'} skipped`}>
               <p>These rows were left out of the ZIP:</p>
-              <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-xs" data-testid="bulk-skipped-rows">
-                {skippedRows.map((row) => (
-                  <li key={row.rowNumber}>
-                    Row {row.rowNumber}: {row.reason}
-                  </li>
-                ))}
-              </ul>
+              <ScrollableRegion aria-label="Skipped rows" className="mt-2 max-h-40 overflow-y-auto rounded-md">
+                <ul className="list-disc space-y-1 pl-5 text-xs" data-testid="bulk-skipped-rows">
+                  {skippedRows.map((row) => (
+                    <li key={row.rowNumber}>
+                      Row {row.rowNumber}: {row.reason}
+                    </li>
+                  ))}
+                </ul>
+              </ScrollableRegion>
               <div className="mt-3">
                 <Button
                   type="button"
@@ -821,13 +831,15 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
           {unusualRows.length > 0 && (
             <Alert variant="info" title={`${unusualRows.length} ${unusualRows.length === 1 ? 'address looks' : 'addresses look'} unusual`}>
               <p>These rows are still included. Check that each one is what you mean:</p>
-              <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-xs" data-testid="bulk-unusual-rows">
-                {unusualRows.slice(0, 50).map((row) => (
-                  <li key={row.rowNumber}>
-                    Row {row.rowNumber}: {row.message}
-                  </li>
-                ))}
-              </ul>
+              <ScrollableRegion aria-label="Unusual addresses" className="mt-2 max-h-40 overflow-y-auto rounded-md">
+                <ul className="list-disc space-y-1 pl-5 text-xs" data-testid="bulk-unusual-rows">
+                  {unusualRows.slice(0, 50).map((row) => (
+                    <li key={row.rowNumber}>
+                      Row {row.rowNumber}: {row.message}
+                    </li>
+                  ))}
+                </ul>
+              </ScrollableRegion>
               {unusualRows.length > 50 && <p className="mt-1 text-xs">And {unusualRows.length - 50} more.</p>}
             </Alert>
           )}

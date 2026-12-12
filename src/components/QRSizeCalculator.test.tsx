@@ -78,9 +78,13 @@ describe('QRSizeCalculator', () => {
     expect(screen.getByText(/more than one QR code can hold/)).toBeInTheDocument();
   });
 
-  it('has no accessibility violations', async () => {
+  it('wraps the print guidance table in a keyboard-focusable scrollable region with no accessibility violations', async () => {
     const { container } = render(<QRSizeCalculator />);
     await recommendedWidth();
+    const region = screen.getByRole('region', { name: 'How far this code scans at common sizes' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    region.focus();
+    expect(region).toHaveFocus();
     expect(await axe(container)).toHaveNoViolations();
   });
 });
