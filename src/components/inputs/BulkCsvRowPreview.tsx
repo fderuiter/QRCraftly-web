@@ -19,6 +19,7 @@
 import React from 'react';
 import type { CsvRow, BulkContentType, BulkContactMapping } from '@/packages/bulk-csv';
 import { BULK_CONTACT_FIELDS, isContactContentType } from '@/packages/bulk-csv';
+import { ScrollableRegion } from '../ui/ScrollableRegion';
 
 // Data rows shown in the preview table.
 export const PREVIEW_ROW_COUNT = 3;
@@ -102,7 +103,7 @@ export const BulkCsvRowPreview: React.FC<BulkCsvRowPreviewProps> = ({
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-line" data-testid="bulk-row-preview">
+    <ScrollableRegion aria-label="CSV row preview" className="overflow-x-auto rounded-lg border border-line" data-testid="bulk-row-preview">
       <table className="w-full border-collapse text-left text-xs">
         <caption className="border-b border-line-subtle bg-surface-sunken px-3 py-2 text-left text-xs font-medium text-fg-soft">
           {sample.length === 1 ? 'First row' : `First ${sample.length} rows`}
@@ -158,6 +159,6 @@ export const BulkCsvRowPreview: React.FC<BulkCsvRowPreviewProps> = ({
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollableRegion>
   );
 };

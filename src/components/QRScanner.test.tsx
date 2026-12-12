@@ -1401,5 +1401,26 @@ describe('QRScanner Component', () => {
       expect(decodedText).toContain('type,typeLabel,text');
       expect(decodedText).toContain('https://example.com/test-scan');
     });
+
+    it('restores focus to the active scanner input control when Scan another is activated', async () => {
+      render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      await settle();
+
+      await decode('https://example.com/camera-scan');
+      expect(screen.getByRole('heading', { name: 'QR code found' })).toHaveFocus();
+
+      const scanAnotherBtn = screen.getByRole('button', { name: /scan another/i });
+      scanAnotherBtn.focus();
+      fireEvent.click(scanAnotherBtn);
+      expect(screen.getByRole('radio', { name: 'Camera' })).toHaveFocus();
+
+      // Switch to Image mode, scan, and confirm Scan another focuses the Image control.
+      fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+      await decode('https://example.com/image-scan');
+      const scanAnotherImageBtn = screen.getByRole('button', { name: /scan another/i });
+      scanAnotherImageBtn.focus();
+      fireEvent.click(scanAnotherImageBtn);
+      expect(screen.getByRole('radio', { name: 'Image' })).toHaveFocus();
+    });
   });
 });

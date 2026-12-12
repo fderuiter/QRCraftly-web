@@ -482,14 +482,37 @@ describe('Responsive ergonomics (#926)', () => {
   it('switches to the three-pane cockpit at 1024px and back', () => {
     const setMatch = stubMatchMedia((query) => query === '(min-width: 1024px)');
     render(<ArcadeApp />);
-    expect(document.querySelector('[data-layout]')).toHaveAttribute('data-layout', 'cockpit');
+    const layout = document.querySelector('[data-layout]')!;
+    expect(layout).toHaveAttribute('data-layout', 'cockpit');
     expect(screen.queryByRole('button', { name: /Target and stats/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('complementary', { name: 'Target and arsenal' })).toBeInTheDocument();
-    expect(screen.getByRole('complementary', { name: 'Live verification' })).toBeInTheDocument();
+
+    const targetPane = screen.getByRole('complementary', { name: 'Target and arsenal' });
+    const arenaPane = screen.getByRole('region', { name: 'Arena' });
+    const verificationPane = screen.getByRole('complementary', { name: 'Live verification' });
+    expect(targetPane).toBeInTheDocument();
+    expect(verificationPane).toBeInTheDocument();
+
+    // Desktop renders Target and arsenal -> Arena -> Live verification in natural left-to-right DOM order.
+    expect(targetPane.compareDocumentPosition(arenaPane) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(arenaPane.compareDocumentPosition(verificationPane) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(targetPane.className).not.toContain('lg:col-start-');
+    expect(arenaPane.className).not.toContain('lg:col-start-');
+    expect(verificationPane.className).not.toContain('lg:col-start-');
+
+    // Target state survives crossing the 1024px breakpoint.
+    fireEvent.change(payloadField(), { target: { value: 'Kept across resize' } });
 
     act(() => setMatch('(min-width: 1024px)', false));
     expect(document.querySelector('[data-layout]')).toHaveAttribute('data-layout', 'stacked');
     expect(screen.getByRole('button', { name: /Target and stats/ })).toBeInTheDocument();
+    expect(payloadField().value).toBe('Kept across resize');
+
+    // Mobile keeps Arena first in DOM order ahead of Live verification and Target and arsenal.
+    const mobileArena = screen.getByRole('region', { name: 'Arena' });
+    const mobileVerification = screen.getByRole('complementary', { name: 'Live verification' });
+    const mobileTarget = screen.getByTestId('arcade-settings-panel');
+    expect(mobileArena.compareDocumentPosition(mobileVerification) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mobileVerification.compareDocumentPosition(mobileTarget) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('locks touch gestures on both arenas', () => {

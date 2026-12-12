@@ -65,43 +65,71 @@ export function ArcadeCockpit({ settings, arsenal, arena, quickBar, hints, hud, 
 
   const drawerClass = drawerOpen ? 'block' : 'hidden lg:block';
 
+  if (isDesktop) {
+    return (
+      <div
+        data-layout="cockpit"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)_minmax(15rem,19rem)] lg:gap-6"
+      >
+        <aside
+          id={settingsId}
+          aria-label="Target and arsenal"
+          className="min-w-0 space-y-4"
+          data-testid="arcade-settings-panel"
+        >
+          {settings}
+          {arsenal}
+        </aside>
+
+        <section aria-label="Arena" className="min-w-0 space-y-3">
+          {arena}
+          {hints}
+        </section>
+
+        <aside aria-label="Live verification" className="min-w-0 space-y-4">
+          {hud}
+          {actions}
+          {telemetry}
+        </aside>
+      </div>
+    );
+  }
+
   return (
     <div
-      data-layout={isDesktop ? 'cockpit' : 'stacked'}
-      className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)_minmax(15rem,19rem)] lg:gap-6"
+      data-layout="stacked"
+      className="grid grid-cols-1 gap-4"
     >
-      <section aria-label="Arena" className="min-w-0 space-y-3 lg:col-start-2 lg:row-start-1">
+      <section aria-label="Arena" className="min-w-0 space-y-3">
         {arena}
         <div className="lg:hidden">{quickBar}</div>
         <div className="hidden lg:block">{hints}</div>
       </section>
 
-      <aside aria-label="Live verification" className="min-w-0 space-y-4 lg:col-start-3 lg:row-start-1">
+      <aside aria-label="Live verification" className="min-w-0 space-y-4">
         {hud}
         {actions}
         <div className="hidden lg:block">{telemetry}</div>
       </aside>
 
-      {!isDesktop && (
-        <div className="lg:hidden">
-          <Button
-            variant="outline"
-            fullWidth
-            aria-expanded={drawerOpen}
-            aria-controls={settingsId}
-            onClick={() => setDrawerOpen((open) => !open)}
-          >
-            <SlidersHorizontal className="size-4" aria-hidden="true" />
-            Target and stats
-            <ChevronDown className={`size-4 transition-transform ${drawerOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </Button>
-        </div>
-      )}
+      <div className="lg:hidden">
+        <Button
+          variant="outline"
+          fullWidth
+          aria-expanded={drawerOpen}
+          aria-controls={settingsId}
+          onClick={() => setDrawerOpen((open) => !open)}
+        >
+          <SlidersHorizontal className="size-4" aria-hidden="true" />
+          Target and stats
+          <ChevronDown className={`size-4 transition-transform ${drawerOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </Button>
+      </div>
 
       <aside
         id={settingsId}
         aria-label="Target and arsenal"
-        className={`min-w-0 space-y-4 lg:col-start-1 lg:row-start-1 ${drawerClass}`}
+        className={`min-w-0 space-y-4 ${drawerClass}`}
         data-testid="arcade-settings-panel"
       >
         {settings}

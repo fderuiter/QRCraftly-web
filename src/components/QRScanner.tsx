@@ -13,6 +13,7 @@ import { canReadClipboardImages, useImageScan } from './scanner/useImageScan';
 import { ImageScanPanel } from './scanner/ImageScanPanel';
 import { ScanHistoryList } from './scanner/ScanHistoryList';
 import { WebcamViewfinder } from './scanner/WebcamViewfinder';
+import { useRestoreFocus } from '@/hooks/useRestoreFocus';
 
 export { clearScanHistory, escapeCsvField, formatScanHistoryCsv } from './scanner/scanHistory';
 
@@ -65,7 +66,13 @@ export const QRScanner: React.FC<QRScannerProps> = ({
 
   const lockTimerRef = useRef<number | null>(null);
   const foundRef = useRef(false);
+  const scannerInputRef = useRef<HTMLDivElement>(null);
   const onScanSuccessRef = useRef(onScanSuccess);
+
+  useRestoreFocus(
+    () => scannerInputRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]') ?? null,
+    result === null
+  );
   useEffect(() => {
     onScanSuccessRef.current = onScanSuccess;
   });
@@ -206,7 +213,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({
         <ScanResultSheet scan={result} onEdit={onEdit} editLabel={editLabel} onScanAnother={scanAnother} />
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2 border-b border-line-subtle bg-surface-sunken p-3">
+          <div ref={scannerInputRef} className="flex items-center justify-between gap-2 border-b border-line-subtle bg-surface-sunken p-3">
             <SegmentedControl<'webcam' | 'file'>
               label="Scanner input"
               value={mode}

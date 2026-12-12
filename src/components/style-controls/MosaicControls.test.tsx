@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -84,5 +85,33 @@ describe('MosaicControls', () => {
     expect(await axe(container)).toHaveNoViolations();
     rerender(<MosaicControls config={withImage} onChange={onChange} />);
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('moves focus to Remove on upload and back to Upload mosaic design on remove', async () => {
+    const user = userEvent.setup();
+    global.FileReader = class {
+      onload: ((e: { target: { result: string } }) => void) | null = null;
+      readAsDataURL() {
+        this.onload?.({ target: { result: 'data:image/png;base64,uploaded' } });
+      }
+    } as unknown as typeof FileReader;
+
+    function StatefulMosaic() {
+      const [cfg, setCfg] = useState<QRConfig>(base);
+      return <MosaicControls config={cfg} onChange={(updates) => setCfg((prev) => ({ ...prev, ...updates }))} />;
+    }
+
+    render(<StatefulMosaic />);
+    const uploadButton = screen.getByRole('button', { name: /upload mosaic design/i });
+    uploadButton.focus();
+
+    const file = new File(['img'], 'design.png', { type: 'image/png' });
+    await user.upload(screen.getByLabelText('Upload mosaic design'), file);
+
+    const removeButton = await screen.findByRole('button', { name: 'Remove mosaic image' });
+    await waitFor(() => expect(removeButton).toHaveFocus());
+
+    await user.click(removeButton);
+    await waitFor(() => expect(screen.getByRole('button', { name: /upload mosaic design/i })).toHaveFocus());
   });
 });

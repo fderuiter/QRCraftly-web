@@ -23,6 +23,7 @@ import { ScannabilityIndicator } from '@/components/ScannabilityIndicator';
 import { ScanResultSheet } from '@/components/scanner/ScanResultSheet';
 import type { ScanDescription } from '@/components/scanner/describeScan';
 import { checkQrImage, type CheckOutcome } from '@/components/checker/checkImage';
+import { useRestoreFocus } from '@/hooks/useRestoreFocus';
 
 interface QRCheckerProps {
   /** Opens the checked code in the generator. Left out where there is no generator to open. */
@@ -47,6 +48,8 @@ const NOT_AN_IMAGE = 'Please choose an image, such as a photo or screenshot of t
  */
 export const QRChecker: React.FC<QRCheckerProps> = ({ onEdit, editLabel = 'Open in generator' }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const choosePictureButtonRef = useRef<HTMLButtonElement>(null);
+  const verdictHeadingRef = useRef<HTMLHeadingElement>(null);
   const requestRef = useRef(0);
   const [working, setWorking] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -55,6 +58,14 @@ export const QRChecker: React.FC<QRCheckerProps> = ({ onEdit, editLabel = 'Open 
   const titleId = useId();
   const helpId = useId();
   const errorId = useId();
+
+  useEffect(() => {
+    if (outcome?.kind === 'read') {
+      verdictHeadingRef.current?.focus();
+    }
+  }, [outcome]);
+
+  useRestoreFocus(choosePictureButtonRef, outcome === null, { fromRef: fileInputRef });
 
   const check = async (file: File) => {
     const request = ++requestRef.current;
@@ -129,7 +140,9 @@ export const QRChecker: React.FC<QRCheckerProps> = ({ onEdit, editLabel = 'Open 
       <div className="flex flex-col gap-4" data-testid="qr-checker">
         {feedback}
         <div className="rounded-xl border border-line bg-surface p-4">
-          <h2 className="mb-2 text-lg font-semibold text-fg">Scan Check</h2>
+          <h2 ref={verdictHeadingRef} tabIndex={-1} className="mb-2 text-lg font-semibold text-fg outline-none">
+            Scan Check
+          </h2>
           {outcome.status ? (
             <ScannabilityIndicator status={outcome.status} />
           ) : (
@@ -141,7 +154,8 @@ export const QRChecker: React.FC<QRCheckerProps> = ({ onEdit, editLabel = 'Open 
           </p>
         </div>
         <div className="overflow-hidden rounded-xl border border-line bg-surface">
-          <ScanResultSheet scan={outcome.scan} onEdit={onEdit} editLabel={editLabel} onScanAnother={checkAnother} />
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- disables ScanResultSheet autofocus so the Scan Check heading owns focus */}
+          <ScanResultSheet scan={outcome.scan} onEdit={onEdit} editLabel={editLabel} onScanAnother={checkAnother} autoFocus={false} />
         </div>
       </div>
     );
@@ -187,7 +201,7 @@ export const QRChecker: React.FC<QRCheckerProps> = ({ onEdit, editLabel = 'Open 
       <p id={helpId} className="max-w-sm text-sm text-fg-muted">
         Choose a photo or screenshot, paste one with Ctrl+V or ⌘V, or drop it here. Any QR code works, even one made elsewhere. It never leaves this device.
       </p>
-      <Button variant="primary" onClick={() => fileInputRef.current?.click()} aria-describedby={error ? errorId : undefined}>
+      <Button ref={choosePictureButtonRef} variant="primary" onClick={() => fileInputRef.current?.click()} aria-describedby={error ? errorId : undefined}>
         <Upload className="size-4" aria-hidden="true" />
         Choose picture
       </Button>

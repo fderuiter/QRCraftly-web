@@ -1632,4 +1632,63 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
       svgSpy.mockRestore();
     });
   });
+
+  describe('Keyboard focus restoration and scrollable row lists', () => {
+    it('moves focus to Change File after uploading a CSV and back to Choose File when cleared', async () => {
+      function StatefulBulkCsv() {
+        const [data, setData] = React.useState<BulkCsvData>(initialData);
+        return (
+          <>
+            <BulkCsvInput data={data} onChange={(updates) => setData((prev) => ({ ...prev, ...updates }))} />
+            <button type="button" onClick={() => setData((prev) => ({ ...prev, csvContent: '', fileName: '' }))}>
+              Clear CSV
+            </button>
+          </>
+        );
+      }
+
+      renderWithProvider(<StatefulBulkCsv />);
+      const chooseButton = screen.getByRole('button', { name: 'Choose File' });
+      chooseButton.focus();
+
+      const fileInput = screen.getByLabelText('Upload CSV, TXT, or Excel file');
+      const file = new File(['url,name\nhttps://example.com,home\n'], 'links.csv', { type: 'text/csv' });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      const changeButton = await screen.findByRole('button', { name: 'Change File' });
+      expect(changeButton).toHaveFocus();
+
+      // When cleared while focus was on Change File (dropped to body on unmount), focus returns to Choose File.
+      changeButton.blur();
+      fireEvent.click(screen.getByRole('button', { name: 'Clear CSV' }));
+      expect(screen.getByRole('button', { name: 'Choose File' })).toHaveFocus();
+    });
+
+    it('renders skipped and unusual row lists inside keyboard-focusable ScrollableRegions with no axe violations', async () => {
+      const csv = 'url,name\nhttps://example.com/ok,ok\njavascript:alert(1),bad\nhttp://user:pass@example.com,unusual\n';
+      const { container } = renderWithProvider(
+        <BulkCsvInput
+          data={{ ...initialData, csvContent: csv, fileName: 'mixed.csv', exportFormat: 'svg' }}
+          onChange={vi.fn()}
+        />
+      );
+
+      // Unusual addresses region is rendered immediately during preflight.
+      const unusualRegion = screen.getByRole('region', { name: 'Unusual addresses' });
+      expect(unusualRegion).toHaveAttribute('tabindex', '0');
+      expect(within(unusualRegion).getByTestId('bulk-unusual-rows')).toBeInTheDocument();
+      unusualRegion.focus();
+      expect(unusualRegion).toHaveFocus();
+
+      // Generating batch populates the skipped rows list.
+      fireEvent.click(screen.getByRole('button', { name: /Generate Batch/i }));
+      const skippedRegion = await screen.findByRole('region', { name: 'Skipped rows' });
+      expect(skippedRegion).toHaveAttribute('tabindex', '0');
+      expect(within(skippedRegion).getByTestId('bulk-skipped-rows')).toBeInTheDocument();
+      skippedRegion.focus();
+      expect(skippedRegion).toHaveFocus();
+
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
 });

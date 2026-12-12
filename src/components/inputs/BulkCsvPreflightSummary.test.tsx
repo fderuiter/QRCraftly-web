@@ -18,6 +18,7 @@
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { axe } from '../../../tests/utils/axe';
 import { BulkCsvPreflightSummary } from './BulkCsvPreflightSummary';
 import { type PreflightReport } from '@/packages/bulk-csv';
 import * as downloadManager from '@/utils/downloadManager';
@@ -199,5 +200,33 @@ describe('BulkCsvPreflightSummary Component', () => {
     expect(downloadManager.triggerFileDownload).toHaveBeenCalledTimes(1);
     const [, fileName] = vi.mocked(downloadManager.triggerFileDownload).mock.calls[0];
     expect(fileName).toBe('qrcraftly-preflight-report.csv');
+  });
+
+  it('exposes the expanded details panel as a keyboard-focusable scrollable region with no axe violations', async () => {
+    const report: PreflightReport = {
+      totalRows: 3,
+      validCount: 1,
+      emptyCount: 1,
+      unsafeCount: 1,
+      cautionCount: 0,
+      details: [],
+      invalidDetails: [
+        { rowNumber: 2, category: 'empty', reason: 'Missing payload value' },
+        { rowNumber: 3, category: 'unsafe', reason: 'Dangerous scheme' },
+      ],
+      validRows: [],
+      validRowIndices: [],
+      validPayloads: [],
+    };
+
+    const { container } = render(<BulkCsvPreflightSummary report={report} />);
+    fireEvent.click(screen.getByTestId('preflight-expand-toggle'));
+
+    const region = screen.getByRole('region', { name: 'Problematic rows' });
+    expect(region).toHaveAttribute('id', 'preflight-details-panel');
+    expect(region).toHaveAttribute('tabindex', '0');
+    region.focus();
+    expect(region).toHaveFocus();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
