@@ -42,14 +42,15 @@ function renderControls(overrides: Partial<SendControlsProps> = {}) {
 describe('SendControls', () => {
   it('offers Start before a stream, and waits while the first frame is checked', async () => {
     const { container, props, rerender } = renderControls({ describedBy: 'notice' });
-    const start = screen.getByRole('button', { name: 'Start file transfer' });
+    const start = screen.getByRole('button', { name: 'Start transfer' });
+    expect(start).toHaveAccessibleName('Start transfer');
     expect(start).toHaveAttribute('aria-describedby', 'notice');
     fireEvent.click(start);
     expect(props.onStart).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();
 
     rerender(<SendControls {...props} checking />);
-    expect(screen.getByRole('button', { name: 'Start file transfer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Checking QR…' })).toBeDisabled();
     expect(screen.getByText('Checking QR…')).toBeInTheDocument();
   });
 
@@ -63,7 +64,7 @@ describe('SendControls', () => {
     rerender(<SendControls {...props} paused />);
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     expect(props.onResume).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop file transfer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop transfer' }));
     expect(props.onStop).toHaveBeenCalledTimes(1);
   });
 
@@ -90,7 +91,7 @@ describe('SendControls', () => {
   it('supports compact header-row layout while keeping Escape pause active', async () => {
     const { container, props } = renderControls({ running: true, compact: true });
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Stop file transfer' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop transfer' })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(props.onPause).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();

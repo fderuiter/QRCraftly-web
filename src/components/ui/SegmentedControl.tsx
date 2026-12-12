@@ -8,7 +8,11 @@ export interface SegmentedOption<T extends string> {
   value: T;
   /** Visible content (text, or an icon plus text). */
   label: ReactNode;
-  /** Accessible name when the visible content is not a good name. */
+  /**
+   * Accessible name override. Only set when the visible `label` has no text (for example an
+   * icon-only option) or when the value starts with the visible text (WCAG 2.2 SC 2.5.3 Label in
+   * Name). Put supplemental context in `describedBy` instead of rewriting the visible label.
+   */
   ariaLabel?: string;
   /** Id of an element that describes this option. */
   describedBy?: string;

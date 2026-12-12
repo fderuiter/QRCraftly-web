@@ -588,7 +588,7 @@ const createMockContext = (canvasEl?: any) => {
       this.fill();
     }),
     fillText: vi.fn(),
-    measureText: vi.fn().mockReturnValue({ width: 0 }),
+    measureText: vi.fn().mockImplementation((text: string) => ({ width: String(text ?? '').length * 8 })),
     
     getImageData: vi.fn().mockImplementation(function(this: any, x: number, y: number, w: number, h: number) {
       const data = new Uint8ClampedArray(w * h * 4);

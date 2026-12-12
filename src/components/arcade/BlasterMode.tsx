@@ -206,6 +206,7 @@ function drawScene(ctx: CanvasRenderingContext2D, s: Scene) {
  */
 export function BlasterMode({ target, matrix, isEncoderReady, settings, announce }: ModeProps) {
   const instructionsId = useId();
+  const weaponDescPrefix = useId();
   const grid = useMemo(() => new MicroGrid(matrix), [matrix]);
   const [weapon, setWeapon] = useState<BlasterWeaponId>('plasma');
   const isCoarsePointer = useMediaQuery('(pointer: coarse)');
@@ -377,7 +378,7 @@ export function BlasterMode({ target, matrix, isEncoderReady, settings, announce
   };
 
   const durabilityTone = healthTone(durability.percent);
-  const weaponChoices = BLASTER_WEAPONS.map((w) => ({ value: w.id, label: `${w.shortcut} ${w.name}`, ariaLabel: w.name }));
+  const weaponChoices = BLASTER_WEAPONS.map((w) => ({ value: w.id, label: `${w.shortcut} ${w.name}` }));
 
   return (
     <>
@@ -392,14 +393,16 @@ export function BlasterMode({ target, matrix, isEncoderReady, settings, announce
               className="grid-cols-1"
               options={BLASTER_WEAPONS.map((w) => ({
                 value: w.id,
-                ariaLabel: w.name,
+                describedBy: `${weaponDescPrefix}-${w.id}`,
                 label: (
                   <span className="flex w-full flex-col items-start text-left">
                     <span className="font-bold">
-                      <kbd className="mr-1 rounded border border-current px-1 font-mono text-xs">{w.shortcut}</kbd>
+                      <kbd className="mr-1 rounded border border-current px-1 font-mono text-xs">{w.shortcut}</kbd>{' '}
                       {w.name}
                     </span>
-                    <span className="text-xs font-normal">{w.description}</span>
+                    <span id={`${weaponDescPrefix}-${w.id}`} aria-hidden="true" className="text-xs font-normal">
+                      {w.description}
+                    </span>
                   </span>
                 ),
               }))}

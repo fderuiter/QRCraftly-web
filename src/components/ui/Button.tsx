@@ -29,6 +29,10 @@ interface ButtonStyleProps {
 /**
  * An icon-only button has no visible text, so it must carry an accessible name.
  * The union makes `aria-label` a compile-time requirement whenever `iconOnly` is set.
+ *
+ * For non-icon buttons with visible children, rely on the visible text for the accessible name
+ * and pass supplemental screen-reader context via `aria-describedby` instead of overriding
+ * `aria-label` (WCAG 2.2 SC 2.5.3 Label in Name).
  */
 type IconOnlyProps =
   | {

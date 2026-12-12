@@ -205,32 +205,33 @@ describe('Arcade Blaster (#923)', () => {
     render(<ArcadeApp />);
     const canvas = screen.getByTestId('arcade-blaster-canvas');
     const summary = screen.getByText('What is this?');
-    const plasmaRadio = within(arsenal()).getByRole('radio', { name: 'Plasma Blaster' });
+    const plasmaRadio = within(arsenal()).getByRole('radio', { name: '1 Plasma Blaster' });
 
     expect(plasmaRadio).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(within(arsenal()).getByRole('radio', { name: 'Antimatter Rocket' }));
-    expect(within(arsenal()).getByRole('radio', { name: 'Antimatter Rocket' })).toHaveAttribute('aria-checked', 'true');
+    expect(plasmaRadio).toHaveAccessibleDescription('Fast energy bolts that chip single micro-cells.');
+    fireEvent.click(within(arsenal()).getByRole('radio', { name: '3 Antimatter Rocket' }));
+    expect(within(arsenal()).getByRole('radio', { name: '3 Antimatter Rocket' })).toHaveAttribute('aria-checked', 'true');
 
     // Keys outside canvas focus (body, input, radio button, summary disclosure) are ignored.
     fireEvent.keyDown(document.body, { key: '2' });
     fireEvent.keyDown(payloadField(), { key: '2' });
     fireEvent.keyDown(plasmaRadio, { key: '2' });
     fireEvent.keyDown(summary, { key: '2' });
-    expect(within(arsenal()).getByRole('radio', { name: 'Antimatter Rocket' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(arsenal()).getByRole('radio', { name: '3 Antimatter Rocket' })).toHaveAttribute('aria-checked', 'true');
 
     // Focusing the arena canvas enables 1, 2, 3 weapon switching.
     canvas.focus();
     fireEvent.keyDown(canvas, { key: '2' });
-    expect(within(arsenal()).getByRole('radio', { name: 'Thermal Laser' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(arsenal()).getByRole('radio', { name: '2 Thermal Laser' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('arcade-announcer')).toHaveTextContent('Thermal Laser equipped.');
     fireEvent.keyDown(canvas, { key: '1' });
-    expect(within(arsenal()).getByRole('radio', { name: 'Plasma Blaster' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(arsenal()).getByRole('radio', { name: '1 Plasma Blaster' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('does not intercept Space on body, input, weapon radios, or the ScanHud summary disclosure', () => {
     render(<ArcadeApp />);
     const summary = screen.getByText('What is this?');
-    const plasmaRadio = within(arsenal()).getByRole('radio', { name: 'Plasma Blaster' });
+    const plasmaRadio = within(arsenal()).getByRole('radio', { name: '1 Plasma Blaster' });
 
     for (const target of [document.body, payloadField(), plasmaRadio, summary]) {
       const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
@@ -264,7 +265,7 @@ describe('Arcade Blaster (#923)', () => {
     fireEvent.pointerUp(canvas, { pointerId: 1 });
 
     fireEvent.keyDown(canvas, { key: '2' });
-    expect(within(arsenal()).getByRole('radio', { name: 'Thermal Laser' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(arsenal()).getByRole('radio', { name: '2 Thermal Laser' })).toHaveAttribute('aria-checked', 'true');
 
     // Aim at the top-left finder (always dark) and hold the laser.
     fireEvent.pointerDown(canvas, { clientX: 104, clientY: 64, pointerId: 1, button: 0, pointerType: 'mouse' });

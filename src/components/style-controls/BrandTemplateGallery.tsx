@@ -188,9 +188,8 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
           variant="primary"
           size="sm"
           onClick={handleOpenSaveModal}
-          aria-label="Save current visual settings as brand template"
         >
-          <BookmarkPlus className="size-4" />
+          <BookmarkPlus className="size-4" aria-hidden="true" />
           <span>Save as template</span>
         </Button>
 
@@ -198,9 +197,8 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
           variant="outline"
           size="sm"
           onClick={handleImportClick}
-          aria-label="Import template from JSON file"
         >
-          <Upload className="size-4" />
+          <Upload className="size-4" aria-hidden="true" />
           <span>Import JSON</span>
         </Button>
       </div>

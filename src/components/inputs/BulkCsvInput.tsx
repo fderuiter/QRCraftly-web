@@ -885,7 +885,6 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
                     size="sm"
                     onClick={() => onChange({ payloadColumn: filenameCol, filenameColumn: payloadCol })}
                     className="flex items-center gap-1.5 text-xs"
-                    aria-label="Swap payload and filename columns"
                     title="Swap Content and File Name columns"
                   >
                     <ArrowLeftRight className="size-3.5" aria-hidden="true" />

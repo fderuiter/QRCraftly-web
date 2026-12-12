@@ -1103,7 +1103,9 @@ describe('Interactive CSV Column Mapping UI', () => {
       />
     );
 
-    const swapBtn = screen.getByRole('button', { name: 'Swap payload and filename columns' });
+    const swapBtn = screen.getByRole('button', { name: 'Swap Columns' });
+    expect(swapBtn).toHaveAccessibleName('Swap Columns');
+    expect(swapBtn).toHaveAttribute('title', 'Swap Content and File Name columns');
     fireEvent.click(swapBtn);
 
     expect(onChange).toHaveBeenCalledWith({ payloadColumn: 'Name', filenameColumn: 'URL' });

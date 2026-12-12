@@ -106,11 +106,10 @@ export const LayoutControls: React.FC<LayoutControlsProps> = ({ config, onChange
           onChange={(socialFormat) => onChange({ socialFormat })}
           options={FORMAT_OPTIONS.map((opt) => ({
             value: opt.id,
-            ariaLabel: `Select ${opt.label} format (${opt.sublabel})`,
             label: (
               <>
                 {opt.icon}
-                <span className="leading-none">{opt.label}</span>
+                <span className="leading-none">{opt.label}</span>{' '}
                 <span className="text-xs leading-none font-normal">{opt.sublabel}</span>
               </>
             ),

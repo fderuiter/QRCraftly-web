@@ -563,9 +563,9 @@ describe('LayoutControls (via StyleControls)', () => {
   it('renders aspect-ratio format buttons', () => {
     render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={mockOnChange} />);
     expandAppearanceSections();
-    expect(screen.getByRole('radio', { name: /Square format/i })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Portrait format/i })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Story format/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Square 1:1' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Portrait 4:5' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Story 9:16' })).toBeInTheDocument();
   });
 
   it('renders template style buttons', () => {
@@ -581,7 +581,7 @@ describe('LayoutControls (via StyleControls)', () => {
     const user = userEvent.setup();
     render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={mockOnChange} />);
     expandAppearanceSections();
-    await user.click(screen.getByRole('radio', { name: /Story format/i }));
+    await user.click(screen.getByRole('radio', { name: 'Story 9:16' }));
     expect(mockOnChange).toHaveBeenCalledWith({ socialFormat: SocialFormat.STORY_9_16 });
   });
 
@@ -589,7 +589,7 @@ describe('LayoutControls (via StyleControls)', () => {
     const user = userEvent.setup();
     render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={mockOnChange} />);
     expandAppearanceSections();
-    await user.click(screen.getByRole('radio', { name: /Portrait format/i }));
+    await user.click(screen.getByRole('radio', { name: 'Portrait 4:5' }));
     expect(mockOnChange).toHaveBeenCalledWith({ socialFormat: SocialFormat.PORTRAIT_4_5 });
   });
 
@@ -652,7 +652,7 @@ describe('LayoutControls (via StyleControls)', () => {
     };
     render(<StyleControls config={config} onChange={mockOnChange} />);
     expandAppearanceSections();
-    const storyBtn = screen.getByRole('radio', { name: /Story format/i });
+    const storyBtn = screen.getByRole('radio', { name: 'Story 9:16' });
     expect(storyBtn).toHaveAttribute('aria-checked', 'true');
   });
 });

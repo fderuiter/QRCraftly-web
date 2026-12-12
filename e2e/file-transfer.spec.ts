@@ -61,8 +61,8 @@ async function openSender(sender: Page, file: TransferFile, speed?: 'Steady' | '
     await sender.getByText('Wallet-compatible (BC-UR)', { exact: true }).click();
     await expect(sender.getByLabel('Wallet-compatible (BC-UR)')).toBeChecked();
   }
-  await sender.getByRole('button', { name: 'Start file transfer' }).click();
-  await expect(sender.getByRole('button', { name: 'Stop file transfer' })).toBeVisible({ timeout: 20_000 });
+  await sender.getByRole('button', { name: 'Start transfer' }).click();
+  await expect(sender.getByRole('button', { name: 'Stop transfer' })).toBeVisible({ timeout: 20_000 });
 }
 
 async function openReceiver(receiver: Page, options: { multiCode?: boolean; steer?: boolean } = {}) {
@@ -238,7 +238,7 @@ test.describe('Optical file transfer', () => {
           { timeout: 20_000, intervals: [500] }
         )
         .toBe(true);
-      await expect(sender.getByRole('button', { name: 'Start file transfer' })).toBeVisible();
+      await expect(sender.getByRole('button', { name: 'Start transfer' })).toBeVisible();
     });
 
     test('keeps progress when the scanner pauses and the sender restarts', async ({ page: receiver, context }) => {
@@ -256,12 +256,12 @@ test.describe('Optical file transfer', () => {
       };
       await relayFrames(sender, receiver, { until: halfway, timeoutMs: 60_000 });
       await receiver.getByRole('button', { name: 'Stop camera' }).click();
-      await sender.getByRole('button', { name: 'Stop file transfer' }).click();
+      await sender.getByRole('button', { name: 'Stop transfer' }).click();
       const before = await decodeProgress(receiver);
       expect(before.scanned).toBeGreaterThanOrEqual(Math.ceil(before.needed / 2));
       expect(before.decoded).toBeLessThan(before.needed);
 
-      await sender.getByRole('button', { name: 'Start file transfer' }).click();
+      await sender.getByRole('button', { name: 'Start transfer' }).click();
       await receiver.getByRole('button', { name: 'Start camera' }).click();
       await relayUntilComplete(sender, receiver);
       await expectDownloadedCopy(receiver, file);
@@ -289,9 +289,9 @@ test.describe('Optical file transfer', () => {
       await relayUntilComplete(sender, receiver);
       await expectDownloadedCopy(receiver, first);
 
-      await sender.getByRole('button', { name: 'Stop file transfer' }).click();
+      await sender.getByRole('button', { name: 'Stop transfer' }).click();
       await sender.getByLabel('Choose a file to send').setInputFiles(second);
-      await sender.getByRole('button', { name: 'Start file transfer' }).click();
+      await sender.getByRole('button', { name: 'Start transfer' }).click();
       await receiver.getByRole('button', { name: 'Receive another file' }).click();
       await expect(receiver.getByTestId('inline-complete-panel')).not.toBeVisible();
       await expect(receiver.getByRole('button', { name: 'Stop camera' })).toBeVisible();
@@ -347,9 +347,9 @@ test.describe('Optical file transfer', () => {
       expect((await downloadPromise).suggestedFilename()).toBe(exe.name);
 
       // An .html file is active content too.
-      await sender.getByRole('button', { name: 'Stop file transfer' }).click();
+      await sender.getByRole('button', { name: 'Stop transfer' }).click();
       await sender.getByLabel('Choose a file to send').setInputFiles(html);
-      await sender.getByRole('button', { name: 'Start file transfer' }).click();
+      await sender.getByRole('button', { name: 'Start transfer' }).click();
       await receiver.getByRole('button', { name: 'Receive another file' }).click();
       await relayUntilComplete(sender, receiver);
       await receiver.getByRole('button', { name: 'Save', exact: true }).click();
@@ -390,7 +390,7 @@ test.describe('Optical file transfer', () => {
       await expect(page.getByTestId('photosensitivity-notice')).toContainText(notice);
       await expect(page.getByRole('status').filter({ hasText: notice })).toHaveCount(1);
 
-      await page.getByRole('button', { name: 'Start file transfer' }).click();
+      await page.getByRole('button', { name: 'Start transfer' }).click();
       await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId('photosensitivity-notice')).toHaveCount(0);
 
@@ -448,7 +448,7 @@ test.describe('Optical file transfer', () => {
         await chooseFile(page);
         await expect(page.getByRole('radio', { name: 'Safe', exact: true })).toBeChecked();
 
-        await page.getByRole('button', { name: 'Start file transfer' }).click();
+        await page.getByRole('button', { name: 'Start transfer' }).click();
         await expect(page.getByTestId('reduced-motion-confirm')).toContainText('Your device asks for reduced motion');
         await expect(page.getByTestId('reduced-motion-confirm')).toContainText('2 frames/sec');
         await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);

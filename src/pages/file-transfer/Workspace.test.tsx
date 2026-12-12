@@ -67,7 +67,7 @@ describe('File transfer workspaces (#796, #978)', () => {
 
     const choose = screen.getByRole('heading', { name: /1\. Choose a File/ });
     const settings = screen.getByRole('heading', { name: /2\. Transfer Settings/ });
-    const start = screen.getByRole('button', { name: 'Start file transfer' });
+    const start = screen.getByRole('button', { name: 'Start transfer' });
     const canvas = screen.getByRole('img', { name: 'Transfer QR code' });
 
     expect(follows(choose, settings)).toBe(true);
