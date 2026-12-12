@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 
 // python's static server (used locally) adds a trailing slash to directory routes, so both forms are accepted.
@@ -107,4 +108,51 @@ test.describe('QR Arcade', () => {
       'true'
     );
   });
+});
+
+test.describe('QR Arcade arena across the 1024px layout switch', () => {
+  // A high-DPI screen, so a board left at its 1x logical size is measurably soft.
+  test.use({ deviceScaleFactor: 2 });
+
+  /** Reads whether the canvas's backing store matches its displayed size, and whether anything is painted. */
+  const readBoard = (page: Page, testId: string) =>
+    page.getByTestId(testId).evaluate((node) => {
+      const canvas = node as HTMLCanvasElement;
+      const rect = canvas.getBoundingClientRect();
+      const sharp =
+        canvas.width === Math.round(rect.width * window.devicePixelRatio) &&
+        canvas.height === Math.round(rect.height * window.devicePixelRatio);
+      const pixels = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? new Uint8ClampedArray();
+      let painted = false;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] !== 0) {
+          painted = true;
+          break;
+        }
+      }
+      return { sharp, painted, focused: document.activeElement === canvas };
+    });
+
+  for (const [mode, testId] of [
+    ['simulator', 'arcade-simulator-canvas'],
+    ['blaster', 'arcade-blaster-canvas'],
+  ] as const) {
+    test(`keeps the ${mode} board painted, sharp and focused when the window crosses 1024px`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`/arcade?mode=${mode}`);
+      await page.waitForSelector('main[data-hydrated="true"]');
+      await expect(page.locator('[data-layout]')).toHaveAttribute('data-layout', 'cockpit');
+      await expect.poll(() => readBoard(page, testId)).toEqual({ sharp: true, painted: true, focused: false });
+      await page.getByTestId(testId).focus();
+
+      for (const [width, layout] of [
+        [800, 'stacked'],
+        [1280, 'cockpit'],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator('[data-layout]')).toHaveAttribute('data-layout', layout);
+        await expect.poll(() => readBoard(page, testId)).toEqual({ sharp: true, painted: true, focused: true });
+      }
+    });
+  }
 });

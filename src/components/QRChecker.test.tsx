@@ -45,8 +45,9 @@ describe('QRChecker (#1036)', () => {
     expect(await screen.findByText('example.com')).toBeInTheDocument();
     expect(screen.getByText('Scans reliably')).toBeInTheDocument();
 
-    // Primary Scan Check verdict heading receives focus instead of ScanResultSheet.
-    expect(screen.getByRole('heading', { name: 'Scan Check' })).toHaveFocus();
+    // Primary Scan Check verdict heading receives focus instead of ScanResultSheet. Focus moves
+    // in an effect after the result renders, so wait for it rather than reading it at once.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Scan Check' })).toHaveFocus());
     expect(screen.getByRole('heading', { name: 'QR code found' })).not.toHaveFocus();
 
     const scanAnotherBtn = screen.getByRole('button', { name: /scan another/i });
