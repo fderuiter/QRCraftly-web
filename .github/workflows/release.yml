@@ -114,6 +114,7 @@ jobs:
       bump: ${{ steps.plan.outputs.bump }}
       latest_tag: ${{ steps.plan.outputs.latest_tag }}
       commit_count: ${{ steps.plan.outputs.commit_count }}
+      base_rev: ${{ steps.plan.outputs.base_rev }}
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,7 +132,11 @@ jobs:
           BUMP_OVERRIDE: ${{ inputs.bump || 'auto' }}
           FORCE_RELEASE: ${{ inputs.force || false }}
           DRY_RUN: ${{ inputs.dry_run || false }}
-        run: node scripts/ci/weekly_release_plan.js
+        run: |
+          set -euo pipefail
+          BASE_REV=$(git rev-parse HEAD)
+          echo "base_rev=$BASE_REV" >> "$GITHUB_OUTPUT"
+          node scripts/ci/weekly_release_plan.js
 
   verify:
     name: Pre-Release CI Gate
@@ -146,6 +151,21 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Pin checkout to verified base revision
+        env:
+          BASE_REV: ${{ needs.weekly-plan.outputs.base_rev }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$BASE_REV" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid base_rev: ${BASE_REV}"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$BASE_REV" origin/main; then
+            echo "::error::base_rev ${BASE_REV} is not an ancestor of origin/main."
+            exit 1
+          fi
+          git checkout --detach "$BASE_REV"
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -208,49 +228,85 @@ jobs:
         id: push
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_REV: ${{ needs.weekly-plan.outputs.base_rev }}
           RELEASE_VERSION: ${{ needs.weekly-plan.outputs.version }}
           RELEASE_TAG: ${{ needs.weekly-plan.outputs.tag }}
           RELEASE_BUMP: ${{ needs.weekly-plan.outputs.bump }}
         run: |
           set -euo pipefail
+          if [[ ! "$BASE_REV" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid base_rev: ${BASE_REV}"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$BASE_REV" origin/main; then
+            echo "::error::base_rev ${BASE_REV} is not an ancestor of origin/main."
+            exit 1
+          fi
+
           RELEASE_BRANCH="release/${RELEASE_TAG}"
 
-          # The token is used for git fetch/push only and never written to git config.
+          # The token is used for git ls-remote/push only and never written to git config.
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
+          git_auth() {
+            git -c core.hooksPath=/dev/null \
+              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+              "$@"
+          }
 
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            fetch origin "$RELEASE_BRANCH" 2>/dev/null || true
-          git checkout -B "$RELEASE_BRANCH" main
+          set +e
+          LS_OUTPUT=$(git_auth ls-remote --exit-code --heads origin "refs/heads/${RELEASE_BRANCH}")
+          LS_STATUS=$?
+          set -e
+          if [ "$LS_STATUS" -eq 0 ]; then
+            REMOTE_TIP=$(printf '%s\n' "$LS_OUTPUT" | awk 'NR==1 { print $1 }')
+            if [[ ! "$REMOTE_TIP" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Unexpected git ls-remote output for ${RELEASE_BRANCH}: ${LS_OUTPUT}"
+              exit 1
+            fi
+          elif [ "$LS_STATUS" -eq 2 ]; then
+            REMOTE_TIP=""
+          else
+            echo "::error::Could not read ${RELEASE_BRANCH} (git ls-remote exit ${LS_STATUS})."
+            exit 1
+          fi
+
+          git -c core.hooksPath=/dev/null checkout -B "$RELEASE_BRANCH" "$BASE_REV"
 
           node scripts/release_engine.js --generate-changelog "--bump=${RELEASE_BUMP}"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json CHANGELOG.md
+          git -c core.hooksPath=/dev/null config user.name "github-actions[bot]"
+          git -c core.hooksPath=/dev/null config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -c core.hooksPath=/dev/null add package.json CHANGELOG.md
 
-          if git diff --cached --quiet; then
+          if git -c core.hooksPath=/dev/null diff --cached --quiet; then
             echo "package.json and CHANGELOG.md are already up to date for ${RELEASE_TAG}."
             echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          git commit -m "chore(release): ${RELEASE_TAG}"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push origin "$RELEASE_BRANCH" --force-with-lease
+          git -c core.hooksPath=/dev/null commit -m "chore(release): ${RELEASE_TAG}"
+          git_auth push "--force-with-lease=refs/heads/${RELEASE_BRANCH}:${REMOTE_TIP}" \
+            origin "HEAD:refs/heads/${RELEASE_BRANCH}"
           echo "pushed=true" >> "$GITHUB_OUTPUT"
 
       - name: Open or update release pull request
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_REV: ${{ needs.weekly-plan.outputs.base_rev }}
           RELEASE_VERSION: ${{ needs.weekly-plan.outputs.version }}
           RELEASE_TAG: ${{ needs.weekly-plan.outputs.tag }}
           RELEASE_BUMP: ${{ needs.weekly-plan.outputs.bump }}
           LATEST_TAG: ${{ needs.weekly-plan.outputs.latest_tag }}
         run: |
           set -euo pipefail
+          if [[ ! "$BASE_REV" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid base_rev: ${BASE_REV}"
+            exit 1
+          fi
           RELEASE_BRANCH="release/${RELEASE_TAG}"
+          BASE_SHORT="${BASE_REV:0:7}"
           PR_TITLE="chore(release): ${RELEASE_TAG}"
           NOTES=$(node scripts/release_engine.js --notes "$RELEASE_VERSION")
 
@@ -258,7 +314,8 @@ jobs:
           ## Automated Weekly Release \`${RELEASE_TAG}\`
 
           - **Version:** \`${RELEASE_VERSION}\` (\`${RELEASE_BUMP}\` bump from \`${LATEST_TAG:-initial}\`)
-          - **Pre-release gate:** dependency audit, static validation, unit tests, WASM reproducibility check, production build, bundle size budget, and build output verification passed on \`main\`.
+          - **Base commit:** \`${BASE_SHORT}\` (\`main\`)
+          - **Pre-release gate:** dependency audit, static validation, unit tests, WASM reproducibility check, production build, bundle size budget, and build output verification passed on \`${BASE_SHORT}\`.
 
           ### Changelog
 

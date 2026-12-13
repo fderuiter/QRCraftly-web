@@ -247,9 +247,59 @@ describe('release.yml weekly-release structural invariants', () => {
     expect(prepareJob).toContain('actions: write');
   });
 
+  it('pins the verified main revision across weekly-plan, verify, and prepare-release-pr without untrusted checkout refs', () => {
+    const planStart = WORKFLOW.indexOf('\n  weekly-plan:');
+    const verifyStart = WORKFLOW.indexOf('\n  verify:');
+    const prepareStart = WORKFLOW.indexOf('\n  prepare-release-pr:');
+    const buildStart = WORKFLOW.indexOf('\n  build:');
+    expect(planStart).toBeGreaterThan(-1);
+    expect(verifyStart).toBeGreaterThan(planStart);
+    expect(prepareStart).toBeGreaterThan(verifyStart);
+    expect(buildStart).toBeGreaterThan(prepareStart);
+
+    const planJob = WORKFLOW.slice(planStart, verifyStart);
+    expect(planJob).toContain('base_rev: ${{ steps.plan.outputs.base_rev }}');
+    expect(planJob).toContain('BASE_REV=$(git rev-parse HEAD)');
+    expect(planJob).toContain('echo "base_rev=$BASE_REV" >> "$GITHUB_OUTPUT"');
+
+    const verifyJob = WORKFLOW.slice(verifyStart, prepareStart);
+    expect(verifyJob).toContain('ref: main');
+    expect(verifyJob).toContain('BASE_REV: ${{ needs.weekly-plan.outputs.base_rev }}');
+    expect(verifyJob).toContain('[[ ! "$BASE_REV" =~ ^[0-9a-f]{40}$ ]]');
+    expect(verifyJob).toContain('git merge-base --is-ancestor "$BASE_REV" origin/main');
+    const detachAt = verifyJob.indexOf('git checkout --detach "$BASE_REV"');
+    const setupAt = verifyJob.indexOf('uses: ./.github/actions/setup');
+    expect(detachAt).toBeGreaterThan(-1);
+    expect(setupAt).toBeGreaterThan(detachAt);
+
+    const prepareJob = WORKFLOW.slice(prepareStart, buildStart);
+    expect(prepareJob).toContain('ref: main');
+    expect(prepareJob).toContain('BASE_REV: ${{ needs.weekly-plan.outputs.base_rev }}');
+    expect(prepareJob).toContain('[[ ! "$BASE_REV" =~ ^[0-9a-f]{40}$ ]]');
+    expect(prepareJob).toContain('git merge-base --is-ancestor "$BASE_REV" origin/main');
+    expect(prepareJob).toContain('checkout -B "$RELEASE_BRANCH" "$BASE_REV"');
+    expect(prepareJob).not.toContain('checkout -B "$RELEASE_BRANCH" main');
+    expect(prepareJob).toContain('BASE_SHORT="${BASE_REV:0:7}"');
+    expect(prepareJob).toContain('\\`${BASE_SHORT}\\`');
+  });
+
+  it('queries the remote release branch with authenticated ls-remote and pushes with an explicit lease', () => {
+    const prepareJob = WORKFLOW.slice(WORKFLOW.indexOf('\n  prepare-release-pr:'), WORKFLOW.indexOf('\n  build:'));
+    expect(prepareJob).not.toContain('|| true');
+    expect(prepareJob).not.toContain('fetch origin "$RELEASE_BRANCH"');
+    expect(prepareJob).toContain('git -c core.hooksPath=/dev/null');
+    expect(prepareJob).toContain('http.https://github.com/.extraheader=AUTHORIZATION: basic $auth');
+    expect(prepareJob).toContain('ls-remote --exit-code --heads origin "refs/heads/${RELEASE_BRANCH}"');
+    expect(prepareJob).toContain('if [ "$LS_STATUS" -eq 0 ]; then');
+    expect(prepareJob).toContain('elif [ "$LS_STATUS" -eq 2 ]; then');
+    expect(prepareJob).toContain('REMOTE_TIP=""');
+    expect(prepareJob).toContain('"--force-with-lease=refs/heads/${RELEASE_BRANCH}:${REMOTE_TIP}"');
+    expect(prepareJob).toContain('origin "HEAD:refs/heads/${RELEASE_BRANCH}"');
+  });
+
   it('starts CI (full tier) and PR Title on the release branch after a new push or a new PR', () => {
     const prepareJob = WORKFLOW.slice(WORKFLOW.indexOf('\n  prepare-release-pr:'), WORKFLOW.indexOf('\n  build:'));
-    const pushAt = prepareJob.indexOf('push origin "$RELEASE_BRANCH" --force-with-lease');
+    const pushAt = prepareJob.indexOf('"--force-with-lease=refs/heads/${RELEASE_BRANCH}:${REMOTE_TIP}"');
     const createAt = prepareJob.indexOf('gh pr create');
     const dispatchAt = prepareJob.indexOf('- name: Start the required checks on the release branch');
     expect(pushAt).toBeGreaterThan(-1);
