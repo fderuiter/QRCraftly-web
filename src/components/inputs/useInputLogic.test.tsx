@@ -1,8 +1,10 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, fireEvent, screen } from "@testing-library/react";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
+import { ToastProvider } from "../ui/Toast";
 import { INPUT_REGISTRY } from "./InputRegistry";
+import * as inputRuntimes from "./inputRuntimes";
 import { loadAllInputRuntimes } from "./inputRuntimes";
 import { PresetInputComponent, PresetSocialPlatform, useInputLogic } from "./useInputLogic";
 import { WifiInput } from "./WifiInput";
@@ -793,5 +795,175 @@ describe("useInputLogic PresetInputComponent", () => {
 
     expect(html).toContain('id="wifi-ssid"');
     expect(html).not.toContain("<!--$");
+  });
+});
+
+describe("useInputLogic async runtime loading resilience", () => {
+  const withToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+    <ToastProvider>{children}</ToastProvider>
+  );
+
+  beforeEach(() => {
+    clearRetainedInputStates();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reports a failed runtime load on type switch and retries when requested", async () => {
+    let loaded = false;
+    const realGetInputRuntime = inputRuntimes.getInputRuntime;
+    vi.spyOn(inputRuntimes, "getInputRuntime").mockImplementation((type) => {
+      if (type === QRType.WIFI && !loaded) return undefined;
+      return realGetInputRuntime(type);
+    });
+    const loadSpy = vi
+      .spyOn(inputRuntimes, "loadInputRuntime")
+      .mockRejectedValueOnce(new Error("Chunk load failed"))
+      .mockImplementationOnce(async (type) => {
+        loaded = true;
+        return realGetInputRuntime(type);
+      });
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const onChange = vi.fn();
+    const onRefusedChange = vi.fn();
+
+    renderHook(
+      ({ cfg }) => useInputLogic(cfg, onChange, onRefusedChange),
+      {
+        initialProps: { cfg: createMockConfig(QRType.WIFI, "WIFI:T:WPA;S:OfficeNet;P:pass123;;") },
+        wrapper: withToastProvider,
+      },
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith("QR input validator failed to load:", "Error");
+    expect(onRefusedChange).toHaveBeenCalledWith(true);
+    expect(screen.getByText(/Could not load the WiFi input validator/i)).toBeTruthy();
+
+    // Clicking Retry re-attempts the runtime load and clears the refusal once loaded.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await Promise.resolve();
+    });
+
+    expect(loadSpy).toHaveBeenCalledTimes(2);
+    expect(onRefusedChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("reports a failed runtime load during edit commit without duplicating toasts and commits after retry", async () => {
+    let loaded = false;
+    const realGetInputRuntime = inputRuntimes.getInputRuntime;
+    vi.spyOn(inputRuntimes, "getInputRuntime").mockImplementation((type) => {
+      if (type === QRType.WIFI && !loaded) return undefined;
+      return realGetInputRuntime(type);
+    });
+
+    let rejectPendingLoad: ((err: Error) => void) | null = null;
+    const sharedFailurePromise = new Promise<inputRuntimes.InputRuntime<QRType> | undefined>((_, reject) => {
+      rejectPendingLoad = reject;
+    });
+    const loadSpy = vi
+      .spyOn(inputRuntimes, "loadInputRuntime")
+      .mockReturnValueOnce(sharedFailurePromise)
+      .mockReturnValueOnce(sharedFailurePromise)
+      .mockImplementationOnce(async (type) => {
+        loaded = true;
+        return realGetInputRuntime(type);
+      });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const onChange = vi.fn();
+    const onRefusedChange = vi.fn();
+
+    const { result } = renderHook(
+      ({ cfg }) => useInputLogic(cfg, onChange, onRefusedChange),
+      {
+        initialProps: { cfg: createMockConfig(QRType.WIFI, "") },
+        wrapper: withToastProvider,
+      },
+    );
+
+    // User edits before the initial runtime load settles.
+    act(() => {
+      result.current.inputProps.onChange({ ssid: "CafeWiFi" });
+    });
+
+    // Reject the shared load promise — both the effect and commit path handle it cleanly.
+    await act(async () => {
+      rejectPendingLoad?.(new Error("Network offline"));
+      await Promise.resolve();
+    });
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onRefusedChange).toHaveBeenCalledWith(true);
+    // Only a single error toast is shown even though both callers observed the rejection.
+    expect(screen.getAllByText(/Could not load the WiFi input validator/i)).toHaveLength(1);
+
+    // Clicking Retry recovers and pushes the retained edit through onChange.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await Promise.resolve();
+    });
+
+    expect(loadSpy).toHaveBeenCalledTimes(3);
+    expect(onChange).toHaveBeenCalledWith({ value: "WIFI:T:WPA;S:CafeWiFi;P:;;" });
+    expect(onRefusedChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("does not apply an old type's edit when switching types before a slow runtime load resolves", async () => {
+    let wifiLoaded = false;
+    const realGetInputRuntime = inputRuntimes.getInputRuntime;
+    vi.spyOn(inputRuntimes, "getInputRuntime").mockImplementation((type) => {
+      if (type === QRType.WIFI && !wifiLoaded) return undefined;
+      return realGetInputRuntime(type);
+    });
+
+    let resolveWifiLoad: (() => void) | null = null;
+    const wifiReady = new Promise<void>((resolve) => {
+      resolveWifiLoad = resolve;
+    });
+    vi.spyOn(inputRuntimes, "loadInputRuntime").mockImplementation(async (type) => {
+      if (type === QRType.WIFI) {
+        await wifiReady;
+      }
+      return realGetInputRuntime(type);
+    });
+
+    const onChange = vi.fn();
+    const onRefusedChange = vi.fn();
+
+    const { result, rerender } = renderHook(
+      ({ cfg }) => useInputLogic(cfg, onChange, onRefusedChange),
+      { initialProps: { cfg: createMockConfig(QRType.WIFI, "") } },
+    );
+
+    // Edit Wi-Fi while its runtime is still loading.
+    act(() => {
+      result.current.inputProps.onChange({ ssid: "StaleWiFi" });
+    });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Switch to TEXT before the slow Wi-Fi runtime resolves.
+    rerender({ cfg: createMockConfig(QRType.TEXT, "Hello") });
+    onChange.mockClear();
+    onRefusedChange.mockClear();
+
+    // Now the slow Wi-Fi runtime load resolves.
+    await act(async () => {
+      wifiLoaded = true;
+      resolveWifiLoad?.();
+      await Promise.resolve();
+    });
+
+    // The stale Wi-Fi edit must NOT overwrite the active TEXT config.
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onRefusedChange).not.toHaveBeenCalled();
   });
 });

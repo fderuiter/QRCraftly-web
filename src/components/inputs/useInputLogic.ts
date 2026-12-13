@@ -16,9 +16,11 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { createContext, useContext, useState, useRef, useEffect, type ElementType } from "react";
+import { createContext, useCallback, useContext, useState, useRef, useEffect, type ElementType } from "react";
 import { type QRConfig, QRType } from "@/packages/core/types";
 import type { SocialPlatform } from "@/packages/qr-payload/core";
+import { getQRTypeLabel } from "@/data/qrTypeLabels";
+import { useToast } from "../ui/Toast";
 import { INPUT_REGISTRY, constructInput, hydrateInput, validateInput, type InputDataMap, type InputProps } from "./InputRegistry";
 import { getInputRuntime, loadInputRuntime, registerInputRuntime, type AnyInputRuntime } from "./inputRuntimes";
 import { usePresetLogoPlacement } from "./usePresetLogoPlacement";
@@ -84,20 +86,68 @@ export function useInputLogic(
     registerInputRuntime(presetInput.runtime);
   }
   const [runtimeVersion, setRuntimeVersion] = useState(0);
+  const [runtimeLoadAttempt, setRuntimeLoadAttempt] = useState(0);
+  const { addToast } = useToast();
+  const addToastRef = useRef(addToast);
+  useEffect(() => {
+    addToastRef.current = addToast;
+  }, [addToast]);
+
+  const activeTypeRef = useRef(config.type);
+  const commitEpochRef = useRef(0);
+  const reportedFailureTypeRef = useRef<QRType | null>(null);
+  const onRefusedChangeRef = useRef(onRefusedChange);
+  useEffect(() => {
+    onRefusedChangeRef.current = onRefusedChange;
+  }, [onRefusedChange]);
+
+  const reportRuntimeLoadFailure = useCallback((type: QRType, error: unknown) => {
+    console.warn("QR input validator failed to load:", error instanceof Error ? error.name : typeof error);
+    // Block preview and exports until the validator loads so stale accepted content is never shown.
+    onRefusedChangeRef.current?.(true);
+    if (reportedFailureTypeRef.current === type) return;
+    reportedFailureTypeRef.current = type;
+    addToastRef.current({
+      type: "error",
+      message: `Could not load the ${getQRTypeLabel(type)} input validator. Check your connection and try again.`,
+      action: {
+        label: "Retry",
+        onClick: () => {
+          reportedFailureTypeRef.current = null;
+          setRuntimeLoadAttempt((attempt) => attempt + 1);
+        },
+      },
+    });
+  }, []);
+
   // Load the type's co-located payload contract and form validator on demand when switching
   // types or editing a scanned code of another type in place.
   useEffect(() => {
-    if (getInputRuntime(config.type)) return;
-    let active = true;
-    void loadInputRuntime(config.type).then((loaded) => {
-      if (active && loaded) {
-        setRuntimeVersion((v) => v + 1);
+    if (getInputRuntime(config.type)) {
+      if (reportedFailureTypeRef.current === config.type) {
+        reportedFailureTypeRef.current = null;
       }
-    });
+      return;
+    }
+    let active = true;
+    void loadInputRuntime(config.type)
+      .then((loaded) => {
+        if (!active) return;
+        if (loaded) {
+          reportedFailureTypeRef.current = null;
+          setRuntimeVersion((v) => v + 1);
+          return;
+        }
+        reportRuntimeLoadFailure(config.type, new Error("Input runtime unavailable"));
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        reportRuntimeLoadFailure(config.type, error);
+      });
     return () => {
       active = false;
     };
-  }, [config.type]);
+  }, [config.type, runtimeLoadAttempt, reportRuntimeLoadFailure]);
   // Initialize state for all types from registry or volatile retained cache
   const [inputStates, setInputStates] = useState<InputStates>(() => {
     let states: InputStates = {};
@@ -131,10 +181,6 @@ export function useInputLogic(
   useEffect(() => {
     latestInputStates.current = inputStates;
   }, [inputStates]);
-  const onRefusedChangeRef = useRef(onRefusedChange);
-  useEffect(() => {
-    onRefusedChangeRef.current = onRefusedChange;
-  }, [onRefusedChange]);
 
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The debounced write waiting in timeoutRef, so flush() can apply it immediately.
@@ -164,6 +210,7 @@ export function useInputLogic(
         timeoutRef.current = null;
       }
       pendingCommitRef.current = null;
+      commitEpochRef.current += 1;
 
       // If we switched types, or on initial mount where retained state exists for this type:
       // Preserve local retained state and push its constructed value to global state.
@@ -212,13 +259,16 @@ export function useInputLogic(
     }
   }, [config.type, config.value, onChange, presetSocialPlatform, runtimeVersion]);
 
-  // Clear timeout if type changes to prevent race conditions (simulating unmount of previous input)
+  // Track active type and clear pending timers/async commits on type change or unmount.
   useEffect(() => {
+    activeTypeRef.current = config.type;
+    reportedFailureTypeRef.current = null;
     return () => {
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
       pendingCommitRef.current = null;
+      commitEpochRef.current += 1;
     };
   }, [config.type]);
 
@@ -236,6 +286,9 @@ export function useInputLogic(
       clearTimeout(timeoutRef.current);
     }
 
+    commitEpochRef.current += 1;
+    const commitEpoch = commitEpochRef.current;
+
     const commit = () => {
       timeoutRef.current = null;
       pendingCommitRef.current = null;
@@ -249,9 +302,20 @@ export function useInputLogic(
         onRefusedChangeRef.current?.(!valid);
       };
       if (!getInputRuntime(type)) {
-        void loadInputRuntime(type).then((loaded) => {
-          if (loaded) applyCommit();
-        });
+        void loadInputRuntime(type)
+          .then((loaded) => {
+            if (activeTypeRef.current !== type || commitEpochRef.current !== commitEpoch) return;
+            if (loaded) {
+              reportedFailureTypeRef.current = null;
+              applyCommit();
+              return;
+            }
+            reportRuntimeLoadFailure(type, new Error("Input runtime unavailable"));
+          })
+          .catch((error: unknown) => {
+            if (activeTypeRef.current !== type || commitEpochRef.current !== commitEpoch) return;
+            reportRuntimeLoadFailure(type, error);
+          });
         return;
       }
       applyCommit();
