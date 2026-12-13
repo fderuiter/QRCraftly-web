@@ -33,16 +33,17 @@ pub struct Luma {
     pub data: Vec<u8>,
 }
 
-impl Luma {
-    /// Converts RGBA pixels with integer weights (BT.601), so every engine gets the same bytes.
-    pub fn from_rgba(width: usize, height: usize, rgba: &[u8]) -> Luma {
-        let data = rgba
-            .chunks_exact(4)
-            .map(|p| {
-                ((306 * p[0] as u32 + 601 * p[1] as u32 + 117 * p[2] as u32 + 512) >> 10) as u8
-            })
-            .collect();
-        Luma {
+/// Borrowed view of greyscale pixels, row by row (0 black, 255 white).
+#[derive(Clone, Copy)]
+pub struct LumaView<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub data: &'a [u8],
+}
+
+impl<'a> LumaView<'a> {
+    pub fn new(width: usize, height: usize, data: &'a [u8]) -> Self {
+        LumaView {
             width,
             height,
             data,
@@ -71,6 +72,40 @@ impl Luma {
             height: h,
             data,
         }
+    }
+}
+
+impl Luma {
+    /// Converts RGBA pixels with integer weights (BT.601), so every engine gets the same bytes.
+    pub fn from_rgba(width: usize, height: usize, rgba: &[u8]) -> Luma {
+        let data = rgba
+            .chunks_exact(4)
+            .map(|p| {
+                ((306 * p[0] as u32 + 601 * p[1] as u32 + 117 * p[2] as u32 + 512) >> 10) as u8
+            })
+            .collect();
+        Luma {
+            width,
+            height,
+            data,
+        }
+    }
+
+    pub fn as_view(&self) -> LumaView<'_> {
+        LumaView {
+            width: self.width,
+            height: self.height,
+            data: &self.data,
+        }
+    }
+
+    pub fn get(&self, x: usize, y: usize) -> u8 {
+        self.data[y * self.width + x]
+    }
+
+    /// Half the width and height, each pixel the average of a 2 x 2 square.
+    pub fn half(&self) -> Luma {
+        self.as_view().half()
     }
 }
 
@@ -126,7 +161,7 @@ impl Binary {
     }
 
     /// Local thresholds, falling back to a global one for frames under 40 pixels a side.
-    pub fn hybrid(luma: &Luma) -> Binary {
+    pub fn hybrid(luma: LumaView<'_>) -> Binary {
         let (w, h) = (luma.width, luma.height);
         if w < 5 * BLOCK || h < 5 * BLOCK {
             return Binary::global(luma);
@@ -212,19 +247,36 @@ impl Binary {
 
     /// One threshold for the whole frame, from the valley between the two
     /// strongest peaks of a 32-bucket brightness histogram.
-    pub fn global(luma: &Luma) -> Binary {
-        let mut buckets = [0u32; 32];
-        for &v in &luma.data {
-            buckets[(v >> 3) as usize] += 1;
-        }
+    pub fn global(luma: LumaView<'_>) -> Binary {
+        let buckets = histogram(luma.data);
         let t = valley(&buckets).unwrap_or(128);
-        let bits = luma.data.iter().map(|&v| u8::from(v < t)).collect();
-        Binary {
-            width: luma.width,
-            height: luma.height,
-            bits,
-            thresholds: Thresholds::Global(t),
-        }
+        threshold_global(luma, t)
+    }
+
+    /// Like [`Binary::global`], but returns `None` when the brightness histogram
+    /// is unimodal (`valley` finds no distinct second peak).
+    pub fn try_global(luma: LumaView<'_>) -> Option<Binary> {
+        let buckets = histogram(luma.data);
+        let t = valley(&buckets)?;
+        Some(threshold_global(luma, t))
+    }
+}
+
+fn histogram(data: &[u8]) -> [u32; 32] {
+    let mut buckets = [0u32; 32];
+    for &v in data {
+        buckets[(v >> 3) as usize] += 1;
+    }
+    buckets
+}
+
+fn threshold_global(luma: LumaView<'_>, t: u8) -> Binary {
+    let bits = luma.data.iter().map(|&v| u8::from(v < t)).collect();
+    Binary {
+        width: luma.width,
+        height: luma.height,
+        bits,
+        thresholds: Thresholds::Global(t),
     }
 }
 
@@ -243,6 +295,9 @@ fn valley(buckets: &[u32; 32]) -> Option<u8> {
             second_score = score;
             second = i;
         }
+    }
+    if second_score == 0 {
+        return None;
     }
     let (lo, hi) = if first < second {
         (first, second)
@@ -300,7 +355,7 @@ mod tests {
                 base + 100
             }
         });
-        let binary = Binary::hybrid(&luma);
+        let binary = Binary::hybrid(luma.as_view());
         for y in (6..84).step_by(12) {
             for x in (6..168).step_by(12) {
                 assert_eq!(binary.get(x, y), (x / 12 + y / 12) % 2 == 0, "{x},{y}");
@@ -311,9 +366,23 @@ mod tests {
     #[test]
     fn global_splits_two_levels() {
         let luma = frame(20, 20, |x, _| if x < 10 { 30 } else { 220 });
-        let binary = Binary::global(&luma);
+        let binary = Binary::global(luma.as_view());
         assert!(binary.get(0, 0));
         assert!(!binary.get(19, 0));
+        let tried = Binary::try_global(luma.as_view()).expect("bimodal frame has a valley");
+        assert!(tried.get(0, 0));
+        assert!(!tried.get(19, 0));
+    }
+
+    #[test]
+    fn try_global_returns_none_on_unimodal_noise() {
+        // Flat frame: all pixels land in one histogram bucket.
+        let flat = frame(64, 64, |_, _| 128);
+        assert!(Binary::try_global(flat.as_view()).is_none());
+
+        // Narrow unimodal noise spanning 3 adjacent buckets (hi - lo <= 2).
+        let noise = frame(64, 64, |x, y| 120 + ((x * 7 + y * 13) % 16) as u8);
+        assert!(Binary::try_global(noise.as_view()).is_none());
     }
 
     #[test]

@@ -21,7 +21,7 @@
 //! alignment pattern and sampling every module through a perspective map.
 
 use crate::finder::Finder;
-use crate::image::{Binary, Luma};
+use crate::image::{Binary, LumaView};
 use crate::math::{abs, distance, floor, round, sqrt};
 use crate::symbol::Grid;
 use crate::transform::Projective;
@@ -565,7 +565,7 @@ pub fn timing_passes(img: &Binary, p: &Placement, percent: usize) -> bool {
 pub(crate) const WEAK_MARGIN: i32 = 12;
 
 /// Samples every module centre. `None` when the grid runs off the frame.
-pub fn sample(img: &Binary, luma: &Luma, p: &Placement) -> Option<Grid> {
+pub fn sample(img: &Binary, luma: LumaView<'_>, p: &Placement) -> Option<Grid> {
     let n = p.size;
     let (w, h) = (img.width as f32, img.height as f32);
     let mut bits = vec![0u8; n * n];

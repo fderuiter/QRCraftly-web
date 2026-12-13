@@ -114,6 +114,8 @@ const ANY_LEVEL = 255;
 const CODE_HEADER = 8 + 16 * 4 + 8;
 const SEGMENT_RECORD = 16;
 const MAX_CODES = 8;
+/** Request scratch buffers above this size are released after the call so one-off huge frames do not stick in memory. */
+const MAX_CACHED_REQUEST_BYTES = 16 * 1024 * 1024;
 const FLAG_DENSE = 1;
 const FLAG_INVERTED = 2;
 const FLAG_GLOBAL = 4;
@@ -214,25 +216,57 @@ export function createQrReader(instance: WasmInstance): QrReader {
   const decodeTracked = instance.fn('qr_decode_tracked');
   const capacityFor = instance.fn('qr_decode_capacity');
 
-  /** Copies the header and pixels in, runs `exported` and parses what it wrote. */
-  function call(exported: typeof decode, name: string, header: Uint8Array, pixels: Uint8ClampedArray | Uint8Array, maxCodes: number): Array<QrRead | null> {
+  let requestPtr = 0;
+  let requestCap = 0;
+  let outPtr = 0;
+  let outCap = 0;
+
+  function ensureRequestBuffer(length: number): void {
+    if (length <= requestCap) return;
+    if (requestPtr !== 0) {
+      instance.free(requestPtr, requestCap);
+      requestPtr = 0;
+      requestCap = 0;
+    }
+    requestPtr = instance.alloc(length);
+    requestCap = length;
+  }
+
+  function ensureOutBuffer(length: number): void {
+    if (length <= outCap) return;
+    if (outPtr !== 0) {
+      instance.free(outPtr, outCap);
+      outPtr = 0;
+      outCap = 0;
+    }
+    outPtr = instance.alloc(length);
+    outCap = length;
+  }
+
+  /** Ensures reusable scratch buffers, populates the request, runs `exported`, and parses what it wrote. */
+  function call(
+    exported: typeof decode,
+    name: string,
+    requestLength: number,
+    maxCodes: number,
+    fill: (dest: Uint8Array) => void
+  ): Array<QrRead | null> {
     const capacity = capacityFor(maxCodes) >>> 0;
-    const requestLength = header.length + pixels.length;
-    const request = instance.alloc(requestLength);
+    ensureRequestBuffer(requestLength);
     try {
-      instance.write(request, header);
-      instance.write(request + header.length, pixels instanceof Uint8Array ? pixels : new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length));
-      const out = instance.alloc(capacity);
-      try {
-        const status = exported(request, requestLength, out, capacity);
-        if (status !== WASM_STATUS.OK) throw new WasmModuleError('status', `${name} failed with status ${status}.`);
-        // Parsed in place: the result is a few hundred bytes of a buffer sized for the worst case.
-        return parseResult(new Uint8Array(instance.memory.buffer, out, capacity));
-      } finally {
-        instance.free(out, capacity);
-      }
+      ensureOutBuffer(capacity);
+      // Rebuild views after any alloc so memory.grow cannot detach prior views.
+      fill(new Uint8Array(instance.memory.buffer, requestPtr, requestLength));
+      const status = exported(requestPtr, requestLength, outPtr, capacity);
+      if (status !== WASM_STATUS.OK) throw new WasmModuleError('status', `${name} failed with status ${status}.`);
+      // Parsed in place: rebuild view after `exported` in case WASM grew linear memory.
+      return parseResult(new Uint8Array(instance.memory.buffer, outPtr, capacity));
     } finally {
-      instance.free(request, requestLength);
+      if (requestCap > MAX_CACHED_REQUEST_BYTES) {
+        instance.free(requestPtr, requestCap);
+        requestPtr = 0;
+        requestCap = 0;
+      }
     }
   }
 
@@ -240,7 +274,18 @@ export function createQrReader(instance: WasmInstance): QrReader {
     read(pixels, width, height, options = {}) {
       const channels = channelsOf(pixels, width, height);
       const maxCodes = Math.min(MAX_CODES, Math.max(1, Math.floor(options.maxCodes ?? 1)));
-      const reads = call(decode, 'qr_decode', headerOf(REQUEST_HEADER, width, height, [channels, flagsOf(options), maxCodes, 0]), pixels, maxCodes);
+      const pixelCount = width * height;
+      const header = headerOf(REQUEST_HEADER, width, height, [1, flagsOf(options), maxCodes, 0]);
+      const reads = call(decode, 'qr_decode', REQUEST_HEADER + pixelCount, maxCodes, (dest) => {
+        dest.set(header, 0);
+        if (channels === 1) {
+          dest.set(pixels, REQUEST_HEADER);
+        } else {
+          for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
+            dest[REQUEST_HEADER + i] = (306 * pixels[p] + 601 * pixels[p + 1] + 117 * pixels[p + 2] + 512) >> 10;
+          }
+        }
+      });
       return reads.filter((read): read is QrRead => read !== null);
     },
     readTracked(pixels, width, height, tiles) {
@@ -261,7 +306,10 @@ export function createQrReader(instance: WasmInstance): QrReader {
           view.setFloat32(at + 8 + k * 8, corner.y, true);
         });
       });
-      return call(decodeTracked, 'qr_decode_tracked', header, pixels, tiles.length);
+      return call(decodeTracked, 'qr_decode_tracked', header.length + pixels.length, tiles.length, (dest) => {
+        dest.set(header, 0);
+        dest.set(pixels, header.length);
+      });
     },
   };
 }

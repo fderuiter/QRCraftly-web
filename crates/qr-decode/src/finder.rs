@@ -351,7 +351,7 @@ pub fn find(image: &Binary, dense: bool) -> Vec<Finder> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image::Luma;
+    use crate::image::LumaView;
     use alloc::vec;
 
     /// Draws a 7-module finder with its top-left corner at (x, y).
@@ -378,11 +378,7 @@ mod tests {
         for (x, y) in [(20, 20), (150, 20), (20, 150)] {
             draw_finder(&mut px, w, x, y, 4);
         }
-        let image = Binary::hybrid(&Luma {
-            width: w,
-            height: h,
-            data: px,
-        });
+        let image = Binary::hybrid(LumaView::new(w, h, &px));
         let found = find(&image, false);
         assert_eq!(found.len(), 3, "{found:?}");
         for (x, y) in [(34.0, 34.0), (164.0, 34.0), (34.0, 164.0)] {
@@ -397,19 +393,13 @@ mod tests {
     #[test]
     fn ignores_a_blank_frame_and_stripes() {
         let (w, h) = (120, 120);
-        let blank = Binary::hybrid(&Luma {
-            width: w,
-            height: h,
-            data: vec![200; w * h],
-        });
+        let blank_px = vec![200u8; w * h];
+        let blank = Binary::hybrid(LumaView::new(w, h, &blank_px));
         assert!(find(&blank, true).is_empty());
-        let stripes = Binary::hybrid(&Luma {
-            width: w,
-            height: h,
-            data: (0..w * h)
-                .map(|i| if (i % w / 3) % 2 == 0 { 0 } else { 255 })
-                .collect(),
-        });
+        let stripes_px: alloc::vec::Vec<u8> = (0..w * h)
+            .map(|i| if (i % w / 3) % 2 == 0 { 0 } else { 255 })
+            .collect();
+        let stripes = Binary::hybrid(LumaView::new(w, h, &stripes_px));
         assert!(find(&stripes, true).is_empty());
     }
 }
