@@ -26,8 +26,8 @@
 
 use crate::segment::{BitBuffer, Segment, StructuredAppend};
 use crate::tables::{
-    alignment_coords, data_codewords, ec_blocks, ec_codewords, mask_bit, symbol_size,
-    total_codewords, Ecc,
+    alignment_coords, data_codewords, ec_blocks, ec_codewords, symbol_size, total_codewords, Ecc,
+    MAX_SIZE,
 };
 pub use crate::tables::{format_bits, version_bits};
 use alloc::vec;
@@ -105,6 +105,50 @@ pub fn codewords(
     }
     out
 }
+
+/// All 8 QR mask patterns are periodic with row period 12 and column period 6
+/// (LCM of the individual row/column periods across masks 0..=7). Bit `m` of
+/// `MASK_TABLE[row % 12][col % 6]` is 1 iff mask `m` flips `(row, col)`.
+const fn build_mask_table() -> [[u8; 6]; 12] {
+    let mut table = [[0u8; 6]; 12];
+    let mut r = 0usize;
+    while r < 12 {
+        let mut c = 0usize;
+        while c < 6 {
+            let mut bits = 0u8;
+            if (r + c).is_multiple_of(2) {
+                bits |= 1 << 0;
+            }
+            if r.is_multiple_of(2) {
+                bits |= 1 << 1;
+            }
+            if c.is_multiple_of(3) {
+                bits |= 1 << 2;
+            }
+            if (r + c).is_multiple_of(3) {
+                bits |= 1 << 3;
+            }
+            if (r / 2 + c / 3).is_multiple_of(2) {
+                bits |= 1 << 4;
+            }
+            if (r * c) % 2 + (r * c) % 3 == 0 {
+                bits |= 1 << 5;
+            }
+            if ((r * c) % 2 + (r * c) % 3).is_multiple_of(2) {
+                bits |= 1 << 6;
+            }
+            if ((r * c) % 3 + (r + c) % 2).is_multiple_of(2) {
+                bits |= 1 << 7;
+            }
+            table[r][c] = bits;
+            c += 1;
+        }
+        r += 1;
+    }
+    table
+}
+
+const MASK_TABLE: [[u8; 6]; 12] = build_mask_table();
 
 /// A square of modules (1 dark, 0 light) and which of them are function patterns.
 pub struct Matrix {
@@ -244,96 +288,145 @@ impl Matrix {
 
     fn apply_mask(&mut self, mask: u8) {
         let size = self.size;
+        let bit = 1u8 << mask;
+        let mut r12 = 0usize;
         for row in 0..size {
+            let mask_row = &MASK_TABLE[r12];
+            let row_start = row * size;
+            let row_modules = &mut self.modules[row_start..row_start + size];
+            let row_reserved = &self.reserved[row_start..row_start + size];
+            let mut c6 = 0usize;
             for col in 0..size {
-                let i = row * size + col;
-                if self.reserved[i] == 0 && mask_bit(mask, row, col) {
-                    self.modules[i] ^= 1;
+                if row_reserved[col] == 0 && (mask_row[c6] & bit) != 0 {
+                    row_modules[col] ^= 1;
                 }
+                c6 += 1;
+                if c6 == 6 {
+                    c6 = 0;
+                }
+            }
+            r12 += 1;
+            if r12 == 12 {
+                r12 = 0;
             }
         }
     }
 
-    /// The four penalty rules, scored as the `qrcode` package scores them.
-    pub fn penalty(&self) -> u32 {
+    /// Scores all four ISO/IEC 18004 penalty rules in a single sequential
+    /// row-major pass. When `mask_bit` is non-zero (i.e. `1u8 << candidate`),
+    /// unreserved modules are flipped on the fly using `MASK_TABLE`.
+    fn score(&self, mask_bit: u8) -> u32 {
         let size = self.size;
-        let mut points = 0u32;
+        debug_assert!(size <= MAX_SIZE);
 
-        // Rule 1: runs of five or more same-colour modules in a row or column.
-        for a in 0..size {
-            let (mut run_row, mut run_col) = (0u32, 0u32);
-            let (mut last_row, mut last_col) = (2u8, 2u8);
-            for b in 0..size {
-                let m = self.get(a, b);
+        let mut points = 0u32;
+        let mut blocks = 0u32;
+        let mut finders = 0u32;
+        let mut dark = 0usize;
+
+        let mut col_last = [2u8; MAX_SIZE];
+        let mut col_run = [0u8; MAX_SIZE];
+        let mut col_bits = [0u16; MAX_SIZE];
+
+        let mut r12 = 0usize;
+        for row in 0..size {
+            let mask_row = &MASK_TABLE[r12];
+            let row_start = row * size;
+            let row_modules = &self.modules[row_start..row_start + size];
+            let row_reserved = &self.reserved[row_start..row_start + size];
+
+            let mut last_row = 2u8;
+            let mut run_row = 0u8;
+            let mut row_bits = 0u16;
+            let mut prev_top_left = 0u8;
+            let mut c6 = 0usize;
+
+            for col in 0..size {
+                let flip = u8::from(row_reserved[col] == 0 && (mask_row[c6] & mask_bit) != 0);
+                let m = row_modules[col] ^ flip;
+                c6 += 1;
+                if c6 == 6 {
+                    c6 = 0;
+                }
+
+                // Rule 4: count dark modules.
+                dark += m as usize;
+
+                // Rule 2: 2x2 blocks of one colour.
+                let prev_top = col_last[col];
+                if row > 0 && col > 0 && m == last_row && m == prev_top && m == prev_top_left {
+                    blocks += 1;
+                }
+                prev_top_left = prev_top;
+
+                // Rule 1 (row): runs of five or more same-colour modules.
                 if m == last_row {
                     run_row += 1;
                 } else {
                     if run_row >= 5 {
-                        points += 3 + run_row - 5;
+                        points += run_row as u32 - 2;
                     }
                     last_row = m;
                     run_row = 1;
                 }
-                let m = self.get(b, a);
-                if m == last_col {
-                    run_col += 1;
+
+                // Rule 1 (column): runs of five or more same-colour modules.
+                if m == prev_top {
+                    col_run[col] += 1;
                 } else {
-                    if run_col >= 5 {
-                        points += 3 + run_col - 5;
+                    if col_run[col] >= 5 {
+                        points += col_run[col] as u32 - 2;
                     }
-                    last_col = m;
-                    run_col = 1;
+                    col_last[col] = m;
+                    col_run[col] = 1;
+                }
+
+                // Rule 3: finder-like 1:1:3:1:1 patterns with four light modules on one side.
+                row_bits = ((row_bits << 1) & 0x7FF) | m as u16;
+                if col >= 10 && (row_bits == 0x5D0 || row_bits == 0x05D) {
+                    finders += 1;
+                }
+                let cb = ((col_bits[col] << 1) & 0x7FF) | m as u16;
+                col_bits[col] = cb;
+                if row >= 10 && (cb == 0x5D0 || cb == 0x05D) {
+                    finders += 1;
                 }
             }
+
             if run_row >= 5 {
-                points += 3 + run_row - 5;
+                points += run_row as u32 - 2;
             }
-            if run_col >= 5 {
-                points += 3 + run_col - 5;
+
+            r12 += 1;
+            if r12 == 12 {
+                r12 = 0;
             }
         }
 
-        // Rule 2: 2x2 blocks of one colour.
-        let mut blocks = 0u32;
-        for row in 0..size - 1 {
-            for col in 0..size - 1 {
-                let sum = self.get(row, col)
-                    + self.get(row, col + 1)
-                    + self.get(row + 1, col)
-                    + self.get(row + 1, col + 1);
-                if sum == 0 || sum == 4 {
-                    blocks += 1;
-                }
+        for &run in &col_run[..size] {
+            if run >= 5 {
+                points += run as u32 - 2;
             }
         }
+
         points += blocks * 3;
-
-        // Rule 3: finder-like 1:1:3:1:1 patterns with four light modules on one side.
-        let mut finders = 0u32;
-        for a in 0..size {
-            let (mut row_bits, mut col_bits) = (0u32, 0u32);
-            for b in 0..size {
-                row_bits = ((row_bits << 1) & 0x7FF) | self.get(a, b) as u32;
-                col_bits = ((col_bits << 1) & 0x7FF) | self.get(b, a) as u32;
-                if b >= 10 {
-                    if row_bits == 0x5D0 || row_bits == 0x05D {
-                        finders += 1;
-                    }
-                    if col_bits == 0x5D0 || col_bits == 0x05D {
-                        finders += 1;
-                    }
-                }
-            }
-        }
         points += finders * 40;
 
-        // Rule 4: deviation of the dark share from 50%, in steps of 5%.
-        let total = self.modules.len();
-        let dark: usize = self.modules.iter().map(|&m| m as usize).sum();
+        let total = size * size;
         let step = (dark * 20).div_ceil(total);
         points += step.abs_diff(10) as u32 * 10;
 
         points
+    }
+
+    /// The four penalty rules, scored as the `qrcode` package scores them.
+    pub fn penalty(&self) -> u32 {
+        self.score(0)
+    }
+
+    /// Scores the matrix as if `mask` (0..=7) were applied to unreserved modules.
+    fn penalty_with_mask(&self, mask: u8) -> u32 {
+        self.score(1u8 << mask)
     }
 }
 
@@ -358,9 +451,7 @@ pub fn build(version: u8, ecc: Ecc, mask: Option<u8>, codewords: &[u8]) -> (Matr
             let mut lowest = u32::MAX;
             for candidate in 0..8u8 {
                 m.format(ecc, candidate);
-                m.apply_mask(candidate);
-                let penalty = m.penalty();
-                m.apply_mask(candidate);
+                let penalty = m.penalty_with_mask(candidate);
                 if penalty < lowest {
                     lowest = penalty;
                     best = candidate;
@@ -417,6 +508,193 @@ mod tests {
             let data_modules = m.reserved.iter().filter(|&&r| r == 0).count();
             assert_eq!(data_modules / 8, total_codewords(version), "v{version}");
             assert!(data_modules - total_codewords(version) * 8 < 8);
+        }
+    }
+
+    /// Reference 4-sweep penalty scorer (ISO/IEC 18004) for parity testing.
+    fn reference_penalty(m: &Matrix) -> u32 {
+        let size = m.size;
+        let mut points = 0u32;
+
+        // Rule 1
+        for a in 0..size {
+            let (mut run_row, mut run_col) = (0u32, 0u32);
+            let (mut last_row, mut last_col) = (2u8, 2u8);
+            for b in 0..size {
+                let v = m.get(a, b);
+                if v == last_row {
+                    run_row += 1;
+                } else {
+                    if run_row >= 5 {
+                        points += 3 + run_row - 5;
+                    }
+                    last_row = v;
+                    run_row = 1;
+                }
+                let v = m.get(b, a);
+                if v == last_col {
+                    run_col += 1;
+                } else {
+                    if run_col >= 5 {
+                        points += 3 + run_col - 5;
+                    }
+                    last_col = v;
+                    run_col = 1;
+                }
+            }
+            if run_row >= 5 {
+                points += 3 + run_row - 5;
+            }
+            if run_col >= 5 {
+                points += 3 + run_col - 5;
+            }
+        }
+
+        // Rule 2
+        let mut blocks = 0u32;
+        for row in 0..size - 1 {
+            for col in 0..size - 1 {
+                let sum = m.get(row, col)
+                    + m.get(row, col + 1)
+                    + m.get(row + 1, col)
+                    + m.get(row + 1, col + 1);
+                if sum == 0 || sum == 4 {
+                    blocks += 1;
+                }
+            }
+        }
+        points += blocks * 3;
+
+        // Rule 3
+        let mut finders = 0u32;
+        for a in 0..size {
+            let (mut row_bits, mut col_bits) = (0u32, 0u32);
+            for b in 0..size {
+                row_bits = ((row_bits << 1) & 0x7FF) | m.get(a, b) as u32;
+                col_bits = ((col_bits << 1) & 0x7FF) | m.get(b, a) as u32;
+                if b >= 10 {
+                    if row_bits == 0x5D0 || row_bits == 0x05D {
+                        finders += 1;
+                    }
+                    if col_bits == 0x5D0 || col_bits == 0x05D {
+                        finders += 1;
+                    }
+                }
+            }
+        }
+        points += finders * 40;
+
+        // Rule 4
+        let total = m.modules.len();
+        let dark: usize = m.modules.iter().map(|&v| v as usize).sum();
+        let step = (dark * 20).div_ceil(total);
+        points += step.abs_diff(10) as u32 * 10;
+
+        points
+    }
+
+    fn reference_apply_mask(m: &mut Matrix, mask: u8) {
+        let size = m.size;
+        for row in 0..size {
+            for col in 0..size {
+                let i = row * size + col;
+                if m.reserved[i] == 0 && crate::tables::mask_bit(mask, row, col) {
+                    m.modules[i] ^= 1;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mask_table_matches_core_mask_bit() {
+        for mask in 0..8u8 {
+            let bit = 1u8 << mask;
+            for row in 0..MAX_SIZE {
+                for col in 0..MAX_SIZE {
+                    let from_table = (MASK_TABLE[row % 12][col % 6] & bit) != 0;
+                    let from_core = crate::tables::mask_bit(mask, row, col);
+                    assert_eq!(from_table, from_core, "mask {mask} ({row}, {col})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fused_penalty_and_mask_selection_match_reference() {
+        let mut seed = 0x9E37_79B9u32;
+        for version in [1u8, 7, 10, 27, 40] {
+            let word_count = total_codewords(version);
+            let words: Vec<u8> = (0..word_count)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    (seed >> 16) as u8
+                })
+                .collect();
+
+            for ecc in Ecc::ALL {
+                let mut base = Matrix::new(symbol_size(version));
+                base.finders();
+                base.timing();
+                base.alignments(version);
+                base.format(ecc, 0);
+                if version >= 7 {
+                    base.version_info(version);
+                }
+                base.data(&words);
+
+                let mut ref_best = 0u8;
+                let mut ref_lowest = u32::MAX;
+
+                for mask in 0..8u8 {
+                    base.format(ecc, mask);
+                    let fused_on_the_fly = base.penalty_with_mask(mask);
+
+                    let mut ref_m = Matrix {
+                        size: base.size,
+                        modules: base.modules.clone(),
+                        reserved: base.reserved.clone(),
+                    };
+                    reference_apply_mask(&mut ref_m, mask);
+                    let ref_score = reference_penalty(&ref_m);
+                    let fused_masked = ref_m.penalty();
+
+                    assert_eq!(
+                        fused_on_the_fly, ref_score,
+                        "on-the-fly v{version} {ecc:?} mask {mask}"
+                    );
+                    assert_eq!(
+                        fused_masked, ref_score,
+                        "penalty() v{version} {ecc:?} mask {mask}"
+                    );
+
+                    // Also verify apply_mask matches reference_apply_mask bit for bit.
+                    let mut fast_m = Matrix {
+                        size: base.size,
+                        modules: base.modules.clone(),
+                        reserved: base.reserved.clone(),
+                    };
+                    fast_m.apply_mask(mask);
+                    assert_eq!(
+                        fast_m.modules, ref_m.modules,
+                        "apply_mask v{version} {ecc:?} mask {mask}"
+                    );
+
+                    if ref_score < ref_lowest {
+                        ref_lowest = ref_score;
+                        ref_best = mask;
+                    }
+                }
+
+                let (built, chosen) = build(version, ecc, None, &words);
+                assert_eq!(chosen, ref_best, "auto mask v{version} {ecc:?}");
+                assert_eq!(
+                    built.penalty(),
+                    ref_lowest,
+                    "built penalty v{version} {ecc:?}"
+                );
+            }
         }
     }
 }

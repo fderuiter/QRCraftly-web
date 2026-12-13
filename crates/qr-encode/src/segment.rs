@@ -87,11 +87,23 @@ impl Mode {
 /// The 45 characters of alphanumeric mode, in code order.
 const ALPHANUMERIC: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
+const ALPHANUMERIC_INVALID: u8 = u8::MAX;
+
+const fn build_alphanumeric_table() -> [u8; 128] {
+    let mut table = [ALPHANUMERIC_INVALID; 128];
+    let mut i = 0;
+    while i < ALPHANUMERIC.len() {
+        table[ALPHANUMERIC[i] as usize] = i as u8;
+        i += 1;
+    }
+    table
+}
+
+const ALPHANUMERIC_TABLE: [u8; 128] = build_alphanumeric_table();
+
 pub fn alphanumeric_code(byte: u8) -> Option<u32> {
-    ALPHANUMERIC
-        .iter()
-        .position(|&c| c == byte)
-        .map(|i| i as u32)
+    let code = *ALPHANUMERIC_TABLE.get(byte as usize)?;
+    (code != ALPHANUMERIC_INVALID).then_some(code as u32)
 }
 
 pub fn is_numeric(byte: u8) -> bool {
@@ -395,5 +407,16 @@ mod tests {
         let mut out = BitBuffer::with_capacity(3);
         header.write(&mut out);
         assert_eq!(bits_of(&out), "00110001001010100101");
+    }
+
+    #[test]
+    fn alphanumeric_lookup_table_matches_linear_scan() {
+        for byte in 0..=u8::MAX {
+            let expected = ALPHANUMERIC
+                .iter()
+                .position(|&c| c == byte)
+                .map(|i| i as u32);
+            assert_eq!(alphanumeric_code(byte), expected, "byte {byte}");
+        }
     }
 }
