@@ -4,6 +4,7 @@
  *
  * - pull_request: files changed between the base branch and HEAD.
  * - push: files changed between the pushed `before` commit and HEAD.
+ * - merge_group: files changed between the merge group's `base_sha` commit and HEAD.
  * - Anything else, or any failure to compute a diff: every tracked file.
  *   The fallback scans more, never less, so the secret scanner fails safe.
  *
@@ -13,7 +14,7 @@
  *
  * In GitHub Actions it writes `files` (a JSON array, or empty to mean "scan
  * everything") and `any_changed` (`true`/`false`) to $GITHUB_OUTPUT. Inputs come from the step's `env:` block:
- * EVENT_NAME, BASE_REF and BEFORE_SHA.
+ * EVENT_NAME, BASE_REF, BEFORE_SHA and MERGE_GROUP_BASE_SHA.
  */
 
 import fs from 'node:fs';
@@ -88,10 +89,17 @@ function commitExists(ref, cwd) {
 
 /**
  * Works out which files to scan.
- * @param {{ cwd?: string, eventName?: string, baseRef?: string, beforeSha?: string, includeDeleted?: boolean }} [options]
- * @returns {{ files: string[], mode: 'pull_request' | 'push' | 'all' }}
+ * @param {{ cwd?: string, eventName?: string, baseRef?: string, beforeSha?: string, mergeGroupBaseSha?: string, includeDeleted?: boolean }} [options]
+ * @returns {{ files: string[], mode: 'pull_request' | 'push' | 'merge_group' | 'all' }}
  */
-export function computeChangedFiles({ cwd = process.cwd(), eventName = '', baseRef = '', beforeSha = '', includeDeleted = false } = {}) {
+export function computeChangedFiles({
+  cwd = process.cwd(),
+  eventName = '',
+  baseRef = '',
+  beforeSha = '',
+  mergeGroupBaseSha = '',
+  includeDeleted = false,
+} = {}) {
   if (eventName === 'pull_request' && baseRef) {
     const base = `origin/${baseRef}`;
     if (!commitExists(base, cwd)) {
@@ -108,6 +116,11 @@ export function computeChangedFiles({ cwd = process.cwd(), eventName = '', baseR
     if (files !== null) return { files, mode: 'push' };
   }
 
+  if (eventName === 'merge_group' && mergeGroupBaseSha && !ZERO_SHA.test(mergeGroupBaseSha) && commitExists(mergeGroupBaseSha, cwd)) {
+    const files = diffFiles(`${mergeGroupBaseSha}..HEAD`, cwd, includeDeleted);
+    if (files !== null) return { files, mode: 'merge_group' };
+  }
+
   return { files: allTrackedFiles(cwd), mode: 'all' };
 }
 
@@ -117,7 +130,7 @@ export function computeChangedFiles({ cwd = process.cwd(), eventName = '', baseR
  * caps a single one at 128 KiB); the secret scanner then lists the tracked files
  * itself.
  * @param {string[]} files
- * @param {'pull_request' | 'push' | 'all'} mode
+ * @param {'pull_request' | 'push' | 'merge_group' | 'all'} mode
  * @returns {string}
  */
 export function formatOutputs(files, mode) {
@@ -131,6 +144,7 @@ function main() {
     eventName: process.env.EVENT_NAME,
     baseRef: process.env.BASE_REF,
     beforeSha: process.env.BEFORE_SHA,
+    mergeGroupBaseSha: process.env.MERGE_GROUP_BASE_SHA,
   });
 
   console.log(`Changed files (${mode}): ${files.length}`);

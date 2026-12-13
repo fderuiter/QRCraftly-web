@@ -98,6 +98,35 @@ describe('scripts/ci/changed_files.js', () => {
     expect([...result.files].sort()).toEqual(expectedChanges);
   });
 
+  it('diffs a merge_group against mergeGroupBaseSha, with and without deleted/renamed paths', () => {
+    const defaultResult = computeChangedFiles({ cwd: repo, eventName: 'merge_group', mergeGroupBaseSha: baseSha });
+    expect(defaultResult.mode).toBe('merge_group');
+    expect([...defaultResult.files].sort()).toEqual(expectedChanges);
+
+    const withDeleted = computeChangedFiles({
+      cwd: repo,
+      eventName: 'merge_group',
+      mergeGroupBaseSha: baseSha,
+      includeDeleted: true,
+    });
+    expect(withDeleted.mode).toBe('merge_group');
+    expect([...withDeleted.files].sort()).toEqual(expectedChangesWithDeleted);
+  });
+
+  it('falls back to every tracked file when mergeGroupBaseSha is missing, all-zero, or unknown', () => {
+    const missing = computeChangedFiles({ cwd: repo, eventName: 'merge_group' });
+    expect(missing.mode).toBe('all');
+    expect(missing.files).toContain('keep.txt');
+
+    const zero = computeChangedFiles({ cwd: repo, eventName: 'merge_group', mergeGroupBaseSha: '0'.repeat(40) });
+    expect(zero.mode).toBe('all');
+    expect(zero.files).toContain('keep.txt');
+
+    const unknown = computeChangedFiles({ cwd: repo, eventName: 'merge_group', mergeGroupBaseSha: 'f'.repeat(40) });
+    expect(unknown.mode).toBe('all');
+    expect(unknown.files).toContain('keep.txt');
+  });
+
   it('falls back to every tracked file for a new branch push (all-zero before)', () => {
     const result = computeChangedFiles({ cwd: repo, eventName: 'push', beforeSha: '0'.repeat(40) });
     expect(result.mode).toBe('all');
