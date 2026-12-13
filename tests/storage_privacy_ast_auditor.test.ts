@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
   auditStorageFile,
@@ -11,8 +12,18 @@ import {
 describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
   const tempViolatingFile = path.resolve('src/temp-storage-violating.ts');
   const tempCleanFile = path.resolve('src/temp-storage-clean.ts');
+  let snippetTempDir = '';
+  let snippetCounter = 0;
+
+  function auditSnippet(code: string) {
+    const snippetPath = path.join(snippetTempDir, `snippet-${++snippetCounter}.ts`);
+    fs.writeFileSync(snippetPath, code, 'utf8');
+    return auditStorageFile(snippetPath);
+  }
 
   beforeAll(() => {
+    snippetTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-storage-audit-'));
+
     // Write a temporary file containing unauthorized persistent storage calls
     fs.writeFileSync(
       tempViolatingFile,
@@ -59,6 +70,9 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
   afterAll(() => {
     if (fs.existsSync(tempViolatingFile)) fs.unlinkSync(tempViolatingFile);
     if (fs.existsSync(tempCleanFile)) fs.unlinkSync(tempCleanFile);
+    if (snippetTempDir && fs.existsSync(snippetTempDir)) {
+      fs.rmSync(snippetTempDir, { recursive: true, force: true });
+    }
   });
 
   describe('ALLOWED_STORAGE_KEYS', () => {
@@ -120,6 +134,160 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
       const testFileWithStorage = path.resolve('src/context/QRContext.test.tsx');
       const violations = auditStorageFile(testFileWithStorage);
       expect(violations.length).toBe(0);
+    });
+  });
+
+  describe('qualified global-receiver bypasses', () => {
+    it.each([
+      ['window.sessionStorage', `window.sessionStorage.setItem('k', 'v');`, 'sessionStorage'],
+      ['globalThis.sessionStorage', `globalThis.sessionStorage.setItem('k', 'v');`, 'sessionStorage'],
+      ['self.sessionStorage', `self.sessionStorage.getItem('k');`, 'sessionStorage'],
+      ['window.indexedDB', `window.indexedDB.open('db');`, 'indexedDB'],
+      ['globalThis.indexedDB', `globalThis.indexedDB.open('db');`, 'indexedDB'],
+      ['self.indexedDB', `self.indexedDB.open('db');`, 'indexedDB'],
+      ['window.caches', `window.caches.open('cache');`, 'caches'],
+      ['globalThis.caches', `globalThis.caches.open('cache');`, 'caches'],
+      ['self.caches', `self.caches.open('cache');`, 'caches'],
+      ['window.self.sessionStorage', `window.self.sessionStorage.setItem('k', 'v');`, 'sessionStorage'],
+      ['globalThis.window.indexedDB', `globalThis.window.indexedDB.open('db');`, 'indexedDB'],
+      ['self.globalThis.caches', `self.globalThis.caches.open('cache');`, 'caches'],
+      ['optional chaining window?.sessionStorage', `window?.sessionStorage?.setItem('k', 'v');`, 'sessionStorage'],
+    ])('rejects %s', (_label, snippet, apiName) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unauthorized Persistent Storage API Call')).toBe(true);
+      expect(violations.some(v => v.message.includes(apiName))).toBe(true);
+    });
+  });
+
+  describe('document.cookie variants', () => {
+    it.each([
+      ['document.cookie write', `document.cookie = 'a=1';`],
+      ['document.cookie read', `const c = document.cookie;`],
+      ['window.document.cookie', `window.document.cookie = 'a=1';`],
+      ['globalThis.document.cookie', `globalThis.document.cookie = 'a=1';`],
+      ['self.document.cookie', `self.document.cookie = 'a=1';`],
+      ['window.self.document.cookie', `window.self.document.cookie = 'a=1';`],
+      ['globalThis.window.document.cookie', `const c = globalThis.window.document.cookie;`],
+      [`document['cookie']`, `document['cookie'] = 'a=1';`],
+      [`window.document['cookie']`, `window.document['cookie'] = 'a=1';`],
+      [`globalThis.document['coo' + 'kie']`, `globalThis.document['coo' + 'kie'] = 'a=1';`],
+      [`self.document['cookie']`, `const c = self.document['cookie'];`],
+      [`window['document']['cookie']`, `window['document']['cookie'] = 'a=1';`],
+    ])('rejects %s', (_label, snippet) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unauthorized Cookie Storage Call')).toBe(true);
+    });
+  });
+
+  describe('bracketed global storage accesses', () => {
+    it.each([
+      [`window['sessionStorage']`, `window['sessionStorage'].setItem('k', 'v');`, 'sessionStorage'],
+      [`globalThis['indexedDB']`, `globalThis['indexedDB'].open('db');`, 'indexedDB'],
+      [`self['caches']`, `self['caches'].open('c');`, 'caches'],
+      [`window['localStorage']`, `const s = window['localStorage'];`, 'localStorage'],
+      [`globalThis['local' + 'Storage']`, `globalThis['local' + 'Storage'].setItem('qrcraftly:theme', 'dark');`, 'localStorage'],
+      [`self['session' + 'Storage']`, `self['session' + 'Storage'].getItem('k');`, 'sessionStorage'],
+      ['window.self bracketed indexedDB', `window.self['indexed' + 'DB'].open('db');`, 'indexedDB'],
+      ['template literal bracketed caches', "globalThis[`ca${'ches'}`].open('c');", 'caches'],
+    ])('rejects %s', (_label, snippet, apiName) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unauthorized Persistent Storage API Call')).toBe(true);
+      expect(violations.some(v => v.message.includes(apiName))).toBe(true);
+    });
+  });
+
+  describe('direct localStorage property reads and writes', () => {
+    it.each([
+      ['localStorage.secret write', `localStorage.secret = 'payload';`, 'secret'],
+      ['window.localStorage.secret write', `window.localStorage.secret = 'payload';`, 'secret'],
+      ['globalThis.localStorage.secret write', `globalThis.localStorage.secret = 'payload';`, 'secret'],
+      ['self.localStorage.secret write', `self.localStorage.secret = 'payload';`, 'secret'],
+      ['window.self.localStorage.secret write', `window.self.localStorage.secret = 'payload';`, 'secret'],
+      ['localStorage.secret read', `const x = localStorage.secret;`, 'secret'],
+      ['window.localStorage.secret read', `const x = window.localStorage.secret;`, 'secret'],
+      [`localStorage['secret'] write`, `localStorage['secret'] = 'payload';`, 'secret'],
+      [`window.localStorage['secret'] write`, `window.localStorage['secret'] = 'payload';`, 'secret'],
+      [`localStorage['sec' + 'ret'] read`, `const x = localStorage['sec' + 'ret'];`, 'secret'],
+    ])('rejects %s', (_label, snippet, expectedKey) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unauthorized Persistent Storage Key')).toBe(true);
+      expect(violations.some(v => v.key === expectedKey)).toBe(true);
+    });
+
+    it.each([
+      ['localStorage[dynamicKey] write', `export function f(k: string) { localStorage[k] = 'payload'; }`],
+      ['window.localStorage[dynamicKey] read', `export function f(k: string) { return window.localStorage[k]; }`],
+      ['globalThis.localStorage[dynamicKey] write', `export function f(k: string) { globalThis.localStorage[k] = 'payload'; }`],
+    ])('rejects dynamic bracketed key %s', (_label, snippet) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unresolvable Dynamic Storage Key')).toBe(true);
+    });
+  });
+
+  describe('bracketed method calls on localStorage', () => {
+    it.each([
+      [`localStorage['setItem'] with unauthorized key`, `localStorage['setItem']('secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      [`window.localStorage['set' + 'Item'] with unauthorized key`, `window.localStorage['set' + 'Item']('secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      [`globalThis.localStorage['getItem'] with unauthorized key`, `globalThis.localStorage['getItem']('secret');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      [`self.localStorage['removeItem'] with unauthorized key`, `self.localStorage['removeItem']('secret');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      [`localStorage['getItem'] with dynamic key`, `export function f(k: string) { return localStorage['getItem'](k); }`, 'Unresolvable Dynamic Storage Key', null],
+      [`window.localStorage['set' + 'Item'] with dynamic key`, `export function f(k: string, v: string) { window.localStorage['set' + 'Item'](k, v); }`, 'Unresolvable Dynamic Storage Key', null],
+    ])('rejects %s', (_label, snippet, expectedType, expectedKey) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === expectedType)).toBe(true);
+      if (expectedKey !== null) {
+        expect(violations.some(v => v.key === expectedKey)).toBe(true);
+      }
+    });
+
+    it('allows bracketed standard method calls with allowlisted keys', () => {
+      const violations = auditSnippet(`
+        export function readAndWriteTheme() {
+          const current = localStorage['getItem']('qrcraftly:theme');
+          window.localStorage['set' + 'Item']('qrcraftly:theme', current ?? 'dark');
+          globalThis.localStorage['removeItem']('__test__');
+          localStorage['clear']();
+        }
+      `);
+      expect(violations).toEqual([]);
+    });
+  });
+
+  describe('compliant usage and exclusions', () => {
+    it('allows compliant window.localStorage usage, safe property checks, and non-storage identifiers', () => {
+      const violations = auditSnippet(`
+        import { caches as customCaches } from './mock';
+        export { customCaches as caches };
+
+        interface StorageLike {
+          sessionStorage?: string;
+          cookie?: string;
+        }
+        type CacheAlias = caches;
+
+        export function compliantUsage(customObj: { sessionStorage: string; cookie: string }) {
+          const storage = window.localStorage ?? null;
+          const theme = window.localStorage.getItem('qrcraftly:theme');
+          window.localStorage.setItem('qrcraftly:theme', theme ?? 'system');
+          window.localStorage.setItem('qrcraftly:brand-templates', '[]');
+          const count = window.localStorage.length;
+          const hasGetItem = typeof window.localStorage.getItem === 'function';
+          const obj = { sessionStorage: 'ok', cookie: 'ok' };
+          return { storage, count, hasGetItem, a: customObj.sessionStorage, b: customObj.cookie, obj };
+        }
+      `);
+      expect(violations).toEqual([]);
+    });
+
+    it('reports zero violations on compliant src/utils/theme.ts and src/utils/brandTemplateManager.ts', () => {
+      expect(auditStorageFile(path.resolve('src/utils/theme.ts'))).toEqual([]);
+      expect(auditStorageFile(path.resolve('src/utils/brandTemplateManager.ts'))).toEqual([]);
     });
   });
 
