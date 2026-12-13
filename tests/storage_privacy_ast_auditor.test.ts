@@ -259,6 +259,59 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
     });
   });
 
+  describe('aliased receiver bypasses', () => {
+    it('rejects unauthorized localStorage method and bracket access through aliased receivers', () => {
+      const violations = auditSnippet(`
+        const w = window;
+        w.localStorage.setItem('payload', 'x');
+        const g: any = globalThis;
+        g.localStorage['payload'] = 'y';
+      `);
+      expect(violations.length).toBe(2);
+      expect(violations.every(v => v.type === 'Unauthorized Persistent Storage Key')).toBe(true);
+      expect(violations.every(v => v.key === 'payload')).toBe(true);
+    });
+
+    it.each([
+      ['aliased direct property write', `const w = window; w.localStorage.payload = 'x';`, 'Unauthorized Persistent Storage Key', 'payload'],
+      ['aliased direct property read', `const g: any = globalThis; const v = g.localStorage.payload;`, 'Unauthorized Persistent Storage Key', 'payload'],
+      ['aliased dynamic bracket key', `export function f(k: string) { const w = window; w.localStorage[k] = 'x'; }`, 'Unresolvable Dynamic Storage Key', null],
+      ['aliased bracketed localStorage method call', `const g: any = globalThis; g['localStorage'].setItem('payload', 'x');`, 'Unauthorized Persistent Storage Key', 'payload'],
+      ['aliased bracketed localStorage reference', `const g: any = globalThis; const s = g['localStorage'];`, 'Unauthorized Persistent Storage API Call', null],
+    ])('rejects %s', (_label, snippet, expectedType, expectedKey) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === expectedType)).toBe(true);
+      if (expectedKey !== null) {
+        expect(violations.some(v => v.key === expectedKey)).toBe(true);
+      }
+    });
+
+    it.each([
+      ['aliased .sessionStorage', `const w = window; w.sessionStorage.setItem('k', 'v');`, 'sessionStorage'],
+      ['aliased .indexedDB', `const g: any = globalThis; g.indexedDB.open('db');`, 'indexedDB'],
+      ['aliased .caches', `const s: any = self; s.caches.open('c');`, 'caches'],
+      [`aliased ['sessionStorage']`, `const w: any = window; w['sessionStorage'].setItem('k', 'v');`, 'sessionStorage'],
+      [`aliased ['indexedDB']`, `const g: any = globalThis; g['indexedDB'].open('db');`, 'indexedDB'],
+      [`aliased ['caches']`, `const s: any = self; s['caches'].open('c');`, 'caches'],
+    ])('rejects %s', (_label, snippet, apiName) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unauthorized Persistent Storage API Call')).toBe(true);
+      expect(violations.some(v => v.message.includes(apiName))).toBe(true);
+    });
+
+    it('allows aliased localStorage access with allowlisted keys', () => {
+      const violations = auditSnippet(`
+        export function readThemeViaAlias() {
+          const w = window;
+          return w.localStorage.getItem('qrcraftly:theme');
+        }
+      `);
+      expect(violations).toEqual([]);
+    });
+  });
+
   describe('compliant usage and exclusions', () => {
     it('allows compliant window.localStorage usage, safe property checks, and non-storage identifiers', () => {
       const violations = auditSnippet(`
@@ -271,7 +324,7 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
         }
         type CacheAlias = caches;
 
-        export function compliantUsage(customObj: { sessionStorage: string; cookie: string }) {
+        export function compliantUsage(customObj: { cookie: string }) {
           const storage = window.localStorage ?? null;
           const theme = window.localStorage.getItem('qrcraftly:theme');
           window.localStorage.setItem('qrcraftly:theme', theme ?? 'system');
@@ -279,7 +332,7 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
           const count = window.localStorage.length;
           const hasGetItem = typeof window.localStorage.getItem === 'function';
           const obj = { sessionStorage: 'ok', cookie: 'ok' };
-          return { storage, count, hasGetItem, a: customObj.sessionStorage, b: customObj.cookie, obj };
+          return { storage, count, hasGetItem, b: customObj.cookie, obj };
         }
       `);
       expect(violations).toEqual([]);

@@ -27,8 +27,8 @@ const BANNED_STORAGE_APIS = new Set([
   'caches',
 ]);
 
-// Banned persistent storage APIs when accessed on global receivers (property or bracketed access)
-const BANNED_GLOBAL_STORAGE_APIS = new Set([
+// Banned persistent storage APIs when accessed as properties or bracketed keys on any receiver
+const BANNED_PROPERTY_STORAGE_APIS = new Set([
   'sessionStorage',
   'indexedDB',
   'caches',
@@ -163,17 +163,17 @@ function isDocumentObject(node) {
 
 /**
  * Helper to check if an expression node refers to localStorage
- * (direct identifier, property access on a global receiver, or bracketed access on a global receiver).
+ * (direct identifier, any `.localStorage` property access, or any `['localStorage']` bracketed access).
  */
 function isLocalStorageObject(node) {
   const expr = unwrapExpression(node);
   if (!expr) return false;
   if (ts.isIdentifier(expr) && expr.text === 'localStorage') return true;
   if (ts.isPropertyAccessExpression(expr)) {
-    return expr.name.text === 'localStorage' && isGlobalReceiver(expr.expression);
+    return expr.name.text === 'localStorage';
   }
   if (ts.isElementAccessExpression(expr)) {
-    return evaluateExpression(expr.argumentExpression) === 'localStorage' && isGlobalReceiver(expr.expression);
+    return evaluateExpression(expr.argumentExpression) === 'localStorage';
   }
   return false;
 }
@@ -258,11 +258,11 @@ export function auditStorageFile(filePath) {
           'Unauthorized Cookie Storage Call',
           `Direct access to document.cookie is prohibited. Zero-transit privacy policy mandates volatile in-memory storage.`
         );
-      } else if (BANNED_GLOBAL_STORAGE_APIS.has(propName) && isGlobalReceiver(node.expression)) {
+      } else if (BANNED_PROPERTY_STORAGE_APIS.has(propName)) {
         addViolation(
           node,
           'Unauthorized Persistent Storage API Call',
-          `Use of banned storage API '${propName}' via global receiver. Transient QR payload and persistent application data must conform to privacy boundaries.`
+          `Use of banned storage API '${propName}'. Transient QR payload and persistent application data must conform to privacy boundaries.`
         );
       } else if (isLocalStorageObject(node.expression) && !STANDARD_STORAGE_PROPERTIES.has(propName)) {
         addViolation(
@@ -321,17 +321,17 @@ export function auditStorageFile(filePath) {
           'Unauthorized Cookie Storage Call',
           `Direct access to document.cookie is prohibited. Zero-transit privacy policy mandates volatile in-memory storage.`
         );
-      } else if (evaluatedKey !== null && BANNED_GLOBAL_STORAGE_APIS.has(evaluatedKey) && isGlobalReceiver(node.expression)) {
+      } else if (evaluatedKey !== null && BANNED_PROPERTY_STORAGE_APIS.has(evaluatedKey)) {
         addViolation(
           node,
           'Unauthorized Persistent Storage API Call',
-          `Use of banned storage API '${evaluatedKey}' via bracketed global access. Transient QR payload and persistent application data must conform to privacy boundaries.`
+          `Use of banned storage API '${evaluatedKey}' via bracketed access. Transient QR payload and persistent application data must conform to privacy boundaries.`
         );
-      } else if (evaluatedKey === 'localStorage' && isGlobalReceiver(node.expression)) {
+      } else if (evaluatedKey === 'localStorage') {
         addViolation(
           node,
           'Unauthorized Persistent Storage API Call',
-          `Bracketed access to 'localStorage' via global receiver is prohibited. Use standard localStorage methods with allowlisted keys.`
+          `Bracketed access to 'localStorage' is prohibited. Use standard localStorage methods with allowlisted keys.`
         );
       } else if (isLocalStorageObject(node.expression)) {
         const isStandardMethodCall =
