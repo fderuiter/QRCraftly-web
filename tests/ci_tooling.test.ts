@@ -617,15 +617,35 @@ const FAIL_OPEN_ALLOW_MARKER = 'fail-open-audit: allow';
 function collectGuardrailScripts(): string[] {
   const scripts = new Set<string>(['scripts/utils/auditRunner.js']);
 
+  const addNodeScriptsFromBody = (scriptBody: string) => {
+    for (const segment of scriptBody.split(/\s*(?:&&|\|\||;)\s*/)) {
+      const tokens = segment.trim().split(/\s+/).filter(Boolean);
+      if (tokens[0] !== 'node') continue;
+      for (let i = 1; i < tokens.length; i += 1) {
+        const token = tokens[i];
+        if (token === '--import' || token === '--loader' || token === '-r' || token === '--require') {
+          i += 1;
+          continue;
+        }
+        if (token.startsWith('-')) continue;
+        if (token.startsWith('scripts/')) {
+          scripts.add(token.replace(/\\/g, '/'));
+        }
+        break;
+      }
+    }
+  };
+
   for (const command of LINT_GROUPS.flat()) {
     if (command[0] === 'node' && command[1]?.startsWith('scripts/')) {
       scripts.add(command[1].replace(/\\/g, '/'));
     } else if (command[0] === 'pnpm' && command[1] === 'run' && command[2]) {
-      const scriptBody = pkg.scripts[command[2]] ?? '';
-      for (const match of scriptBody.matchAll(/\bnode\s+(scripts\/[^\s&|;]+)/g)) {
-        scripts.add(match[1].replace(/\\/g, '/'));
-      }
+      addNodeScriptsFromBody(pkg.scripts[command[2]] ?? '');
     }
+  }
+
+  for (const lifecycleScript of ['prebuild', 'postbuild'] as const) {
+    addNodeScriptsFromBody(pkg.scripts[lifecycleScript] ?? '');
   }
 
   for (const rule of stagedRules) {
@@ -834,13 +854,19 @@ describe('Shared fail-closed audit runner (scripts/utils/auditRunner.js)', () =>
 });
 
 describe('Fail-open catch invariant across CI and pre-commit guardrail scripts', () => {
-  it('verifies all guardrail scripts from lint.js and staged.config.js have no unannotated fail-open catch blocks', () => {
+  it('verifies all guardrail scripts from lint.js, staged.config.js, prebuild, and postbuild have no unannotated fail-open catch blocks', () => {
     const guardrailScripts = collectGuardrailScripts();
     expect(guardrailScripts).toContain('scripts/dependency_compliance.js');
     expect(guardrailScripts).toContain('scripts/storage_privacy_ast_auditor.js');
     expect(guardrailScripts).toContain('scripts/path_invariance_auditor.js');
     expect(guardrailScripts).toContain('scripts/secret-scanner.js');
     expect(guardrailScripts).toContain('scripts/static-path-tracker.js');
+    expect(guardrailScripts).toContain('scripts/bundle_ast_audit.js');
+    expect(guardrailScripts).toContain('scripts/emitted_asset_audit.js');
+    expect(guardrailScripts).toContain('scripts/csp_hash_injector.js');
+    expect(guardrailScripts).toContain('scripts/write_build_info.js');
+    expect(guardrailScripts).toContain('scripts/generate_sitemap.ts');
+    expect(guardrailScripts).toContain('scripts/generate_social_images.ts');
 
     const allViolations = guardrailScripts.flatMap((relPath) => findFailOpenCatches(read(relPath), relPath));
     expect(allViolations, allViolations.map((v) => v.reason).join('\n')).toEqual([]);

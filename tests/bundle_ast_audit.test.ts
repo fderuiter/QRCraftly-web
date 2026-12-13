@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { auditFile } from '../scripts/bundle_ast_audit.js';
+import { auditFile, runBundleComplianceAudit } from '../scripts/bundle_ast_audit.js';
 
 describe('bundle_ast_audit call-site authorization', () => {
   let dist: string;
@@ -48,10 +48,23 @@ describe('bundle_ast_audit call-site authorization', () => {
     expect(audit('client/assets/f.js', code)).toHaveLength(1);
   });
 
-  it('still rejects WebSocket, XMLHttpRequest and sendBeacon everywhere, including authorized sites', () => {
-    const code = 'function w(){new WebSocket("wss://x");new XMLHttpRequest();navigator.sendBeacon("/x","d");throw new Error("FileReader error")}';
+  it('still rejects WebSocket, XMLHttpRequest, sendBeacon, EventSource, and RTCPeerConnection everywhere, including authorized sites', () => {
+    const code =
+      'function w(){new WebSocket("wss://x");new XMLHttpRequest();navigator.sendBeacon("/x","d");new EventSource("/e");new RTCPeerConnection();throw new Error("FileReader error")}';
     const names = audit('client/assets/h.js', code).map(v => v.apiName).sort();
-    expect(names).toEqual(['WebSocket', 'XMLHttpRequest', 'sendBeacon']);
+    expect(names).toEqual(['EventSource', 'RTCPeerConnection', 'WebSocket', 'XMLHttpRequest', 'sendBeacon']);
+  });
+
+  it('rejects EventSource and RTCPeerConnection via property access, element access, string literals, and inside sw.js', () => {
+    const propViolations = audit('client/assets/es-prop.js', 'const a = window.EventSource; const b = globalThis.RTCPeerConnection;');
+    expect(propViolations.map(v => v.apiName).sort()).toEqual(['EventSource', 'RTCPeerConnection']);
+
+    const elemViolations = audit('client/assets/es-elem.js', 'const a = window["Event"+"Source"]; const b = window["RTC"+"PeerConnection"];');
+    expect(elemViolations.map(v => v.apiName)).toContain('EventSource');
+    expect(elemViolations.map(v => v.apiName)).toContain('RTCPeerConnection');
+
+    const swViolations = audit('client/sw.js', 'new EventSource("/sse"); new RTCPeerConnection();');
+    expect(swViolations.map(v => v.apiName).sort()).toEqual(['EventSource', 'RTCPeerConnection']);
   });
 
   it('allows fetch in the generated service worker by its fixed path only', () => {
@@ -62,5 +75,151 @@ describe('bundle_ast_audit call-site authorization', () => {
 
   it('flags obfuscated element access to fetch', () => {
     expect(audit('client/assets/i.js', 'function o(u){return window["fe"+"tch"](u)}').length).toBeGreaterThan(0);
+  });
+});
+
+describe('runBundleComplianceAudit fail-closed guardrails', () => {
+  let dist: string;
+
+  beforeEach(() => {
+    dist = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-audit-runner-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dist, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  it('fails closed with exit status 1 when dist directory does not exist', () => {
+    const missingDist = path.join(dist, 'does-not-exist');
+    const exitCodes: number[] = [];
+    const stderrLines: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    const code = runBundleComplianceAudit({
+      distDir: missingDist,
+      exit: (c?: number) => {
+        exitCodes.push(c ?? 0);
+      },
+      writeError: (line: string) => stderrLines.push(line),
+    });
+
+    expect(code).toBe(1);
+    expect(exitCodes).toEqual([1]);
+    expect(stderrLines.join('\n')).toContain('does not exist');
+    expect(logSpy.mock.calls.flat().join('\n')).not.toContain('passed successfully');
+  });
+
+  it('fails closed with exit status 1 when dist directory contains zero JS/MJS files', () => {
+    fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><html></html>');
+    const exitCodes: number[] = [];
+    const stderrLines: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    const code = runBundleComplianceAudit({
+      distDir: dist,
+      exit: (c?: number) => {
+        exitCodes.push(c ?? 0);
+      },
+      writeError: (line: string) => stderrLines.push(line),
+    });
+
+    expect(code).toBe(1);
+    expect(exitCodes).toEqual([1]);
+    expect(stderrLines.join('\n')).toContain('No compiled JavaScript files');
+    expect(logSpy.mock.calls.flat().join('\n')).not.toContain('passed successfully');
+  });
+
+  it('fails closed with exit status 1 and structured diagnostics when a file scan throws EACCES or parser errors', () => {
+    const assetsDir = path.join(dist, 'client', 'assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+    const badFile = path.join(assetsDir, 'broken.js');
+    const okFile = path.join(assetsDir, 'clean.mjs');
+    fs.writeFileSync(badFile, 'export const a = 1;');
+    fs.writeFileSync(okFile, 'export const b = 2;');
+
+    const exitCodes: number[] = [];
+    const stderrLines: string[] = [];
+    const scannedFiles: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'time').mockImplementation(() => {});
+    vi.spyOn(console, 'timeEnd').mockImplementation(() => {});
+
+    const code = runBundleComplianceAudit({
+      distDir: dist,
+      scan: (file: string) => {
+        scannedFiles.push(file);
+        if (file === badFile) {
+          throw Object.assign(new Error('permission denied reading bundle'), { code: 'EACCES' });
+        }
+        return [];
+      },
+      exit: (c?: number) => {
+        exitCodes.push(c ?? 0);
+      },
+      writeError: (line: string) => stderrLines.push(line),
+    });
+
+    expect(code).toBe(1);
+    expect(exitCodes).toEqual([1]);
+    expect(scannedFiles).toHaveLength(2);
+    const stderr = stderrLines.join('\n');
+    expect(stderr).toContain('Bundle Compliance AST Audit ERROR');
+    expect(stderr).toContain('EACCES');
+    expect(stderr).toContain('permission denied reading bundle');
+    expect(logSpy.mock.calls.flat().join('\n')).not.toContain('passed successfully');
+  });
+
+  it('fails closed with exit status 1 when a bundle contains EventSource or RTCPeerConnection violations', () => {
+    const assetsDir = path.join(dist, 'client', 'assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+    fs.writeFileSync(path.join(assetsDir, 'leak.js'), 'new EventSource("/stream"); new RTCPeerConnection();');
+
+    const exitCodes: number[] = [];
+    const stderrLines: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'time').mockImplementation(() => {});
+    vi.spyOn(console, 'timeEnd').mockImplementation(() => {});
+
+    const code = runBundleComplianceAudit({
+      distDir: dist,
+      exit: (c?: number) => {
+        exitCodes.push(c ?? 0);
+      },
+      writeError: (line: string) => stderrLines.push(line),
+    });
+
+    expect(code).toBe(1);
+    expect(exitCodes).toEqual([1]);
+    const stderr = stderrLines.join('\n');
+    expect(stderr).toContain('BUNDLE COMPLIANCE AST AUDIT FAILURE');
+    expect(stderr).toContain('EventSource');
+    expect(stderr).toContain('RTCPeerConnection');
+    expect(logSpy.mock.calls.flat().join('\n')).not.toContain('passed successfully');
+  });
+
+  it('exits 0 and prints success banner for a clean dist directory', () => {
+    const assetsDir = path.join(dist, 'client', 'assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+    fs.writeFileSync(path.join(assetsDir, 'app.js'), 'export const ok = 42;');
+
+    const exitCodes: number[] = [];
+    const stderrLines: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'time').mockImplementation(() => {});
+    vi.spyOn(console, 'timeEnd').mockImplementation(() => {});
+
+    const code = runBundleComplianceAudit({
+      distDir: dist,
+      exit: (c?: number) => {
+        exitCodes.push(c ?? 0);
+      },
+      writeError: (line: string) => stderrLines.push(line),
+    });
+
+    expect(code).toBe(0);
+    expect(exitCodes).toEqual([0]);
+    expect(stderrLines).toEqual([]);
+    expect(logSpy.mock.calls.flat().join('\n')).toContain('passed successfully');
   });
 });

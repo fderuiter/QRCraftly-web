@@ -35,7 +35,7 @@ export function resolveCommit(env = process.env, { cwd = repoRoot, exec = execBi
     const gitSha = exec('git', ['rev-parse', 'HEAD'], { cwd, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     if (gitSha) return gitSha;
   } catch {
-    // Fall back to GITHUB_SHA when git metadata is unavailable.
+    // fail-open-audit: allow -- falls back to GITHUB_SHA or 'unknown' when git metadata is unavailable.
   }
   const githubSha = env.GITHUB_SHA?.trim();
   if (githubSha) return githubSha;
