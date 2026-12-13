@@ -22,6 +22,7 @@ import { cborDecode, cborEncode } from '../fountain/cbor';
 import { type TransferCompression } from '../fountain/session';
 import { planBlocks, type FecLayout } from '../fec/codec';
 import {
+  LARGE_BLOCK_COUNT,
   MAX_BUNDLE_ENTRIES,
   MAX_FEC_SOURCE_SYMBOLS,
   MAX_FEC_SYMBOL_BYTES,
@@ -103,8 +104,8 @@ export const MAX_MANIFEST_MIME_BYTES = 64;
 export const MAX_MANIFEST_FILES = 16;
 export const MIN_PRISM_SYMBOL_SIZE = 8;
 export const MAX_PRISM_SYMBOL_SIZE = 2048;
-/** Source blocks above which the receiver wants a manifest repeated before it builds decoder tables. */
-const MAX_SOURCE_BLOCKS = 1 << 22;
+/** Most source blocks a Prism v1 LT stream may declare (matching LARGE_BLOCK_COUNT and MAX_BCUR_FRAGMENTS). */
+const MAX_SOURCE_BLOCKS = LARGE_BLOCK_COUNT;
 
 const COMPRESSION_FLAGS: Record<TransferCompression, number> = { none: 0, 'deflate-raw': 1 };
 const encoder = new TextEncoder();

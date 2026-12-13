@@ -26,7 +26,7 @@
  */
 
 export { FountainEncoder } from './lib/fountain/encoder';
-export { FountainDecoder } from './lib/fountain/decoder';
+export { FountainDecoder, MAX_PENDING_EQUATIONS, maxReceivedSeqNumbers } from './lib/fountain/decoder';
 export {
   FecEncoder,
   FecDecoder,

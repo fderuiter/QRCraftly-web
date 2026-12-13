@@ -18,7 +18,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { solveGF2, type GF2Equation } from '@/packages/optical-transfer/lib/fountain/gf2';
-import { FountainDecoder } from '@/packages/optical-transfer/lib/fountain/decoder';
+import { FountainDecoder, MAX_PENDING_EQUATIONS, maxReceivedSeqNumbers } from '@/packages/optical-transfer/lib/fountain/decoder';
 import { FountainEncoder } from '@/packages/optical-transfer/lib/fountain/encoder';
 import { BcUrDecoder } from '@/packages/optical-transfer/lib/bcur/decoder';
 import { BcUrEncoder } from '@/packages/optical-transfer/lib/bcur/encoder';
@@ -227,5 +227,76 @@ describe('fountain-bcur WebAssembly kernel', () => {
   it('compiles fountain-bcur WASM module via loadFountainBcurModule', async () => {
     const module = await loadFountainBcurModule();
     expect(module).toBeInstanceOf(WebAssembly.Module);
+  });
+
+  it('enforces 65,536 block limit, 4,096 pending cap, and sequence cap identically in JS and WASM', async () => {
+    const bytes = new Uint8Array(fs.readFileSync(WASM_PATH));
+    const module = await compileWasmBytes(bytes);
+
+    // 1. Oversized k rejected in WasmFountainDecoder and raw FFI
+    expect(() => new WasmFountainDecoder(module, 65_537, 65_537 * 8, 0, 8)).toThrow(RangeError);
+    expect(() => new WasmFountainDecoder(module, 0, 8, 0, 8)).toThrow(RangeError);
+    const rawInstance = await loadCommittedModule('fountain-bcur');
+    expect(rawInstance.fn('fountain_decoder_new')(65_537, 65_537 * 8, 0, 8)).toBe(0);
+
+    // 2. Pending equation cap at 4,096 with k = 4097
+    const k = MAX_PENDING_EQUATIONS + 1;
+    const blockSize = 8;
+    const payload = new Uint8Array(blockSize).fill(0x5a);
+    const wasmCap = new WasmFountainDecoder(module, k, k * blockSize, 0, blockSize);
+    for (let i = 0; i < 5000; i++) {
+      const a = i % (k - 1);
+      const b = (a + 1 + Math.floor(i / (k - 1))) % k;
+      if (a !== b) wasmCap.ingestEquation([a, b], payload);
+    }
+    expect(wasmCap.pendingCount).toBe(MAX_PENDING_EQUATIONS);
+    expect(wasmCap.resolvedBlockCount).toBe(0);
+    expect(wasmCap.ingestEquation([0], payload)).toBe(true);
+    expect(wasmCap.resolvedBlockCount).toBeGreaterThanOrEqual(2);
+    expect(wasmCap.pendingCount).toBeLessThan(MAX_PENDING_EQUATIONS);
+    wasmCap.free();
+
+    // 3. Sequence-number tracking cap parity between JS and WASM
+    const seqK = 5000;
+    const seqCap = maxReceivedSeqNumbers(seqK);
+    const jsSeq = new FountainDecoder();
+    const wasmSeq = new WasmFountainDecoder(module, seqK, seqK * blockSize, 0, blockSize);
+    const zeroBlock = new Uint8Array(blockSize);
+    for (let seq = seqK + 1; seq <= seqK + seqCap + 500; seq++) {
+      const meta = { seq, k: seqK, messageLength: seqK * blockSize, checksum: 0 };
+      jsSeq.ingest(meta, zeroBlock);
+      wasmSeq.ingest(meta, zeroBlock);
+      if (jsSeq.isComplete) break;
+    }
+    expect(jsSeq.receivedSeqCount).toBeLessThanOrEqual(seqCap);
+    expect(wasmSeq.receivedSeqCount).toBeLessThanOrEqual(seqCap);
+    expect(wasmSeq.receivedSeqCount).toBe(jsSeq.receivedSeqCount);
+    expect(wasmSeq.dropletsReceived).toBe(jsSeq.dropletsReceived);
+    jsSeq.reset();
+    wasmSeq.free();
+  });
+
+  it('allocates only the active runtime tables when FOUNDRY_FOUNTAIN_BCUR is wasm', async () => {
+    await loadFountainBcurModule();
+    const decoder = new FountainDecoder();
+    const payload = new Uint8Array(8).fill(1);
+    decoder.ingest({ seq: 1, k: 4, messageLength: 32, checksum: 0 }, payload);
+
+    if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
+      expect(Reflect.get(decoder, 'wasmDecoder')).not.toBeNull();
+      expect(Reflect.get(decoder, 'cdf')).toBeNull();
+      expect(Reflect.get(decoder, 'solvedBlocks')).toEqual([]);
+      expect(Reflect.get(decoder, 'blockToEquations')).toEqual([]);
+      expect(Reflect.get(decoder, 'receivedSeqNumbers')).toBeNull();
+      expect(decoder.dropletsReceived).toBe(1);
+      expect(decoder.resolvedBlockCount).toBe(1);
+    } else {
+      expect(Reflect.get(decoder, 'wasmDecoder')).toBeNull();
+      expect(Reflect.get(decoder, 'cdf')).toBeInstanceOf(Float64Array);
+    }
+
+    decoder.reset();
+    expect(Reflect.get(decoder, 'wasmDecoder')).toBeNull();
+    expect(Reflect.get(decoder, 'receivedSeqNumbers')).toBeNull();
   });
 });

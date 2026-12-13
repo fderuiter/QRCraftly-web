@@ -21,6 +21,7 @@ import { buildRobustSolitonCdf, getNeighborsForSeq } from './soliton';
 import { crc32 } from '@/packages/core/checksum';
 import { solveGF2, type GF2Equation } from './gf2';
 import { getFountainBcurModuleSync, loadFountainBcurModule, WasmFountainDecoder } from './wasmKernel';
+import { LARGE_BLOCK_COUNT } from '../limits';
 
 if (typeof __FOUNDRY_FOUNTAIN_BCUR__ !== 'undefined' && __FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
   // Warm the shared module; until it loads, or if it cannot, the decoder runs in JavaScript.
@@ -53,6 +54,17 @@ function xorInto(target: Uint8Array, source: Uint8Array, length: number): void {
 
 /** Elimination is skipped above this many unknowns to bound worst-case CPU time. */
 const MAX_ELIMINATION_UNKNOWNS = 4096;
+/** Maximum source blocks accepted by the LT fountain decoder (matching LARGE_BLOCK_COUNT / MAX_BCUR_FRAGMENTS). */
+const MAX_SOURCE_BLOCKS = LARGE_BLOCK_COUNT;
+/** Maximum unresolved multi-degree equations retained while peeling stalls (matching MAX_PENDING_PARTS). */
+export const MAX_PENDING_EQUATIONS = 4096;
+/** Hard ceiling on distinct sequence numbers tracked for deduplication (`2 * MAX_SOURCE_BLOCKS`). */
+const MAX_RECEIVED_SEQ_NUMBERS = 1 << 17;
+
+/** Computes the sequence-tracking cap for a session of `k` source blocks (`2 * k`, clamped to `[4096, 131_072]`). */
+export function maxReceivedSeqNumbers(k: number): number {
+  return Math.min(MAX_RECEIVED_SEQ_NUMBERS, Math.max(MAX_PENDING_EQUATIONS, k * 2));
+}
 
 /**
  * Rateless fountain decoder over GF(2).
@@ -78,7 +90,7 @@ export class FountainDecoder {
   private pendingCount = 0;
   private independentCount = 0;
   private blockToEquations: number[][] = [];
-  private receivedSeqNumbers = new Set<number>();
+  private receivedSeqNumbers: Set<number> | null = null;
   private droplets = 0;
   private equationsSinceElimination = 0;
   private eliminationRuns = 0;
@@ -112,7 +124,7 @@ export class FountainDecoder {
    */
   public get resolvedBlockCount(): number {
     if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm' && this.wasmDecoder) {
-      return this.wasmDecoder.progress;
+      return this.wasmDecoder.resolvedBlockCount;
     }
     return this.solvedCount;
   }
@@ -122,7 +134,32 @@ export class FountainDecoder {
    * @returns Accepted droplet count.
    */
   public get dropletsReceived(): number {
+    if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm' && this.wasmDecoder) {
+      return this.wasmDecoder.dropletsReceived;
+    }
     return this.droplets;
+  }
+
+  /**
+   * Number of unresolved multi-degree equations currently buffered.
+   * @returns Pending equation count.
+   */
+  public get pendingEquationCount(): number {
+    if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm' && this.wasmDecoder) {
+      return this.wasmDecoder.pendingCount;
+    }
+    return this.pendingCount;
+  }
+
+  /**
+   * Number of distinct droplet sequence numbers currently tracked for deduplication.
+   * @returns Tracked sequence count.
+   */
+  public get receivedSeqCount(): number {
+    if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm' && this.wasmDecoder) {
+      return this.wasmDecoder.receivedSeqCount;
+    }
+    return this.receivedSeqNumbers?.size ?? 0;
   }
 
   /**
@@ -149,17 +186,23 @@ export class FountainDecoder {
     return this.eliminationRuns;
   }
 
-  private init(meta: DropletMetadata, blockSize: number): void {
+  private initMetadata(meta: DropletMetadata, blockSize: number): void {
     this.k = meta.k;
     this.messageLength = meta.messageLength;
     this.checksum = meta.checksum;
     this.blockSize = blockSize;
+  }
+
+  private init(meta: DropletMetadata, blockSize: number): void {
+    this.initMetadata(meta, blockSize);
     this.cdf = buildRobustSolitonCdf(meta.k);
     this.solvedBlocks = new Array<Uint8Array | null>(meta.k).fill(null);
     this.blockToEquations = Array.from({ length: meta.k }, () => []);
+    this.receivedSeqNumbers = new Set<number>();
   }
 
   private addPendingEquation(neighbors: Set<number>, data: Uint8Array, independent: boolean): void {
+    if (this.pendingCount >= MAX_PENDING_EQUATIONS) return;
     const id = this.pending.length;
     this.pending.push({ neighbors, data, independent });
     this.pendingCount += 1;
@@ -201,26 +244,33 @@ export class FountainDecoder {
    * @returns True if the droplet advanced decoding.
    */
   public ingest(meta: DropletMetadata, data: Uint8Array): boolean {
-    if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
-      if (this.k === null) this.init(meta, data.length);
-      const module = this.wasmDecoder ? null : getFountainBcurModuleSync();
-      if (module && this.k !== null && this.messageLength !== null && this.checksum !== null && this.blockSize !== null) {
-        this.wasmDecoder = new WasmFountainDecoder(module, this.k, this.messageLength, this.checksum, this.blockSize);
-      }
-      if (this.wasmDecoder) {
-        if (!this.receivedSeqNumbers.has(meta.seq)) {
-          this.receivedSeqNumbers.add(meta.seq);
-          this.droplets += 1;
-        }
-        return this.wasmDecoder.ingest(meta, data);
-      }
-    }
     if (this.isComplete) return false;
     if (!this.matchesSession(meta, data.length)) return false;
-    if (this.receivedSeqNumbers.has(meta.seq)) return false;
-    if (this.k === null) this.init(meta, data.length);
+    if (meta.k < 1 || meta.k > MAX_SOURCE_BLOCKS || data.length === 0) return false;
 
-    this.receivedSeqNumbers.add(meta.seq);
+    if (this.k === null) {
+      if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
+        const module = getFountainBcurModuleSync();
+        if (module) {
+          this.wasmDecoder = new WasmFountainDecoder(module, meta.k, meta.messageLength, meta.checksum, data.length);
+          this.initMetadata(meta, data.length);
+        } else {
+          this.init(meta, data.length);
+        }
+      } else {
+        this.init(meta, data.length);
+      }
+    }
+
+    if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm' && this.wasmDecoder) {
+      return this.wasmDecoder.ingest(meta, data);
+    }
+
+    const received = this.receivedSeqNumbers;
+    if (received?.has(meta.seq)) return false;
+    if (received && received.size < maxReceivedSeqNumbers(meta.k)) {
+      received.add(meta.seq);
+    }
     this.droplets += 1;
     const { indices } = getNeighborsForSeq(meta.seq, meta.k, this.cdf ?? undefined);
     return this.ingestEquation(indices, data);
@@ -259,7 +309,7 @@ export class FountainDecoder {
     const before = this.solvedCount;
     if (remaining.size === 1) {
       this.ripple([[firstOf(remaining), payload]]);
-    } else {
+    } else if (this.pendingCount < MAX_PENDING_EQUATIONS) {
       this.addPendingEquation(remaining, payload, false);
       this.equationsSinceElimination += 1;
     }
@@ -376,8 +426,13 @@ export class FountainDecoder {
    */
   public reset(): void {
     if (this.wasmDecoder) {
-      this.wasmDecoder.reset();
-      this.wasmDecoder = null;
+      try {
+        this.wasmDecoder.free();
+      } catch {
+        // Ignore teardown errors if the WebAssembly instance previously trapped.
+      } finally {
+        this.wasmDecoder = null;
+      }
     }
     this.k = null;
     this.messageLength = null;
@@ -390,7 +445,8 @@ export class FountainDecoder {
     this.pendingCount = 0;
     this.independentCount = 0;
     this.blockToEquations = [];
-    this.receivedSeqNumbers.clear();
+    this.receivedSeqNumbers?.clear();
+    this.receivedSeqNumbers = null;
     this.droplets = 0;
     this.equationsSinceElimination = 0;
     this.eliminationRuns = 0;

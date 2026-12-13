@@ -119,6 +119,10 @@ export class WasmFountainDecoder {
   private readonly ingestDropletFn: (handle: number, seq: number, ptr: number, len: number) => number;
   private readonly ingestEqFn: (handle: number, idxPtr: number, idxLen: number, dataPtr: number, dataLen: number) => number;
   private readonly progressFn: (handle: number) => number;
+  private readonly solvedCountFn: (handle: number) => number;
+  private readonly dropletsReceivedFn: (handle: number) => number;
+  private readonly pendingCountFn: (handle: number) => number;
+  private readonly receivedSeqCountFn: (handle: number) => number;
   private readonly rankFn: (handle: number) => number;
   private readonly isCompleteFn: (handle: number) => number;
   private readonly eliminationPassesFn: (handle: number) => number;
@@ -141,10 +145,17 @@ export class WasmFountainDecoder {
     this.instance = instantiateWasmSync(module);
     const create = this.instance.fn('fountain_decoder_new');
     this.handle = create(k, messageLength, checksum >>> 0, blockSize) >>> 0;
+    if (this.handle === 0) {
+      throw new RangeError(`FountainDecoder parameters out of range (k=${k}, blockSize=${blockSize})`);
+    }
 
     this.ingestDropletFn = this.instance.fn('fountain_decoder_ingest_droplet');
     this.ingestEqFn = this.instance.fn('fountain_decoder_ingest_equation');
     this.progressFn = this.instance.fn('fountain_decoder_progress');
+    this.solvedCountFn = this.instance.fn('fountain_decoder_solved_count');
+    this.dropletsReceivedFn = this.instance.fn('fountain_decoder_droplets_received');
+    this.pendingCountFn = this.instance.fn('fountain_decoder_pending_count');
+    this.receivedSeqCountFn = this.instance.fn('fountain_decoder_received_seq_count');
     this.rankFn = this.instance.fn('fountain_decoder_rank');
     this.isCompleteFn = this.instance.fn('fountain_decoder_is_complete');
     this.eliminationPassesFn = this.instance.fn('fountain_decoder_elimination_passes');
@@ -156,6 +167,22 @@ export class WasmFountainDecoder {
 
   public get progress(): number {
     return this.progressFn(this.handle) >>> 0;
+  }
+
+  public get resolvedBlockCount(): number {
+    return this.solvedCountFn(this.handle) >>> 0;
+  }
+
+  public get dropletsReceived(): number {
+    return this.dropletsReceivedFn(this.handle) >>> 0;
+  }
+
+  public get pendingCount(): number {
+    return this.pendingCountFn(this.handle) >>> 0;
+  }
+
+  public get receivedSeqCount(): number {
+    return this.receivedSeqCountFn(this.handle) >>> 0;
   }
 
   public get rank(): number {

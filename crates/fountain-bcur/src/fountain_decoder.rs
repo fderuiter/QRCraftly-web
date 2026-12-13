@@ -23,6 +23,18 @@ use alloc::vec::Vec;
 use qrcraftly_core::crc32;
 
 const MAX_ELIMINATION_UNKNOWNS: usize = 4096;
+/// Maximum source blocks accepted by the LT fountain decoder (matching `LARGE_BLOCK_COUNT` / `MAX_BCUR_FRAGMENTS`).
+pub const MAX_SOURCE_BLOCKS: usize = 1 << 16;
+/// Maximum unresolved multi-degree equations retained while peeling stalls (matching `MAX_PENDING_PARTS`).
+pub const MAX_PENDING_EQUATIONS: usize = 4096;
+/// Hard ceiling on distinct sequence numbers tracked for deduplication (`2 * MAX_SOURCE_BLOCKS`).
+pub const MAX_RECEIVED_SEQ_NUMBERS: usize = 1 << 17;
+
+/// Computes the sequence-tracking cap for a session of `k` source blocks (`2 * k`, clamped to `[4096, 131_072]`).
+pub fn max_received_seq_numbers(k: usize) -> usize {
+    k.saturating_mul(2)
+        .clamp(MAX_PENDING_EQUATIONS, MAX_RECEIVED_SEQ_NUMBERS)
+}
 
 pub struct PendingEquation {
     pub neighbors: BTreeSet<usize>,
@@ -50,9 +62,17 @@ pub struct FountainDecoder {
 }
 
 impl FountainDecoder {
-    pub fn new(k: usize, message_length: usize, checksum: u32, block_size: usize) -> Self {
+    pub fn try_new(
+        k: usize,
+        message_length: usize,
+        checksum: u32,
+        block_size: usize,
+    ) -> Option<Self> {
+        if k == 0 || k > MAX_SOURCE_BLOCKS || block_size == 0 {
+            return None;
+        }
         let cdf = build_robust_soliton_cdf(k, 0.1, 0.05);
-        Self {
+        Some(Self {
             k,
             message_length,
             checksum,
@@ -68,7 +88,12 @@ impl FountainDecoder {
             droplets: 0,
             equations_since_elimination: 0,
             elimination_runs: 0,
-        }
+        })
+    }
+
+    pub fn new(k: usize, message_length: usize, checksum: u32, block_size: usize) -> Self {
+        Self::try_new(k, message_length, checksum, block_size)
+            .expect("FountainDecoder parameters out of bounds")
     }
 
     pub fn is_complete(&self) -> bool {
@@ -89,6 +114,9 @@ impl FountainDecoder {
         data: Vec<u8>,
         independent: bool,
     ) {
+        if self.pending_count >= MAX_PENDING_EQUATIONS {
+            return;
+        }
         let id = self.pending.len();
         for &idx in &neighbors {
             self.block_to_equations[idx].push(id);
@@ -117,7 +145,9 @@ impl FountainDecoder {
         if self.is_complete() || self.received_seq_numbers.contains(&seq) {
             return false;
         }
-        self.received_seq_numbers.insert(seq);
+        if self.received_seq_numbers.len() < max_received_seq_numbers(self.k) {
+            self.received_seq_numbers.insert(seq);
+        }
         self.droplets += 1;
 
         let (_deg, indices) = get_neighbors_for_seq(seq, self.k, Some(&self.cdf));
@@ -157,7 +187,7 @@ impl FountainDecoder {
             let mut queue = VecDeque::with_capacity(1);
             queue.push_back((first, payload));
             self.ripple(queue);
-        } else {
+        } else if self.pending_count < MAX_PENDING_EQUATIONS {
             self.add_pending_equation(remaining, payload, false);
             self.equations_since_elimination += 1;
         }
@@ -285,5 +315,72 @@ impl FountainDecoder {
         self.droplets = 0;
         self.equations_since_elimination = 0;
         self.elimination_runs = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn try_new_enforces_block_and_symbol_bounds() {
+        assert!(FountainDecoder::try_new(0, 8, 0, 8).is_none());
+        assert!(FountainDecoder::try_new(MAX_SOURCE_BLOCKS + 1, 8, 0, 8).is_none());
+        assert!(FountainDecoder::try_new(4, 32, 0, 0).is_none());
+        assert!(FountainDecoder::try_new(1, 8, 0, 8).is_some());
+        assert!(FountainDecoder::try_new(MAX_SOURCE_BLOCKS, 8, 0, 8).is_some());
+    }
+
+    #[test]
+    fn pending_equations_capped_at_max_while_degree_one_still_ripples() {
+        let k = MAX_PENDING_EQUATIONS + 1;
+        let block_size = 8;
+        let mut decoder = FountainDecoder::new(k, k * block_size, 0, block_size);
+        let payload = [0x5au8; 8];
+
+        for i in 0..5000 {
+            let a = i % (k - 1);
+            let b = (a + 1 + (i / (k - 1))) % k;
+            if a != b {
+                decoder.ingest_equation(&[a, b], &payload);
+            }
+        }
+        assert_eq!(decoder.pending_count, MAX_PENDING_EQUATIONS);
+        assert_eq!(decoder.solved_count, 0);
+
+        // Degree-1 droplet still resolves and ripples into stored pending equations.
+        let resolved = decoder.ingest_equation(&[0], &payload);
+        assert!(resolved);
+        assert!(decoder.solved_count >= 2);
+        assert!(decoder.pending_count < MAX_PENDING_EQUATIONS);
+    }
+
+    #[test]
+    fn received_seq_numbers_capped_for_unbounded_stream() {
+        let k = 4;
+        let block_size = 8;
+        let mut decoder = FountainDecoder::new(k, k * block_size, 0, block_size);
+        let cap = max_received_seq_numbers(k);
+        let payload = [0u8; 8];
+
+        // Feed > cap unique repair droplets while keeping block 0 unsolved via a custom stream
+        // (start at seq = k + 1; even if solved, we test directly against a high-k decoder so it doesn't complete).
+        let k_large = 5000;
+        let mut large_decoder = FountainDecoder::new(k_large, k_large * block_size, 0, block_size);
+        let large_cap = max_received_seq_numbers(k_large);
+        assert_eq!(large_cap, 2 * k_large);
+        for seq in (k_large + 1)..=(k_large + large_cap + 500) {
+            large_decoder.ingest_droplet(seq, &payload);
+            if large_decoder.is_complete() {
+                break;
+            }
+        }
+        assert!(large_decoder.received_seq_numbers.len() <= large_cap);
+
+        // Also check the small-k floor is MAX_PENDING_EQUATIONS (4096)
+        assert_eq!(cap, MAX_PENDING_EQUATIONS);
+        // Verify decoder stays valid when ingesting a droplet
+        decoder.ingest_droplet(1, &payload);
+        assert_eq!(decoder.solved_count, 1);
     }
 }
