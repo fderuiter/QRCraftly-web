@@ -14,24 +14,26 @@
  *   (docs/public/ and docs/SECURITY.md are compiled into the /security page, so
  *   they count as code).
  * - pull_request from a release/ branch, or labelled `full-e2e`: the full tier.
- * - merge_group (the merge queue, ADR 0051): the ready-PR tier. Every PR in the
- *   group already passed its own PR run, so the group run checks only that the
- *   PRs still pass together on the newest main.
+ * - merge_group (the merge queue, ADR 0051): the ready-PR tier, plus
+ *   `wasm-reproducible` and `slow-tests` whenever the combined group diff
+ *   between `MERGE_GROUP_BASE_SHA` and `HEAD` touches {@link WASM_PATHS} or
+ *   {@link SLOW_TEST_PATHS} (or when the diff cannot be computed or is empty,
+ *   failing safe by enabling both).
  * - schedule (weekly on main): the full tier, or nothing at all when main has
  *   not moved since the last successful scheduled run.
- * - wasm-reproducible: the full tier, and any non-docs pull request whose diff
- *   touches Rust/WASM/build-script paths ({@link WASM_PATHS}) or cannot be
- *   computed.
- * - slow tests (`pnpm run test:slow`, #1608): the full tier, and a ready pull
- *   request whose diff touches the optical transfer code they cover
- *   ({@link SLOW_TEST_PATHS}) or cannot be computed.
+ * - wasm-reproducible: the full tier, any non-docs pull request or merge group
+ *   whose diff touches Rust/WASM/build-script paths ({@link WASM_PATHS}) or
+ *   cannot be computed.
+ * - slow tests (`pnpm run test:slow`, #1608): the full tier, and any ready pull
+ *   request or merge group whose diff touches the optical transfer code they
+ *   cover ({@link SLOW_TEST_PATHS}) or cannot be computed.
  * - workflow_dispatch: the PR tier, or the full tier when `full` is true.
  *
  * Inputs come from the step's `env:` block: EVENT_NAME, IS_DRAFT, HEAD_REF,
- * LABELS (JSON array of label names), FULL_INPUT, BASE_REF, HEAD_SHA and
- * LAST_NIGHTLY_SHA. Outputs go to $GITHUB_OUTPUT: run_checks, code_changed,
- * unit_tests, wasm_reproducible, slow_tests, e2e (none, pr or full) and
- * lighthouse (none, sample or full).
+ * LABELS (JSON array of label names), FULL_INPUT, BASE_REF, HEAD_SHA,
+ * MERGE_GROUP_BASE_SHA and LAST_NIGHTLY_SHA. Outputs go to $GITHUB_OUTPUT:
+ * run_checks, code_changed, unit_tests, wasm_reproducible, slow_tests, e2e
+ * (none, pr or full) and lighthouse (none, sample or full).
  */
 
 import fs from 'node:fs';
@@ -50,14 +52,16 @@ export function isDocsOnlyFile(file) {
 
 /**
  * Paths whose changes require running the Rust/WebAssembly reproducibility job
- * (`wasm-reproducible`) on pull requests.
+ * (`wasm-reproducible`) on pull requests and merge groups.
  */
 export const WASM_PATHS = [
   'crates/',
   'src/wasm/',
   'scripts/build_wasm.js',
+  'scripts/utils/execHelper.js',
   'scripts/utils/rustWorkspace.js',
   'scripts/rust_no_deps_check.js',
+  'package.json',
   '.github/actions/setup/action.yml',
   '.github/workflows/main.yml',
 ];
@@ -150,7 +154,14 @@ export function planRun({ eventName = '', isDraft = '', headRef = '', labels = '
     return fullInput === 'true' ? FULL : PR;
   }
 
-  if (eventName === 'merge_group') return PR;
+  if (eventName === 'merge_group') {
+    const diffUnavailable = !changedFiles || changedFiles.length === 0;
+    return {
+      ...PR,
+      wasmReproducible: diffUnavailable || changedFiles.some(isWasmTrigger),
+      slowTests: diffUnavailable || changedFiles.some(isSlowTestTrigger),
+    };
+  }
 
   if (eventName !== 'pull_request') return FULL;
 
@@ -178,6 +189,13 @@ async function main() {
   if (eventName === 'pull_request') {
     const { files, mode } = computeChangedFiles({ eventName, baseRef: process.env.BASE_REF, includeDeleted: true });
     changedFiles = mode === 'pull_request' ? files : null;
+  } else if (eventName === 'merge_group') {
+    const { files, mode } = computeChangedFiles({
+      eventName,
+      mergeGroupBaseSha: process.env.MERGE_GROUP_BASE_SHA,
+      includeDeleted: true,
+    });
+    changedFiles = mode === 'merge_group' ? files : null;
   }
 
   const plan = planRun({

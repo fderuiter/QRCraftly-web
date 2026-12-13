@@ -126,7 +126,7 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
 describe('documentation checks wiring', () => {
   it('defines docs:lint with every doc audit', () => {
     const docsLint = pkg.scripts['docs:lint'];
-    for (const step of ['audit_markdown.js', 'validate_adrs.js', 'validate_ui_catalog.js']) {
+    for (const step of ['audit_markdown.js', 'validate_adrs.js', 'validate_ui_catalog.js', 'verify_doc_constants.ts']) {
       expect(docsLint).toContain(step);
     }
   });

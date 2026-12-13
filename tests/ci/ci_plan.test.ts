@@ -58,10 +58,14 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(isWasmTrigger('crates/modem/src/lib.rs')).toBe(true);
     expect(isWasmTrigger('src/wasm/modem.wasm.sha256')).toBe(true);
     expect(isWasmTrigger('scripts/build_wasm.js')).toBe(true);
+    expect(isWasmTrigger('scripts/utils/execHelper.js')).toBe(true);
+    expect(isWasmTrigger('package.json')).toBe(true);
     expect(isWasmTrigger('src/App.tsx')).toBe(false);
 
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['crates/modem/src/lib.rs'] }).wasmReproducible).toBe(true);
     expect(planRun({ eventName: 'pull_request', isDraft: 'true', changedFiles: ['scripts/build_wasm.js'] }).wasmReproducible).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['scripts/utils/execHelper.js'] }).wasmReproducible).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['package.json'] }).wasmReproducible).toBe(true);
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: null }).wasmReproducible).toBe(true);
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/App.tsx'] }).wasmReproducible).toBe(false);
   });
@@ -124,13 +128,66 @@ describe('scripts/ci/ci_plan.js', () => {
     });
   });
 
-  it('runs the ready-PR tier on a merge-queue group', () => {
-    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: null })).toEqual({
+  it('runs diff-aware wasm-reproducible and slow-tests on a merge-queue group and fails safe when diff is missing or empty', () => {
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/App.tsx'] })).toEqual({
       runChecks: true,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: false,
       slowTests: false,
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
+
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['scripts/build_wasm.js'] })).toEqual({
+      runChecks: true,
+      codeChanged: true,
+      unitTests: true,
+      wasmReproducible: true,
+      slowTests: false,
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
+
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['package.json'] }).wasmReproducible).toBe(true);
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['scripts/utils/execHelper.js'] }).wasmReproducible).toBe(true);
+
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/packages/optical-transfer/lib/frame.ts'] })).toEqual({
+      runChecks: true,
+      codeChanged: true,
+      unitTests: true,
+      wasmReproducible: false,
+      slowTests: true,
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
+
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['crates/modem/src/lib.rs'] })).toEqual({
+      runChecks: true,
+      codeChanged: true,
+      unitTests: true,
+      wasmReproducible: true,
+      slowTests: true,
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
+
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: null })).toEqual({
+      runChecks: true,
+      codeChanged: true,
+      unitTests: true,
+      wasmReproducible: true,
+      slowTests: true,
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
+
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: [] })).toEqual({
+      runChecks: true,
+      codeChanged: true,
+      unitTests: true,
+      wasmReproducible: true,
+      slowTests: true,
       e2e: 'pr',
       lighthouse: 'sample',
     });
@@ -176,30 +233,41 @@ describe('scripts/ci/ci_plan.js CLI diff classification', () => {
     fs.writeFileSync(full, content, 'utf8');
   };
 
-  function runCiPlanOnBranch(name: string, mutate: (repo: string) => void): Record<string, string> {
+  function runCiPlanOnBranch(
+    name: string,
+    mutate: (repo: string) => void,
+    envOverrides: Record<string, string | undefined> = {},
+  ): Record<string, string> {
     const repo = path.join(tmp, name);
     runGit(tmp, 'clone', '--quiet', origin, repo);
     runGit(repo, 'config', 'user.email', 'test@example.com');
     runGit(repo, 'config', 'user.name', 'Test');
     runGit(repo, 'config', 'commit.gpgsign', 'false');
+    const baseSha = runGit(repo, 'rev-parse', 'HEAD').trim();
     runGit(repo, 'checkout', '--quiet', '-b', name);
     mutate(repo);
     runGit(repo, 'add', '-A');
     runGit(repo, 'commit', '--quiet', '-m', name);
 
     const outputPath = path.join(tmp, `${name}.out`);
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      EVENT_NAME: 'pull_request',
+      BASE_REF: 'main',
+      IS_DRAFT: 'false',
+      HEAD_REF: name,
+      LABELS: '[]',
+      GITHUB_OUTPUT: outputPath,
+      ...envOverrides,
+    };
+    if (env.MERGE_GROUP_BASE_SHA === '__BASE_SHA__') {
+      env.MERGE_GROUP_BASE_SHA = baseSha;
+    }
+
     execFile(process.execPath, [CI_PLAN_SCRIPT], {
       cwd: repo,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        EVENT_NAME: 'pull_request',
-        BASE_REF: 'main',
-        IS_DRAFT: 'false',
-        HEAD_REF: name,
-        LABELS: '[]',
-        GITHUB_OUTPUT: outputPath,
-      },
+      env,
     });
 
     const lines = fs.readFileSync(outputPath, 'utf8').trim().split(/\r?\n/);
@@ -265,6 +333,61 @@ describe('scripts/ci/ci_plan.js CLI diff classification', () => {
       code_changed: 'true',
       e2e: 'pr',
       lighthouse: 'sample',
+    });
+  });
+
+  it('plans merge_group diffs using MERGE_GROUP_BASE_SHA and fails safe when missing', () => {
+    const unrelated = runCiPlanOnBranch(
+      'merge-group-unrelated',
+      repo => {
+        writeFile(repo, 'src/App.tsx', 'export const App = () => "v3";\n');
+      },
+      { EVENT_NAME: 'merge_group', BASE_REF: '', MERGE_GROUP_BASE_SHA: '__BASE_SHA__' },
+    );
+    expect(unrelated).toMatchObject({
+      run_checks: 'true',
+      code_changed: 'true',
+      unit_tests: 'true',
+      wasm_reproducible: 'false',
+      slow_tests: 'false',
+      e2e: 'pr',
+      lighthouse: 'sample',
+    });
+
+    const wasmEdit = runCiPlanOnBranch(
+      'merge-group-wasm',
+      repo => {
+        writeFile(repo, 'package.json', '{"name":"test"}\n');
+      },
+      { EVENT_NAME: 'merge_group', BASE_REF: '', MERGE_GROUP_BASE_SHA: '__BASE_SHA__' },
+    );
+    expect(wasmEdit).toMatchObject({
+      wasm_reproducible: 'true',
+      slow_tests: 'false',
+    });
+
+    const slowDelete = runCiPlanOnBranch(
+      'merge-group-slow-delete',
+      repo => {
+        runGit(repo, 'rm', '--quiet', 'src/packages/optical-modem/lib/tear.ts');
+      },
+      { EVENT_NAME: 'merge_group', BASE_REF: '', MERGE_GROUP_BASE_SHA: '__BASE_SHA__' },
+    );
+    expect(slowDelete).toMatchObject({
+      wasm_reproducible: 'false',
+      slow_tests: 'true',
+    });
+
+    const missingBase = runCiPlanOnBranch(
+      'merge-group-missing-base',
+      repo => {
+        writeFile(repo, 'src/App.tsx', 'export const App = () => "v4";\n');
+      },
+      { EVENT_NAME: 'merge_group', BASE_REF: '', MERGE_GROUP_BASE_SHA: '' },
+    );
+    expect(missingBase).toMatchObject({
+      wasm_reproducible: 'true',
+      slow_tests: 'true',
     });
   });
 });
