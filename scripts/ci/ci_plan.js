@@ -6,9 +6,11 @@
  * - pull_request, ready for review: Chromium E2E (with the CSP project) and
  *   Lighthouse on a sample of pages.
  * - pull_request, draft: static checks, the audit and the builds only, no unit
- *   tests, E2E or Lighthouse. Drafts cannot merge, the pre-commit hook already
- *   ran the unit tests, and marking the PR ready runs the next tier on the same
- *   commit.
+ *   tests, E2E or Lighthouse. Drafts cannot merge, the two-tier local git
+ *   hooks already ran fast staged checks + related tests on commit
+ *   (`.githooks/pre-commit`) and whole-repo checks + the full unit suite on
+ *   push (`.githooks/pre-push`), and marking the PR ready runs the next tier
+ *   on the same commit.
  * - pull_request that only changes Markdown the build does not read: static
  *   validation only — skips unit tests, WASM checks, build, E2E and Lighthouse
  *   (docs/public/ and docs/SECURITY.md are compiled into the /security page, so

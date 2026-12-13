@@ -3,7 +3,7 @@
  * through the `prepare` script.
  *
  * It points `core.hooksPath` at `.githooks/`, so git runs the tracked
- * `.githooks/pre-commit`. It skips quietly, with exit code 0:
+ * `.githooks/pre-commit` and `.githooks/pre-push`. It skips quietly, with exit code 0:
  * - under CI (`CI` set to anything but `0` or `false`), as the old hook installer did;
  * - when the directory has no `.git` (a tarball, Workers Builds, or an install
  *   inside a package);

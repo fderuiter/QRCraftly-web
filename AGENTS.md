@@ -60,7 +60,7 @@ The full gate (`pnpm run lint`, about 2 minutes, and `pnpm test --run`, 4 to 6) 
 | Code style in a folder   | `pnpm exec eslint <paths>`            | ~3 s per package       |
 | Markdown                 | `pnpm run docs:lint`                  | ~3 s                   |
 
-The pre-commit hook still runs the duplication audit, the typecheck and the full test suite on every commit, so commit when a step is done, not after each edit. Run the full `pnpm run lint` and `pnpm test --run` before a PR leaves draft (Definition of Done below).
+The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/staged.config.js`), plus `typecheck` and `vitest related --run` when code files are staged (skipping both on docs-only commits). The `.githooks/pre-push` hook runs `knip`, `knip --production --include files`, `validate:duplication`, `typecheck`, and the full `pnpm test --run` suite on non-doc pushes. Run the full `pnpm run lint` and `pnpm test --run` before a PR leaves draft (Definition of Done below).
 
 ## Architecture & Deep Topic Pointers
 
@@ -77,7 +77,7 @@ The pre-commit hook still runs the duplication audit, the typecheck and the full
 - **Accessibility (a11y)**: Validate WCAG 2.1 SC 1.4.11 contrast compliance for UI states and generated QR codes. Test components with the axe helper in `tests/utils/axe.ts` (`expect(await axe(container)).toHaveNoViolations()`) and screen-reader accessible labels. Validation errors and live regions must not fire while the user is still typing a value that could become valid.
 - **Tests**: Test behaviour, not CSS class names. Count calls when the contract says "only on change", and cover blank, whitespace and boundary input.
 - **Tailwind Formatting**: Run `pnpm run format:classes` to put classes in Tailwind's official order. It runs our `qrcraftly/tailwind-classes` ESLint rule's fixer, so it agrees with `eslint --fix` (ADR 0046).
-- **Git Guardrails**: Our own `.githooks/pre-commit` (installed by `pnpm install` through `scripts/hooks/install.js`) runs the staged-file checks in `scripts/hooks/staged.config.js`, then the duplication audit, typechecking and tests, before every commit. Read `docs/adr/0044-own-git-hooks-and-staged-file-runner.md`.
+- **Git Guardrails**: Our own `.githooks/pre-commit` and `.githooks/pre-push` hooks (installed by `pnpm install` through `scripts/hooks/install.js` via `core.hooksPath .githooks`) split fast per-commit and heavy pre-push checks: `pre-commit` runs the staged-file checks in `scripts/hooks/staged.config.js` (plus `typecheck` and `vitest related --run` on code commits, skipping both for docs-only commits), and `pre-push` runs `knip`, `knip --production --include files`, `validate:duplication`, `typecheck`, and `pnpm test --run` for non-doc pushes. Read `docs/adr/0044-own-git-hooks-and-staged-file-runner.md`.
 - **Test Concurrency & File Isolation**: Tests interacting with build artifacts or script outputs (e.g. sitemaps) must isolate output paths via environment variables (such as `SITEMAP_OUTPUT_PATH` and `SITEMAP_DIST_DIR`) to avoid race conditions and file collisions during parallel Vitest executions; they never write into or delete the real `dist/`. Tests that run git in a temp repository first remove inherited `GIT_*` variables, which a git hook would otherwise point at the real repository.
 
 ## Verification & Definition of Done

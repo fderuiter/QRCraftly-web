@@ -3,10 +3,15 @@
 # through scripts/hooks/install.js. Skip it once with `git commit --no-verify`.
 set -eu
 
-# Staged-file checks: scripts/hooks/staged.config.js lists them.
+# Fast staged-file checks: scripts/hooks/staged.config.js lists them.
 node scripts/hooks/staged.js
 
-# Whole-repository checks.
-pnpm run validate:duplication
+# Skip typecheck and related unit tests for docs-only commits.
+decision="$(node scripts/hooks/gate.js --pre-commit)"
+if [ "$decision" = "skip" ]; then
+  echo "pre-commit: docs-only commit, skipping typecheck and related tests."
+  exit 0
+fi
+
 pnpm run typecheck
-pnpm test --run
+node scripts/hooks/gate.js --run-related-tests
