@@ -1262,6 +1262,27 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('shows a clear too-large toast when an .xlsx exceeds the parser cell or output budget', async () => {
+    vi.mocked(bulkCsv.parseExcelToCsv).mockRejectedValueOnce(
+      new bulkCsv.CsvParseError('The spreadsheet is too large.'),
+    );
+
+    const onChange = vi.fn();
+    renderWithToasts(<BulkCsvInput data={initialData} onChange={onChange} />);
+
+    const file = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], 'oversized.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    fireEvent.change(screen.getByLabelText('Upload CSV, TXT, or Excel file'), { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'oversized.xlsx is too large to import. Split it into a smaller file and try again.',
+      );
+    });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('keeps the last file picked when an earlier .xlsx finishes after a later .csv (#1587)', async () => {
     let finishExcel!: (csv: string) => void;
     vi.mocked(bulkCsv.parseExcelToCsv).mockClear();

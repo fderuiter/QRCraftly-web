@@ -30,10 +30,12 @@ pub mod inflate;
 pub mod xml;
 pub mod zip;
 
+use alloc::string::String;
 use alloc::vec::Vec;
-use qrcraftly_core::abi::{STATUS_BUFFER_TOO_SMALL, STATUS_OK};
+use qrcraftly_core::abi::{STATUS_BUFFER_TOO_SMALL, STATUS_DATA_TOO_LONG, STATUS_OK};
 use xml::{
-    format_matrix_to_csv, parse_shared_strings, parse_sheet_xml, parse_spreadsheetml_or_html,
+    parse_shared_strings, try_format_matrix_to_csv, try_parse_sheet_xml_to_csv,
+    try_parse_spreadsheetml_or_html, SheetBudgetError,
 };
 use zip::parse_zip;
 
@@ -49,9 +51,9 @@ unsafe fn input<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     }
 }
 
-pub fn excel_bytes_to_csv(data: &[u8]) -> Vec<u8> {
+pub fn try_excel_bytes_to_csv(data: &[u8]) -> Result<Vec<u8>, SheetBudgetError> {
     if data.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     // 1. Try XLSX (PKZip container)
@@ -74,13 +76,12 @@ pub fn excel_bytes_to_csv(data: &[u8]) -> Vec<u8> {
             .and_then(|f| core::str::from_utf8(&f.data).ok());
 
         if let Some(xml_content) = sheet_xml {
-            let matrix = parse_sheet_xml(xml_content, &shared_strings);
-            let csv_str = format_matrix_to_csv(&matrix);
-            return csv_str.into_bytes();
+            return try_parse_sheet_xml_to_csv(xml_content, &shared_strings)
+                .map(String::into_bytes);
         }
 
         // Zip archive without sheet XML (e.g. corrupt XLSX or unrelated ZIP)
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     // 2. Try XML Spreadsheet 2003 / HTML table format (.xls XML/HTML fallback)
@@ -92,14 +93,17 @@ pub fn excel_bytes_to_csv(data: &[u8]) -> Vec<u8> {
                 || trimmed.contains("<table")
                 || trimmed.contains("<Workbook"))
         {
-            let matrix = parse_spreadsheetml_or_html(text);
-            let csv_str = format_matrix_to_csv(&matrix);
-            return csv_str.into_bytes();
+            let matrix = try_parse_spreadsheetml_or_html(text)?;
+            return try_format_matrix_to_csv(&matrix).map(String::into_bytes);
         }
     }
 
     // Unrecognized binary or plain text input (e.g. legacy BIFF8 .xls, plain CSV, or corrupt binary)
-    Vec::new()
+    Ok(Vec::new())
+}
+
+pub fn excel_bytes_to_csv(data: &[u8]) -> Vec<u8> {
+    try_excel_bytes_to_csv(data).unwrap_or_default()
 }
 
 /// The last conversion, keyed by the input's length and FNV-1a hash. Callers ask for the size
@@ -108,7 +112,7 @@ pub fn excel_bytes_to_csv(data: &[u8]) -> Vec<u8> {
 struct Converted {
     len: usize,
     hash: u64,
-    csv: Vec<u8>,
+    result: Result<Vec<u8>, SheetBudgetError>,
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -155,7 +159,10 @@ mod last {
 /// `f` returns its result and whether to keep the CSV for a following call. Dropping it after
 /// the copy matters: the module's allocator rewinds to its base once nothing is live, which
 /// keeps a large CSV from leaving its block behind for the next conversion.
-fn with_converted<R>(src: &[u8], f: impl FnOnce(&[u8]) -> (R, bool)) -> R {
+fn with_converted<R>(
+    src: &[u8],
+    f: impl FnOnce(Result<&[u8], SheetBudgetError>) -> (R, bool),
+) -> R {
     let hash = fnv1a(src);
     last::with(|slot| {
         let fresh = !matches!(slot, Some(c) if c.len == src.len() && c.hash == hash);
@@ -165,10 +172,17 @@ fn with_converted<R>(src: &[u8], f: impl FnOnce(&[u8]) -> (R, bool)) -> R {
             *slot = Some(Converted {
                 len: src.len(),
                 hash,
-                csv: excel_bytes_to_csv(src),
+                result: try_excel_bytes_to_csv(src),
             });
         }
-        let (result, keep) = f(slot.as_ref().map(|c| c.csv.as_slice()).unwrap_or(&[]));
+        let converted = match slot.as_ref() {
+            Some(c) => match &c.result {
+                Ok(csv) => Ok(csv.as_slice()),
+                Err(err) => Err(*err),
+            },
+            None => Ok(&[][..]),
+        };
+        let (result, keep) = f(converted);
         if !keep {
             *slot = None;
         }
@@ -178,7 +192,8 @@ fn with_converted<R>(src: &[u8], f: impl FnOnce(&[u8]) -> (R, bool)) -> R {
 
 /// Parses an Excel spreadsheet (XLSX, SpreadsheetML) and writes normalized CSV text to `out_ptr`.
 /// Call it once with a null `out_ptr` to learn the size, then with a buffer of that size; the
-/// workbook is converted once for both calls.
+/// workbook is converted once for both calls. Returns [`STATUS_DATA_TOO_LONG`] when the sheet
+/// exceeds [`xml::MAX_TOTAL_CELLS`] or [`xml::MAX_CSV_OUTPUT_BYTES`].
 ///
 /// # Safety
 /// `in_ptr..in_ptr + in_len` must be readable linear memory and `out_ptr..out_ptr + out_max_len` writable.
@@ -191,13 +206,21 @@ pub unsafe extern "C" fn excel_parse_to_csv(
     out_len_ptr: *mut u32,
 ) -> i32 {
     let src = unsafe { input(in_ptr, in_len) };
-    with_converted(src, |csv_bytes| {
-        let status = unsafe { write_csv(csv_bytes, out_ptr, out_max_len, out_len_ptr) };
-        // Keep the CSV only for the copy that follows a size probe.
-        (
-            status,
-            status == STATUS_BUFFER_TOO_SMALL && !csv_bytes.is_empty(),
-        )
+    with_converted(src, |converted| match converted {
+        Ok(csv_bytes) => {
+            let status = unsafe { write_csv(csv_bytes, out_ptr, out_max_len, out_len_ptr) };
+            // Keep the CSV only for the copy that follows a size probe.
+            (
+                status,
+                status == STATUS_BUFFER_TOO_SMALL && !csv_bytes.is_empty(),
+            )
+        }
+        Err(_) => {
+            if !out_len_ptr.is_null() {
+                unsafe { *out_len_ptr = 0 };
+            }
+            (STATUS_DATA_TOO_LONG, false)
+        }
     })
 }
 
@@ -231,6 +254,7 @@ unsafe fn write_csv(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xml::{format_matrix_to_csv, parse_sheet_xml, MAX_CSV_OUTPUT_BYTES};
 
     /// Probes for the size, then copies, the way `excelWasm.ts` calls the module.
     fn probe_then_copy(src: &[u8]) -> Vec<u8> {
@@ -435,5 +459,25 @@ mod tests {
         let csv_bytes = excel_bytes_to_csv(&zip);
         let csv_text = String::from_utf8(csv_bytes).expect("CSV should be valid UTF-8");
         assert_eq!(csv_text, "Header,https://example.com", "Local header scanner must preserve shared strings when sheet1.xml precedes sharedStrings.xml");
+    }
+
+    #[test]
+    fn returns_data_too_long_status_when_sheet_exceeds_budget() {
+        let big_cell = "x".repeat(MAX_CSV_OUTPUT_BYTES + 1);
+        let html = alloc::format!("<table><tr><td>{big_cell}</td></tr></table>");
+        let mut len = 99u32;
+        let status = unsafe {
+            excel_parse_to_csv(
+                html.as_ptr(),
+                html.len(),
+                core::ptr::null_mut(),
+                0,
+                &mut len,
+            )
+        };
+        assert_eq!(status, STATUS_DATA_TOO_LONG);
+        assert_eq!(len, 0);
+        // Budget error must not linger in the LAST cache slot.
+        last::with(|slot| assert!(slot.is_none()));
     }
 }

@@ -655,6 +655,61 @@ describe('generateQRSvg', () => {
       expect(svg).not.toContain('<image');
       expect(svg).not.toContain('data:image/svg+xml');
     });
+
+    it('preserves a nested SVG image inside an SVG logo during export while stripping active content', async () => {
+      const innerSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="4"/><script>alert(1)</script></svg>';
+      const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/><image href="data:image/svg+xml;base64,${utf8ToBase64(innerSvg)}"/></svg>`;
+      const config: QRConfig = {
+        ...(DEFAULT_CONFIG as QRConfig),
+        logoUrl: `data:image/svg+xml;base64,${utf8ToBase64(logoSvg)}`,
+      };
+
+      const svg = await generateQRSvg(config);
+      parseAndAssertValidSvg(svg);
+
+      const logoMatch = svg.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+      expect(logoMatch).not.toBeNull();
+      const decodedLogo = base64ToUtf8(logoMatch![1]);
+      expect(decodedLogo).toContain('<rect');
+
+      const innerMatch = decodedLogo.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+      expect(innerMatch).not.toBeNull();
+      const decodedInner = base64ToUtf8(innerMatch![1]);
+      expect(decodedInner).toContain('<circle');
+      expect(decodedInner).not.toContain('<script>');
+      expect(decodedInner).not.toContain('alert(1)');
+    });
+
+    it('counts nested SVG depth from the uploaded logo rather than the export root (preserves depth 2, strips depth 3)', async () => {
+      const level3 = '<svg xmlns="http://www.w3.org/2000/svg"><ellipse rx="3" ry="2"/></svg>';
+      const level2 = `<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"/><image href="data:image/svg+xml;base64,${utf8ToBase64(level3)}"/></svg>`;
+      const level1 = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/><image href="data:image/svg+xml;base64,${utf8ToBase64(level2)}"/></svg>`;
+      const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h10"/><image href="data:image/svg+xml;base64,${utf8ToBase64(level1)}"/></svg>`;
+      const config: QRConfig = {
+        ...(DEFAULT_CONFIG as QRConfig),
+        logoUrl: `data:image/svg+xml;base64,${utf8ToBase64(logoSvg)}`,
+      };
+
+      const svg = await generateQRSvg(config);
+      parseAndAssertValidSvg(svg);
+
+      const logoMatch = svg.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+      expect(logoMatch).not.toBeNull();
+      const decodedLogo = base64ToUtf8(logoMatch![1]);
+      expect(decodedLogo).toContain('<path');
+
+      const m1 = decodedLogo.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+      expect(m1).not.toBeNull();
+      const decoded1 = base64ToUtf8(m1![1]);
+      expect(decoded1).toContain('width="1"');
+
+      const m2 = decoded1.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+      expect(m2).not.toBeNull();
+      const decoded2 = base64ToUtf8(m2![1]);
+      expect(decoded2).toContain('<circle');
+      expect(decoded2).not.toContain('data:image/svg+xml');
+      expect(decoded2).not.toContain('href=');
+    });
   });
 
   describe('In-memory XML schema DOM parser validation suite', () => {
