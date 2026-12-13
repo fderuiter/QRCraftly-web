@@ -266,9 +266,12 @@ pub extern "C" fn fountain_decoder_new(
     checksum: u32,
     block_size: u32,
 ) -> *mut FountainDecoderWrapper {
-    let Some(decoder) =
-        FountainDecoder::try_new(k as usize, message_len as usize, checksum, block_size as usize)
-    else {
+    let Some(decoder) = FountainDecoder::try_new(
+        k as usize,
+        message_len as usize,
+        checksum,
+        block_size as usize,
+    ) else {
         return core::ptr::null_mut();
     };
     Box::into_raw(Box::new(FountainDecoderWrapper {
@@ -720,12 +723,8 @@ mod tests {
 
     #[test]
     fn test_fountain_decoder_ffi_rejects_oversized_k() {
-        let ptr = fountain_decoder_new(
-            (fountain_decoder::MAX_SOURCE_BLOCKS + 1) as u32,
-            1024,
-            0,
-            8,
-        );
+        let ptr =
+            fountain_decoder_new((fountain_decoder::MAX_SOURCE_BLOCKS + 1) as u32, 1024, 0, 8);
         assert!(ptr.is_null());
 
         let zero_ptr = fountain_decoder_new(0, 8, 0, 8);
