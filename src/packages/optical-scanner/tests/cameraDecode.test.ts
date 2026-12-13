@@ -2,10 +2,16 @@
  * Camera-frame decoding (#1096): one bounded reader pass per frame, rotating strategies.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { QrReader } from '@/packages/qr-decode';
+import type { QrRead, QrReader } from '@/packages/qr-decode';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { renderCorpusFrame } from '../../../../tests/utils/scannerCorpus';
-import { cameraStrategyFor, decodeCameraFrame as decodeWith, type CameraDecodeStrategy } from '../index';
+import {
+  FRAME_PASS_MAX_DIMENSION,
+  cameraStrategyFor,
+  decodeCameraCode,
+  decodeCameraFrame as decodeWith,
+  type CameraDecodeStrategy,
+} from '../index';
 
 const readerCalls = { count: 0 };
 
@@ -101,5 +107,72 @@ describe('camera-frame decoding', () => {
 
     const normal = renderCorpusFrame({ text: TEXT });
     expect(decodeCameraFrame(normal.data, normal.width, normal.height, 'inverted')).toBeNull();
+  });
+
+  it('downscales oversized frame passes to a 1-channel luma buffer capped at FRAME_PASS_MAX_DIMENSION and maps corners back', () => {
+    const srcWidth = 1600;
+    const srcHeight = 1200;
+    const rgba = new Uint8ClampedArray(srcWidth * srcHeight * 4);
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 100;
+      rgba[i + 1] = 150;
+      rgba[i + 2] = 200;
+      rgba[i + 3] = 255;
+    }
+
+    let capturedPixels: Uint8ClampedArray | Uint8Array | null = null;
+    let capturedWidth = 0;
+    let capturedHeight = 0;
+
+    const fakeRead: QrRead = {
+      text: TEXT,
+      bytes: new Uint8Array([1, 2, 3]),
+      segments: [],
+      version: 2,
+      level: 'M',
+      mask: 0,
+      mirrored: false,
+      inverted: false,
+      corrected: 0,
+      corners: [
+        { x: 100, y: 50 },
+        { x: 300, y: 50 },
+        { x: 300, y: 250 },
+        { x: 100, y: 250 },
+      ],
+      finders: [
+        { x: 110, y: 60 },
+        { x: 290, y: 60 },
+        { x: 110, y: 240 },
+      ],
+      alignment: null,
+      structuredAppend: null,
+      fnc1: null,
+    };
+
+    const spyReader: QrReader = {
+      read: (pixels, width, height) => {
+        capturedPixels = pixels;
+        capturedWidth = width;
+        capturedHeight = height;
+        return [fakeRead];
+      },
+      readTracked: (...args) => qrReader.readTracked(...args),
+    };
+
+    const decoded = decodeCameraCode(spyReader, rgba, srcWidth, srcHeight, 'frame');
+    expect(decoded?.text).toBe(TEXT);
+    expect(capturedWidth).toBe(FRAME_PASS_MAX_DIMENSION);
+    expect(capturedHeight).toBe(600);
+    expect(capturedPixels).toBeInstanceOf(Uint8Array);
+    expect(capturedPixels).toHaveLength(FRAME_PASS_MAX_DIMENSION * 600);
+    // Expected BT.601 luma for RGB(100, 150, 200): (306*100 + 601*150 + 117*200 + 512) >> 10 = 141
+    expect(capturedPixels?.[0]).toBe(141);
+    expect(decoded?.corners).toEqual([
+      { x: 200, y: 100 },
+      { x: 600, y: 100 },
+      { x: 600, y: 500 },
+      { x: 200, y: 500 },
+    ]);
   });
 });
