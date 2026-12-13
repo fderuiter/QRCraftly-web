@@ -27,19 +27,28 @@ interface ExecBlock {
   lines: ExecBlockLine[];
 }
 
+interface WorkflowJobInfo {
+  index: number;
+  id: string;
+  ifExpr: string;
+  needs: string[];
+}
+
 interface ParsedWorkflow {
   blocks: ExecBlock[];
   workflowDefaultsPipefail: boolean;
   jobDefaultsPipefail: Set<number>;
+  jobs: WorkflowJobInfo[];
 }
 
 /**
  * Extracts every `run:` and `script:` block along with workflow- and job-level `defaults.run.shell`
- * pipefail settings.
+ * pipefail settings and per-job `if:` / `needs:` metadata.
  */
 function parseWorkflowExecBlocks(content: string): ParsedWorkflow {
   const blocks: ExecBlock[] = [];
   const jobDefaultsPipefail = new Set<number>();
+  const jobs: WorkflowJobInfo[] = [];
   let workflowDefaultsPipefail = false;
 
   const lines = content.split(/\r?\n/);
@@ -49,7 +58,10 @@ function parseWorkflowExecBlocks(content: string): ParsedWorkflow {
 
   let inJobs = false;
   let jobIndent = -1;
+  let jobPropIndent = -1;
   let currentJobIndex = -1;
+  let jobIfIndent = -1;
+  let jobNeedsIndent = -1;
 
   let defaultsIndent = -1;
   let defaultsRunIndent = -1;
@@ -69,6 +81,27 @@ function parseWorkflowExecBlocks(content: string): ParsedWorkflow {
     }
 
     if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
+
+    if (jobIfIndent >= 0) {
+      if (indent > jobIfIndent && currentJobIndex >= 0) {
+        const job = jobs[currentJobIndex];
+        job.ifExpr = job.ifExpr.length > 0 ? `${job.ifExpr} ${trimmed}` : trimmed;
+        continue;
+      }
+      jobIfIndent = -1;
+    }
+
+    if (jobNeedsIndent >= 0) {
+      if (indent > jobNeedsIndent && currentJobIndex >= 0) {
+        const listMatch = trimmed.match(/^-\s+(.+)$/);
+        if (listMatch) {
+          const need = unquoteScalar(stripYamlComment(listMatch[1]));
+          if (need.length > 0) jobs[currentJobIndex].needs.push(need);
+        }
+        continue;
+      }
+      jobNeedsIndent = -1;
+    }
 
     if (defaultsIndent >= 0) {
       if (indent <= defaultsIndent) {
@@ -101,18 +134,55 @@ function parseWorkflowExecBlocks(content: string): ParsedWorkflow {
       if (/^jobs\s*:\s*(?:#.*)?$/.test(trimmed)) {
         inJobs = true;
         jobIndent = -1;
+        jobPropIndent = -1;
         currentJobIndex = -1;
         continue;
       }
       inJobs = false;
       jobIndent = -1;
+      jobPropIndent = -1;
       currentJobIndex = -1;
     } else if (inJobs) {
-      if (jobIndent < 0) {
-        jobIndent = indent;
-        currentJobIndex = 0;
-      } else if (indent === jobIndent) {
-        currentJobIndex += 1;
+      if (jobIndent < 0 || indent === jobIndent) {
+        if (jobIndent < 0) jobIndent = indent;
+        currentJobIndex = jobs.length;
+        jobPropIndent = -1;
+        const jobKeyMatch = trimmed.match(/^([A-Za-z0-9_-]+)\s*:(?=\s|$)/);
+        jobs.push({
+          index: currentJobIndex,
+          id: jobKeyMatch ? jobKeyMatch[1] : `job_${currentJobIndex}`,
+          ifExpr: '',
+          needs: [],
+        });
+      } else if (indent > jobIndent && currentJobIndex >= 0) {
+        if (jobPropIndent < 0) jobPropIndent = indent;
+        if (indent === jobPropIndent) {
+          const ifMatch = trimmed.match(/^if\s*:(.*)$/);
+          if (ifMatch) {
+            const rest = stripYamlComment(ifMatch[1]);
+            if (rest.length > 0 && !BLOCK_SCALAR.test(rest)) {
+              jobs[currentJobIndex].ifExpr = rest;
+            }
+            jobIfIndent = indent;
+            continue;
+          }
+          const needsMatch = trimmed.match(/^needs\s*:(.*)$/);
+          if (needsMatch) {
+            const rest = stripYamlComment(needsMatch[1]);
+            if (rest.startsWith('[') && rest.endsWith(']')) {
+              for (const item of rest.slice(1, -1).split(',')) {
+                const need = unquoteScalar(item);
+                if (need.length > 0) jobs[currentJobIndex].needs.push(need);
+              }
+            } else if (rest.length > 0) {
+              const need = unquoteScalar(rest);
+              if (need.length > 0) jobs[currentJobIndex].needs.push(need);
+            } else {
+              jobNeedsIndent = indent;
+            }
+            continue;
+          }
+        }
       }
     }
 
@@ -138,7 +208,7 @@ function parseWorkflowExecBlocks(content: string): ParsedWorkflow {
     }
   }
 
-  return { blocks, workflowDefaultsPipefail, jobDefaultsPipefail };
+  return { blocks, workflowDefaultsPipefail, jobDefaultsPipefail, jobs };
 }
 
 /**
@@ -399,8 +469,18 @@ const GIT_GLOBAL_OPTS_WITH_ARG = new Set([
   '--exec-path',
 ]);
 const LITERAL_PRODUCTION_PUSH = /(?:^|[\s:'"/])(?:refs\/heads\/)?production(?=$|[\s:'"])/;
-const SHELL_PRODUCTION_GUARD = /\bproduction\b/;
+const LITERAL_PRODUCTION_REF_API = /git\/refs\/heads\/production(?=$|[/?#&])/;
 const SHELL_NON_ZERO_EXIT = /\bexit\s+[1-9]\d*\b/;
+const MUTATING_HTTP_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
+const GH_API_MUTATION_FLAGS = new Set(['-f', '-F', '--field', '--raw-field', '--input']);
+const CURL_MUTATION_FLAGS = new Set([
+  '-d',
+  '--data',
+  '--data-raw',
+  '--data-binary',
+  '--data-urlencode',
+  '--json',
+]);
 
 /** Splits a shell command line into tokens in O(n) time, respecting quotes and shell separators. */
 function tokenizeShellCommand(command: string): string[] {
@@ -539,8 +619,264 @@ function joinShellCommands(block: ExecBlock): Array<{ lineNumber: number; comman
 }
 
 /**
+ * Returns whether a logical shell command mutates a Git ref via `gh api .../git/refs...` or
+ * `curl .../git/refs...`, and whether it literally targets `git/refs/heads/production`.
+ */
+function inspectGitRefsApiCommand(command: string): { isMutation: boolean; targetsProduction: boolean } {
+  const tokens = tokenizeShellCommand(command);
+  const refTokens = tokens.filter((token) => token.includes('git/refs'));
+  if (refTokens.length === 0) {
+    return { isMutation: false, targetsProduction: false };
+  }
+
+  let isGhApi = false;
+  let isCurl = false;
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === 'curl') {
+      isCurl = true;
+      break;
+    }
+    if (tokens[i] === 'gh' && i + 1 < tokens.length && tokens[i + 1] === 'api') {
+      isGhApi = true;
+      break;
+    }
+  }
+  if (!isGhApi && !isCurl) {
+    return { isMutation: false, targetsProduction: false };
+  }
+
+  let isMutation = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (
+      (token === '-X' || token === '--method' || token === '--request') &&
+      i + 1 < tokens.length &&
+      MUTATING_HTTP_METHODS.has(tokens[i + 1].toUpperCase())
+    ) {
+      isMutation = true;
+      break;
+    }
+    if (token.startsWith('--method=') || token.startsWith('--request=')) {
+      const method = token.slice(token.indexOf('=') + 1).toUpperCase();
+      if (MUTATING_HTTP_METHODS.has(method)) {
+        isMutation = true;
+        break;
+      }
+    }
+    if (isGhApi && (GH_API_MUTATION_FLAGS.has(token) || token.startsWith('--field=') || token.startsWith('--raw-field='))) {
+      isMutation = true;
+      break;
+    }
+    if (isCurl && (CURL_MUTATION_FLAGS.has(token) || token.startsWith('--data=') || token.startsWith('--json='))) {
+      isMutation = true;
+      break;
+    }
+  }
+
+  const targetsProduction = refTokens.some((token) => LITERAL_PRODUCTION_REF_API.test(token));
+  return { isMutation, targetsProduction };
+}
+
+/** Extracts shell variable names interpolated into `refs/heads/$VAR` or `refs/heads/${VAR}` in a command. */
+function extractRefTargetVars(command: string): string[] {
+  const vars = new Set<string>();
+  const refVarPattern = /refs\/heads\/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g;
+  for (const match of command.matchAll(refVarPattern)) {
+    vars.add(match[1]);
+  }
+  return [...vars];
+}
+
+/** Returns true if `expr` references any variable in `targetVars` (or any shell `$VAR` if `targetVars` is empty). */
+function referencesBranchVar(expr: string, targetVars: string[]): boolean {
+  if (targetVars.length === 0) {
+    return /\$[A-Za-z_{]/.test(expr);
+  }
+  for (const name of targetVars) {
+    for (const prefix of [`$${name}`, `\${${name}`]) {
+      let idx = expr.indexOf(prefix);
+      while (idx !== -1) {
+        const after = expr[idx + prefix.length];
+        if (!after || !/[A-Za-z0-9_]/.test(after)) {
+          return true;
+        }
+        idx = expr.indexOf(prefix, idx + 1);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if `precedingCommands` contains a `case` or `if` guard that tests the pushed branch
+ * variable against `production` and exits non-zero inside that matching branch.
+ */
+function hasProductionBranchShellGuard(
+  precedingCommands: Array<{ lineNumber: number; command: string }>,
+  targetVars: string[]
+): boolean {
+  const lines = precedingCommands.map((entry) => entry.command);
+
+  // 1. Check `case <expr> in ... esac` blocks.
+  for (let i = 0; i < lines.length; i++) {
+    const caseStart = /\bcase\s+/.exec(lines[i]);
+    if (!caseStart) continue;
+    const afterCase = lines[i].slice(caseStart.index + caseStart[0].length);
+    const inMatch = /\s+in(?:\s|$)/.exec(afterCase);
+    if (!inMatch) continue;
+    const caseExpr = afterCase.slice(0, inMatch.index);
+    if (caseExpr.includes(';') || !referencesBranchVar(caseExpr, targetVars)) continue;
+
+    let body = afterCase.slice(inMatch.index + inMatch[0].length);
+    const inlineEsac = body.search(/\besac\b/);
+    if (inlineEsac >= 0) {
+      body = body.slice(0, inlineEsac);
+    } else {
+      for (let j = i + 1; j < lines.length; j++) {
+        const esacIdx = lines[j].search(/\besac\b/);
+        if (esacIdx >= 0) {
+          body += `\n${lines[j].slice(0, esacIdx)}`;
+          break;
+        }
+        body += `\n${lines[j]}`;
+      }
+    }
+
+    for (const arm of body.split(';;')) {
+      const closeParen = arm.indexOf(')');
+      if (closeParen < 0) continue;
+      const pattern = arm.slice(0, closeParen).replace(/^\s*\(/, '');
+      const armBody = arm.slice(closeParen + 1);
+      const matchesProduction = pattern
+        .split('|')
+        .map((alt) => unquoteScalar(alt.trim()))
+        .some((alt) => alt === 'production');
+      if (matchesProduction && SHELL_NON_ZERO_EXIT.test(armBody)) {
+        return true;
+      }
+    }
+  }
+
+  // 2. Check `if [ ... ] / [[ ... ]]; then ... exit <n> ... fi` blocks and `[ ... ] && exit <n>`.
+  const isProductionTestCond = (cond: string): boolean => {
+    if (!cond.includes('[')) return false;
+    if (!referencesBranchVar(cond, targetVars)) return false;
+    return /\bproduction\b/.test(cond) && /(?:=~|==|(?<![!=])=)/.test(cond);
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Short-circuit `[ "$BRANCH" = "production" ] && ... exit 1`
+    const andIdx = line.indexOf('&&');
+    if (andIdx >= 0 && !/^\s*if\b/.test(line)) {
+      const lhs = line.slice(0, andIdx);
+      const rhs = line.slice(andIdx + 2);
+      if (isProductionTestCond(lhs) && SHELL_NON_ZERO_EXIT.test(rhs)) {
+        return true;
+      }
+    }
+
+    const ifMatch = line.match(/(?:^|[;&|]\s*)if\s+(.+)$/);
+    if (!ifMatch) continue;
+
+    let cond = ifMatch[1];
+    let thenBody = '';
+    let foundThen = false;
+
+    const inlineThen = cond.search(/\bthen\b/);
+    if (inlineThen >= 0) {
+      thenBody = cond.slice(inlineThen + 4);
+      cond = cond.slice(0, inlineThen);
+      foundThen = true;
+    }
+
+    let j = i + 1;
+    while (!foundThen && j < lines.length) {
+      const thenIdx = lines[j].search(/\bthen\b/);
+      if (thenIdx >= 0) {
+        cond += ` ${lines[j].slice(0, thenIdx)}`;
+        thenBody = lines[j].slice(thenIdx + 4);
+        foundThen = true;
+      } else {
+        cond += ` ${lines[j]}`;
+      }
+      j++;
+    }
+
+    if (!foundThen || !isProductionTestCond(cond)) continue;
+
+    const inlineEnd = thenBody.search(/\b(?:elif|else|fi)\b/);
+    if (inlineEnd >= 0) {
+      thenBody = thenBody.slice(0, inlineEnd);
+    } else {
+      for (; j < lines.length; j++) {
+        const endIdx = lines[j].search(/\b(?:elif|else|fi)\b/);
+        if (endIdx >= 0) {
+          thenBody += `\n${lines[j].slice(0, endIdx)}`;
+          break;
+        }
+        thenBody += `\n${lines[j]}`;
+      }
+    }
+
+    if (SHELL_NON_ZERO_EXIT.test(thenBody)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** Returns true if `job` will be skipped whenever its `needs` dependency `needId` is skipped. */
+function jobSkipsWhenNeedSkipped(job: WorkflowJobInfo, needId: string): boolean {
+  const expr = job.ifExpr.trim();
+  if (expr.length === 0) return true;
+  if (!/\b(?:always|failure|cancelled)\s*\(\s*\)/.test(expr)) {
+    return true;
+  }
+  const escaped = needId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(
+    `\\bneeds\\.${escaped}\\.result\\s*(?:!=\\s*['"]skipped['"]|==\\s*['"]success['"])`
+  ).test(expr);
+}
+
+/**
+ * Returns true if the pushing job's own `if:` (or an upstream `needs:` job whose skip skips this
+ * job) contains `guardSubstring`.
+ */
+function isJobGuardedByIf(
+  jobs: WorkflowJobInfo[],
+  jobIndex: number,
+  guardSubstring: string,
+  visited = new Set<number>()
+): boolean {
+  if (jobIndex < 0 || jobIndex >= jobs.length || visited.has(jobIndex)) return false;
+  visited.add(jobIndex);
+
+  const job = jobs[jobIndex];
+  if (job.ifExpr.includes(guardSubstring)) return true;
+
+  for (const needId of job.needs) {
+    if (!jobSkipsWhenNeedSkipped(job, needId)) continue;
+    const dep = jobs.find((j) => j.id === needId);
+    if (dep && isJobGuardedByIf(jobs, dep.index, guardSubstring, visited)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
  * Verifies that only `.github/workflows/release.yml` can push to or mutate the `production` branch.
- * Scans every workflow file that declares `contents: write` or executes `git push`.
+ * Scans every workflow file (and composite action) that declares `contents: write`, executes
+ * `git push`, or mutates refs via `gh api` / `curl` `git/refs` inside `run:` blocks.
+ *
+ * Scope / known limitations: this static YAML audit inspects inline `run:` and `script:` blocks
+ * only. Pushes or ref mutations performed inside third-party `uses:` actions or external scripts
+ * invoked from `run:` are not statically traced here and are enforced at the repository level by
+ * GitHub's `production` branch ruleset (`.github/rulesets/production.json`).
  */
 function findProductionBranchPushViolations(content: string, file: string): string[] {
   const normalizedFile = file.replace(/\\/g, '/');
@@ -548,62 +884,103 @@ function findProductionBranchPushViolations(content: string, file: string): stri
     return [];
   }
 
-  const { blocks } = parseWorkflowExecBlocks(content);
-  const pushBlocks: Array<{ block: ExecBlock; pushLines: Array<{ lineNumber: number; command: string }> }> = [];
+  const { blocks, jobs } = parseWorkflowExecBlocks(content);
+  const mutatingBlocks: Array<{
+    block: ExecBlock;
+    commands: Array<{ lineNumber: number; command: string }>;
+    mutations: Array<{ lineNumber: number; command: string; isDirectProduction: boolean; kind: 'git push' | 'git/refs API' }>;
+  }> = [];
 
   for (const block of blocks) {
     if (block.key !== 'run') continue;
     const commands = joinShellCommands(block);
-    const pushLines = commands.filter((entry) => isGitPushCommand(entry.command));
-    if (pushLines.length > 0) {
-      pushBlocks.push({ block, pushLines });
+    const mutations: Array<{
+      lineNumber: number;
+      command: string;
+      isDirectProduction: boolean;
+      kind: 'git push' | 'git/refs API';
+    }> = [];
+
+    for (const entry of commands) {
+      if (isGitPushCommand(entry.command)) {
+        mutations.push({
+          lineNumber: entry.lineNumber,
+          command: entry.command,
+          isDirectProduction: LITERAL_PRODUCTION_PUSH.test(entry.command),
+          kind: 'git push',
+        });
+        continue;
+      }
+
+      const refApi = inspectGitRefsApiCommand(entry.command);
+      if (refApi.isMutation) {
+        mutations.push({
+          lineNumber: entry.lineNumber,
+          command: entry.command,
+          isDirectProduction: refApi.targetsProduction,
+          kind: 'git/refs API',
+        });
+      }
+    }
+
+    if (mutations.length > 0) {
+      mutatingBlocks.push({ block, commands, mutations });
     }
   }
 
   const declaresContentsWrite = hasContentsWritePermission(content);
-  if (!declaresContentsWrite && pushBlocks.length === 0) {
+  if (!declaresContentsWrite && mutatingBlocks.length === 0) {
     return [];
   }
 
   const violations: string[] = [];
 
-  if (pushBlocks.length > 0) {
-    for (const { block, pushLines } of pushBlocks) {
-      const commands = joinShellCommands(block);
-      for (const pushLine of pushLines) {
-        if (LITERAL_PRODUCTION_PUSH.test(pushLine.command)) {
+  if (mutatingBlocks.length > 0) {
+    const mutatingJobIndices = new Set<number>();
+
+    for (const { block, commands, mutations } of mutatingBlocks) {
+      if (block.jobIndex >= 0) {
+        mutatingJobIndices.add(block.jobIndex);
+      }
+
+      for (const mutation of mutations) {
+        if (mutation.isDirectProduction) {
           violations.push(
-            `${normalizedFile}:${pushLine.lineNumber}: only .github/workflows/release.yml may push to the production branch`
+            `${normalizedFile}:${mutation.lineNumber}: only .github/workflows/release.yml may push to the production branch`
           );
           continue;
         }
 
-        const precedingText = commands
-          .filter((entry) => entry.lineNumber < pushLine.lineNumber)
-          .map((entry) => entry.command)
-          .join('\n');
+        const precedingCommands = commands.filter((entry) => entry.lineNumber < mutation.lineNumber);
+        const targetVars = extractRefTargetVars(mutation.command);
 
-        if (!SHELL_PRODUCTION_GUARD.test(precedingText) || !SHELL_NON_ZERO_EXIT.test(precedingText)) {
+        if (!hasProductionBranchShellGuard(precedingCommands, targetVars)) {
           violations.push(
-            `${normalizedFile}:${pushLine.lineNumber}: git push step must reject the production branch and exit non-zero before pushing`
+            `${normalizedFile}:${mutation.lineNumber}: ${mutation.kind} step must reject the production branch and exit non-zero before pushing`
           );
         }
       }
     }
 
-    if (/^\s*workflow_dispatch\s*:/m.test(content) && !content.includes("github.ref != 'refs/heads/production'")) {
-      violations.push(
-        `${normalizedFile}: workflow_dispatch workflow with git push must block refs/heads/production in a job if: condition`
-      );
-    }
+    const hasWorkflowDispatch = /^\s*workflow_dispatch\s*:/m.test(content);
+    const hasPullRequest = /^\s*pull_request\s*:/m.test(content);
 
-    if (
-      /^\s*pull_request\s*:/m.test(content) &&
-      !content.includes("github.event.pull_request.head.ref != 'production'")
-    ) {
-      violations.push(
-        `${normalizedFile}: pull_request workflow with git push must block head.ref == 'production' in a job if: condition`
-      );
+    for (const jobIndex of mutatingJobIndices) {
+      const jobId = jobs[jobIndex]?.id ?? `job_${jobIndex}`;
+      if (hasWorkflowDispatch && !isJobGuardedByIf(jobs, jobIndex, "github.ref != 'refs/heads/production'")) {
+        violations.push(
+          `${normalizedFile}: job "${jobId}" in workflow_dispatch workflow with git push must block refs/heads/production in its job if: condition (or an upstream needs: job)`
+        );
+      }
+
+      if (
+        hasPullRequest &&
+        !isJobGuardedByIf(jobs, jobIndex, "github.event.pull_request.head.ref != 'production'")
+      ) {
+        violations.push(
+          `${normalizedFile}: job "${jobId}" in pull_request workflow with git push must block head.ref == 'production' in its job if: condition (or an upstream needs: job)`
+        );
+      }
     }
   } else if (declaresContentsWrite) {
     const scriptText = blocks
@@ -966,8 +1343,8 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
     expect(violations).toEqual([]);
   });
 
-  it('audits all workflow files to ensure only release.yml can push to or mutate the production branch', () => {
-    const files = listWorkflowFiles();
+  it('audits all workflow files and composite actions to ensure only release.yml can push to or mutate the production branch', () => {
+    const files = listAuditedFiles();
     expect(files.length).toBeGreaterThan(0);
     expect(files).toContain('.github/workflows/release.yml');
     expect(files).toContain('.github/workflows/update-snapshots.yml');
@@ -1312,6 +1689,8 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
         '    steps:',
         '      - run: echo ok',
         '  publish:',
+        '    needs: [generate]',
+        "    if: always() && needs.generate.result != 'skipped' && needs.generate.result != 'cancelled'",
         '    runs-on: ubuntu-latest',
         '    permissions:',
         '      contents: write',
@@ -1332,6 +1711,247 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
       ].join('\n');
 
       expect(findProductionBranchPushViolations(workflow, '.github/workflows/guarded-bot.yml')).toEqual([]);
+    });
+
+    it('rejects unrelated production mention and unrelated exit before git push', () => {
+      const workflow = [
+        'name: Loose Guard',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  publish:',
+        "    if: github.ref != 'refs/heads/production'",
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - name: Push',
+        '        env:',
+        '          BRANCH: ${{ github.ref_name }}',
+        '        run: |',
+        '          echo "not production"',
+        '          if [ -z "$OTHER" ]; then',
+        '            exit 1',
+        '          fi',
+        '          git push origin "HEAD:refs/heads/$BRANCH"',
+        '',
+      ].join('\n');
+
+      const violations = findProductionBranchPushViolations(workflow, '.github/workflows/loose-guard.yml');
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain('git push step must reject');
+    });
+
+    it('rejects a case arm for production that does not exit non-zero inside the arm', () => {
+      const workflow = [
+        'name: Weak Case Guard',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  publish:',
+        "    if: github.ref != 'refs/heads/production'",
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: |',
+        '          case "${BRANCH:-}" in',
+        '            production) echo "warning only" ;;',
+        '          esac',
+        '          if [ -z "$SHA" ]; then exit 1; fi',
+        '          git push origin "HEAD:refs/heads/$BRANCH"',
+        '',
+      ].join('\n');
+
+      const violations = findProductionBranchPushViolations(workflow, '.github/workflows/weak-case.yml');
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain('git push step must reject');
+    });
+
+    it('accepts an if-based branch guard testing $BRANCH against production and exiting non-zero', () => {
+      const workflow = [
+        'name: If Guarded Bot',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  publish:',
+        "    if: github.ref != 'refs/heads/production'",
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: |',
+        '          if [ "$BRANCH" = "production" ] || [ "$BRANCH" = "main" ]; then',
+        '            echo "::error::Refusing to push to protected branch"',
+        '            exit 1',
+        '          fi',
+        '          git push origin "HEAD:refs/heads/$BRANCH"',
+        '',
+      ].join('\n');
+
+      expect(findProductionBranchPushViolations(workflow, '.github/workflows/if-guarded.yml')).toEqual([]);
+    });
+
+    it('rejects job-level if: guard placed only on an unrelated job', () => {
+      const workflow = [
+        'name: Unrelated Guard Job',
+        'on:',
+        '  workflow_dispatch:',
+        '  pull_request:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  unrelated:',
+        "    if: github.ref != 'refs/heads/production' && github.event.pull_request.head.ref != 'production'",
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: echo ok',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: |',
+        '          if [ "$BRANCH" = "production" ]; then',
+        '            exit 1',
+        '          fi',
+        '          git push origin "HEAD:refs/heads/$BRANCH"',
+        '',
+      ].join('\n');
+
+      const violations = findProductionBranchPushViolations(workflow, '.github/workflows/unrelated-guard.yml');
+      expect(violations).toHaveLength(2);
+      expect(violations.some((v) => v.includes('job "publish"') && v.includes('refs/heads/production'))).toBe(true);
+      expect(violations.some((v) => v.includes('job "publish"') && v.includes("head.ref == 'production'"))).toBe(true);
+    });
+
+    it('rejects publish job with if: always() that ignores skipped guarded needs job', () => {
+      const workflow = [
+        'name: Always Publish',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  generate:',
+        "    if: github.ref != 'refs/heads/production'",
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: echo ok',
+        '  publish:',
+        '    needs: [generate]',
+        '    if: always()',
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: |',
+        '          case "${BRANCH:-}" in',
+        '            production) exit 1 ;;',
+        '          esac',
+        '          git push origin "HEAD:refs/heads/$BRANCH"',
+        '',
+      ].join('\n');
+
+      const violations = findProductionBranchPushViolations(workflow, '.github/workflows/always-publish.yml');
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain('job "publish"');
+    });
+
+    it('flags gh api and curl git/refs mutations targeting production or missing branch guards', () => {
+      const directApiWorkflow = [
+        'name: Direct Ref API',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  update:',
+        "    if: github.ref != 'refs/heads/production'",
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: gh api -X PATCH repos/owner/repo/git/refs/heads/production -f sha="$SHA"',
+        '',
+      ].join('\n');
+
+      const directViolations = findProductionBranchPushViolations(
+        directApiWorkflow,
+        '.github/workflows/direct-ref-api.yml'
+      );
+      expect(
+        directViolations.some((v) => v.includes('only .github/workflows/release.yml may push to the production branch'))
+      ).toBe(true);
+
+      const unguardedDynamicApi = [
+        'name: Dynamic Ref API',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  update:',
+        "    if: github.ref != 'refs/heads/production'",
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: gh api -X PATCH "repos/owner/repo/git/refs/heads/$BRANCH" -f sha="$SHA"',
+        '',
+      ].join('\n');
+
+      const dynamicViolations = findProductionBranchPushViolations(
+        unguardedDynamicApi,
+        '.github/workflows/dynamic-ref-api.yml'
+      );
+      expect(dynamicViolations).toHaveLength(1);
+      expect(dynamicViolations[0]).toContain('git/refs API step must reject');
+
+      const curlDirectApi = [
+        'name: Curl Ref API',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  update:',
+        "    if: github.ref != 'refs/heads/production'",
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: curl -X PATCH -d \'{"sha":"abc"}\' https://api.github.com/repos/owner/repo/git/refs/heads/production',
+        '',
+      ].join('\n');
+
+      expect(
+        findProductionBranchPushViolations(curlDirectApi, '.github/workflows/curl-ref-api.yml').some((v) =>
+          v.includes('only .github/workflows/release.yml may push to the production branch')
+        )
+      ).toBe(true);
+
+      const readOnlyApi = [
+        'name: Read Ref API',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  inspect:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: gh api repos/owner/repo/git/refs/heads/production --jq .object.sha',
+        '',
+      ].join('\n');
+
+      expect(findProductionBranchPushViolations(readOnlyApi, '.github/workflows/read-ref-api.yml')).toEqual([]);
     });
 
     it('detects git push commands in linear time without backtracking on adversarial inputs', () => {
