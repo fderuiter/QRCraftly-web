@@ -4,8 +4,8 @@ import type { QrRead, QrReader } from '@/packages/qr-decode';
 import type { DecodedCode, ScanCorners } from './contracts';
 
 /**
- * Downscales RGBA pixels directly into a 1-channel greyscale (BT.601 luma) buffer using
- * precomputed integer pixel offsets, matching `Luma::from_rgba` in `crates/qr-decode`.
+ * Box-averages RGBA pixels directly into a 1-channel greyscale (BT.601 luma) buffer, matching
+ * `Luma::from_rgba` in `crates/qr-decode`.
  * @param data RGBA pixels.
  * @param width Source width.
  * @param height Source height.
@@ -23,18 +23,35 @@ function downscaleRgbaToLuma(
   const out = new Uint8Array(outW * outH);
   const stepX = width / outW;
   const stepY = height / outH;
-  const xOffsets = new Uint32Array(outW);
+  const x0Bytes = new Uint32Array(outW);
+  const x1Bytes = new Uint32Array(outW);
   for (let x = 0; x < outW; x++) {
-    xOffsets[x] = Math.min(width - 1, Math.floor((x + 0.5) * stepX)) * 4;
+    const x0 = Math.min(width - 1, Math.floor(x * stepX));
+    x0Bytes[x] = x0 * 4;
+    x1Bytes[x] = Math.max(x0 + 1, Math.min(width, Math.floor((x + 1) * stepX))) * 4;
   }
   const rowStride = width * 4;
   for (let y = 0; y < outH; y++) {
-    const sy = Math.min(height - 1, Math.floor((y + 0.5) * stepY));
-    const rowOffset = sy * rowStride;
+    const y0 = Math.min(height - 1, Math.floor(y * stepY));
+    const y1 = Math.max(y0 + 1, Math.min(height, Math.floor((y + 1) * stepY)));
+    const rows = y1 - y0;
     const outRow = y * outW;
     for (let x = 0; x < outW; x++) {
-      const i = rowOffset + xOffsets[x];
-      out[outRow + x] = (306 * data[i] + 601 * data[i + 1] + 117 * data[i + 2] + 512) >> 10;
+      const x0Byte = x0Bytes[x];
+      const x1Byte = x1Bytes[x];
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let sy = y0; sy < y1; sy++) {
+        const rowOffset = sy * rowStride;
+        for (let i = rowOffset + x0Byte, end = rowOffset + x1Byte; i < end; i += 4) {
+          r += data[i];
+          g += data[i + 1];
+          b += data[i + 2];
+        }
+      }
+      const n = rows * ((x1Byte - x0Byte) >> 2);
+      out[outRow + x] = Math.floor((306 * r + 601 * g + 117 * b + 512 * n) / (1024 * n));
     }
   }
   return { data: out, width: outW, height: outH };
