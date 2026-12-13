@@ -382,12 +382,82 @@ describe('scripts/hooks/staged.config.js', () => {
     ]);
   });
 
-  it.each(['a.js', 'a.jsx', 'a.ts', 'a.tsx', 'a.mjs', 'a.cjs'])('fixes %s with ESLint then Prettier', (file) => {
-    expect(commandsFor(file).slice(5)).toEqual(['eslint --fix --no-warn-ignored', 'prettier --write']);
+  it.each(['a.js', 'a.jsx', 'a.ts', 'a.tsx', 'a.mjs', 'a.cjs'])('fixes %s with ESLint (--max-warnings 0) then Prettier', (file) => {
+    const jsRule = stagedRules.find((rule) => rule.name === 'JavaScript and TypeScript');
+    expect(jsRule?.match(file)).toBe(true);
+    expect(jsRule?.commands).toEqual([
+      {
+        label: 'ESLint',
+        run: ['eslint', '--fix', '--no-warn-ignored', '--max-warnings', '0'],
+        check: ['eslint', '--no-warn-ignored', '--max-warnings', '0'],
+      },
+      {
+        label: 'Prettier',
+        run: ['prettier', '--write'],
+        check: ['prettier', '--check'],
+      },
+    ]);
   });
 
   it.each(['a.css', 'a.json', 'a.yml', 'a.yaml'])('formats %s with Prettier', (file) => {
-    expect(commandsFor(file).slice(5)).toEqual(['prettier --write']);
+    const styleRule = stagedRules.find((rule) => rule.name === 'CSS, JSON and YAML');
+    expect(styleRule?.match(file)).toBe(true);
+    expect(styleRule?.commands.map((command) => command.run.join(' '))).toEqual(['prettier --write']);
+  });
+
+  it('runs the 5 path-gated fast Node static checks with files: false on matching paths', () => {
+    const expectStaticRule = (ruleName: string, commandStr: string, matching: string[], nonMatching: string[]) => {
+      const rule = stagedRules.find((r) => r.name === ruleName);
+      expect(rule, ruleName).toBeDefined();
+      expect(rule?.commands.map((c) => [c.run.join(' '), c.files])).toEqual([[commandStr, false]]);
+      for (const file of matching) expect(rule?.match(file), `${ruleName} should match ${file}`).toBe(true);
+      for (const file of nonMatching) expect(rule?.match(file), `${ruleName} should not match ${file}`).toBe(false);
+    };
+
+    expectStaticRule(
+      'Dependency compliance',
+      'node scripts/dependency_compliance.js',
+      ['package.json', 'src/App.tsx', 'scripts/dependency_compliance.js'],
+      ['README.md', 'tests/App.test.tsx', 'src/utils/foo.test.ts', 'assets/logo.png'],
+    );
+    expectStaticRule(
+      'Rust and WebAssembly',
+      'node scripts/rust_no_deps_check.js',
+      ['crates/Cargo.toml', 'crates/core/src/lib.rs', 'src/wasm/qr-decode.wasm', 'scripts/rust_no_deps_check.js'],
+      ['src/App.tsx', 'README.md'],
+    );
+    expectStaticRule(
+      'Path invariance',
+      'node scripts/path_invariance_auditor.js',
+      ['scripts/lint.js', 'src/App.tsx', 'package.json', 'README.md'],
+      ['assets/logo.png', 'styles/app.css'],
+    );
+    expectStaticRule(
+      'Package boundaries',
+      'node scripts/check_boundaries.js',
+      ['src/packages/core/index.ts', 'tsconfig.json', 'scripts/check_boundaries.js', 'scripts/boundaries.config.js'],
+      ['README.md', 'tests/hooks/staged.test.ts'],
+    );
+    expectStaticRule(
+      'WCAG contrast',
+      'node scripts/contrast_check.js',
+      ['src/colors.json', 'scripts/contrast_check.js'],
+      ['src/App.tsx', 'package.json'],
+    );
+  });
+
+  it('runs the ShellCheck wrapper on CI scripts, wizard scripts, and git hooks', () => {
+    const shellRule = stagedRules.find((rule) => rule.name === 'Shell scripts and git hooks');
+    expect(shellRule).toBeDefined();
+    expect(shellRule?.commands.map((c) => [c.run.join(' '), c.files !== false])).toEqual([
+      ['node scripts/hooks/shellcheck.js', true],
+    ]);
+    for (const file of ['scripts/ci/check.sh', 'scripts/wizards/setup-local-dev.sh', '.githooks/pre-commit', '.githooks/pre-push']) {
+      expect(shellRule?.match(file), `should match ${file}`).toBe(true);
+    }
+    for (const file of ['scripts/lint.js', 'README.md', 'src/App.tsx']) {
+      expect(shellRule?.match(file), `should not match ${file}`).toBe(false);
+    }
   });
 
   it('formats Markdown and runs the doc checks once', () => {
