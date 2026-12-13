@@ -66,7 +66,7 @@ export function ExportBar({
   hasTransparentBackground,
   jpegMatteColor,
 }: ExportBarProps) {
-  const { downloadButtonRef, copyButtonRef, shareButtonRef, optionsButtonRef, options, notifyExportsOff, run } = flow;
+  const { downloadButtonRef, copyButtonRef, shareButtonRef, optionsButtonRef, options, notifyExportsOff, warmExportCheck, run } = flow;
   const { isBusy, done } = flow.status;
   const { format, setFormat, size, setSize, colorSpace, setColorSpace, filename, setFilename: setCustomFilename } = options;
   const optionsOpen = options.open;
@@ -99,6 +99,8 @@ export function ExportBar({
          className={`fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-overlay md:relative md:z-auto md:border-0 md:bg-transparent md:p-0 md:shadow-none ${inputFocused ? 'max-md:hidden' : ''}`}
          data-testid="export-actions"
          data-docked-bar
+         onPointerEnter={warmExportCheck}
+         onFocus={warmExportCheck}
       >
          <span role="status" className="sr-only">{done?.message ?? ''}</span>
          <span

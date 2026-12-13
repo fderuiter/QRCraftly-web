@@ -25,9 +25,15 @@ import { SCAN_VALIDATION_ERROR, type ExportStatus } from './useQRDownload';
 import { useExportFlow, type ExportFlowInput } from './useExportFlow';
 
 const exportAsset = vi.hoisted(() => vi.fn());
+const useQRDownloadMock = vi.hoisted(() => vi.fn(() => ({ exportAsset })));
+const warmScanCheckMock = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('./useQRDownload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useQRDownload')>()),
-  useQRDownload: () => ({ exportAsset }),
+  useQRDownload: useQRDownloadMock,
+}));
+vi.mock('@/packages/scannability/scan', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/packages/scannability/scan')>()),
+  warmScanCheck: warmScanCheckMock,
 }));
 
 const config: QRConfig = { ...DEFAULT_CONFIG, type: QRType.URL, value: 'https://example.com' };
@@ -50,6 +56,9 @@ describe('useExportFlow', () => {
   beforeEach(() => {
     exportAsset.mockReset();
     exportAsset.mockImplementation(async (format: string) => ({ success: true, format }));
+    useQRDownloadMock.mockClear();
+    warmScanCheckMock.mockReset();
+    warmScanCheckMock.mockResolvedValue(undefined);
   });
   afterEach(() => vi.useRealTimers());
 
@@ -184,5 +193,15 @@ describe('useExportFlow', () => {
     act(() => vi.advanceTimersByTime(1));
     expect(result.current.status.done).toBeNull();
     expect(exportAsset).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables idle warmScan on default baseline and warms once on demand via warmExportCheck', () => {
+    const { result } = renderFlow({ config: DEFAULT_CONFIG, effectiveConfig: DEFAULT_CONFIG, isDefaultBaseline: true });
+    expect(useQRDownloadMock).toHaveBeenLastCalledWith(DEFAULT_CONFIG, { warmScan: false });
+    expect(warmScanCheckMock).not.toHaveBeenCalled();
+
+    act(() => result.current.warmExportCheck());
+    act(() => result.current.warmExportCheck());
+    expect(warmScanCheckMock).toHaveBeenCalledTimes(1);
   });
 });

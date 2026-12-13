@@ -35,21 +35,28 @@ vi.mock('@/components/QRCanvas', () => ({
 }));
 
 const config: QRConfig = { ...DEFAULT_CONFIG, type: QRType.URL, value: 'https://example.com' };
-const preview = (overrides: Partial<GeneratorPreview> = {}): GeneratorPreview => ({
-  effectiveConfig: config,
-  debouncedConfig: config,
-  verdict: 'physical-pass',
-  health: { score: 100, warnings: [], criticalWarnings: [] },
-  noVerdict: false,
-  isEmpty: false,
-  refused: false,
-  moduleCount: 25,
-  onRendered: vi.fn(),
-  onRenderFailed: vi.fn(),
-  previewFailure: null,
-  recovering: false,
-  ...overrides,
-});
+const preview = (overrides: Partial<GeneratorPreview> = {}): GeneratorPreview => {
+  const isEmpty = overrides.isEmpty ?? false;
+  const refused = overrides.refused ?? false;
+  const isDefaultBaseline = overrides.isDefaultBaseline ?? false;
+  return {
+    effectiveConfig: config,
+    debouncedConfig: config,
+    verdict: 'physical-pass',
+    health: { score: 100, warnings: [], criticalWarnings: [] },
+    noVerdict: false,
+    isEmpty,
+    refused,
+    isDefaultBaseline,
+    deferScanCheck: overrides.deferScanCheck ?? (isEmpty || refused || isDefaultBaseline),
+    moduleCount: 25,
+    onRendered: vi.fn(),
+    onRenderFailed: vi.fn(),
+    previewFailure: null,
+    recovering: false,
+    ...overrides,
+  };
+};
 
 function renderCard(previewState: GeneratorPreview) {
   return render(
@@ -112,6 +119,16 @@ describe('PreviewCard', () => {
     const transparentStage = screen.getByTestId('qr-stage');
     expect(transparentStage).toHaveClass('qr-checkerboard');
     expect(transparentStage).not.toHaveClass('bg-surface-sunken');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('disables virtual scan capture while preserving the reliable verdict on the untouched default baseline', async () => {
+    const { container } = renderCard(
+      preview({ effectiveConfig: DEFAULT_CONFIG, debouncedConfig: DEFAULT_CONFIG, isDefaultBaseline: true, deferScanCheck: true })
+    );
+    expect(screen.getByTestId('qr-canvas-mock')).toHaveAttribute('data-capture-scan-copy', 'false');
+    expect(screen.getByTestId('preview-status')).toHaveTextContent('Scans reliably');
+    expect(screen.getByRole('button', { name: /Stress Test/i })).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });
 });

@@ -19,9 +19,14 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { QRConfig } from '@/packages/core/types';
 import { getSamplePayload } from '@/packages/qr-payload/core';
-import type { ScannabilityStatus } from '@/packages/scannability';
+import { calculateScannabilityHealth, type ScannabilityStatus } from '@/packages/scannability';
 import { useQRStore, useQRStoreSelector } from '@/context/QRContext';
-import { deriveVerdict, isEmptyValue, resolveEffectiveConfig } from '@/components/generator/decisions';
+import {
+  deriveVerdict,
+  isEmptyValue,
+  isVerifiedDefaultBaseline,
+  resolveEffectiveConfig,
+} from '@/components/generator/decisions';
 import type { RenderedInfo } from '@/components/qr-canvas/virtualRender';
 import type { PreviewFailure } from '@/utils/previewFailure';
 import { useLeadingDebounce } from './useDebounce';
@@ -41,6 +46,10 @@ export interface GeneratorPreview {
   isEmpty: boolean;
   /** True when a field holds a value the form refused (#1279). */
   refused: boolean;
+  /** True when the active config is the untouched deterministic `DEFAULT_CONFIG` baseline. */
+  isDefaultBaseline: boolean;
+  /** True when virtual scan capture and startup scannability worker checks should be deferred. */
+  deferScanCheck: boolean;
   moduleCount: number;
   /** QRCanvas `onRendered`: records the module count and runs one scan check on the rendered image. */
   onRendered: (info?: RenderedInfo) => void;
@@ -80,21 +89,35 @@ export function useGeneratorPreview(canvasRef: React.RefObject<HTMLCanvasElement
     () => resolveEffectiveConfig(config, { refused, isEmpty, sample: samplePayload }),
     [config, refused, isEmpty, samplePayload],
   );
+  const isDefaultBaseline = useMemo(
+    () => !isEmpty && !refused && isVerifiedDefaultBaseline(effectiveConfig),
+    [effectiveConfig, isEmpty, refused],
+  );
+  const deferScanCheck = isEmpty || refused || isDefaultBaseline;
+  const baselineHealth = useMemo(
+    () => (isDefaultBaseline ? calculateScannabilityHealth(effectiveConfig) : undefined),
+    [effectiveConfig, isDefaultBaseline],
+  );
 
   // The scan check reads the undebounced config; the canvas below gets the debounced one.
   const { status: rawStatus, checkScannability, health: rawHealth, workerRecoveryActive } = useScannability(canvasRef, effectiveConfig);
 
   const [previewFailure, setPreviewFailure] = useState<PreviewFailure | null>(null);
-  const { noVerdict, status: verdict, health } = deriveVerdict(rawStatus, rawHealth, {
-    isEmpty,
-    refused,
-    previewFailed: previewFailure !== null,
-  });
+  const useBaselineVerdict = isDefaultBaseline && rawStatus === 'idle';
+  const { noVerdict, status: verdict, health } = deriveVerdict(
+    useBaselineVerdict ? 'physical-pass' : rawStatus,
+    useBaselineVerdict ? baselineHealth : rawHealth,
+    {
+      isEmpty,
+      refused,
+      previewFailed: previewFailure !== null,
+    },
+  );
 
   const onRendered = useCallback((info: RenderedInfo = { moduleCount: 0 }) => {
     setPreviewFailure(null);
     if (info.moduleCount) setModuleCount(info.moduleCount);
-    if (isEmpty || refused) {
+    if (deferScanCheck) {
       releaseImageHandle(info.virtualImageBitmap);
       return;
     }
@@ -103,7 +126,7 @@ export function useGeneratorPreview(canvasRef: React.RefObject<HTMLCanvasElement
     } else if (info.virtualImageData) {
       checkScannability(info.virtualImageData, undefined, info.moduleCount);
     }
-  }, [isEmpty, refused, setModuleCount, checkScannability]);
+  }, [deferScanCheck, setModuleCount, checkScannability]);
 
   // Debounce the effective config for QRCanvas to prevent lag during rapid typing or style changes.
   const debouncedConfig = useLeadingDebounce(effectiveConfig, 100);
@@ -116,6 +139,8 @@ export function useGeneratorPreview(canvasRef: React.RefObject<HTMLCanvasElement
     noVerdict,
     isEmpty,
     refused,
+    isDefaultBaseline,
+    deferScanCheck,
     moduleCount,
     onRendered,
     onRenderFailed: setPreviewFailure,
