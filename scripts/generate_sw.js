@@ -45,7 +45,7 @@ function isRuntimeCached(relativePath) {
 // What a first visit precaches (#1058): the core homepage shell (HTML, navigation data,
 // manifest, primary favicon, stylesheet, and static JS chunks). Generator Web Workers and
 // WebAssembly modules are split into a separate warm tier cached on idle from generator routes,
-// so content pages (/privacy, /about, /guides/*) never download them during install, while the
+// so content pages (/support, /about, /guides/*) never download them during install, while the
 // homepage still draws a code offline after one visit (#1262). Oversized and maskable icons are
 // cached on demand when requested.
 const SHELL_PAGE = 'index.html';

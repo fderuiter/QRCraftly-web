@@ -31,15 +31,15 @@ describe('ArticleLayout', () => {
 
   it('shows the breadcrumb trail above the heading when given a page id', () => {
     render(
-      <ArticleLayout pageId="privacy" title="Privacy Policy" sections={SECTIONS}>
+      <ArticleLayout pageId="support" title="Troubleshooting Manual" sections={SECTIONS}>
         <p>Body.</p>
       </ArticleLayout>
     );
     const trail = screen.getByRole('navigation', { name: 'Breadcrumb' });
-    const heading = screen.getByRole('heading', { level: 1, name: 'Privacy Policy' });
+    const heading = screen.getByRole('heading', { level: 1, name: 'Troubleshooting Manual' });
     expect(trail.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(trail).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
-    expect(within(trail).getByText('App Privacy Policy')).toHaveAttribute('aria-current', 'page');
+    expect(within(trail).getByText('Support')).toHaveAttribute('aria-current', 'page');
   });
 
   it('renders no breadcrumb trail without a page id', () => {

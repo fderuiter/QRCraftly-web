@@ -451,7 +451,7 @@ describe('HeadDefault', () => {
   });
 
   it('renders only the site graph for a page without its own structured data', () => {
-    mockUsePageContext.mockReturnValue({ urlPathname: '/privacy', config: {} });
+    mockUsePageContext.mockReturnValue({ urlPathname: '/support', config: {} });
     render(<HeadDefault />, { container: document.head });
     expect(document.head.querySelectorAll('script[type="application/ld+json"]')).toHaveLength(1);
   });

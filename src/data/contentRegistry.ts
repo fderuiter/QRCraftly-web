@@ -487,23 +487,13 @@ export const auxiliaryRegistry: Record<string, AuxiliaryContent> = {
     "personas": [TargetPersona.SecurityConsciousEnterprise],
     "valueProposition": StrategicValueCategory.ZeroTransitPrivacySovereignty
   },
-  "privacy": {
-    "id": "privacy",
-    "name": "QRCraftly for iPhone, iPad and Mac: Privacy Policy",
-    "seoTitle": "QRCraftly for iPhone, iPad and Mac: Privacy Policy",
-    "description": "Privacy policy for QRCraftly: QR Code Studio, the native app for iPhone, iPad and Mac. The app collects no data and makes no network connections.",
-    "image": "/og/privacy.png",
-    "imageAlt": "QRCraftly for iPhone, iPad and Mac privacy policy",
-    "personas": [TargetPersona.SecurityConsciousEnterprise],
-    "valueProposition": StrategicValueCategory.ZeroTransitPrivacySovereignty
-  },
   "support": {
     "id": "support",
-    "name": "QRCraftly for iPhone, iPad and Mac: Support",
-    "seoTitle": "QRCraftly for iPhone, iPad and Mac: Support",
-    "description": "Help for QRCraftly: QR Code Studio on iPhone, iPad and Mac: codes that won't scan, camera access, Camera Transfer and how to contact us.",
+    "name": "QRCraftly Web Troubleshooting Manual",
+    "seoTitle": "Troubleshooting & Support | QRCraftly",
+    "description": "Fix camera permissions, stalled QR generation, logo export errors and scannability warnings in the QRCraftly web app, and how to contact us.",
     "image": "/og/support.png",
-    "imageAlt": "QRCraftly for iPhone, iPad and Mac support",
+    "imageAlt": "QRCraftly web troubleshooting manual",
     "personas": [TargetPersona.SecurityConsciousEnterprise],
     "valueProposition": StrategicValueCategory.ZeroTransitPrivacySovereignty
   },

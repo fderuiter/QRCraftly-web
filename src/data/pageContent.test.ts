@@ -76,7 +76,7 @@ describe('getPageSchema (#1058)', () => {
     expect(JSON.stringify(getPageSchema('/guides'))).toContain('CollectionPage');
   });
 
-  it.each(['/privacy', '/support', '/acknowledgements', '/file-transfer/receive', '/no-such-page'])('has none for %s', (path) => {
+  it.each(['/support', '/acknowledgements', '/file-transfer/receive', '/no-such-page'])('has none for %s', (path) => {
     expect(getPageSchema(path)).toBeUndefined();
   });
 });

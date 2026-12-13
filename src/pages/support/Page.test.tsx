@@ -16,25 +16,16 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
 import Page from './+Page';
 
 describe('Troubleshooting manual and support page', () => {
-  beforeEach(() => {
-    window.location.hash = '';
-  });
-
-  it('renders the web troubleshooting manual by default with categorized guides and shared links', () => {
+  it('renders the web troubleshooting manual with categorized guides and shared links', () => {
     render(<Page />);
 
     expect(screen.getByRole('heading', { level: 1, name: 'QRCraftly Web Troubleshooting Manual' })).toBeInTheDocument();
-
-    const webTab = screen.getByRole('tab', { name: 'Web Application' });
-    const nativeTab = screen.getByRole('tab', { name: 'iPhone, iPad & Mac App' });
-    expect(webTab).toHaveAttribute('aria-selected', 'true');
-    expect(nativeTab).toHaveAttribute('aria-selected', 'false');
 
     expect(screen.getByRole('heading', { level: 2, name: /Camera & browser permissions/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: /QR generation & Web Worker recovery/i })).toBeInTheDocument();
@@ -47,68 +38,21 @@ describe('Troubleshooting manual and support page', () => {
     expect(screen.getByText(/SecurityError: The operation is insecure/i)).toBeInTheDocument();
     expect(screen.getByText(/Use black on white/i)).toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: 'privacy policy' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('link', { name: 'Security & Privacy' })).toHaveAttribute('href', '/security#compliance');
     expect(screen.getByRole('link', { name: 'fpderuiter+qrcraftly@gmail.com' })).toHaveAttribute(
       'href',
       'mailto:fpderuiter+qrcraftly@gmail.com'
     );
   });
 
-  it('switches between web manual and native iOS app support tabs', () => {
+  it('has no native app section or tabs', () => {
     render(<Page />);
 
-    const webTab = screen.getByRole('tab', { name: 'Web Application' });
-    const nativeTab = screen.getByRole('tab', { name: 'iPhone, iPad & Mac App' });
-    const webPanel = document.getElementById('web-panel');
-    const nativePanel = document.getElementById('native-panel');
-
-    expect(webPanel).not.toHaveAttribute('hidden');
-    expect(nativePanel).toHaveAttribute('hidden');
-
-    fireEvent.click(nativeTab);
-
-    expect(nativeTab).toHaveAttribute('aria-selected', 'true');
-    expect(webTab).toHaveAttribute('aria-selected', 'false');
-    expect(webPanel).toHaveAttribute('hidden');
-    expect(nativePanel).not.toHaveAttribute('hidden');
-
-    expect(screen.getByRole('heading', { level: 2, name: /A code won't scan/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: /The camera doesn't start/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: /Camera Transfer is slow or stops/i })).toBeInTheDocument();
-
-    expect(screen.getByRole('link', { name: 'privacy policy' })).toHaveAttribute('href', '/privacy');
-    expect(screen.getByRole('link', { name: 'fpderuiter+qrcraftly@gmail.com' })).toHaveAttribute(
-      'href',
-      'mailto:fpderuiter+qrcraftly@gmail.com'
-    );
-
-    fireEvent.click(webTab);
-
-    expect(webTab).toHaveAttribute('aria-selected', 'true');
-    expect(nativeTab).toHaveAttribute('aria-selected', 'false');
-    expect(webPanel).not.toHaveAttribute('hidden');
-    expect(nativePanel).toHaveAttribute('hidden');
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.queryByText(/iPhone, iPad|native iOS app|App Store/i)).not.toBeInTheDocument();
   });
 
-  it('activates the correct tab on deep-link hash navigation', () => {
-    window.location.hash = '#camera-transfer';
-    const { unmount } = render(<Page />);
-
-    expect(screen.getByRole('tab', { name: 'iPhone, iPad & Mac App' })).toHaveAttribute('aria-selected', 'true');
-    expect(document.getElementById('native-panel')).not.toHaveAttribute('hidden');
-    unmount();
-
-    window.location.hash = '#worker-stalls';
-    render(<Page />);
-    expect(screen.getByRole('tab', { name: 'Web Application' })).toHaveAttribute('aria-selected', 'true');
-    expect(document.getElementById('web-panel')).not.toHaveAttribute('hidden');
-
-    window.location.hash = '#wont-scan';
-    fireEvent(window, new HashChangeEvent('hashchange'));
-    expect(screen.getByRole('tab', { name: 'iPhone, iPad & Mac App' })).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('has a single h1, ordered headings and no axe violations across both views', async () => {
+  it('has a single h1, ordered headings and no axe violations', async () => {
     const { container } = render(<Page />);
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
@@ -117,9 +61,6 @@ describe('Troubleshooting manual and support page', () => {
       expect(levels[i] - levels[i - 1]).toBeLessThanOrEqual(1);
     }
 
-    expect(await axe(container)).toHaveNoViolations();
-
-    fireEvent.click(screen.getByRole('tab', { name: 'iPhone, iPad & Mac App' }));
     expect(await axe(container)).toHaveNoViolations();
   });
 });

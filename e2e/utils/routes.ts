@@ -36,7 +36,6 @@ export const ROUTES = [
   '/about',
   '/free-forever',
   '/acknowledgements',
-  '/privacy',
   '/support',
   '/guides',
   '/videos',

@@ -113,12 +113,12 @@ No dynamic (redirect) codes, scan analytics, accounts, cloud storage or paid tie
 
 ## Privacy and security model
 
-| Promise                       | How it's kept                                                                                                                                                                                         |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Your content stays on device  | Generation, scanning, export and file transfer run in the browser. Content never goes over the network or into a URL query string.                                                                    |
-| Nothing is stored by surprise | Persistent storage is limited to an allowlist (theme preference and saved style templates). An AST audit enforces it before every build ([ADR 0001](docs/adr/0001-client-side-storage-allowlist.md)). |
-| No tracking                   | No ads, analytics, telemetry or third-party scripts ([PLEDGE.md](docs/PLEDGE.md)). The host still sees ordinary request logs, and the [privacy page](https://qrcraftly.com/privacy) says which.       |
-| Hardened pages                | A strict Content Security Policy with hashed inline scripts, Trusted Types, a Permissions Policy, and SVG and link sanitising ([SECURITY.md](docs/SECURITY.md)).                                      |
+| Promise                       | How it's kept                                                                                                                                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your content stays on device  | Generation, scanning, export and file transfer run in the browser. Content never goes over the network or into a URL query string.                                                                                     |
+| Nothing is stored by surprise | Persistent storage is limited to an allowlist (theme preference and saved style templates). An AST audit enforces it before every build ([ADR 0001](docs/adr/0001-client-side-storage-allowlist.md)).                  |
+| No tracking                   | No ads, analytics, telemetry or third-party scripts ([PLEDGE.md](docs/PLEDGE.md)). The host still sees ordinary request logs, and the [Security & Privacy page](https://qrcraftly.com/security#compliance) says which. |
+| Hardened pages                | A strict Content Security Policy with hashed inline scripts, Trusted Types, a Permissions Policy, and SVG and link sanitising ([SECURITY.md](docs/SECURITY.md)).                                                       |
 
 For regulated settings, [COMPLIANCE.md](docs/public/COMPLIANCE.md) covers the volatile-memory guarantees and what the host can see.
 
