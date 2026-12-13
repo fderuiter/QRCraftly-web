@@ -16,6 +16,8 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { REPOSITORY_URL } from './repository';
+
 /**
  * One block of a guide's body. Text may hold `[label](href)` links and single-backtick `` `code` ``
  * spans and nothing else: guides are plain data, so the page renders them as React elements without
@@ -1011,7 +1013,7 @@ export const guides: Guide[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Every calculation in QRCraftly runs on the user device: matrix encoding, contrast auditing, vector export, batch archiving and optical transfer execute in the browser or Node.js without server APIs. Capabilities live in deep modules under `src/packages/`.',
+            text: `Every calculation in QRCraftly runs on the user device: matrix encoding, contrast auditing, vector export, batch archiving and optical transfer execute in the browser or Node.js without server APIs. The full TypeScript packages (\`src/packages/\`) and Rust WebAssembly crates (\`crates/\`) are published under the GNU AGPL v3.0 in the [QRCraftly-web GitHub repository](${REPOSITORY_URL}).`,
           },
           {
             type: 'ul',
@@ -1556,6 +1558,11 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
         label: 'QRCraftly Security & Privacy Architecture, qrcraftly.com/security',
         url: 'https://qrcraftly.com/security',
         supports: 'Client-side WebAssembly execution, volatile memory guarantees and zero-network-transit boundaries.',
+      },
+      {
+        label: 'QRCraftly-web GitHub repository (GNU AGPL v3.0)',
+        url: REPOSITORY_URL,
+        supports: 'Public source code for the TypeScript packages under src/packages/ and Rust WebAssembly crates under crates/.',
       },
     ],
     related: ['how-to-print-a-qr-code-that-scans', 'qr-code-error-correction-explained', 'static-vs-dynamic-qr-codes'],

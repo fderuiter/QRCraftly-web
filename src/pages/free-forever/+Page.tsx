@@ -22,6 +22,8 @@ import { Eyebrow } from '@/components/ui/SectionHeading';
 import { GuideLinks } from '@/components/GuideLinks';
 import { PageFaq } from '@/components/PageFaq';
 import { copy } from '@/data/copy/free-forever';
+import { REPOSITORY_URL } from '@/data/repository';
+import { isDangerousUrl } from '@/packages/core/security';
 import { Ban, EyeOff, Laptop, Gift } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -132,7 +134,18 @@ export default function Page() {
             <a href="/security#compliance" className="font-medium text-accent underline hover:text-accent-strong">
               security page
             </a>{' '}
-            lists every request the site makes.
+            lists every request the site makes, and QRCraftly&apos;s full GNU AGPL v3.0 source code is public on{' '}
+            {!isDangerousUrl(REPOSITORY_URL) && (
+              <a
+                href={REPOSITORY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-accent underline hover:text-accent-strong"
+              >
+                GitHub
+              </a>
+            )}
+            .
           </p>
         </section>
 

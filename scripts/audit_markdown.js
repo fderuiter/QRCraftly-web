@@ -46,7 +46,6 @@ export function getParsedFile(file) {
 export const docsPublicDir = path.join(repoRoot, 'docs', 'public');
 export const GUIDES_FILE = 'src/data/guides.ts';
 
-const PRIVATE_REPO_URL_REGEX = /github\.com\/fderuiter\/QRCraftly-web/i;
 const DANGEROUS_SCHEME_REGEX = /^(?:javascript|data|vbscript|file):/i;
 
 /**
@@ -94,7 +93,6 @@ export const REMEDIATION_HINTS = {
   snippet: 'Make the snippet type-check against tsconfig.json, or fence it as ```text if it is only illustrative.',
   unsupported: 'Rewrite the construct with the Markdown subset scripts/utils/markdown supports (ATX headings, lists, tables, fenced code, links), or extend that parser with tests.',
   unmatchedBacktick: 'Balance single-backtick spans (`code`) in src/data/guides.ts; use a { type: "code" } block for multi-line snippets.',
-  privateRepoUrl: 'Replace private github.com/fderuiter/QRCraftly-web URLs with public standards URLs, live https://qrcraftly.com routes, or internal routes.',
   dangerousUrl: 'Use safe https:// or site-relative /... links; dangerous schemes (javascript:, data:, vbscript:, file:) are forbidden.',
   packageCoverage: 'Document every directory in src/packages/ (marking optical-modem experimental) and every subpath in src/packages/core/ in both docs/public/INTEGRATION.md and developer-integration-guide in src/data/guides.ts.'
 };
@@ -317,19 +315,12 @@ export function existsSyncCaseSensitive(targetPath) {
   return true;
 }
 
-function isPublicDocFile(file) {
-  const filePathAbs = path.isAbsolute(file) ? file : path.resolve(repoRoot, file);
-  const docsPublicDirAbs = path.resolve(docsPublicDir);
-  return filePathAbs.startsWith(docsPublicDirAbs + path.sep) || filePathAbs === docsPublicDirAbs;
-}
-
 export function verifyLinks(file, content, fileHeadings) {
   if (isQuarantined(file)) {
     return false;
   }
   let localHasErrors = false;
   const filePath = path.join(repoRoot, file);
-  const inPublicDocs = isPublicDocFile(file);
 
   walk(tokensFor(file, content), token => {
     if (token.type === 'link') {
@@ -341,12 +332,6 @@ export function verifyLinks(file, content, fileHeadings) {
         return;
       }
 
-      if (inPublicDocs && PRIVATE_REPO_URL_REGEX.test(href)) {
-        reportError(file, `Public document links to private repository URL '${href}'.`, 'privateRepoUrl');
-        localHasErrors = true;
-        return;
-      }
-      
       // Ignore external HTTP/HTTPS links and mailto:
       if (href.startsWith('http://') || href.startsWith('https://') || href.startsWith('mailto:')) {
         return;
@@ -420,15 +405,71 @@ function unwrapExpression(node) {
   return current;
 }
 
-function evalStringNode(node) {
+function collectStringConstants(sourceFile, file) {
+  const constants = new Map();
+  const baseDir = path.dirname(path.isAbsolute(file) ? file : path.join(repoRoot, file));
+
+  const readTopLevelStrings = (ast) => {
+    const found = new Map();
+    ts.forEachChild(ast, node => {
+      if (!ts.isVariableStatement(node)) return;
+      for (const decl of node.declarationList.declarations) {
+        if (!ts.isIdentifier(decl.name) || !decl.initializer) continue;
+        const val = evalStringNode(decl.initializer, found);
+        if (val !== null) found.set(decl.name.text, val);
+      }
+    });
+    return found;
+  };
+
+  ts.forEachChild(sourceFile, node => {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) return;
+    const spec = node.moduleSpecifier.text;
+    if (!spec.startsWith('./') && !spec.startsWith('../')) return;
+    const candidate = path.resolve(baseDir, spec.endsWith('.ts') ? spec : `${spec}.ts`);
+    if (!fs.existsSync(candidate)) return;
+    const importedText = fs.readFileSync(candidate, 'utf-8');
+    const importedAst = ts.createSourceFile(candidate, importedText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const exported = readTopLevelStrings(importedAst);
+    const bindings = node.importClause?.namedBindings;
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const elem of bindings.elements) {
+        const exportedName = (elem.propertyName ?? elem.name).text;
+        const localName = elem.name.text;
+        if (exported.has(exportedName)) {
+          constants.set(localName, exported.get(exportedName));
+        }
+      }
+    }
+  });
+
+  for (const [name, value] of readTopLevelStrings(sourceFile)) {
+    constants.set(name, value);
+  }
+  return constants;
+}
+
+function evalStringNode(node, constants = new Map()) {
   const unwrapped = unwrapExpression(node);
   if (!unwrapped) return null;
   if (ts.isStringLiteral(unwrapped) || ts.isNoSubstitutionTemplateLiteral(unwrapped)) {
     return unwrapped.text;
   }
+  if (ts.isIdentifier(unwrapped) && constants.has(unwrapped.text)) {
+    return constants.get(unwrapped.text);
+  }
+  if (ts.isTemplateExpression(unwrapped)) {
+    let result = unwrapped.head.text;
+    for (const span of unwrapped.templateSpans) {
+      const spanVal = evalStringNode(span.expression, constants);
+      if (spanVal === null) return null;
+      result += spanVal + span.literal.text;
+    }
+    return result;
+  }
   if (ts.isBinaryExpression(unwrapped) && unwrapped.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    const left = evalStringNode(unwrapped.left);
-    const right = evalStringNode(unwrapped.right);
+    const left = evalStringNode(unwrapped.left, constants);
+    const right = evalStringNode(unwrapped.right, constants);
     if (left !== null && right !== null) return left + right;
   }
   if (
@@ -438,11 +479,11 @@ function evalStringNode(node) {
     ts.isArrayLiteralExpression(unwrapExpression(unwrapped.expression.expression))
   ) {
     const arrNode = unwrapExpression(unwrapped.expression.expression);
-    const sep = unwrapped.arguments.length > 0 ? evalStringNode(unwrapped.arguments[0]) : ',';
+    const sep = unwrapped.arguments.length > 0 ? evalStringNode(unwrapped.arguments[0], constants) : ',';
     if (sep !== null) {
       const items = [];
       for (const elem of arrNode.elements) {
-        const val = evalStringNode(elem);
+        const val = evalStringNode(elem, constants);
         if (val === null) return null;
         items.push(val);
       }
@@ -452,12 +493,12 @@ function evalStringNode(node) {
   return null;
 }
 
-function evalStringArrayNode(node) {
+function evalStringArrayNode(node, constants = new Map()) {
   const unwrapped = unwrapExpression(node);
   if (!unwrapped || !ts.isArrayLiteralExpression(unwrapped)) return [];
   const items = [];
   for (const elem of unwrapped.elements) {
-    const val = evalStringNode(elem);
+    const val = evalStringNode(elem, constants);
     if (val !== null) items.push(val);
   }
   return items;
@@ -487,6 +528,7 @@ export function parseGuidesData(content = null, file = GUIDES_FILE) {
     ? content
     : fs.readFileSync(path.join(repoRoot, file), 'utf-8');
   const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const constants = collectStringConstants(sourceFile, file);
   const guides = [];
 
   ts.forEachChild(sourceFile, node => {
@@ -498,52 +540,52 @@ export function parseGuidesData(content = null, file = GUIDES_FILE) {
 
       for (const elem of arrNode.elements) {
         const props = getObjectPropertyMap(elem);
-        const slug = evalStringNode(props.get('slug')) ?? '';
-        const title = evalStringNode(props.get('title')) ?? '';
-        const lead = evalStringNode(props.get('lead')) ?? '';
+        const slug = evalStringNode(props.get('slug'), constants) ?? '';
+        const title = evalStringNode(props.get('title'), constants) ?? '';
+        const lead = evalStringNode(props.get('lead'), constants) ?? '';
         const sections = [];
         const sectionsArr = unwrapExpression(props.get('sections'));
         if (sectionsArr && ts.isArrayLiteralExpression(sectionsArr)) {
           for (const secElem of sectionsArr.elements) {
             const secProps = getObjectPropertyMap(secElem);
-            const id = evalStringNode(secProps.get('id')) ?? '';
-            const heading = evalStringNode(secProps.get('heading')) ?? '';
+            const id = evalStringNode(secProps.get('id'), constants) ?? '';
+            const heading = evalStringNode(secProps.get('heading'), constants) ?? '';
             const blocks = [];
             const blocksArr = unwrapExpression(secProps.get('blocks'));
             if (blocksArr && ts.isArrayLiteralExpression(blocksArr)) {
               for (const blockElem of blocksArr.elements) {
                 const blockProps = getObjectPropertyMap(blockElem);
-                const type = evalStringNode(blockProps.get('type')) ?? '';
+                const type = evalStringNode(blockProps.get('type'), constants) ?? '';
                 if (type === 'p') {
-                  blocks.push({ type, text: evalStringNode(blockProps.get('text')) ?? '' });
+                  blocks.push({ type, text: evalStringNode(blockProps.get('text'), constants) ?? '' });
                 } else if (type === 'ul' || type === 'ol') {
-                  blocks.push({ type, items: evalStringArrayNode(blockProps.get('items')) });
+                  blocks.push({ type, items: evalStringArrayNode(blockProps.get('items'), constants) });
                 } else if (type === 'note') {
                   blocks.push({
                     type,
-                    title: evalStringNode(blockProps.get('title')) ?? '',
-                    text: evalStringNode(blockProps.get('text')) ?? '',
+                    title: evalStringNode(blockProps.get('title'), constants) ?? '',
+                    text: evalStringNode(blockProps.get('text'), constants) ?? '',
                   });
                 } else if (type === 'table') {
                   const rowsNode = unwrapExpression(blockProps.get('rows'));
                   const rows = [];
                   if (rowsNode && ts.isArrayLiteralExpression(rowsNode)) {
                     for (const rowElem of rowsNode.elements) {
-                      rows.push(evalStringArrayNode(rowElem));
+                      rows.push(evalStringArrayNode(rowElem, constants));
                     }
                   }
                   blocks.push({
                     type,
-                    caption: evalStringNode(blockProps.get('caption')) ?? '',
-                    head: evalStringArrayNode(blockProps.get('head')),
+                    caption: evalStringNode(blockProps.get('caption'), constants) ?? '',
+                    head: evalStringArrayNode(blockProps.get('head'), constants),
                     rows,
                   });
                 } else if (type === 'code') {
                   blocks.push({
                     type,
-                    language: evalStringNode(blockProps.get('language')) ?? '',
-                    title: evalStringNode(blockProps.get('title')) ?? '',
-                    code: evalStringNode(blockProps.get('code')) ?? '',
+                    language: evalStringNode(blockProps.get('language'), constants) ?? '',
+                    title: evalStringNode(blockProps.get('title'), constants) ?? '',
+                    code: evalStringNode(blockProps.get('code'), constants) ?? '',
                   });
                 }
               }
@@ -558,9 +600,9 @@ export function parseGuidesData(content = null, file = GUIDES_FILE) {
           for (const srcElem of sourcesArr.elements) {
             const srcProps = getObjectPropertyMap(srcElem);
             sources.push({
-              label: evalStringNode(srcProps.get('label')) ?? '',
-              url: evalStringNode(srcProps.get('url')) ?? '',
-              supports: evalStringNode(srcProps.get('supports')) ?? '',
+              label: evalStringNode(srcProps.get('label'), constants) ?? '',
+              url: evalStringNode(srcProps.get('url'), constants) ?? '',
+              supports: evalStringNode(srcProps.get('supports'), constants) ?? '',
             });
           }
         }
@@ -671,11 +713,6 @@ export function auditGuidesData(content = null, file = GUIDES_FILE) {
         localHasErrors = true;
         continue;
       }
-      if (PRIVATE_REPO_URL_REGEX.test(trimmed)) {
-        reportError(file, `[${guideSlug} ${contextLabel}] Link points to private repository URL '${href}'.`, 'privateRepoUrl');
-        localHasErrors = true;
-        continue;
-      }
       if (trimmed.startsWith('https://') || trimmed.startsWith('http://') || trimmed.startsWith('mailto:')) {
         continue;
       }
@@ -763,9 +800,6 @@ export function auditGuidesData(content = null, file = GUIDES_FILE) {
       auditInlineField(guide.slug, 'source:supports', source.supports);
       if (DANGEROUS_SCHEME_REGEX.test(source.url.trim()) || !source.url.startsWith('https://')) {
         reportError(file, `[${guide.slug} source] Source URL '${source.url}' must use https://.`, 'dangerousUrl');
-        localHasErrors = true;
-      } else if (PRIVATE_REPO_URL_REGEX.test(source.url)) {
-        reportError(file, `[${guide.slug} source] Source URL '${source.url}' points to the private repository.`, 'privateRepoUrl');
         localHasErrors = true;
       }
     }

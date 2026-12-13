@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
 import { PrimaryNav } from './PrimaryNav';
 import { GENERATOR_FOOTER_LINKS, PRIMARY_NAV_ITEMS } from '@/data/navigation';
+import { REPOSITORY_URL } from '@/data/repository';
 
 let mockPathname = '/';
 vi.mock('vike-react/usePageContext', () => ({
@@ -65,6 +66,10 @@ describe('PrimaryNav', () => {
     expect(within(help).getByRole('heading', { level: 3, name: 'Help' })).toBeInTheDocument();
     expect(within(help).getByRole('link', { name: 'Guides' })).toHaveAttribute('href', '/guides');
     expect(within(help).getByRole('link', { name: 'No-Ads Pledge' })).toHaveAttribute('href', '/free-forever');
+    const githubLink = within(help).getByRole('link', { name: 'Open Source (GitHub)' });
+    expect(githubLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(githubLink).toHaveAttribute('target', '_blank');
+    expect(githubLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('marks the current secondary link with aria-current="page"', () => {

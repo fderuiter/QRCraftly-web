@@ -22,6 +22,7 @@ import { JsonLdScript } from '@/components/ui/JsonLdScript';
 import { resolveDomainForPath, resolvePublicUrl, resolveImageUrl, compileBreadcrumbSchema, getSanitizedPath, type JsonLdObject } from '@/utils/metadataEngine';
 import { getLegacyRedirect, getMetadataForPath } from '@/data/contentRegistry';
 import { getPageSchema } from '@/data/pageContent';
+import { REPOSITORY_URL } from '@/data/repository';
 import { getShareImageSize } from '@/data/shareImageSize';
 import { THEME_INIT_SCRIPT } from '@/utils/theme';
 
@@ -88,6 +89,7 @@ export default function HeadDefault() {
       "logo": `${resolvedDomain}/icon-512x512.png`,
       "description": "Privacy-focused, client-side QR code generator.",
       "slogan": "Free. Private. No ads.",
+      "sameAs": [REPOSITORY_URL],
       "foundingDate": "2025"
     }
   ];

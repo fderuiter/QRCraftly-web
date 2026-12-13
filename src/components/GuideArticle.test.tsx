@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../tests/utils/axe';
 import { auxiliaryRegistry } from '@/data/contentRegistry';
 import { getGuideArticle, guides, readingMinutes } from '@/data/guides';
+import { REPOSITORY_URL } from '@/data/repository';
 import { PageContentContext } from '@/data/PageContentContext';
 import { generateGuideIndexSchema, generateGuideSchema } from '@/utils/schemaGenerator';
 import { CurrentGuideArticle, GuideArticle, formatGuideDate, renderInline } from './GuideArticle';
@@ -22,9 +23,12 @@ describe('guides data', () => {
       for (const related of guide.related) expect(slugs).toContain(related);
       for (const source of guide.sources) {
         expect(source.url.startsWith('https://')).toBe(true);
-        expect(source.url.toLowerCase()).not.toContain('github.com/fderuiter/qrcraftly-web');
       }
     }
+    const devGuide = guides.find((guide) => guide.slug === 'developer-integration-guide');
+    expect(devGuide?.sources.some((source) => source.url === REPOSITORY_URL)).toBe(true);
+    const introBlock = devGuide?.sections[0]?.blocks[0];
+    expect(introBlock?.type === 'p' && introBlock.text.includes(REPOSITORY_URL)).toBe(true);
   });
 
   it('keeps every section id unique within a guide', () => {

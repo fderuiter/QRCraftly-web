@@ -19,6 +19,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
+import { REPOSITORY_URL } from '@/data/repository';
 import Page from './+Page';
 
 describe('About Page', () => {
@@ -26,7 +27,11 @@ describe('About Page', () => {
     render(<Page />);
 
     expect(screen.getByRole('heading', { level: 1, name: /About QRCraftly/i })).toBeInTheDocument();
-    expect(screen.getByText(/A QR code generator that runs in your browser/i)).toBeInTheDocument();
+    expect(screen.getByText(/A free, open-source QR code generator that runs in your browser/i)).toBeInTheDocument();
+    const leadLink = screen.getByRole('link', { name: /View source on GitHub \(GNU AGPL v3\.0\)/i });
+    expect(leadLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(leadLink).toHaveAttribute('target', '_blank');
+    expect(leadLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.getByRole('heading', { level: 2, name: 'How it works' })).toBeInTheDocument();
     // Site navigation and the footer come from the app shell, never from the page.
     expect(screen.queryByRole('navigation', { name: /Primary navigation/i })).not.toBeInTheDocument();
@@ -57,7 +62,11 @@ describe('About Page', () => {
   it('does not repeat copy, uses one accent and has no axe violations', async () => {
     const { container } = render(<Page />);
     expect(screen.getAllByText(/It costs nothing and needs no account/i)).toHaveLength(1);
-    expect(screen.getAllByText(/the privacy promises do not depend on reading the code/i)).toHaveLength(1);
+    expect(screen.getAllByText(/QRCraftly is open source under the GNU AGPL v3\.0/i)).toHaveLength(2);
+    const repoLink = screen.getByRole('link', { name: /QRCraftly-web repository on GitHub/i });
+    expect(repoLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(repoLink).toHaveAttribute('target', '_blank');
+    expect(repoLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(container.innerHTML).not.toMatch(/indigo|amber|rose|text-center|(?:bg|text|border)-(?:slate|teal)-\d/);
     expect(await axe(container)).toHaveNoViolations();
   });
