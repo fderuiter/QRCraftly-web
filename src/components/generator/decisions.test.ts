@@ -16,6 +16,9 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import {
@@ -103,6 +106,64 @@ describe('isVerifiedDefaultBaseline', () => {
     ['animation values', { animationValues: ['https://example.com'] }],
   ])('returns false when %s differs from DEFAULT_CONFIG', (_label, patch) => {
     expect(isVerifiedDefaultBaseline({ ...DEFAULT_CONFIG, ...patch })).toBe(false);
+  });
+
+  it('accounts for every declared QRConfig key so new rendering fields cannot bypass live verification', () => {
+    /**
+     * Optional QRConfig fields intentionally omitted from isVerifiedDefaultBaseline because they
+     * only take effect when their gating switch is enabled (and each gating switch is checked).
+     */
+    const gatedBaselineKeys: Partial<Record<keyof QRConfig, keyof QRConfig>> = {
+      gradientAngle: 'gradientType',
+      mazePathWidth: 'isMazeEnabled',
+      fgColorDark: 'isLuminanceMaskingEnabled',
+      fgColorLight: 'isLuminanceMaskingEnabled',
+      luminanceThreshold: 'isLuminanceMaskingEnabled',
+      mosaicMode: 'mosaicImageUrl',
+      mosaicContrast: 'mosaicImageUrl',
+      animationFps: 'isAnimating',
+    };
+
+    const typesPath = path.join(import.meta.dirname, '../../packages/core/types.ts');
+    const source = ts.createSourceFile(typesPath, fs.readFileSync(typesPath, 'utf8'), ts.ScriptTarget.Latest);
+    const declaredKeys: string[] = [];
+    source.forEachChild((node) => {
+      if (ts.isInterfaceDeclaration(node) && node.name.text === 'QRConfig') {
+        for (const member of node.members) {
+          if (member.name) declaredKeys.push(member.name.getText(source));
+        }
+      }
+    });
+    expect(declaredKeys.length).toBeGreaterThan(0);
+
+    const accessedKeys = new Set<string>();
+    const trackedConfig = new Proxy<QRConfig>(
+      { ...DEFAULT_CONFIG },
+      {
+        get(target, prop, receiver) {
+          if (typeof prop === 'string') accessedKeys.add(prop);
+          return Reflect.get(target, prop, receiver);
+        },
+      }
+    );
+
+    expect(isVerifiedDefaultBaseline(trackedConfig)).toBe(true);
+
+    const gatedKeys = Object.keys(gatedBaselineKeys);
+    for (const [gatedKey, switchKey] of Object.entries(gatedBaselineKeys)) {
+      expect(accessedKeys.has(switchKey), `Gating switch '${switchKey}' for '${gatedKey}' must be checked`).toBe(true);
+      expect(
+        accessedKeys.has(gatedKey),
+        `Key '${gatedKey}' is already checked directly; remove it from gatedBaselineKeys`
+      ).toBe(false);
+    }
+
+    const uncoveredKeys = declaredKeys.filter((key) => !accessedKeys.has(key) && !gatedKeys.includes(key));
+    expect(
+      uncoveredKeys,
+      'Every QRConfig key must be checked by isVerifiedDefaultBaseline or gated behind a checked switch'
+    ).toEqual([]);
+    expect([...accessedKeys, ...gatedKeys].sort()).toEqual([...declaredKeys].sort());
   });
 });
 
