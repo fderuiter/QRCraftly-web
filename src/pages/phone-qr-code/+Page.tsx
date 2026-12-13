@@ -17,7 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
-import { PhoneInput } from '@/components/inputs/PhoneInput';
+import { PhoneInput, phoneInputRuntime } from '@/components/inputs/PhoneInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/phone-qr-code';
 
@@ -25,5 +25,5 @@ import { copy } from '@/data/copy/phone-qr-code';
  * Phone QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.PHONE} inputComponent={PhoneInput} title="Phone QR Code" toolId="phone-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.PHONE} inputComponent={PhoneInput} inputRuntime={phoneInputRuntime} title="Phone QR Code" toolId="phone-qr-code" copy={copy} />;
 }

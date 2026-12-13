@@ -17,7 +17,7 @@
 */
 
 import { type QRConfig, QRType, WifiEncryption } from '@/packages/core/types';
-import { hydrateWifiData } from '@/packages/qr-payload';
+import { hydrateWifiData } from '@/packages/qr-payload/wifi';
 import { resolveEncodedValue } from '@/packages/qr-matrix';
 import { getContrastRatio, normalizeHex } from '@/packages/core/encoding';
 import { REGEX_BIDI_CONTROL_CHARS, REGEX_STRICT_CONTROL_CHARS } from '@/packages/core/security';

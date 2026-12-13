@@ -17,65 +17,15 @@
 */
 
 import { QRType } from '@/packages/core/types';
-import { QR_GENERATORS, type QRPayloadDataMap } from './registry';
+import { QR_GENERATORS } from './registry';
+import { PAYLOAD_DESCRIBERS } from './typeLabels';
 
-/** The QR type's name as screen readers and exported SVG titles give it. */
-export function getQrTypeLabel(type: QRType): string {
-  switch (type) {
-    case QRType.WIFI:
-      return 'WiFi Network';
-    case QRType.URL:
-      return 'URL';
-    case QRType.TEXT:
-      return 'Text';
-    case QRType.EVENT:
-      return 'Event';
-    case QRType.VCARD:
-      return 'Contact';
-    case QRType.EMAIL:
-      return 'Email';
-    case QRType.PHONE:
-      return 'Phone';
-    case QRType.SMS:
-      return 'SMS';
-    case QRType.PAYMENT:
-      return 'Payment';
-    case QRType.LOCATION:
-      return 'Location';
-    case QRType.MEETING:
-      return 'Meeting';
-    case QRType.SOCIAL:
-      return 'Social';
-    case QRType.BULK_CSV:
-      return 'Bulk CSV Batch';
-    default:
-      return type;
-  }
-}
-
-const DESCRIBERS: { [K in QRType]: (data: QRPayloadDataMap[K]) => string } = {
-  [QRType.WIFI]: (data) => data.ssid || '',
-  [QRType.URL]: (data) => data.url || '',
-  [QRType.TEXT]: (data) => data.text || '',
-  [QRType.EVENT]: (data) => data.title || '',
-  [QRType.VCARD]: (data) => {
-    const nameParts = [data.firstName, data.lastName].filter(Boolean);
-    return nameParts.join(' ') || data.organization || '';
-  },
-  [QRType.EMAIL]: (data) => data.email || '',
-  [QRType.PHONE]: (data) => data.number || '',
-  [QRType.SMS]: (data) => data.number || '',
-  [QRType.PAYMENT]: (data) => data.address || '',
-  [QRType.LOCATION]: (data) => (data.latitude && data.longitude ? `${data.latitude}, ${data.longitude}` : ''),
-  [QRType.MEETING]: (data) => data.url || '',
-  [QRType.SOCIAL]: (data) => (data.handle ? `@${data.handle}` : ''),
-  [QRType.BULK_CSV]: (data) => data.fileName || 'Bulk CSV Batch',
-};
+export { getQrTypeLabel } from './typeLabels';
 
 function describePayload<K extends QRType>(type: K, value: string): string {
   const data = QR_GENERATORS[type].hydrate(value);
   if (!data) return value;
-  return DESCRIBERS[type](data);
+  return PAYLOAD_DESCRIBERS[type](data);
 }
 
 /** A short plain-text description of a payload, such as the network name of a Wi-Fi code. */

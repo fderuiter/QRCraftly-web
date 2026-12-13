@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { QRType } from '@/packages/core/types';
+import { loadContentHydrator } from './contentNotes';
 import { describeScan, scanHeadline } from './describeScan';
+
+beforeAll(async () => {
+  await Promise.all(Object.values(QRType).map((type) => loadContentHydrator(type)));
+});
 
 describe('describeScan', () => {
   it('reads a web address with its real host', () => {

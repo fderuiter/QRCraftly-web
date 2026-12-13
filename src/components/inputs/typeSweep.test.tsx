@@ -24,14 +24,19 @@
  */
 import { useCallback, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type QRConfig, QRType } from '@/packages/core/types';
 import { SAMPLE_PAYLOADS } from '@/packages/qr-payload';
 import { QRProvider } from '@/context/QRContext';
 import { ToastProvider } from '../ui/Toast';
 import { INPUT_REGISTRY, constructInput, type InputDataMap } from './InputRegistry';
+import { loadAllInputRuntimes } from './inputRuntimes';
 import { useInputLogic } from './useInputLogic';
 import { clearRetainedInputStates } from './retainedDrafts';
+
+beforeAll(async () => {
+  await loadAllInputRuntimes();
+});
 
 /** How to set one form field: the control's label, or a file input that receives the value. */
 type Fill = string | RegExp | { upload: string; fileName: string };

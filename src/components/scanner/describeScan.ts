@@ -17,12 +17,12 @@
 */
 
 import { QRType } from '@/packages/core/types';
-import { identifyProtocol } from '@/packages/qr-payload';
+import { identifyProtocol } from '@/packages/qr-payload/core';
 import { getQRTypeLabel } from '@/data/qrTypeLabels';
 import { isDangerousUrl } from '@/packages/core/security';
 import { analyseLink, hasMixedScripts, toUnicodeHostname, type LinkFinding } from '@/packages/link-safety';
 import { revealInvisibleCharacters } from '@/packages/core/files';
-import { describeContent, type ScanSummaryRow } from './contentNotes';
+import { describeContent, describeContentAsync, type ContentNotes, type ScanSummaryRow } from './contentNotes';
 
 export type { ScanSummaryRow } from './contentNotes';
 
@@ -100,16 +100,7 @@ function readLink(text: string): ScanLink | null {
   };
 }
 
-/**
- * Describes a decoded QR code for the result sheet: its generator type, a readable summary,
- * the real host of a web address, and whether it must be blocked.
- * @param text - The decoded text.
- * @returns The description.
- */
-export function describeScan(text: string): ScanDescription {
-  const detected = identifyProtocol(text) ?? QRType.TEXT;
-  const blocked = isDangerousUrl(text);
-  const notes = blocked ? { rows: [], cautions: [], secret: null, redacted: text } : describeContent(detected, text);
+function buildScanDescription(text: string, detected: QRType, blocked: boolean, notes: ContentNotes): ScanDescription {
   return {
     text,
     type: detected,
@@ -123,6 +114,33 @@ export function describeScan(text: string): ScanDescription {
     link: blocked ? null : readLink(text),
     blocked,
   };
+}
+
+/**
+ * Describes a decoded QR code for the result sheet: its generator type, a readable summary,
+ * the real host of a web address, and whether it must be blocked.
+ * @param text - The decoded text.
+ * @returns The description.
+ */
+export function describeScan(text: string): ScanDescription {
+  const detected = identifyProtocol(text) ?? QRType.TEXT;
+  const blocked = isDangerousUrl(text);
+  const notes = blocked ? { rows: [], cautions: [], secret: null, redacted: text } : describeContent(detected, text);
+  return buildScanDescription(text, detected, blocked, notes);
+}
+
+/**
+ * Asynchronously loads any needed payload hydrator on scan decode before describing the code.
+ * @param text - The decoded text.
+ * @returns The description.
+ */
+export async function describeScanAsync(text: string): Promise<ScanDescription> {
+  const detected = identifyProtocol(text) ?? QRType.TEXT;
+  const blocked = isDangerousUrl(text);
+  const notes = blocked
+    ? { rows: [], cautions: [], secret: null, redacted: text }
+    : await describeContentAsync(detected, text);
+  return buildScanDescription(text, detected, blocked, notes);
 }
 
 /**

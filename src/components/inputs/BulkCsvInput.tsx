@@ -51,7 +51,7 @@ import {
 } from '@/packages/bulk-csv';
 import { BulkCsvPreflightSummary } from './BulkCsvPreflightSummary';
 import { BulkCsvRowPreview } from './BulkCsvRowPreview';
-import type { BulkCsvData } from '@/packages/qr-payload';
+import type { BulkCsvData } from '@/packages/qr-payload/core';
 import { type QRConfig, QRType } from '@/packages/core/types';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
@@ -72,7 +72,9 @@ import {
   convertSvgToPdf,
 } from '@/packages/qr-export';
 import { QrEncodeError } from '@/packages/qr-matrix';
-import { validateConfig, describeViolation } from '@/packages/qr-payload';
+import { describeViolation } from '@/packages/qr-payload/core';
+import { registerGeneratorContract, validateConfigWithRegistry } from '@/packages/qr-payload/contracts';
+import { VCardContract } from '@/packages/qr-payload/vcard';
 import { triggerFileDownload } from '@/utils/downloadManager';
 import { FileSpreadsheet, Upload, Download, Loader2, Sparkles, ArrowLeftRight } from 'lucide-react';
 
@@ -343,7 +345,8 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
   );
 
   const validateRowConfig = useCallback((cfg: QRConfig) => {
-    return validateConfig(cfg).map(describeViolation);
+    registerGeneratorContract(QRType.VCARD, VCardContract);
+    return validateConfigWithRegistry(cfg).violations.map(describeViolation);
   }, []);
 
   // The row check reads only the design text (each row brings its own value and type), so

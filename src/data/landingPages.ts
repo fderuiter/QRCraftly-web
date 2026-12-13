@@ -17,7 +17,7 @@
 */
 
 import { QRErrorCorrectionLevel, QRType, type QRConfig } from '@/packages/core/types';
-import { SocialPlatform } from '@/packages/qr-payload';
+import { SocialPlatform } from '@/packages/qr-payload/core';
 
 /** A call to action above the generator's controls: opens an appearance section and focuses one control in it. */
 export interface LandingPrimaryAction {

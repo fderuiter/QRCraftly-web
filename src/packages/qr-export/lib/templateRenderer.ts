@@ -16,11 +16,11 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { type QRConfig, type QRModules, QRType, SocialFormat, TemplateStyle, WifiEncryption, type WifiData } from '@/packages/core/types';
+import { type QRConfig, type QRModules, QRType, SocialFormat, TemplateStyle, WifiEncryption } from '@/packages/core/types';
 import { drawQRInternal, type ModuleRenderOptions, type MazeData } from '@/packages/qr-matrix';
 import { drawRoundRect, type RenderSurface } from '@/packages/qr-matrix/canvas';
 import { hexToRgba, getContrastRatio } from '@/packages/core/encoding';
-import { hydrateWifiData } from '@/packages/qr-payload';
+import { parseWifiSummary, type WifiSummary } from '@/packages/qr-payload/core';
 
 /**
  * Standard high-resolution dimensions for each social media format.
@@ -328,10 +328,10 @@ function drawWifiCardChrome(
   const bottomHeight = displayHeight - bottomTop - displayWidth * 0.03;
   const bottomCenterY = bottomTop + bottomHeight / 2;
 
-  // Hydrate Wi-Fi payload
-  let wifiData: WifiData | null = null;
+  // Read Wi-Fi display fields synchronously without loading the full Wi-Fi contract
+  let wifiData: WifiSummary | null = null;
   try {
-    wifiData = hydrateWifiData(config.value);
+    wifiData = parseWifiSummary(config.value);
   } catch {
     wifiData = null;
   }

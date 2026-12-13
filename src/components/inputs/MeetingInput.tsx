@@ -1,13 +1,21 @@
 import React, { useMemo, useEffect, useRef } from "react";
-import type { MeetingData } from "@/packages/qr-payload";
+import type { MeetingData } from "@/packages/qr-payload/core";
 import { QRType } from "@/packages/core/types";
-import { describeViolation } from "@/packages/qr-payload";
+import { describeViolation } from "@/packages/qr-payload/core";
 import { findBlockingViolation } from "./linkViolations";
 import { TextField } from "../ui/FormFields";
 import { LinkHints, hintsId } from "./FieldHints";
-import { parseMeetingUrl } from "@/packages/qr-payload";
+import { MeetingContract, parseMeetingUrl } from "@/packages/qr-payload/meeting";
+import type { InputRuntime } from "./inputRuntimes";
 import { FormBlock } from "../ui/FormBlock";
 import { announcePolitely } from "../../utils/a11y";
+
+/** Payload contract and form validator co-located with the Meeting input chunk. */
+export const meetingInputRuntime: InputRuntime<typeof QRType.MEETING> = {
+  type: QRType.MEETING,
+  contract: MeetingContract,
+  validate: (data) => findBlockingViolation(QRType.MEETING, data),
+};
 
 interface MeetingInputProps {
   data: MeetingData;

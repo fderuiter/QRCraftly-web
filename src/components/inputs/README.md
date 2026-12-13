@@ -1,6 +1,8 @@
 # Input Components
 
-This directory contains modular React components for each specific QR code data type. These components are orchestrated by `src/components/InputPanel.tsx`.
+This directory contains modular React components for each specific QR code data type. These components are orchestrated by `src/components/InputPanel.tsx` (which imports `TypeSelector` and `useInputLogic` directly rather than through a barrel so unused forms stay code-split).
+
+Each non-URL/non-Text type co-locates its payload contract and form validator in an `InputRuntime` registered synchronously on its own landing page via `QRTypePage` (`inputRuntime` prop) or loaded on demand through `inputRuntimes.ts` when switching types or editing a scanned code in place.
 
 ## Component Pattern
 

@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import { type PaymentData, CryptoNetwork } from "@/packages/qr-payload";
+import { type PaymentData, CryptoNetwork } from "@/packages/qr-payload/core";
 import { TextField, SelectField } from "../ui/FormFields";
 import { isDangerousUrl } from "@/packages/core/security";
 import { FormBlock } from "../ui/FormBlock";
-import { checkCryptoAddress, isValidIban, paymentAmountError, upiVpaError, UPI_NAME_MAX_LENGTH } from "@/packages/qr-payload";
+import { checkCryptoAddress, isValidIban, paymentAmountError, upiVpaError, UPI_NAME_MAX_LENGTH } from "@/packages/qr-payload/payment";
 
 interface PaymentInputProps {
   data: PaymentData;

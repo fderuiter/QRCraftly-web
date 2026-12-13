@@ -18,7 +18,7 @@
 
 import React from 'react';
 import { FileSpreadsheet } from 'lucide-react';
-import { MAX_BULK_CSV_ROWS } from '@/packages/bulk-csv';
+import { MAX_BULK_CSV_ROWS } from '@/packages/qr-payload/core';
 
 interface BulkCsvDropZoneProps {
   /** The file picker, or a stand-in of the same size while the batch generator loads. */

@@ -28,7 +28,7 @@ import {
   type BulkContentType,
   type BulkContactMapping,
   type CsvRow,
-} from '@/packages/qr-payload';
+} from '@/packages/qr-payload/bulkCsv';
 import { analyseLink, type LinkFinding } from '@/packages/link-safety';
 import { QRType, type QRConfig } from '@/packages/core/types';
 import {

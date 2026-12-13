@@ -17,7 +17,7 @@
 */
 
 import React from 'react';
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
 import { navigate } from 'vike/client/router';
@@ -69,8 +69,9 @@ describe('/qr-code-scanner page (#1034)', () => {
     await act(async () => {
       options?.onScanSuccess?.('WIFI:T:WPA;S:Home;P:secret;;', { text: 'x', bytes: null, corners: null, source: 'qr-decode', durationMs: 0 });
     });
+    const openButton = await screen.findByRole('button', { name: 'Open in generator' });
     act(() => {
-      screen.getByRole('button', { name: 'Open in generator' }).click();
+      openButton.click();
     });
     expect(navigate).toHaveBeenCalledWith('/wifi-qr-code');
     expect(vi.mocked(navigate).mock.lastCall?.[0]).not.toContain('Home');
@@ -87,8 +88,9 @@ describe('/qr-code-scanner page (#1034)', () => {
     await act(async () => {
       options?.onScanSuccess?.('WIFI:T:WPA;S:Home;P:secret;;', { text: 'x', bytes: null, corners: null, source: 'qr-decode', durationMs: 0 });
     });
+    const openButton = await screen.findByRole('button', { name: 'Open in generator' });
     act(() => {
-      screen.getByRole('button', { name: 'Open in generator' }).click();
+      openButton.click();
     });
     page.unmount();
 
@@ -101,7 +103,9 @@ describe('/qr-code-scanner page (#1034)', () => {
       },
       { wrapper: ({ children }: { children: React.ReactNode }) => <QRProvider initialConfig={{ type: QRType.WIFI }} retainAppearance>{children}</QRProvider> },
     );
-    expect(generator.result.current.form.inputProps.data).toMatchObject({ ssid: 'Home' });
+    await waitFor(() => {
+      expect(generator.result.current.form.inputProps.data).toMatchObject({ ssid: 'Home' });
+    });
     expect(generator.result.current.store.getState().config.value).toBe('WIFI:T:WPA;S:Home;P:secret;;');
   });
 

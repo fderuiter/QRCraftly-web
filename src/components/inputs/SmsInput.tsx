@@ -1,9 +1,19 @@
 import React from "react";
-import type { SmsData } from "@/packages/qr-payload";
+import { QRType } from "@/packages/core/types";
+import type { SmsData } from "@/packages/qr-payload/core";
 import { TextField, TextAreaField } from "../ui/FormFields";
 import { CONTAINER_SPACING_CLASSES } from "../ui/styles";
 import { FieldNotes, hintsId } from "./FieldHints";
-import { droppedPhoneCharacters } from "@/packages/qr-payload";
+import { droppedPhoneCharacters } from "@/packages/qr-payload/phone";
+import { SmsContract } from "@/packages/qr-payload/sms";
+import type { InputRuntime } from "./inputRuntimes";
+
+/** Payload contract and form validator co-located with the SMS input chunk. */
+export const smsInputRuntime: InputRuntime<typeof QRType.SMS> = {
+  type: QRType.SMS,
+  contract: SmsContract,
+  validate: () => null,
+};
 
 /** Notes about the number field: a code that texts several people, or a short paid number. */
 export function smsNumberNotes(number: string): string[] {

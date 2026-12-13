@@ -1,7 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { type SocialData, SocialPlatform, socialInputError } from '@/packages/qr-payload';
+import { QRType } from '@/packages/core/types';
+import { type SocialData, SocialPlatform } from '@/packages/qr-payload/core';
+import { SocialContract, socialInputError } from '@/packages/qr-payload/social';
+import type { InputRuntime } from './inputRuntimes';
 import { TextField, SelectField, TextAreaField } from '../ui/FormFields';
 import { FormBlock } from '../ui/FormBlock';
+
+/** Payload contract and form validator co-located with the Social input chunk. */
+export const socialInputRuntime: InputRuntime<typeof QRType.SOCIAL> = {
+  type: QRType.SOCIAL,
+  contract: SocialContract,
+  validate: (social) => socialInputError(social) ?? null,
+};
 
 interface SocialInputProps {
   data: SocialData;

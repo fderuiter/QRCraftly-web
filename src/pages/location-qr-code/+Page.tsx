@@ -17,7 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
-import { LocationInput } from '@/components/inputs/LocationInput';
+import { LocationInput, locationInputRuntime } from '@/components/inputs/LocationInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/location-qr-code';
 
@@ -25,5 +25,5 @@ import { copy } from '@/data/copy/location-qr-code';
  * Location QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.LOCATION} inputComponent={LocationInput} title="Location QR Code" toolId="location-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.LOCATION} inputComponent={LocationInput} inputRuntime={locationInputRuntime} title="Location QR Code" toolId="location-qr-code" copy={copy} />;
 }

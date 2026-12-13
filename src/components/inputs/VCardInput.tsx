@@ -1,8 +1,10 @@
 import React, { useState } from "react";
-import type { VCardData } from "@/packages/qr-payload";
+import { QRType } from "@/packages/core/types";
+import type { VCardData } from "@/packages/qr-payload/core";
 import { TextField, SelectField } from "../ui/FormFields";
 import { LinkHints, hintsId } from "./FieldHints";
-import { vCardFieldError, VCARD_SOCIAL_FIELDS, VCARD_SOCIAL_NETWORKS } from "@/packages/qr-payload";
+import { VCardContract, cardFieldsFor, vCardFieldError, VCARD_SOCIAL_FIELDS, VCARD_SOCIAL_NETWORKS } from "@/packages/qr-payload/vcard";
+import type { InputRuntime } from "./inputRuntimes";
 import { FormBlock } from "../ui/FormBlock";
 import { VCardFileImport } from "./VCardFileImport";
 import { useLatestSelection } from "@/hooks/useLatestSelection";
@@ -10,6 +12,22 @@ import {
   GRID_TWO_COLUMNS_CLASSES,
   SUB_CONTAINER_SPACING_CLASSES,
 } from "../ui/styles";
+
+/** Refuses the first card field its version cannot hold. */
+const validateVCard = (vcard: VCardData): string | null => {
+  for (const field of cardFieldsFor(vcard.version)) {
+    const error = vCardFieldError(field, vcard[field]);
+    if (error) return error;
+  }
+  return null;
+};
+
+/** Payload contract and form validator co-located with the vCard input chunk. */
+export const vcardInputRuntime: InputRuntime<typeof QRType.VCARD> = {
+  type: QRType.VCARD,
+  contract: VCardContract,
+  validate: validateVCard,
+};
 
 interface VCardInputProps {
   data: VCardData;

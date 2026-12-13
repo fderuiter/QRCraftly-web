@@ -849,7 +849,7 @@ describe('QRScanner Component', () => {
       render(<QRScanner />);
       await settle();
       await decode('WIFI:T:nopass;S:Lobby;;');
-      expect(screen.getByRole('list', { name: 'Cautions about this code' })).toHaveTextContent(/no password/);
+      expect(await screen.findByRole('list', { name: 'Cautions about this code' })).toHaveTextContent(/no password/);
     });
 
     it('hides a Wi-Fi password until asked, and shares without it by default', async () => {

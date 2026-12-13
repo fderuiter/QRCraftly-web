@@ -1,12 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
+import { QRType } from "@/packages/core/types";
 import { Button } from "../ui/Button";
 import { Alert } from "../ui/Alert";
-import type { LocationData } from "@/packages/qr-payload";
+import type { LocationData } from "@/packages/qr-payload/core";
 import { TextField } from "../ui/FormFields";
 import { FormBlock } from "../ui/FormBlock";
 import { announcePolitely } from "../../utils/a11y";
-import { coordinateError } from "@/packages/qr-payload";
+import { LocationContract, coordinateError } from "@/packages/qr-payload/location";
+import type { InputRuntime } from "./inputRuntimes";
 import type { ParsedCoordinates } from "../../utils/locationParsers";
+
+/** Payload contract and form validator co-located with the Location input chunk. */
+export const locationInputRuntime: InputRuntime<typeof QRType.LOCATION> = {
+  type: QRType.LOCATION,
+  contract: LocationContract,
+  validate: () => null,
+};
 
 let cachedParseLocationUrl: ((input: string) => ParsedCoordinates | null) | null = null;
 

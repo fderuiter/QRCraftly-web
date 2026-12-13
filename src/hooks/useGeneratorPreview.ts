@@ -18,7 +18,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import type { QRConfig } from '@/packages/core/types';
-import { getSamplePayload } from '@/packages/qr-payload';
+import { getSamplePayload } from '@/packages/qr-payload/core';
 import type { ScannabilityStatus } from '@/packages/scannability';
 import { useQRStore, useQRStoreSelector } from '@/context/QRContext';
 import { deriveVerdict, isEmptyValue, resolveEffectiveConfig } from '@/components/generator/decisions';

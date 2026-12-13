@@ -18,8 +18,9 @@
 
 import { createContext, useContext, useState, useRef, useEffect, type ElementType } from "react";
 import { type QRConfig, QRType } from "@/packages/core/types";
-import type { SocialPlatform } from "@/packages/qr-payload";
+import type { SocialPlatform } from "@/packages/qr-payload/core";
 import { INPUT_REGISTRY, constructInput, hydrateInput, validateInput, type InputDataMap, type InputProps } from "./InputRegistry";
+import { getInputRuntime, loadInputRuntime, registerInputRuntime, type AnyInputRuntime } from "./inputRuntimes";
 import { usePresetLogoPlacement } from "./usePresetLogoPlacement";
 import { getRetainedInputStates, setRetainedInputStates, type InputStates } from "./retainedDrafts";
 
@@ -30,15 +31,17 @@ const COMMIT_DELAY_MS = 100;
 export const PresetSocialPlatform = createContext<SocialPlatform | null>(null);
 
 /**
- * Eagerly imported input form supplied by a QR type's own landing page so it prerenders
- * in static HTML without a hydration skeleton swap, while other routes stay lazy.
+ * Eagerly imported input form and/or runtime supplied by a QR type's own landing page so it
+ * prerenders in static HTML without a hydration skeleton swap and validates synchronously on
+ * first render, while other routes stay lazy.
  */
 export interface EagerInputOverride {
   type: QRType;
-  Component: ElementType;
+  Component?: ElementType;
+  runtime?: AnyInputRuntime;
 }
 
-/** Landing-page override that supplies an eager form component for its own QR type. */
+/** Landing-page override that supplies an eager form component and runtime for its own QR type. */
 export const PresetInputComponent = createContext<EagerInputOverride | null>(null);
 
 /** Stores one type's form data, keeping the key and the data's type tied together. */
@@ -77,6 +80,24 @@ export function useInputLogic(
   usePresetLogoPlacement(config.type);
   const presetSocialPlatform = useContext(PresetSocialPlatform);
   const presetInput = useContext(PresetInputComponent);
+  if (presetInput?.runtime) {
+    registerInputRuntime(presetInput.runtime);
+  }
+  const [runtimeVersion, setRuntimeVersion] = useState(0);
+  // Load the type's co-located payload contract and form validator on demand when switching
+  // types or editing a scanned code of another type in place.
+  useEffect(() => {
+    if (getInputRuntime(config.type)) return;
+    let active = true;
+    void loadInputRuntime(config.type).then((loaded) => {
+      if (active && loaded) {
+        setRuntimeVersion((v) => v + 1);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [config.type]);
   // Initialize state for all types from registry or volatile retained cache
   const [inputStates, setInputStates] = useState<InputStates>(() => {
     let states: InputStates = {};
@@ -125,6 +146,9 @@ export function useInputLogic(
   // Synchronize input states reactively when config changes externally (e.g., undo/redo or preset loaded)
   useEffect(() => {
     const prevType = prevTypeRef.current;
+    if (!getInputRuntime(config.type)) {
+      return;
+    }
     prevTypeRef.current = config.type;
 
     const currentLocalState = stateFor(latestInputStates.current, config.type, presetSocialPlatform);
@@ -186,7 +210,7 @@ export function useInputLogic(
         updateStateForType(config.type, defaultStateFor(config.type, presetSocialPlatform));
       }
     }
-  }, [config.type, config.value, onChange, presetSocialPlatform]);
+  }, [config.type, config.value, onChange, presetSocialPlatform, runtimeVersion]);
 
   // Clear timeout if type changes to prevent race conditions (simulating unmount of previous input)
   useEffect(() => {
@@ -215,13 +239,22 @@ export function useInputLogic(
     const commit = () => {
       timeoutRef.current = null;
       pendingCommitRef.current = null;
-      const valid = validateInput(type, newData) === null;
-      if (valid) {
-        onChange({ value: constructInput(type, newData) });
+      const applyCommit = () => {
+        const valid = validateInput(type, newData) === null;
+        if (valid) {
+          onChange({ value: constructInput(type, newData) });
+        }
+        // A refused value is not written, so the store keeps the last accepted content; the
+        // flag stops the preview and exports using it until the field is fixed (#1279).
+        onRefusedChangeRef.current?.(!valid);
+      };
+      if (!getInputRuntime(type)) {
+        void loadInputRuntime(type).then((loaded) => {
+          if (loaded) applyCommit();
+        });
+        return;
       }
-      // A refused value is not written, so the store keeps the last accepted content; the
-      // flag stops the preview and exports using it until the field is fixed (#1279).
-      onRefusedChangeRef.current?.(!valid);
+      applyCommit();
     };
     // A first edit after a quiet spell goes straight to the preview, in the same render as the
     // field; only a burst of typing is held back until it pauses.
@@ -249,7 +282,9 @@ export function useInputLogic(
 
   return {
     InputComponent:
-      presetInput?.type === config.type ? presetInput.Component : INPUT_REGISTRY[config.type].Component,
+      presetInput?.type === config.type && presetInput.Component
+        ? presetInput.Component
+        : INPUT_REGISTRY[config.type].Component,
     inputProps: {
       data: stateFor(inputStates, config.type, presetSocialPlatform),
       onChange: (updates) => handleInputChange(config.type, updates),

@@ -17,7 +17,7 @@
 */
 
 import { type QRConfig, SocialFormat, TemplateStyle } from '@/packages/core/types';
-import { validateConfig } from '@/packages/qr-payload';
+import { validateConfigAsync } from '@/packages/qr-payload/contracts';
 import { buildMatrix, drawQRInternal, loadQrEncoder, type QrEncoder } from '@/packages/qr-matrix';
 import { generateMaze, getCachedMaze, getMazeCacheKey, storeMaze, type MazeData } from '@/packages/qr-matrix/maze';
 import { getMosaicSource, loadMosaicSource } from '@/packages/qr-matrix/mosaic';
@@ -103,7 +103,7 @@ export async function renderQRRaster(
   width: number,
   options?: RenderQRRasterOptions
 ): Promise<HTMLCanvasElement> {
-  const violations = validateConfig(config);
+  const violations = await validateConfigAsync(config);
   if (violations.length > 0) throw new PayloadRejectedError(violations);
 
   const encoder = options?.encoder ?? (await loadQrEncoder());

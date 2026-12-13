@@ -1,7 +1,7 @@
 import React from "react";
-import type { TextData } from "@/packages/qr-payload";
+import type { TextData } from "@/packages/qr-payload/core";
 import { QRType } from "@/packages/core/types";
-import { describeViolation } from "@/packages/qr-payload";
+import { describeViolation } from "@/packages/qr-payload/core";
 import { findBlockingViolation } from "./linkViolations";
 import { TextAreaField } from "../ui/FormFields";
 

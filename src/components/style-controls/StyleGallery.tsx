@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CircleCheck, Dices, TriangleAlert } from 'lucide-react';
 import { type QRConfig, type QRModules, SocialFormat, TemplateStyle } from '@/packages/core/types';
 import { PATTERNS, PRESET_COLORS, buildPresetColorPatch } from '../../constants';
-import { getSamplePayload } from '@/packages/qr-payload';
+import { getSamplePayload } from '@/packages/qr-payload/core';
 import { buildMatrix, loadQrEncoder, type MatrixSource } from '@/packages/qr-matrix';
 import { useOptionalQRStore } from '../../context/QRContext';
 import { useDebounce } from '../../hooks/useDebounce';

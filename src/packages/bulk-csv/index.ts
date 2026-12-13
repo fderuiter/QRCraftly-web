@@ -50,7 +50,7 @@ export {
   type BulkContactFieldDescriptor,
   type BulkContactFieldGroup,
   type BulkContactMapping,
-} from '@/packages/qr-payload';
+} from '@/packages/qr-payload/bulkCsv';
 export { formatErrorLogCsv, type ErrorLogItem } from './lib/errorLog';
 export { createZip, type ZipEntry, type CreateZipOptions } from '@/packages/core/zip';
 export { sanitizeFileStem, allocateFileName, errorLogFileName } from './lib/fileNames';

@@ -100,7 +100,7 @@ describe('QRTool export gates', () => {
 
     it('goes back to the sample when a typed phone number is cleared', async () => {
       renderTool({ type: QRType.PHONE, value: '' });
-      const field = screen.getByLabelText(/Phone Number/i);
+      const field = await screen.findByLabelText(/Phone Number/i);
 
       fireEvent.change(field, { target: { value: '+1 555 0100' } });
       await waitFor(() => expect(screen.queryByTestId('sample-preview-badge')).not.toBeInTheDocument());

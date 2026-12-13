@@ -1,8 +1,24 @@
 import React from "react";
-import type { EmailData } from "@/packages/qr-payload";
+import { QRType } from "@/packages/core/types";
+import type { EmailData } from "@/packages/qr-payload/core";
 import { TextField, TextAreaField } from "../ui/FormFields";
 import { CONTAINER_SPACING_CLASSES } from "../ui/styles";
-import { emailListError } from "@/packages/qr-payload";
+import { EmailContract, emailListError } from "@/packages/qr-payload/email";
+import type { InputRuntime } from "./inputRuntimes";
+
+/** Refuses a malformed recipient list once the form holds anything. */
+const validateEmail = (message: EmailData): string | null => {
+  const hasContent = [message.email, message.cc, message.bcc, message.subject, message.body].some((f) => f?.trim());
+  if (!hasContent) return null;
+  return emailListError(message.email, { required: true }) ?? emailListError(message.cc) ?? emailListError(message.bcc) ?? null;
+};
+
+/** Payload contract and form validator co-located with the Email input chunk. */
+export const emailInputRuntime: InputRuntime<typeof QRType.EMAIL> = {
+  type: QRType.EMAIL,
+  contract: EmailContract,
+  validate: validateEmail,
+};
 
 interface EmailInputProps {
   data: EmailData;

@@ -1,13 +1,18 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { renderHook, act } from "@testing-library/react";
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
 import { INPUT_REGISTRY } from "./InputRegistry";
+import { loadAllInputRuntimes } from "./inputRuntimes";
 import { PresetInputComponent, PresetSocialPlatform, useInputLogic } from "./useInputLogic";
 import { WifiInput } from "./WifiInput";
 import { acceptIncomingContent, clearRetainedInputStates, setRetainedInputStates } from "./retainedDrafts";
 import { CryptoNetwork, SocialPlatform, type EmailData } from "@/packages/qr-payload";
 import { type QRConfig, QRType, QRStyle, QRErrorCorrectionLevel, SocialFormat, TemplateStyle } from "@/packages/core/types";
+
+beforeAll(async () => {
+  await loadAllInputRuntimes();
+});
 
 const createMockConfig = (type: QRType, value: string): QRConfig => ({
   value,
