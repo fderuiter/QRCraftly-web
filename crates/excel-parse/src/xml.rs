@@ -125,6 +125,13 @@ pub fn parse_shared_strings(xml: &str) -> Vec<String> {
 pub const MAX_COLUMNS: usize = 16_384;
 pub const MAX_ROWS: usize = 1_048_576;
 
+/// Total materialized cell budget (above [`MAX_COLUMNS`] so a single row reaching `XFD` still
+/// parses, while sparse multi-row `XFD` workbooks and million-row gaps abort before expanding).
+pub const MAX_TOTAL_CELLS: usize = 500_000;
+
+/// Maximum CSV output size in bytes (2 MiB, aligned with `MAX_BULK_CSV_CHARS` on the TypeScript side).
+pub const MAX_CSV_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
+
 /// Converts column letters (`A`, `AA`, `XFD`) to a 0-based index. A column past [`MAX_COLUMNS`]
 /// returns `MAX_COLUMNS`, so callers need only one bound check and the arithmetic cannot overflow.
 pub fn col_letters_to_index(col: &str) -> usize {
@@ -194,8 +201,42 @@ fn get_attribute<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
     None
 }
 
-pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>> {
-    let mut rows: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
+fn csv_cell_byte_len(cell: &str) -> usize {
+    if cell.contains([',', '"', '\n', '\r']) {
+        2 + cell.len() + cell.bytes().filter(|&b| b == b'"').count()
+    } else {
+        cell.len()
+    }
+}
+
+fn append_csv_cell(csv: &mut String, cell: &str, max_bytes: usize) -> bool {
+    let needed = csv_cell_byte_len(cell);
+    if csv.len().saturating_add(needed) > max_bytes {
+        return false;
+    }
+
+    if cell.contains([',', '"', '\n', '\r']) {
+        csv.push('"');
+        for ch in cell.chars() {
+            if ch == '"' {
+                csv.push_str("\"\"");
+            } else {
+                csv.push(ch);
+            }
+        }
+        csv.push('"');
+    } else {
+        csv.push_str(cell);
+    }
+    true
+}
+
+type SparseSheetRows = Vec<(usize, Vec<(usize, String)>)>;
+
+fn parse_sheet_sparse_rows(xml: &str, shared_strings: &[String]) -> Option<SparseSheetRows> {
+    let mut rows: SparseSheetRows = Vec::new();
+    let mut parsed_cells: usize = 0;
+    let mut parsed_value_bytes: usize = 0;
     let mut pos = 0;
 
     while let Some(row_start) = xml[pos..].find("<row") {
@@ -330,27 +371,69 @@ pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>>
             if col_idx >= MAX_COLUMNS || derived_row.is_some_and(|r| r >= MAX_ROWS) {
                 continue;
             }
+            parsed_cells = parsed_cells.saturating_add(1);
+            parsed_value_bytes = parsed_value_bytes.saturating_add(cell_val.len());
+            if parsed_cells > MAX_TOTAL_CELLS || parsed_value_bytes > MAX_CSV_OUTPUT_BYTES {
+                return None;
+            }
             row_cells.push((col_idx, cell_val));
         }
 
         let explicit_row_idx = row_num.unwrap_or(rows.len());
+        if rows.len() >= MAX_TOTAL_CELLS {
+            return None;
+        }
         rows.push((explicit_row_idx, row_cells));
         pos = row_end;
     }
+
+    rows.sort_by_key(|(r, _)| *r);
+    Some(rows)
+}
+
+pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>> {
+    let Some(rows) = parse_sheet_sparse_rows(xml, shared_strings) else {
+        return Vec::new();
+    };
 
     if rows.is_empty() {
         return Vec::new();
     }
 
-    rows.sort_by_key(|(r, _)| *r);
-
     let mut result_matrix: Vec<Vec<String>> = Vec::new();
+    let mut total_cells: usize = 0;
+    let mut total_csv_bytes: usize = 0;
+
     for (r_idx, cells) in rows {
-        while result_matrix.len() < r_idx {
-            result_matrix.push(Vec::new());
+        let empty_rows = r_idx.saturating_sub(result_matrix.len());
+        if empty_rows > 0 {
+            total_cells = total_cells.saturating_add(empty_rows);
+            let empty_newlines = if result_matrix.is_empty() {
+                empty_rows.saturating_sub(1)
+            } else {
+                empty_rows
+            };
+            total_csv_bytes = total_csv_bytes.saturating_add(empty_newlines);
+            if total_cells > MAX_TOTAL_CELLS || total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
+                return Vec::new();
+            }
+            for _ in 0..empty_rows {
+                result_matrix.push(Vec::new());
+            }
         }
 
-        let mut row_vec = Vec::new();
+        let row_width = cells.iter().map(|(c, _)| c + 1).max().unwrap_or(0);
+        let row_cell_cost = row_width.max(1);
+        total_cells = total_cells.saturating_add(row_cell_cost);
+        if !result_matrix.is_empty() {
+            total_csv_bytes = total_csv_bytes.saturating_add(1);
+        }
+        total_csv_bytes = total_csv_bytes.saturating_add(row_width.saturating_sub(1));
+        if total_cells > MAX_TOTAL_CELLS || total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
+            return Vec::new();
+        }
+
+        let mut row_vec = Vec::with_capacity(row_width);
         for (c_idx, val) in cells {
             while row_vec.len() < c_idx {
                 row_vec.push(String::new());
@@ -361,10 +444,101 @@ pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>>
                 row_vec[c_idx] = val;
             }
         }
+
+        for cell in &row_vec {
+            total_csv_bytes = total_csv_bytes.saturating_add(csv_cell_byte_len(cell));
+            if total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
+                return Vec::new();
+            }
+        }
+
         result_matrix.push(row_vec);
     }
 
     result_matrix
+}
+
+/// Streams a worksheet directly from sorted sparse rows into bounded CSV text without
+/// materializing a dense `Vec<Vec<String>>`. Returns an empty `String` if either
+/// [`MAX_TOTAL_CELLS`] or [`MAX_CSV_OUTPUT_BYTES`] is exceeded.
+pub fn parse_sheet_xml_to_csv(xml: &str, shared_strings: &[String]) -> String {
+    let Some(rows) = parse_sheet_sparse_rows(xml, shared_strings) else {
+        return String::new();
+    };
+
+    if rows.is_empty() {
+        return String::new();
+    }
+
+    let mut csv = String::new();
+    let mut current_row: usize = 0;
+    let mut total_cells: usize = 0;
+
+    for (r_idx, mut cells) in rows {
+        let empty_rows = r_idx.saturating_sub(current_row);
+        if empty_rows > 0 {
+            total_cells = total_cells.saturating_add(empty_rows);
+            let empty_newlines = if current_row == 0 {
+                empty_rows.saturating_sub(1)
+            } else {
+                empty_rows
+            };
+            if total_cells > MAX_TOTAL_CELLS
+                || csv.len().saturating_add(empty_newlines) > MAX_CSV_OUTPUT_BYTES
+            {
+                return String::new();
+            }
+            for _ in 0..empty_newlines {
+                csv.push('\n');
+            }
+            current_row = r_idx;
+        }
+
+        let row_width = cells.iter().map(|(c, _)| c + 1).max().unwrap_or(0);
+        total_cells = total_cells.saturating_add(row_width.max(1));
+        if total_cells > MAX_TOTAL_CELLS {
+            return String::new();
+        }
+
+        if current_row > 0 {
+            if csv.len().saturating_add(1) > MAX_CSV_OUTPUT_BYTES {
+                return String::new();
+            }
+            csv.push('\n');
+        }
+
+        cells.sort_by_key(|(c, _)| *c);
+        let mut col: usize = 0;
+        for (idx, (c_idx, val)) in cells.iter().enumerate() {
+            if cells
+                .get(idx + 1)
+                .is_some_and(|(next_c, _)| *next_c == *c_idx)
+            {
+                continue;
+            }
+            let commas = if col == 0 {
+                *c_idx
+            } else {
+                c_idx.saturating_sub(col) + 1
+            };
+            if commas > 0 {
+                if csv.len().saturating_add(commas) > MAX_CSV_OUTPUT_BYTES {
+                    return String::new();
+                }
+                for _ in 0..commas {
+                    csv.push(',');
+                }
+            }
+            if !append_csv_cell(&mut csv, val, MAX_CSV_OUTPUT_BYTES) {
+                return String::new();
+            }
+            col = c_idx + 1;
+        }
+
+        current_row += 1;
+    }
+
+    csv
 }
 
 pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
@@ -377,6 +551,8 @@ pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
     let cell_tag_open = if is_html { "<td" } else { "<cell" };
     let cell_tag_close = if is_html { "</td>" } else { "</cell>" };
 
+    let mut total_cells: usize = 0;
+    let mut total_csv_bytes: usize = 0;
     let mut pos = 0;
     while let Some(r_start) = lower[pos..].find(row_tag_open) {
         let abs_r_start = pos + r_start;
@@ -417,7 +593,21 @@ pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
                 }
             }
 
-            row_cells.push(unescape_xml(val.trim()));
+            let cell_text = unescape_xml(val.trim());
+            total_cells = total_cells.saturating_add(1);
+            let sep_bytes = if row_cells.is_empty() {
+                usize::from(!matrix.is_empty())
+            } else {
+                1
+            };
+            total_csv_bytes = total_csv_bytes
+                .saturating_add(sep_bytes)
+                .saturating_add(csv_cell_byte_len(&cell_text));
+            if total_cells > MAX_TOTAL_CELLS || total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
+                return Vec::new();
+            }
+
+            row_cells.push(cell_text);
             cell_pos = c_end;
         }
 
@@ -434,28 +624,20 @@ pub fn format_matrix_to_csv(matrix: &[Vec<String>]) -> String {
     let mut csv = String::new();
     for (r_idx, row) in matrix.iter().enumerate() {
         if r_idx > 0 {
+            if csv.len().saturating_add(1) > MAX_CSV_OUTPUT_BYTES {
+                return String::new();
+            }
             csv.push('\n');
         }
         for (c_idx, cell) in row.iter().enumerate() {
             if c_idx > 0 {
+                if csv.len().saturating_add(1) > MAX_CSV_OUTPUT_BYTES {
+                    return String::new();
+                }
                 csv.push(',');
             }
-            if cell.contains(',')
-                || cell.contains('"')
-                || cell.contains('\n')
-                || cell.contains('\r')
-            {
-                csv.push('"');
-                for ch in cell.chars() {
-                    if ch == '"' {
-                        csv.push_str("\"\"");
-                    } else {
-                        csv.push(ch);
-                    }
-                }
-                csv.push('"');
-            } else {
-                csv.push_str(cell);
+            if !append_csv_cell(&mut csv, cell, MAX_CSV_OUTPUT_BYTES) {
+                return String::new();
             }
         }
     }
@@ -535,5 +717,66 @@ mod tests {
             csv,
             "\"Header,1\",\"Header \"\"2\"\"\"\n\"Line 1\nLine 2\",Normal"
         );
+    }
+
+    #[test]
+    fn rejects_sparse_multi_row_xfd_expansion_dos() {
+        let mut xml = String::from("<worksheet><sheetData>");
+        for r in 1..=1500 {
+            xml.push_str(&alloc::format!(
+                r#"<row r="{r}"><c r="XFD{r}"><v>1</v></c></row>"#
+            ));
+        }
+        xml.push_str("</sheetData></worksheet>");
+
+        assert!(
+            parse_sheet_xml(&xml, &[]).is_empty(),
+            "1500 sparse rows at column XFD must abort when exceeding MAX_TOTAL_CELLS"
+        );
+        assert!(
+            parse_sheet_xml_to_csv(&xml, &[]).is_empty(),
+            "Streaming CSV parser must abort when 1500 sparse XFD rows exceed budget"
+        );
+    }
+
+    #[test]
+    fn rejects_high_single_row_number_without_allocating_leading_rows() {
+        let xml = r#"<worksheet><sheetData><row r="1048576"><c r="A1048576"><v>1</v></c></row></sheetData></worksheet>"#;
+        assert!(
+            parse_sheet_xml(xml, &[]).is_empty(),
+            "High single-row number r=1048576 must abort without allocating >1M empty rows"
+        );
+        assert!(
+            parse_sheet_xml_to_csv(xml, &[]).is_empty(),
+            "Streaming CSV parser must abort on r=1048576 without emitting >1M newlines"
+        );
+    }
+
+    #[test]
+    fn rejects_oversized_spreadsheetml_and_html_output() {
+        // Build an HTML table whose cell text exceeds MAX_CSV_OUTPUT_BYTES (2 MiB).
+        let big_cell = "x".repeat(MAX_CSV_OUTPUT_BYTES + 1);
+        let html = alloc::format!("<table><tr><td>{big_cell}</td></tr></table>");
+        assert!(
+            parse_spreadsheetml_or_html(&html).is_empty(),
+            "HTML table exceeding MAX_CSV_OUTPUT_BYTES must return empty matrix"
+        );
+
+        let xml_sheet = alloc::format!(
+            "<Workbook><Worksheet><Table><Row><Cell><Data>{big_cell}</Data></Cell></Row></Table></Worksheet></Workbook>"
+        );
+        assert!(
+            parse_spreadsheetml_or_html(&xml_sheet).is_empty(),
+            "SpreadsheetML exceeding MAX_CSV_OUTPUT_BYTES must return empty matrix"
+        );
+    }
+
+    #[test]
+    fn streams_last_excel_column_single_row_within_budget() {
+        let xml = r#"<worksheet><sheetData><row r="1"><c r="XFD1"><v>1</v></c></row></sheetData></worksheet>"#;
+        let csv = parse_sheet_xml_to_csv(xml, &[]);
+        assert_eq!(csv.len(), MAX_COLUMNS);
+        assert!(csv.ends_with(",1"));
+        assert_eq!(csv.bytes().filter(|&b| b == b',').count(), MAX_COLUMNS - 1);
     }
 }

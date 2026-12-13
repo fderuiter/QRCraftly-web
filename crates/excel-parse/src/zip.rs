@@ -22,6 +22,7 @@ extern crate alloc;
 use super::inflate::{decompress_deflate, MAX_UNCOMPRESSED_SIZE};
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::ControlFlow;
 
 #[derive(Debug, Clone)]
 pub struct ZipFileEntry {
@@ -54,6 +55,108 @@ fn is_sheet_entry(name: &str) -> bool {
     lower.contains("sheet") && lower.ends_with(".xml")
 }
 
+struct EntryKind {
+    is_shared_strings: bool,
+    is_sheet1: bool,
+    is_sheet: bool,
+}
+
+struct ZipEntryCollector {
+    entries: Vec<ZipFileEntry>,
+    remaining_budget: usize,
+    has_shared_strings: bool,
+    has_sheet1: bool,
+    has_any_sheet: bool,
+}
+
+impl ZipEntryCollector {
+    fn new() -> Self {
+        Self::with_capacity(0)
+    }
+
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(capacity),
+            remaining_budget: MAX_UNCOMPRESSED_SIZE,
+            has_shared_strings: false,
+            has_sheet1: false,
+            has_any_sheet: false,
+        }
+    }
+
+    fn classify(&self, name: &str) -> Option<EntryKind> {
+        let is_shared_strings = is_shared_strings_entry(name);
+        let is_sheet1 = is_sheet1_entry(name);
+        let is_sheet = is_sheet_entry(name);
+
+        let should_decompress = if is_shared_strings {
+            !self.has_shared_strings
+        } else if is_sheet1 {
+            !self.has_sheet1
+        } else if is_sheet {
+            !self.has_any_sheet && !self.has_sheet1
+        } else {
+            false
+        };
+
+        should_decompress.then_some(EntryKind {
+            is_shared_strings,
+            is_sheet1,
+            is_sheet,
+        })
+    }
+
+    fn collect(
+        &mut self,
+        name: String,
+        kind: EntryKind,
+        method: u16,
+        comp_data: &[u8],
+    ) -> ControlFlow<()> {
+        let file_bytes = match method {
+            0 => {
+                if comp_data.len() > self.remaining_budget {
+                    return ControlFlow::Break(());
+                }
+                comp_data.to_vec()
+            }
+            8 => match decompress_deflate(comp_data, self.remaining_budget) {
+                Some(b) => b,
+                None => return ControlFlow::Continue(()),
+            },
+            _ => Vec::new(),
+        };
+
+        self.remaining_budget = self.remaining_budget.saturating_sub(file_bytes.len());
+
+        self.entries.push(ZipFileEntry {
+            name,
+            data: file_bytes,
+        });
+
+        if kind.is_shared_strings {
+            self.has_shared_strings = true;
+        }
+        if kind.is_sheet1 {
+            self.has_sheet1 = true;
+            self.has_any_sheet = true;
+        }
+        if kind.is_sheet {
+            self.has_any_sheet = true;
+        }
+
+        if self.has_sheet1 && self.has_shared_strings {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+
+    fn into_entries(self) -> Vec<ZipFileEntry> {
+        self.entries
+    }
+}
+
 pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
     if data.len() < 22 {
         return None;
@@ -67,13 +170,8 @@ pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
     }
 
     // 2. Fallback: sequential local headers scan
-    let mut entries = Vec::new();
-    let mut remaining_budget = MAX_UNCOMPRESSED_SIZE;
+    let mut collector = ZipEntryCollector::new();
     let mut offset: usize = 0;
-
-    let mut has_shared_strings = false;
-    let mut has_sheet1 = false;
-    let mut has_any_sheet = false;
 
     while offset.saturating_add(30) <= data.len() {
         let sig_end = match offset.checked_add(4) {
@@ -126,66 +224,17 @@ pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
                 None => break,
             };
 
-            let is_ss = is_shared_strings_entry(&name);
-            let is_s1 = is_sheet1_entry(&name);
-            let is_s = is_sheet_entry(&name);
-
-            let should_decompress = if is_ss {
-                !has_shared_strings
-            } else if is_s1 {
-                !has_sheet1
-            } else if is_s {
-                !has_any_sheet && !has_sheet1
-            } else {
-                false
-            };
-
-            if !should_decompress {
+            let Some(kind) = collector.classify(&name) else {
                 offset = comp_end;
                 continue;
-            }
+            };
 
             let comp_data = match data.get(data_start..comp_end) {
                 Some(d) => d,
                 None => break,
             };
 
-            let file_bytes = match method {
-                0 => {
-                    if comp_data.len() > remaining_budget {
-                        break;
-                    }
-                    comp_data.to_vec()
-                }
-                8 => match decompress_deflate(comp_data, remaining_budget) {
-                    Some(b) => b,
-                    None => {
-                        offset = comp_end;
-                        continue;
-                    }
-                },
-                _ => Vec::new(),
-            };
-
-            remaining_budget = remaining_budget.saturating_sub(file_bytes.len());
-
-            entries.push(ZipFileEntry {
-                name,
-                data: file_bytes,
-            });
-
-            if is_ss {
-                has_shared_strings = true;
-            }
-            if is_s1 {
-                has_sheet1 = true;
-                has_any_sheet = true;
-            }
-            if is_s {
-                has_any_sheet = true;
-            }
-
-            if has_sheet1 && has_shared_strings {
+            if collector.collect(name, kind, method, comp_data).is_break() {
                 break;
             }
 
@@ -198,6 +247,7 @@ pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
         }
     }
 
+    let entries = collector.into_entries();
     if entries.is_empty() {
         None
     } else {
@@ -236,13 +286,8 @@ fn parse_zip_central_dir(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
         return None;
     }
 
-    let mut entries = Vec::with_capacity(cd_count.min(1024));
+    let mut collector = ZipEntryCollector::with_capacity(cd_count.min(1024));
     let mut cd_pos = cd_offset;
-    let mut remaining_budget = MAX_UNCOMPRESSED_SIZE;
-
-    let mut has_shared_strings = false;
-    let mut has_sheet1 = false;
-    let mut has_any_sheet = false;
 
     for _ in 0..cd_count {
         let cd_sig_end = match cd_pos.checked_add(4) {
@@ -271,23 +316,9 @@ fn parse_zip_central_dir(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
             .checked_add(comment_len)?;
         cd_pos = cd_pos.checked_add(advance)?;
 
-        let is_ss = is_shared_strings_entry(&name);
-        let is_s1 = is_sheet1_entry(&name);
-        let is_s = is_sheet_entry(&name);
-
-        let should_decompress = if is_ss {
-            !has_shared_strings
-        } else if is_s1 {
-            !has_sheet1
-        } else if is_s {
-            !has_any_sheet && !has_sheet1
-        } else {
-            false
-        };
-
-        if !should_decompress {
+        let Some(kind) = collector.classify(&name) else {
             continue;
-        }
+        };
 
         // Read from local header
         let loc_sig_end = match local_offset.checked_add(4) {
@@ -308,44 +339,12 @@ fn parse_zip_central_dir(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
         let comp_end = data_start.checked_add(comp_size)?;
         let comp_data = data.get(data_start..comp_end)?;
 
-        let file_bytes = match method {
-            0 => {
-                if comp_data.len() > remaining_budget {
-                    break;
-                }
-                comp_data.to_vec()
-            }
-            8 => match decompress_deflate(comp_data, remaining_budget) {
-                Some(b) => b,
-                None => continue,
-            },
-            _ => Vec::new(),
-        };
-
-        remaining_budget = remaining_budget.saturating_sub(file_bytes.len());
-
-        entries.push(ZipFileEntry {
-            name,
-            data: file_bytes,
-        });
-
-        if is_ss {
-            has_shared_strings = true;
-        }
-        if is_s1 {
-            has_sheet1 = true;
-            has_any_sheet = true;
-        }
-        if is_s {
-            has_any_sheet = true;
-        }
-
-        if has_sheet1 && has_shared_strings {
+        if collector.collect(name, kind, method, comp_data).is_break() {
             break;
         }
     }
 
-    Some(entries)
+    Some(collector.into_entries())
 }
 
 #[cfg(test)]
@@ -431,5 +430,159 @@ mod tests {
             "Should stop after sheet1.xml and not parse sheet2.xml"
         );
         assert_eq!(parsed[0].name, "xl/worksheets/sheet1.xml");
+    }
+
+    fn append_local_entry(
+        zip: &mut Vec<u8>,
+        name: &str,
+        method: u16,
+        payload: &[u8],
+        uncomp_size: u32,
+    ) -> usize {
+        let offset = zip.len();
+        zip.extend_from_slice(b"PK\x03\x04");
+        zip.extend_from_slice(&[20, 0]); // version
+        zip.extend_from_slice(&[0, 0]); // flags
+        zip.extend_from_slice(&method.to_le_bytes()); // method
+        zip.extend_from_slice(&[0, 0, 0, 0]); // time/date
+        zip.extend_from_slice(&[0, 0, 0, 0]); // crc
+        zip.extend_from_slice(&(payload.len() as u32).to_le_bytes()); // comp size
+        zip.extend_from_slice(&uncomp_size.to_le_bytes()); // uncomp size
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes()); // fn len
+        zip.extend_from_slice(&[0, 0]); // extra len
+        zip.extend_from_slice(name.as_bytes());
+        zip.extend_from_slice(payload);
+        offset
+    }
+
+    fn build_cd_zip(entries: &[(&str, u16, &[u8])]) -> Vec<u8> {
+        let mut zip = Vec::new();
+        let mut meta = Vec::new();
+        for &(name, method, payload) in entries {
+            let off = append_local_entry(&mut zip, name, method, payload, payload.len() as u32);
+            meta.push((name, method, payload.len(), off));
+        }
+
+        let cd_start = zip.len();
+        for &(name, method, comp_len, loc_off) in &meta {
+            zip.extend_from_slice(b"PK\x01\x02");
+            zip.extend_from_slice(&[20, 0, 20, 0]); // versions
+            zip.extend_from_slice(&[0, 0]); // flags
+            zip.extend_from_slice(&method.to_le_bytes()); // method
+            zip.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]); // time/date & crc
+            zip.extend_from_slice(&(comp_len as u32).to_le_bytes()); // comp
+            zip.extend_from_slice(&(comp_len as u32).to_le_bytes()); // uncomp
+            zip.extend_from_slice(&(name.len() as u16).to_le_bytes()); // fn
+            zip.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // extra, comment, disk, attrs
+            zip.extend_from_slice(&(loc_off as u32).to_le_bytes()); // local offset
+            zip.extend_from_slice(name.as_bytes());
+        }
+
+        let cd_size = zip.len() - cd_start;
+        zip.extend_from_slice(b"PK\x05\x06");
+        zip.extend_from_slice(&[0, 0, 0, 0]); // disk numbers
+        zip.extend_from_slice(&(meta.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&(meta.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&(cd_size as u32).to_le_bytes());
+        zip.extend_from_slice(&(cd_start as u32).to_le_bytes());
+        zip.extend_from_slice(&[0, 0]); // comment len
+        zip
+    }
+
+    fn build_local_only_zip(entries: &[(&str, u16, &[u8])]) -> Vec<u8> {
+        let mut zip = Vec::new();
+        for &(name, method, payload) in entries {
+            append_local_entry(&mut zip, name, method, payload, payload.len() as u32);
+        }
+        zip
+    }
+
+    #[test]
+    fn local_header_fallback_selects_sheet_and_shared_strings_only() {
+        let zip = build_local_only_zip(&[
+            ("docProps/app.xml", 0, b"<Properties/>"),
+            ("xl/worksheets/sheet1.xml", 0, b"<sheet1/>"),
+            ("xl/styles.xml", 0, b"<styleSheet/>"),
+            ("xl/sharedStrings.xml", 0, b"<sst/>"),
+            ("xl/worksheets/sheet2.xml", 0, b"<sheet2/>"),
+        ]);
+
+        let parsed = parse_zip(&zip).expect("local fallback should parse entries");
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].name, "xl/worksheets/sheet1.xml");
+        assert_eq!(parsed[0].data, b"<sheet1/>");
+        assert_eq!(parsed[1].name, "xl/sharedStrings.xml");
+        assert_eq!(parsed[1].data, b"<sst/>");
+    }
+
+    #[test]
+    fn early_exits_after_sheet1_and_shared_strings_on_both_paths() {
+        // Put a trailing entry with invalid method / extra sheet after both required entries.
+        let entries: &[(&str, u16, &[u8])] = &[
+            ("xl/worksheets/sheet1.xml", 0, b"<sheet1/>"),
+            ("xl/sharedStrings.xml", 0, b"<sst/>"),
+            ("xl/worksheets/sheet2.xml", 0, b"<sheet2/>"),
+        ];
+
+        for zip in [build_cd_zip(entries), build_local_only_zip(entries)] {
+            let parsed = parse_zip(&zip).expect("should parse archive");
+            assert_eq!(parsed.len(), 2);
+            assert_eq!(parsed[0].name, "xl/worksheets/sheet1.xml");
+            assert_eq!(parsed[1].name, "xl/sharedStrings.xml");
+        }
+    }
+
+    #[test]
+    fn stored_budget_overflow_breaks_immediately_on_both_paths() {
+        // First entry consumes almost the whole budget; second entry exceeds remaining budget
+        // and must break immediately without being pushed or allowing a third small entry.
+        let near_budget = alloc::vec![b'a'; MAX_UNCOMPRESSED_SIZE - 4];
+        let overflow = b"12345"; // 5 > 4 remaining
+        let small_tail = b"<ok/>";
+
+        let entries: &[(&str, u16, &[u8])] = &[
+            ("xl/sharedStrings.xml", 0, &near_budget),
+            ("xl/worksheets/sheet1.xml", 0, overflow),
+            ("xl/worksheets/sheet2.xml", 0, small_tail),
+        ];
+
+        for zip in [build_cd_zip(entries), build_local_only_zip(entries)] {
+            let parsed = parse_zip(&zip).expect("first entry within budget should be returned");
+            assert_eq!(parsed.len(), 1);
+            assert_eq!(parsed[0].name, "xl/sharedStrings.xml");
+            assert_eq!(parsed[0].data.len(), MAX_UNCOMPRESSED_SIZE - 4);
+        }
+    }
+
+    #[test]
+    fn failed_deflate_entry_is_skipped_on_both_paths() {
+        // Corrupted DEFLATE payload on sheet1.xml must be skipped so scanning continues to sheet2.xml.
+        let corrupt_deflate: &[u8] = &[0xFF, 0xFF, 0xFF, 0xFF];
+        let entries: &[(&str, u16, &[u8])] = &[
+            ("xl/worksheets/sheet1.xml", 8, corrupt_deflate),
+            ("xl/worksheets/sheet2.xml", 0, b"<sheet2/>"),
+        ];
+
+        for zip in [build_cd_zip(entries), build_local_only_zip(entries)] {
+            let parsed = parse_zip(&zip).expect("should skip failed deflate and collect sheet2");
+            assert_eq!(parsed.len(), 1);
+            assert_eq!(parsed[0].name, "xl/worksheets/sheet2.xml");
+            assert_eq!(parsed[0].data, b"<sheet2/>");
+        }
+    }
+
+    #[test]
+    fn unknown_compression_method_pushes_empty_vec_and_sets_flags() {
+        let entries: &[(&str, u16, &[u8])] = &[
+            ("xl/worksheets/sheet1.xml", 99, b"opaque"),
+            ("xl/worksheets/sheet2.xml", 0, b"<sheet2/>"),
+        ];
+
+        for zip in [build_cd_zip(entries), build_local_only_zip(entries)] {
+            let parsed = parse_zip(&zip).expect("should keep unknown-method entry as empty Vec");
+            assert_eq!(parsed.len(), 1);
+            assert_eq!(parsed[0].name, "xl/worksheets/sheet1.xml");
+            assert!(parsed[0].data.is_empty());
+        }
     }
 }

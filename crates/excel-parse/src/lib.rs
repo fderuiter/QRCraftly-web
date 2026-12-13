@@ -33,7 +33,7 @@ pub mod zip;
 use alloc::vec::Vec;
 use qrcraftly_core::abi::{STATUS_BUFFER_TOO_SMALL, STATUS_OK};
 use xml::{
-    format_matrix_to_csv, parse_shared_strings, parse_sheet_xml, parse_spreadsheetml_or_html,
+    format_matrix_to_csv, parse_shared_strings, parse_sheet_xml_to_csv, parse_spreadsheetml_or_html,
 };
 use zip::parse_zip;
 
@@ -74,8 +74,7 @@ pub fn excel_bytes_to_csv(data: &[u8]) -> Vec<u8> {
             .and_then(|f| core::str::from_utf8(&f.data).ok());
 
         if let Some(xml_content) = sheet_xml {
-            let matrix = parse_sheet_xml(xml_content, &shared_strings);
-            let csv_str = format_matrix_to_csv(&matrix);
+            let csv_str = parse_sheet_xml_to_csv(xml_content, &shared_strings);
             return csv_str.into_bytes();
         }
 
@@ -231,6 +230,7 @@ unsafe fn write_csv(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xml::parse_sheet_xml;
 
     /// Probes for the size, then copies, the way `excelWasm.ts` calls the module.
     fn probe_then_copy(src: &[u8]) -> Vec<u8> {

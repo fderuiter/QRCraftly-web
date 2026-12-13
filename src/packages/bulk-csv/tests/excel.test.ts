@@ -18,27 +18,30 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { deflateRawSync } from 'node:zlib';
 import { parseExcelToCsv } from '../index';
 
-function createStoredZip(files: { name: string; content: string }[]): Uint8Array {
+function createZip(files: { name: string; content: string; deflate?: boolean }[]): Uint8Array {
   const parts: Uint8Array[] = [];
   const cdHeaders: Uint8Array[] = [];
   let offset = 0;
 
   for (const file of files) {
     const nameBytes = new TextEncoder().encode(file.name);
-    const contentBytes = new TextEncoder().encode(file.content);
+    const rawBytes = new TextEncoder().encode(file.content);
+    const contentBytes = file.deflate ? new Uint8Array(deflateRawSync(rawBytes)) : rawBytes;
+    const method = file.deflate ? 8 : 0;
 
     const localHeader = new Uint8Array(30 + nameBytes.length + contentBytes.length);
     const view = new DataView(localHeader.buffer);
     view.setUint32(0, 0x04034b50, true);
     view.setUint16(4, 20, true);
     view.setUint16(6, 0, true);
-    view.setUint16(8, 0, true);
+    view.setUint16(8, method, true);
     view.setUint32(10, 0, true);
     view.setUint32(14, 0, true);
     view.setUint32(18, contentBytes.length, true);
-    view.setUint32(22, contentBytes.length, true);
+    view.setUint32(22, rawBytes.length, true);
     view.setUint16(26, nameBytes.length, true);
     view.setUint16(28, 0, true);
     localHeader.set(nameBytes, 30);
@@ -52,11 +55,11 @@ function createStoredZip(files: { name: string; content: string }[]): Uint8Array
     cdView.setUint16(4, 20, true);
     cdView.setUint16(6, 20, true);
     cdView.setUint16(8, 0, true);
-    cdView.setUint16(10, 0, true);
+    cdView.setUint16(10, method, true);
     cdView.setUint32(12, 0, true);
     cdView.setUint32(16, 0, true);
     cdView.setUint32(20, contentBytes.length, true);
-    cdView.setUint32(24, contentBytes.length, true);
+    cdView.setUint32(24, rawBytes.length, true);
     cdView.setUint16(28, nameBytes.length, true);
     cdView.setUint16(30, 0, true);
     cdView.setUint16(32, 0, true);
@@ -98,6 +101,10 @@ function createStoredZip(files: { name: string; content: string }[]): Uint8Array
     pos += part.length;
   }
   return result;
+}
+
+function createStoredZip(files: { name: string; content: string }[]): Uint8Array {
+  return createZip(files);
 }
 
 describe('Excel WebAssembly Parser', () => {
@@ -189,5 +196,27 @@ describe('Excel WebAssembly Parser', () => {
         'Tom & Jerry,,,0',
       ].join('\n'),
     );
+  });
+
+  it('rejects a small deflated sparse XLSX with 1500 rows at column XFD cleanly', async () => {
+    const rowXmlParts: string[] = [];
+    for (let r = 1; r <= 1500; r++) {
+      rowXmlParts.push(`<row r="${r}"><c r="XFD${r}"><v>1</v></c></row>`);
+    }
+    const sheetXml = `<worksheet><sheetData>${rowXmlParts.join('')}</sheetData></worksheet>`;
+    const zip = createZip([{ name: 'xl/worksheets/sheet1.xml', content: sheetXml, deflate: true }]);
+    const result = await parseExcelToCsv(zip);
+    expect(result).toBe('');
+  });
+
+  it('rejects a high single-row number (r=1048576) cleanly without expanding empty rows', async () => {
+    const zip = createStoredZip([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: '<worksheet><sheetData><row r="1048576"><c r="A1048576"><v>1</v></c></row></sheetData></worksheet>',
+      },
+    ]);
+    const result = await parseExcelToCsv(zip);
+    expect(result).toBe('');
   });
 });
