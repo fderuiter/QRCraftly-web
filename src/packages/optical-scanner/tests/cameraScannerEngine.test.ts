@@ -286,7 +286,28 @@ describe('Camera Scanner Engine (headless)', () => {
       expect(centre?.region).toEqual({ x: 840, y: 0, width: 2160, height: 2160 });
       expect([centre?.width, centre?.height]).toEqual([1280, 1280]);
       expect(whole?.region).toEqual({ x: 0, y: 0, width: 3840, height: 2160 });
-      expect([whole?.width, whole?.height]).toEqual([1280, 720]);
+      expect([whole?.width, whole?.height]).toEqual([800, 450]);
+    });
+
+    it('keeps centre and inverted at 1280px while capping frame at 800px for square camera sources', async () => {
+      const h = createHarness();
+      h.source.videoWidth = 1600;
+      h.source.videoHeight = 1600;
+      h.engine.start();
+      for (let i = 0; i < 4; i++) {
+        await h.answerNextFrame(10, { status: 'fail' });
+      }
+
+      const [firstCentre, whole, secondCentre, inverted] = h.currentWorker()?.frames ?? [];
+      const fullSquare = { x: 0, y: 0, width: 1600, height: 1600 };
+      expect(firstCentre?.region).toEqual(fullSquare);
+      expect([firstCentre?.width, firstCentre?.height]).toEqual([1280, 1280]);
+      expect(whole?.region).toEqual(fullSquare);
+      expect([whole?.width, whole?.height]).toEqual([800, 800]);
+      expect(secondCentre?.region).toEqual(fullSquare);
+      expect([secondCentre?.width, secondCentre?.height]).toEqual([1280, 1280]);
+      expect(inverted?.region).toEqual(fullSquare);
+      expect([inverted?.width, inverted?.height]).toEqual([1280, 1280]);
     });
 
     it('cuts the centre region at native resolution from a 1080p camera (#1099)', async () => {

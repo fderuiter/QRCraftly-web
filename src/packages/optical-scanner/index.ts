@@ -48,6 +48,7 @@ export {
 
 /** The camera-frame decoder: one bounded pass of our reader per frame, rotating strategies (#1096). */
 export {
+  FRAME_PASS_MAX_DIMENSION,
   decodeCameraFrame,
   decodeCameraCode,
   cameraStrategyFor,

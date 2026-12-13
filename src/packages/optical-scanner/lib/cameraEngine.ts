@@ -11,7 +11,7 @@ import {
   type ScanRegion,
 } from './contracts';
 import { AdaptiveFrameScheduler, DEFAULT_WATCHDOG_TIMEOUT_MS } from './scheduler';
-import { CAMERA_STRATEGY_COUNT, cameraStrategyFor, decodeCameraCode } from './decodeSync';
+import { CAMERA_STRATEGY_COUNT, FRAME_PASS_MAX_DIMENSION, cameraStrategyFor, decodeCameraCode } from './decodeSync';
 import { systemClock, type ScannerClock } from './clock';
 import { getNativeQrDetector } from './nativeDetector';
 import { createResultGate, DEFAULT_REPEAT_HOLD_MS } from './resultGate';
@@ -29,8 +29,6 @@ import {
 const WATCHDOG_TIMEOUT_MS = DEFAULT_WATCHDOG_TIMEOUT_MS;
 /** Consecutive hangs or crashes allowed before the engine switches to main-thread decoding. */
 const MAX_WORKER_RESTARTS = 3;
-/** Longest edge of a frame posted to the worker. */
-const WORKER_MAX_DIMENSION = 1280;
 /**
  * Longest edge of the centre region posted to the worker. The region under the reticle is cut at
  * the camera's native resolution up to this size, so a small code in a 1920x1080 frame keeps every
@@ -246,7 +244,7 @@ function createDefaultGrabber(): CameraFrameGrabber {
         canvas.width = width;
         canvas.height = height;
       }
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return null;
       ctx.drawImage(source, 0, 0, width, height);
       return ctx.getImageData(0, 0, width, height);
@@ -528,11 +526,12 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
   }
 
   function decodeOnWorker(source: CameraFrameSource, seqId: number, width: number, height: number) {
+    const isWholeFrame = cameraStrategyFor(seqId) === 'frame';
     const region = regionFor(seqId, width, height);
     const dims = getDownscaledDimensions(
       region.width,
       region.height,
-      region.width === width && region.height === height ? WORKER_MAX_DIMENSION : REGION_MAX_DIMENSION
+      isWholeFrame ? FRAME_PASS_MAX_DIMENSION : REGION_MAX_DIMENSION
     );
     // The frame is posted under the epoch and to the worker it was captured for, never relabelled
     // with whatever is current when the capture resolves (#1699).

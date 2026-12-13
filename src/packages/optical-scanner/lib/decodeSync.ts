@@ -4,47 +4,37 @@ import type { QrRead, QrReader } from '@/packages/qr-decode';
 import type { DecodedCode, ScanCorners } from './contracts';
 
 /**
- * Box-filters RGBA pixels down to `scale` of their size.
+ * Downscales RGBA pixels directly into a 1-channel greyscale (BT.601 luma) buffer using
+ * precomputed integer pixel offsets, matching `Luma::from_rgba` in `crates/qr-decode`.
  * @param data RGBA pixels.
  * @param width Source width.
  * @param height Source height.
  * @param scale Factor in (0, 1).
- * @returns The downscaled pixels and size.
+ * @returns The downscaled 1-channel luma pixels and size.
  */
-export function downscaleRgba(
+function downscaleRgbaToLuma(
   data: Uint8ClampedArray,
   width: number,
   height: number,
   scale: number
-): { data: Uint8ClampedArray; width: number; height: number } {
+): { data: Uint8Array; width: number; height: number } {
   const outW = Math.max(1, Math.round(width * scale));
   const outH = Math.max(1, Math.round(height * scale));
-  const out = new Uint8ClampedArray(outW * outH * 4);
+  const out = new Uint8Array(outW * outH);
   const stepX = width / outW;
   const stepY = height / outH;
+  const xOffsets = new Uint32Array(outW);
+  for (let x = 0; x < outW; x++) {
+    xOffsets[x] = Math.min(width - 1, Math.floor((x + 0.5) * stepX)) * 4;
+  }
+  const rowStride = width * 4;
   for (let y = 0; y < outH; y++) {
-    const y0 = Math.floor(y * stepY);
-    const y1 = Math.max(y0 + 1, Math.min(height, Math.floor((y + 1) * stepY)));
+    const sy = Math.min(height - 1, Math.floor((y + 0.5) * stepY));
+    const rowOffset = sy * rowStride;
+    const outRow = y * outW;
     for (let x = 0; x < outW; x++) {
-      const x0 = Math.floor(x * stepX);
-      const x1 = Math.max(x0 + 1, Math.min(width, Math.floor((x + 1) * stepX)));
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let sy = y0; sy < y1; sy++) {
-        for (let sx = x0; sx < x1; sx++) {
-          const i = (sy * width + sx) * 4;
-          r += data[i];
-          g += data[i + 1];
-          b += data[i + 2];
-        }
-      }
-      const n = (y1 - y0) * (x1 - x0);
-      const o = (y * outW + x) * 4;
-      out[o] = r / n;
-      out[o + 1] = g / n;
-      out[o + 2] = b / n;
-      out[o + 3] = 255;
+      const i = rowOffset + xOffsets[x];
+      out[outRow + x] = (306 * data[i] + 601 * data[i + 1] + 117 * data[i + 2] + 512) >> 10;
     }
   }
   return { data: out, width: outW, height: outH };
@@ -105,7 +95,7 @@ const CAMERA_STRATEGIES: readonly CameraDecodeStrategy[] = ['centre', 'frame', '
 /** How many camera frames one rotation of the strategies takes. */
 export const CAMERA_STRATEGY_COUNT = CAMERA_STRATEGIES.length;
 /** Longest edge of the whole-frame passes. */
-const FRAME_PASS_MAX_DIMENSION = 800;
+export const FRAME_PASS_MAX_DIMENSION = 800;
 /**
  * Picks the strategy for a camera frame.
  * @param sequenceId The frame's sequence number within its scan session (1, 2, ...).
@@ -154,10 +144,14 @@ export function decodeCameraCode(
 ): DecodedCode | null {
   try {
     const cut = strategy === 'frame' ? { data, width, height, left: 0, top: 0 } : cropCentre(data, width, height);
-    let image = { data: cut.data, width: cut.width, height: cut.height };
+    let image: { data: Uint8ClampedArray | Uint8Array; width: number; height: number } = {
+      data: cut.data,
+      width: cut.width,
+      height: cut.height,
+    };
     const longest = Math.max(image.width, image.height);
     if (strategy === 'frame' && longest > FRAME_PASS_MAX_DIMENSION) {
-      image = downscaleRgba(image.data, image.width, image.height, FRAME_PASS_MAX_DIMENSION / longest);
+      image = downscaleRgbaToLuma(cut.data, cut.width, cut.height, FRAME_PASS_MAX_DIMENSION / longest);
     }
     const [code] = reader.read(image.data, image.width, image.height, strategy === 'inverted' ? { invertedOnly: true } : undefined);
     if (!code) return null;

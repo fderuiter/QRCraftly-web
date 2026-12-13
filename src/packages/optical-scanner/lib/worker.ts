@@ -220,11 +220,11 @@ self.onmessage = async (e: MessageEvent<ScannerWorkerMessage | null>) => {
   try {
     if (!offscreenCanvas) {
       offscreenCanvas = new OffscreenCanvas(width, height);
-      offscreenCtx = offscreenCanvas.getContext('2d');
+      offscreenCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true });
     } else if (offscreenCanvas.width !== width || offscreenCanvas.height !== height) {
       offscreenCanvas.width = width;
       offscreenCanvas.height = height;
-      offscreenCtx = offscreenCanvas.getContext('2d');
+      offscreenCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true });
     }
 
     if (!offscreenCtx) {
