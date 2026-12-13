@@ -266,13 +266,16 @@ pub extern "C" fn fountain_decoder_new(
     checksum: u32,
     block_size: u32,
 ) -> *mut FountainDecoderWrapper {
+    let Some(decoder) = FountainDecoder::try_new(
+        k as usize,
+        message_len as usize,
+        checksum,
+        block_size as usize,
+    ) else {
+        return core::ptr::null_mut();
+    };
     Box::into_raw(Box::new(FountainDecoderWrapper {
-        decoder: FountainDecoder::new(
-            k as usize,
-            message_len as usize,
-            checksum,
-            block_size as usize,
-        ),
+        decoder,
         finalized_buf: Vec::new(),
     }))
 }
@@ -365,6 +368,66 @@ pub unsafe extern "C" fn fountain_decoder_elimination_passes(
         0
     } else {
         unsafe { &*wrapper }.decoder.elimination_runs as u32
+    }
+}
+
+/// Returns number of source blocks resolved so far.
+///
+/// # Safety
+/// `wrapper` must be a valid pointer from `fountain_decoder_new` or null.
+#[no_mangle]
+pub unsafe extern "C" fn fountain_decoder_solved_count(
+    wrapper: *const FountainDecoderWrapper,
+) -> u32 {
+    if wrapper.is_null() {
+        0
+    } else {
+        unsafe { &*wrapper }.decoder.solved_count as u32
+    }
+}
+
+/// Returns number of unique droplets accepted for the current session.
+///
+/// # Safety
+/// `wrapper` must be a valid pointer from `fountain_decoder_new` or null.
+#[no_mangle]
+pub unsafe extern "C" fn fountain_decoder_droplets_received(
+    wrapper: *const FountainDecoderWrapper,
+) -> u32 {
+    if wrapper.is_null() {
+        0
+    } else {
+        unsafe { &*wrapper }.decoder.droplets as u32
+    }
+}
+
+/// Returns current number of pending multi-degree equations.
+///
+/// # Safety
+/// `wrapper` must be a valid pointer from `fountain_decoder_new` or null.
+#[no_mangle]
+pub unsafe extern "C" fn fountain_decoder_pending_count(
+    wrapper: *const FountainDecoderWrapper,
+) -> u32 {
+    if wrapper.is_null() {
+        0
+    } else {
+        unsafe { &*wrapper }.decoder.pending_count as u32
+    }
+}
+
+/// Returns current number of tracked sequence numbers in the deduplication set.
+///
+/// # Safety
+/// `wrapper` must be a valid pointer from `fountain_decoder_new` or null.
+#[no_mangle]
+pub unsafe extern "C" fn fountain_decoder_received_seq_count(
+    wrapper: *const FountainDecoderWrapper,
+) -> u32 {
+    if wrapper.is_null() {
+        0
+    } else {
+        unsafe { &*wrapper }.decoder.received_seq_numbers.len() as u32
     }
 }
 
@@ -656,5 +719,18 @@ mod tests {
         assert!(decoder.is_complete());
         let finalized = decoder.finalize().expect("should finalize");
         assert_eq!(finalized, source);
+    }
+
+    #[test]
+    fn test_fountain_decoder_ffi_rejects_oversized_k() {
+        let ptr =
+            fountain_decoder_new((fountain_decoder::MAX_SOURCE_BLOCKS + 1) as u32, 1024, 0, 8);
+        assert!(ptr.is_null());
+
+        let zero_ptr = fountain_decoder_new(0, 8, 0, 8);
+        assert!(zero_ptr.is_null());
+
+        let zero_block = fountain_decoder_new(4, 32, 0, 0);
+        assert!(zero_block.is_null());
     }
 }

@@ -16,10 +16,10 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { sha256Hex } from '@/packages/core/encoding';
-import { FLAG_ENCRYPTED, FRAME_OVERHEAD, FountainReassembler, MANIFEST_INTERVAL, MAX_MANIFEST_NAME_BYTES, MAX_RECEIVE_BYTES, PRISM_VERSION, base45Length, createPrng, crc32c, decodeBase45, decodeFrame, decodeManifest, encodeBase45, encodeDataFrame, encodeManifest, encodeManifestFrame, fitFileName, looksLikePrismFrame, prismFrameCapacity, prismSymbolSize, sessionIdOf, type PrismManifest } from '../protocol';
+import { FLAG_ENCRYPTED, FRAME_OVERHEAD, FountainDecoder, FountainReassembler, MANIFEST_INTERVAL, MAX_MANIFEST_NAME_BYTES, MAX_RECEIVE_BYTES, PRISM_VERSION, PrismReceiver, base45Length, createPrng, crc32c, decodeBase45, decodeFrame, decodeManifest, encodeBase45, encodeDataFrame, encodeManifest, encodeManifestFrame, fitFileName, looksLikePrismFrame, prismFrameCapacity, prismSymbolSize, sessionIdOf, type PrismManifest } from '../protocol';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession, estimateTransferFrames, type TransferDensity } from '../index';
 import { BcUrEncoder } from '../bcur';
 
@@ -183,6 +183,25 @@ describe('Prism manifest', () => {
     expect(decodeManifest(encodeManifest(big))).toEqual({ ok: false, reason: 'too-large' });
     const hugeTransfer = sampleManifest({ transferLength: MAX_RECEIVE_BYTES * 2 });
     expect(decodeManifest(encodeManifest(hugeTransfer))).toEqual({ ok: false, reason: 'too-large' });
+  });
+
+  it('refuses Prism v1 manifests exceeding 65,536 source blocks (including crafted 4M-block manifests)', () => {
+    const crafted = sampleManifest({ symbolSize: 8, transferLength: 33_554_432 });
+    const craftedBytes = encodeManifest(crafted);
+    expect(decodeManifest(craftedBytes)).toEqual({ ok: false, reason: 'too-large' });
+
+    const receiver = new PrismReceiver();
+    receiver.ingest(encodeManifestFrame({ sessionId: sessionIdOf(craftedBytes), manifest: craftedBytes }));
+    expect(receiver.manifest).toBeNull();
+    expect(receiver.takeAnnouncement()).toBeNull();
+    expect(receiver.takeRejection()).toMatch(/rejected/);
+
+    // Boundary: 65,536 blocks is allowed; 65,537 blocks is refused.
+    expect(decodeManifest(encodeManifest(sampleManifest({ symbolSize: 8, transferLength: 65_536 * 8 }))).ok).toBe(true);
+    expect(decodeManifest(encodeManifest(sampleManifest({ symbolSize: 8, transferLength: 65_537 * 8 })))).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
   });
 
   it('refuses a malformed manifest', () => {
@@ -360,6 +379,28 @@ describe('Prism session end to end', () => {
     reassembler.ingest(encodeDataFrame({ sessionId: stream.sessionId, firstSymbol: 1, symbols: [symbol], flags: FLAG_ENCRYPTED }));
     reassembler.ingest(encodeDataFrame({ sessionId: stream.sessionId, firstSymbol: 1, symbols: [symbol], blockNumber: 2 }));
     expect(reassembler.snapshot()).toBeNull();
+  });
+
+  it.each([
+    ['RangeError', () => new RangeError('out of memory')],
+    ['WebAssembly.RuntimeError', () => new WebAssembly.RuntimeError('unreachable')],
+  ])('recovers cleanly when FountainDecoder.ingest throws %s', async (_label, makeError) => {
+    const { stream } = await createPrismSession(randomBytes(500, 52), { fileName: 'oom.bin', mimeType: '', ...options });
+    const receiver = new PrismReceiver();
+    receiver.ingest(stream.frameText(0));
+    expect(receiver.manifest).not.toBeNull();
+
+    const spy = vi.spyOn(FountainDecoder.prototype, 'ingest').mockImplementationOnce(() => {
+      throw makeError();
+    });
+    try {
+      expect(() => receiver.ingest(stream.frameText(1))).not.toThrow();
+      expect(receiver.manifest).toBeNull();
+      expect(receiver.snapshot()).toBeNull();
+      expect(receiver.takeRejection()).toBe('This device ran out of memory for this transfer. Close other tabs and try again.');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

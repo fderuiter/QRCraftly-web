@@ -52,6 +52,7 @@ const isPrivate = (manifest: PrismManifest): boolean => manifest.encryption !== 
 
 /** Shown when a stream needs the outer code and this browser could not load it. */
 export const OUTER_CODE_UNAVAILABLE = 'This transfer needs a newer browser. Try the latest Chrome, Edge, Firefox or Safari.';
+const OUT_OF_MEMORY_REJECTION = 'This device ran out of memory for this transfer. Close other tabs and try again.';
 
 /**
  * Receives a Prism stream: reads the manifest, enforces the receive limits from it before any
@@ -377,16 +378,23 @@ export class PrismReceiver {
       } catch {
         // A block's decoder could not reserve its memory.
         this.dropSession();
-        this.rejection = 'This device ran out of memory for this transfer. Close other tabs and try again.';
+        this.rejection = OUT_OF_MEMORY_REJECTION;
         return null;
       }
       return this.symbolsReceived === before ? null : this.snapshot();
     }
-    for (let i = 0; i < frame.count; i++) {
-      this.decoder.ingest(
-        { seq: frame.firstSymbol + i, k: current.info.k, messageLength: manifest.transferLength, checksum: manifest.transferCrc32 },
-        frame.symbols.subarray(i * size, (i + 1) * size)
-      );
+    try {
+      for (let i = 0; i < frame.count; i++) {
+        this.decoder.ingest(
+          { seq: frame.firstSymbol + i, k: current.info.k, messageLength: manifest.transferLength, checksum: manifest.transferCrc32 },
+          frame.symbols.subarray(i * size, (i + 1) * size)
+        );
+      }
+    } catch {
+      // The fountain decoder could not reserve its memory or trapped in WebAssembly.
+      this.dropSession();
+      this.rejection = OUT_OF_MEMORY_REJECTION;
+      return null;
     }
     return this.decoder.dropletsReceived === before ? null : this.snapshot();
   }

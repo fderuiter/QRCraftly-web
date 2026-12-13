@@ -18,7 +18,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { sha256Hex } from '@/packages/core/encoding';
-import { FountainEncoder, FountainDecoder, FountainRateTracker, buildRobustSolitonCdf, sampleDegreeFromCdf, getNeighborsForSeq, createPrng, cborEncode, cborDecode, encodeBytewordsMinimal, decodeBytewordsMinimal, crc32, crc32Hex, solveGF2, compressForTransfer, decompressTransferPayload, DEFAULT_TRANSFER_DENSITY, resolveTransferDensity, MANIFEST_INTERVAL, type FountainDroplet } from '../protocol';
+import { FountainEncoder, FountainDecoder, FountainRateTracker, MAX_PENDING_EQUATIONS, maxReceivedSeqNumbers, buildRobustSolitonCdf, sampleDegreeFromCdf, getNeighborsForSeq, createPrng, cborEncode, cborDecode, encodeBytewordsMinimal, decodeBytewordsMinimal, crc32, crc32Hex, solveGF2, compressForTransfer, decompressTransferPayload, DEFAULT_TRANSFER_DENSITY, resolveTransferDensity, MANIFEST_INTERVAL, type FountainDroplet } from '../protocol';
 import { estimateTransferFrames } from '../index';
 
 /** Deterministic pseudo-random bytes (incompressible). */
@@ -510,5 +510,61 @@ describe('FountainRateTracker', () => {
     expect(tracker.telemetry({ k: 10, rank: 10, resolved: 10, dropletsReceived: 12, progress: 100 }, 1000).etaSeconds).toBe(0);
     tracker.reset();
     expect(tracker.telemetry({ k: 10, rank: 1, resolved: 1, dropletsReceived: 1, progress: 10 }, 5000).etaSeconds).toBeNull();
+  });
+});
+
+describe('FountainDecoder bounds', () => {
+  it('refuses k above 65,536 without initializing decoder tables', () => {
+    const decoder = new FountainDecoder();
+    const ok = decoder.ingest({ seq: 1, k: 65_537, messageLength: 65_537 * 8, checksum: 0 }, new Uint8Array(8));
+    expect(ok).toBe(false);
+    expect(decoder.k).toBeNull();
+    expect(decoder.dropletsReceived).toBe(0);
+  });
+
+  it('caps pending multi-degree equations at 4,096 while still accepting degree-1 ripples', () => {
+    const k = MAX_PENDING_EQUATIONS + 1;
+    const blockSize = 8;
+    const decoder = new FountainDecoder();
+    const payload = new Uint8Array(blockSize).fill(0x5a);
+
+    // Initialize session with a multi-degree repair droplet (seq > k).
+    let initSeq = k + 1;
+    while (initSeq < k + 200) {
+      if (getNeighborsForSeq(initSeq, k).degree > 1) break;
+      initSeq += 1;
+    }
+    decoder.ingest({ seq: initSeq, k, messageLength: k * blockSize, checksum: 0 }, payload);
+
+    for (let i = 0; i < 5000; i++) {
+      const a = i % (k - 1);
+      const b = (a + 1 + Math.floor(i / (k - 1))) % k;
+      if (a !== b) decoder.ingestEquation([a, b], payload);
+    }
+    expect(decoder.pendingEquationCount).toBeLessThanOrEqual(MAX_PENDING_EQUATIONS);
+    expect(decoder.resolvedBlockCount).toBe(0);
+
+    // Degree-1 droplet is still accepted and ripples into stored pending equations.
+    const resolved = decoder.ingestEquation([0], payload);
+    expect(resolved).toBe(true);
+    expect(decoder.resolvedBlockCount).toBeGreaterThanOrEqual(2);
+    expect(decoder.pendingEquationCount).toBeLessThan(MAX_PENDING_EQUATIONS);
+    decoder.reset();
+  });
+
+  it('caps tracked sequence numbers for unbounded unique sequence streams', () => {
+    const k = 5000;
+    const blockSize = 8;
+    const cap = maxReceivedSeqNumbers(k);
+    expect(cap).toBe(2 * k);
+
+    const decoder = new FountainDecoder();
+    const payload = new Uint8Array(blockSize);
+    for (let seq = k + 1; seq <= k + cap + 500; seq++) {
+      decoder.ingest({ seq, k, messageLength: k * blockSize, checksum: 0 }, payload);
+      if (decoder.isComplete) break;
+    }
+    expect(decoder.receivedSeqCount).toBeLessThanOrEqual(cap);
+    decoder.reset();
   });
 });

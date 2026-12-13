@@ -31,7 +31,7 @@ impl Mulberry32 {
     pub fn next_f64(&mut self) -> f64 {
         self.a = self.a.wrapping_add(0x6d2b_79f5);
         let mut t = (self.a ^ (self.a >> 15)).wrapping_mul(1 | self.a);
-        t = (t + (t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
+        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
         let u = (t ^ (t >> 14)) as f64;
         u / 4294967296.0
     }
