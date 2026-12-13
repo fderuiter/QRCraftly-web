@@ -31,6 +31,7 @@ import { ToastProvider } from './ui/Toast';
 import type { QRScannerProps } from './QRScanner';
 import { describeScan } from './scanner/describeScan';
 import { QRProvider, useQRStore, useQRStoreSelector } from '@/context/QRContext';
+import { loadAllInputRuntimes } from './inputs/inputRuntimes';
 
 /**
  * The scan-toast tests swap the camera scanner for a button that reports a fixed
@@ -57,6 +58,21 @@ const renderPanel = (configUpdates: Partial<QRConfig> = {}) => {
   const config = { ...DEFAULT_CONFIG, ...configUpdates };
   return render(<InputPanel config={config} onChange={mockOnChange} />);
 };
+
+// Non-URL input forms and payload runtimes load on demand; warm them once up front so
+// accessibility audits and synchronous debounce-timer tests inspect the real forms rather
+// than racing cold dynamic imports against Suspense skeletons.
+beforeAll(async () => {
+  await loadAllInputRuntimes();
+  for (const type of Object.values(QRType)) {
+    if (type === QRType.BULK_CSV) continue;
+    const { unmount } = renderPanel({ type });
+    await waitFor(() => {
+      expect(document.querySelector('#qr-content-input input, #qr-content-input textarea, #qr-content-input select')).not.toBeNull();
+    });
+    unmount();
+  }
+}, 30000);
 
 /** Debounced inputs are driven with fake timers; each test starts with a clean onChange spy. */
 const withDebounceTimers = () => {
