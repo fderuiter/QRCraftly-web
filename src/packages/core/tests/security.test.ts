@@ -481,6 +481,14 @@ describe('Security Utils', () => {
           expect(decoded2).toContain('width="2"');
           expect(decoded2).not.toContain('data:image/svg+xml');
           expect(decoded2).not.toContain('href=');
+
+          // Allowing maxDepth: 3 preserves level 3 while still enforcing sanitization
+          const cleanedWithDepth3 = sanitizeSvg(outer, { maxDepth: 3 });
+          const d1 = base64ToUtf8(cleanedWithDepth3.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/)![1]);
+          const d2 = base64ToUtf8(d1.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/)![1]);
+          const m3 = d2.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+          expect(m3).not.toBeNull();
+          expect(base64ToUtf8(m3![1])).toContain('<circle');
       });
 
       it('round-trips safe nested UTF-8 SVG data URIs as canonical base64', () => {

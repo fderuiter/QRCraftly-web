@@ -153,7 +153,8 @@ const SAFE_ELEMENTS = new Set([
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const FALLBACK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>';
-const MAX_SVG_DATA_URI_DEPTH = 2;
+/** Default maximum nesting depth for recursive `data:image/svg+xml` URI sanitization. */
+export const MAX_SVG_DATA_URI_DEPTH = 2;
 
 const RASTER_MIME_TYPES = new Set([
   'image/png',
@@ -192,9 +193,10 @@ const hasUnsafeCss = (css: string): boolean => /@import|image-set\s*\(|expressio
  *
  * @param uri - The raw data URI string.
  * @param depth - Current SVG nesting depth (`0` for the top-level document).
+ * @param maxDepth - Maximum allowed nesting depth for `image/svg+xml` data URIs.
  * @returns A safe normalized data URI, or `null` if the URI must be rejected.
  */
-const sanitizeDataUri = (uri: string, depth: number): string | null => {
+const sanitizeDataUri = (uri: string, depth: number, maxDepth: number): string | null => {
   const trimmed = uri.trim();
   if (!trimmed.toLowerCase().startsWith('data:')) {
     return null;
@@ -235,7 +237,7 @@ const sanitizeDataUri = (uri: string, depth: number): string | null => {
   }
 
   if (mimeType === 'image/svg+xml') {
-    if (depth >= MAX_SVG_DATA_URI_DEPTH) {
+    if (depth >= maxDepth) {
       return null;
     }
 
@@ -259,7 +261,7 @@ const sanitizeDataUri = (uri: string, depth: number): string | null => {
       }
     }
 
-    const sanitizedNested = sanitizeSvgInternal(decodedSvg, depth + 1);
+    const sanitizedNested = sanitizeSvgInternal(decodedSvg, depth + 1, maxDepth);
     if (sanitizedNested === null) {
       return null;
     }
@@ -394,9 +396,10 @@ const hasUnreadableCssUrl = (css: string): boolean => CSS_URL_START.test(css.rep
  * and turns every other one into `url(#)`, so the markup never asks another host for a resource.
  * @param css - A normalized style attribute, style block, or presentation attribute's value.
  * @param depth - Current SVG nesting depth.
+ * @param maxDepth - Maximum allowed nesting depth for `image/svg+xml` data URIs.
  * @returns The same text with external and unsafe references neutralised.
  */
-const neutraliseCssUrls = (css: string, depth: number): string =>
+const neutraliseCssUrls = (css: string, depth: number, maxDepth: number): string =>
   css.replace(
     CSS_URL,
     (
@@ -408,7 +411,7 @@ const neutraliseCssUrls = (css: string, depth: number): string =>
       const urlContent = doubleQuoted ?? singleQuoted ?? unquoted ?? '';
       const trimmedUrl = urlContent.trim();
       if (trimmedUrl.toLowerCase().startsWith('data:')) {
-        const safeUri = sanitizeDataUri(trimmedUrl, depth);
+        const safeUri = sanitizeDataUri(trimmedUrl, depth, maxDepth);
         if (safeUri === null) return 'url(#)';
         if (doubleQuoted !== undefined) return `url("${safeUri}")`;
         if (singleQuoted !== undefined) return `url('${safeUri}')`;
@@ -425,14 +428,15 @@ const neutraliseCssUrls = (css: string, depth: number): string =>
  * or any unreadable `url()` reference.
  * @param css - Raw CSS text.
  * @param depth - Current SVG nesting depth.
+ * @param maxDepth - Maximum allowed nesting depth for `image/svg+xml` data URIs.
  * @returns Sanitized CSS text, or `null` when the style must be dropped.
  */
-const sanitizeCssValue = (css: string, depth: number): string | null => {
+const sanitizeCssValue = (css: string, depth: number, maxDepth: number): string | null => {
   const normalized = normalizeCssForSecurity(css);
   if (normalized === null || hasUnsafeCss(normalized)) {
     return null;
   }
-  const cleanCss = neutraliseCssUrls(normalized, depth);
+  const cleanCss = neutraliseCssUrls(normalized, depth, maxDepth);
   if (hasUnreadableCssUrl(cleanCss)) {
     return null;
   }
@@ -471,9 +475,10 @@ const removeElementAttr = (element: Element, attr: Attr): void => {
  * valid `<svg>` root element without `parsererror`.
  * @param svgText - The raw SVG markup to sanitize.
  * @param depth - Current nesting depth (`0` for top-level SVG).
+ * @param maxDepth - Maximum allowed nesting depth for `image/svg+xml` data URIs.
  * @returns Serialized `<svg>` root markup, or `null` when invalid.
  */
-const sanitizeSvgInternal = (svgText: string, depth: number): string | null => {
+const sanitizeSvgInternal = (svgText: string, depth: number, maxDepth: number): string | null => {
   const doc = parseInertMarkup(svgText, 'image/svg+xml');
   const root = doc.documentElement;
   if (
@@ -509,7 +514,7 @@ const sanitizeSvgInternal = (svgText: string, depth: number): string | null => {
 
       // 2. Zero-tolerance style block sanitization (fail closed on unsafe or unreadable CSS)
       if (tagName === 'style') {
-        const cleanStyle = sanitizeCssValue(element.textContent || '', depth);
+        const cleanStyle = sanitizeCssValue(element.textContent || '', depth, maxDepth);
         if (cleanStyle === null) {
           if (element.parentNode) {
             element.parentNode.removeChild(element);
@@ -531,7 +536,7 @@ const sanitizeSvgInternal = (svgText: string, depth: number): string | null => {
         }
         // 4. Zero-tolerance style attribute sanitization (fail closed on unsafe or unreadable CSS)
         else if (attrName === 'style') {
-          const cleanStyle = sanitizeCssValue(attr.value, depth);
+          const cleanStyle = sanitizeCssValue(attr.value, depth, maxDepth);
           if (cleanStyle === null) {
             removeElementAttr(element, attr);
           } else {
@@ -547,7 +552,7 @@ const sanitizeSvgInternal = (svgText: string, depth: number): string | null => {
             continue;
           }
           if (val.toLowerCase().startsWith('data:')) {
-            const safeUri = sanitizeDataUri(val, depth);
+            const safeUri = sanitizeDataUri(val, depth, maxDepth);
             if (safeUri !== null) {
               setElementAttr(element, attr, safeUri);
               continue;
@@ -562,7 +567,7 @@ const sanitizeSvgInternal = (svgText: string, depth: number): string | null => {
           if (normalized === null || hasUnsafeCss(normalized)) {
             removeElementAttr(element, attr);
           } else if (CSS_URL_START.test(normalized)) {
-            const cleanValue = neutraliseCssUrls(normalized, depth);
+            const cleanValue = neutraliseCssUrls(normalized, depth, maxDepth);
             // A url( the rule cannot read (an unclosed one, say) is dropped with its attribute.
             if (hasUnreadableCssUrl(cleanValue)) {
               removeElementAttr(element, attr);
@@ -595,13 +600,17 @@ const sanitizeSvgInternal = (svgText: string, depth: number): string | null => {
  * Standard presentation attributes, clip paths, linear gradients, and responsive viewBox configurations are allowed.
  *
  * @param svgText The raw, potentially unsafe SVG string.
+ * @param options Optional sanitizer settings (`maxDepth` overrides {@link MAX_SVG_DATA_URI_DEPTH}).
  * @returns The sanitized, safe SVG string.
  */
-export const sanitizeSvg = (svgText: string): string => {
+export const sanitizeSvg = (svgText: string, options?: { maxDepth?: number }): string => {
   if (!svgText) return '';
 
+  const rawMaxDepth = options?.maxDepth ?? MAX_SVG_DATA_URI_DEPTH;
+  const maxDepth = Number.isFinite(rawMaxDepth) ? Math.max(0, Math.floor(rawMaxDepth)) : MAX_SVG_DATA_URI_DEPTH;
+
   try {
-    return sanitizeSvgInternal(svgText, 0) ?? FALLBACK_SVG;
+    return sanitizeSvgInternal(svgText, 0, maxDepth) ?? FALLBACK_SVG;
   } catch (error) {
     console.error('SVG sanitization failed:', error);
     return FALLBACK_SVG;
