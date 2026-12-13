@@ -619,6 +619,290 @@ function findProductionBranchPushViolations(content: string, file: string): stri
   return violations;
 }
 
+const FULL_COMMIT_SHA = /^[0-9a-f]{40}$/;
+const POSITIVE_TIMEOUT_MINUTES = /^[1-9]\d*$/;
+
+/**
+ * Strips leading whitespace and an optional YAML list-item dash (`- `) from a line, returning the
+ * remaining text and the column where the key begins.
+ */
+function stripLeadingListPrefix(line: string): { keyColumn: number; rest: string } | null {
+  const trimmedStart = line.trimStart();
+  if (trimmedStart.length === 0 || trimmedStart.startsWith('#')) return null;
+
+  const leadingIndent = line.length - trimmedStart.length;
+  if (trimmedStart.startsWith('-')) {
+    const afterDash = trimmedStart.slice(1);
+    if (afterDash.length === 0 || (afterDash[0] !== ' ' && afterDash[0] !== '\t')) return null;
+    const trimmedAfterDash = afterDash.trimStart();
+    if (trimmedAfterDash.length === 0 || trimmedAfterDash.startsWith('#')) return null;
+    return {
+      keyColumn: leadingIndent + 1 + (afterDash.length - trimmedAfterDash.length),
+      rest: trimmedAfterDash,
+    };
+  }
+
+  return { keyColumn: leadingIndent, rest: trimmedStart };
+}
+
+/**
+ * If a YAML line starts a block scalar (`|` or `>`), returns the column of its mapping key so
+ * callers can skip the scalar body in O(n) time without misparsing embedded text.
+ */
+function getBlockScalarKeyColumn(line: string): number | null {
+  const stripped = stripLeadingListPrefix(line);
+  if (!stripped) return null;
+
+  const colonIdx = stripped.rest.indexOf(':');
+  if (colonIdx <= 0) return null;
+
+  const value = stripped.rest.slice(colonIdx + 1).trim();
+  return BLOCK_SCALAR.test(value) ? stripped.keyColumn : null;
+}
+
+/**
+ * Verifies a workflow file declares a top-level `concurrency:` block (or non-empty string group)
+ * with a non-empty `group:`. Job-level `concurrency:` blocks are intentionally ignored.
+ */
+function findTopLevelConcurrencyViolations(content: string, file: string): string[] {
+  const lines = content.split(/\r?\n/);
+  const violations: string[] = [];
+  let foundTopLevelConcurrency = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const match = line.match(/^concurrency\s*:(.*)$/);
+    if (!match) continue;
+
+    foundTopLevelConcurrency = true;
+    const inlineValue = stripYamlComment(match[1]);
+
+    if (inlineValue.length > 0) {
+      if (inlineValue.startsWith('{') && inlineValue.endsWith('}')) {
+        const inner = inlineValue.slice(1, -1).trim();
+        let hasGroup = false;
+        let reportedEmptyGroup = false;
+        if (inner.length > 0) {
+          for (const entry of inner.split(',')) {
+            const colonIdx = entry.indexOf(':');
+            if (colonIdx <= 0) continue;
+            const key = entry.slice(0, colonIdx).trim();
+            if (key !== 'group') continue;
+            const value = unquoteScalar(entry.slice(colonIdx + 1));
+            if (value.length > 0) {
+              hasGroup = true;
+            } else {
+              reportedEmptyGroup = true;
+              violations.push(`${file}:${i + 1}: top-level concurrency group must not be empty`);
+            }
+          }
+        }
+        if (!hasGroup && !reportedEmptyGroup) {
+          violations.push(`${file}:${i + 1}: top-level concurrency: mapping must declare a non-empty group`);
+        }
+        continue;
+      }
+
+      if (unquoteScalar(inlineValue).length === 0) {
+        violations.push(`${file}:${i + 1}: top-level concurrency group must not be empty`);
+      }
+      continue;
+    }
+
+    let hasGroup = false;
+    let reportedEmptyGroup = false;
+    let blockPropIndent = -1;
+    for (let j = i + 1; j < lines.length; j++) {
+      const sub = lines[j];
+      const trimmed = sub.trim();
+      if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
+      const indent = sub.length - sub.trimStart().length;
+      if (indent === 0) {
+        i = j - 1;
+        break;
+      }
+      if (blockPropIndent < 0) {
+        blockPropIndent = indent;
+      }
+      if (indent === blockPropIndent) {
+        const cleaned = stripYamlComment(trimmed);
+        const groupMatch = cleaned.match(/^group\s*:(.*)$/);
+        if (groupMatch) {
+          const groupValue = unquoteScalar(groupMatch[1]);
+          if (groupValue.length > 0) {
+            hasGroup = true;
+          } else {
+            reportedEmptyGroup = true;
+            violations.push(`${file}:${j + 1}: top-level concurrency group must not be empty`);
+          }
+        }
+      }
+      if (j === lines.length - 1) i = j;
+    }
+
+    if (!hasGroup && !reportedEmptyGroup) {
+      violations.push(`${file}:${i + 1}: top-level concurrency: block must declare a non-empty group`);
+    }
+  }
+
+  if (!foundTopLevelConcurrency) {
+    violations.push(`${file}: missing top-level concurrency: declaration`);
+  }
+
+  return violations;
+}
+
+/**
+ * Verifies every job under top-level `jobs:` declares a job-level `timeout-minutes:` (positive
+ * integer or `${{ ... }}` expression). Step-level `timeout-minutes:` keys are ignored.
+ */
+function findMissingJobTimeoutViolations(content: string, file: string): string[] {
+  const lines = content.split(/\r?\n/);
+  const violations: string[] = [];
+
+  let inJobs = false;
+  let jobIndent = -1;
+  let blockScalarKeyColumn = -1;
+
+  interface JobState {
+    name: string;
+    lineNum: number;
+    propIndent: number;
+    hasTimeout: boolean;
+    invalidTimeout: boolean;
+  }
+
+  let currentJob: JobState | null = null;
+
+  const flushJob = () => {
+    if (currentJob && !currentJob.hasTimeout && !currentJob.invalidTimeout) {
+      violations.push(`${file}:${currentJob.lineNum}: job "${currentJob.name}" is missing job-level timeout-minutes`);
+    }
+    currentJob = null;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    const indent = line.length - line.trimStart().length;
+
+    if (blockScalarKeyColumn >= 0) {
+      if (trimmed.length === 0 || indent > blockScalarKeyColumn) {
+        continue;
+      }
+      blockScalarKeyColumn = -1;
+    }
+
+    if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
+
+    if (indent === 0) {
+      flushJob();
+      if (/^jobs\s*:\s*(?:#.*)?$/.test(trimmed)) {
+        inJobs = true;
+        jobIndent = -1;
+      } else {
+        inJobs = false;
+        jobIndent = -1;
+      }
+    } else if (inJobs) {
+      if (jobIndent < 0) {
+        jobIndent = indent;
+      }
+      if (indent === jobIndent) {
+        flushJob();
+        const cleaned = stripYamlComment(trimmed);
+        const colonIdx = cleaned.indexOf(':');
+        if (colonIdx > 0) {
+          currentJob = {
+            name: unquoteScalar(cleaned.slice(0, colonIdx)),
+            lineNum: i + 1,
+            propIndent: -1,
+            hasTimeout: false,
+            invalidTimeout: false,
+          };
+        }
+      } else if (currentJob && indent > jobIndent) {
+        if (currentJob.propIndent < 0) {
+          currentJob.propIndent = indent;
+        }
+        if (indent === currentJob.propIndent) {
+          const cleaned = stripYamlComment(trimmed);
+          const timeoutMatch = cleaned.match(/^timeout-minutes\s*:(.*)$/);
+          if (timeoutMatch) {
+            const value = unquoteScalar(timeoutMatch[1]);
+            const isValidExpression = value.startsWith('${{') && value.endsWith('}}') && value.length > 5;
+            if (POSITIVE_TIMEOUT_MINUTES.test(value) || isValidExpression) {
+              currentJob.hasTimeout = true;
+            } else {
+              currentJob.invalidTimeout = true;
+              violations.push(
+                `${file}:${i + 1}: job "${currentJob.name}" has invalid timeout-minutes "${value}"`
+              );
+            }
+          }
+        }
+      }
+    }
+
+    const scalarCol = getBlockScalarKeyColumn(line);
+    if (scalarCol !== null) {
+      blockScalarKeyColumn = scalarCol;
+    }
+  }
+
+  flushJob();
+  return violations;
+}
+
+/**
+ * Verifies every external `uses:` reference in workflows and composite actions is pinned to a full
+ * 40-character lowercase hexadecimal commit SHA, while ignoring local `./` paths and block scalars.
+ */
+function findUnpinnedActionViolations(content: string, file: string): string[] {
+  const lines = content.split(/\r?\n/);
+  const violations: string[] = [];
+  let blockScalarKeyColumn = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    const indent = line.length - line.trimStart().length;
+
+    if (blockScalarKeyColumn >= 0) {
+      if (trimmed.length === 0 || indent > blockScalarKeyColumn) {
+        continue;
+      }
+      blockScalarKeyColumn = -1;
+    }
+
+    if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
+
+    const stripped = stripLeadingListPrefix(line);
+    if (stripped) {
+      const usesMatch = stripped.rest.match(/^uses\s*:\s*(.+)$/);
+      if (usesMatch) {
+        const actionRef = unquoteScalar(stripYamlComment(usesMatch[1]));
+        if (!actionRef.startsWith('./')) {
+          const atIndex = actionRef.lastIndexOf('@');
+          const ref = atIndex > 0 ? actionRef.slice(atIndex + 1) : '';
+          if (atIndex <= 0 || !FULL_COMMIT_SHA.test(ref)) {
+            violations.push(
+              `${file}:${i + 1}: external action "${actionRef}" must be pinned to a 40-character lowercase hex commit SHA`
+            );
+          }
+        }
+      }
+    }
+
+    const scalarCol = getBlockScalarKeyColumn(line);
+    if (scalarCol !== null) {
+      blockScalarKeyColumn = scalarCol;
+    }
+  }
+
+  return violations;
+}
+
 /** Workflow files under `.github/workflows/`. */
 function listWorkflowFiles(): string[] {
   const workflowsDir = path.join(repoRoot, '.github/workflows');
@@ -691,6 +975,39 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
 
     const violations = files.flatMap((file) =>
       findProductionBranchPushViolations(fs.readFileSync(path.join(repoRoot, file), 'utf8'), file)
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('audits all workflow files to ensure top-level concurrency is declared', () => {
+    const files = listWorkflowFiles();
+    expect(files.length).toBeGreaterThan(0);
+    expect(files).toContain('.github/workflows/cleanup.yml');
+    expect(files).toContain('.github/workflows/copilot-setup-steps.yml');
+
+    const violations = files.flatMap((file) =>
+      findTopLevelConcurrencyViolations(fs.readFileSync(path.join(repoRoot, file), 'utf8'), file)
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('audits all workflow files to ensure every job declares a job-level timeout-minutes', () => {
+    const files = listWorkflowFiles();
+    expect(files.length).toBeGreaterThan(0);
+
+    const violations = files.flatMap((file) =>
+      findMissingJobTimeoutViolations(fs.readFileSync(path.join(repoRoot, file), 'utf8'), file)
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('audits all workflow files and composite actions to ensure external uses: references are pinned to 40-character hex commit SHAs', () => {
+    const files = listAuditedFiles();
+    expect(files.length).toBeGreaterThan(0);
+    expect(files).toContain('.github/actions/setup/action.yml');
+
+    const violations = files.flatMap((file) =>
+      findUnpinnedActionViolations(fs.readFileSync(path.join(repoRoot, file), 'utf8'), file)
     );
     expect(violations).toEqual([]);
   });
@@ -1033,6 +1350,192 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
       expect(isGitPushCommand(`git${' -A -A'.repeat(2000)} x`)).toBe(false);
       expect(isGitPushCommand(`git ${'"" -A '.repeat(2000)}x`)).toBe(false);
       expect(isGitPushCommand(`git ${'"" ---='.repeat(2000)}x`)).toBe(false);
+    });
+  });
+
+  describe('top-level concurrency scanner', () => {
+    it.each([
+      [
+        'block mapping with group and cancel-in-progress: false',
+        'name: Cleanup\nconcurrency:\n  group: cleanup\n  cancel-in-progress: false\njobs:\n  clean:\n    runs-on: ubuntu-latest\n',
+      ],
+      [
+        'block mapping with expression group and cancel-in-progress: true',
+        'name: Copilot\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true # cancel superseded\njobs:\n  copilot-setup-steps:\n    runs-on: ubuntu-latest\n',
+      ],
+      [
+        'string shorthand concurrency group',
+        'name: CI\nconcurrency: ci-${{ github.ref }}\njobs:\n  build:\n    runs-on: ubuntu-latest\n',
+      ],
+      [
+        'inline flow mapping with group',
+        'name: CI\nconcurrency: { group: ci-main, cancel-in-progress: true }\njobs:\n  build:\n    runs-on: ubuntu-latest\n',
+      ],
+    ])('accepts %s', (_label, yaml) => {
+      expect(findTopLevelConcurrencyViolations(yaml, 'good.yml')).toEqual([]);
+    });
+
+    it.each([
+      ['missing top-level concurrency', 'name: CI\njobs:\n  build:\n    runs-on: ubuntu-latest\n'],
+      [
+        'only job-level concurrency',
+        'name: CI\njobs:\n  build:\n    concurrency:\n      group: build\n    runs-on: ubuntu-latest\n',
+      ],
+      ['empty concurrency block', 'name: CI\nconcurrency:\njobs:\n  build:\n    runs-on: ubuntu-latest\n'],
+      ['empty flow mapping', 'name: CI\nconcurrency: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n'],
+      [
+        'block mapping missing group',
+        'name: CI\nconcurrency:\n  cancel-in-progress: true\njobs:\n  build:\n    runs-on: ubuntu-latest\n',
+      ],
+      [
+        'block mapping with empty group',
+        'name: CI\nconcurrency:\n  group: ""\n  cancel-in-progress: true\njobs:\n  build:\n    runs-on: ubuntu-latest\n',
+      ],
+      [
+        'commented-out top-level concurrency',
+        'name: CI\n# concurrency:\n#   group: ci\njobs:\n  build:\n    runs-on: ubuntu-latest\n',
+      ],
+    ])('flags %s', (_label, yaml) => {
+      expect(findTopLevelConcurrencyViolations(yaml, 'bad.yml')).toHaveLength(1);
+    });
+  });
+
+  describe('job-level timeout-minutes scanner', () => {
+    it.each([
+      [
+        'single job with integer timeout-minutes',
+        'jobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: echo ok\n',
+      ],
+      [
+        'multiple jobs each with job-level timeout-minutes and step-level timeout-minutes',
+        [
+          'jobs:',
+          '  generate:',
+          '    runs-on: ubuntu-24.04',
+          '    timeout-minutes: 20',
+          '    steps:',
+          '      - name: Install Playwright Chromium',
+          '        timeout-minutes: 10',
+          '        run: echo ok',
+          '  publish:',
+          '    runs-on: ubuntu-latest',
+          '    timeout-minutes: 10 # explicit job timeout',
+          '    steps:',
+          '      - run: echo publish',
+          '',
+        ].join('\n'),
+      ],
+      [
+        'job with expression timeout-minutes',
+        'jobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ inputs.timeout }}\n    steps:\n      - run: echo ok\n',
+      ],
+    ])('accepts %s', (_label, yaml) => {
+      expect(findMissingJobTimeoutViolations(yaml, 'good.yml')).toEqual([]);
+    });
+
+    it('flags a job that only sets step-level timeout-minutes and omits job-level timeout-minutes', () => {
+      const workflow = [
+        'jobs:',
+        '  generate:',
+        '    runs-on: ubuntu-24.04',
+        '    steps:',
+        '      - name: Install Playwright Chromium',
+        '        timeout-minutes: 10',
+        '        run: bash scripts/ci/install_playwright.sh chromium',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    timeout-minutes: 10',
+        '    steps:',
+        '      - run: echo done',
+        '',
+      ].join('\n');
+
+      const violations = findMissingJobTimeoutViolations(workflow, 'readme-assets.yml');
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain('job "generate"');
+    });
+
+    it.each([
+      [
+        'job missing timeout-minutes',
+        'jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n',
+      ],
+      [
+        'commented-out timeout-minutes',
+        'jobs:\n  build:\n    runs-on: ubuntu-latest\n    # timeout-minutes: 10\n    steps:\n      - run: echo ok\n',
+      ],
+      [
+        'zero timeout-minutes',
+        'jobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 0\n    steps:\n      - run: echo ok\n',
+      ],
+      [
+        'negative timeout-minutes',
+        'jobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: -5\n    steps:\n      - run: echo ok\n',
+      ],
+    ])('flags %s', (_label, yaml) => {
+      expect(findMissingJobTimeoutViolations(yaml, 'bad.yml')).toHaveLength(1);
+    });
+  });
+
+  describe('SHA-pin scanner', () => {
+    const steps = (body: string) => `jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n${body}`;
+
+    it.each([
+      [
+        'external action pinned to a 40-char lowercase hex SHA with version comment',
+        '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n',
+      ],
+      [
+        'subpath action pinned to a 40-char lowercase hex SHA',
+        '      - name: Subpath\n        uses: github/codeql-action/init@3d3c42e5aac5ba805825da76410c181273ba90b1\n',
+      ],
+      [
+        'local composite action path starting with ./',
+        '      - name: Setup Environment\n        uses: ./.github/actions/setup\n',
+      ],
+      [
+        'uses: text inside a run block scalar or YAML comment',
+        '      # uses: actions/checkout@v7\n      - name: Print example\n        run: |\n          echo "uses: actions/checkout@v7"\n',
+      ],
+    ])('accepts %s', (_label, body) => {
+      expect(findUnpinnedActionViolations(steps(body), 'good.yml')).toEqual([]);
+    });
+
+    it('accepts pinned external actions in a composite action', () => {
+      const action = [
+        'runs:',
+        '  using: composite',
+        '  steps:',
+        '    - name: Install pnpm',
+        '      uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0',
+        '    - uses: ./.github/actions/helper',
+        '',
+      ].join('\n');
+      expect(findUnpinnedActionViolations(action, '.github/actions/setup/action.yml')).toEqual([]);
+    });
+
+    it.each([
+      ['floating major tag', '      - uses: actions/checkout@v7\n'],
+      ['semver tag', '      - uses: actions/checkout@v7.0.1\n'],
+      ['branch ref', '      - uses: actions/checkout@main\n'],
+      ['short commit SHA', '      - uses: actions/checkout@3d3c42e\n'],
+      ['uppercase hex SHA', '      - uses: actions/checkout@3D3C42E5AAC5BA805825DA76410C181273BA90B1\n'],
+      ['non-hex 40-char ref', '      - uses: actions/checkout@zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n'],
+      ['missing @ref', '      - uses: actions/checkout\n'],
+    ])('flags %s', (_label, body) => {
+      expect(findUnpinnedActionViolations(steps(body), 'bad.yml')).toHaveLength(1);
+    });
+
+    it('flags an unpinned external action inside a composite action', () => {
+      const action = [
+        'runs:',
+        '  using: composite',
+        '  steps:',
+        '    - name: Install pnpm',
+        '      uses: pnpm/action-setup@v6',
+        '',
+      ].join('\n');
+      expect(findUnpinnedActionViolations(action, '.github/actions/setup/action.yml')).toHaveLength(1);
     });
   });
 });

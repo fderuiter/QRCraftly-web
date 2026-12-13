@@ -515,14 +515,31 @@ describe('README asset refresh (readme-assets.yml)', () => {
   });
 
   it('preserves the read-only generate / privileged publish split and validates BRANCH before pushing', () => {
+    expect(generate).toContain('runs-on: ubuntu-24.04');
     expect(generate).toMatch(/permissions:\n\s+contents: read/);
     expect(generate).not.toContain('contents: write');
+    expect(generate).not.toContain('pull-requests: write');
     expect(generate).not.toContain('github.token');
+    expect(generate).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
     expect(generate).toContain('persist-credentials: false');
+    expect(generate).toContain('uses: ./.github/actions/setup');
+    expect(generate).toContain('pnpm run build');
+    expect(generate).toContain('pnpm run readme:capture');
+    expect(generate).toContain('node scripts/readme_audit.js');
+    expect(generate).toContain('[ -L "$file" ] || [ ! -f "$file" ]');
+    expect(generate).toContain('^(screenshots/[a-z]+-(light|dark)\\.webp|social-preview\\.png)$');
+    expect(generate).toContain('changed: ${{ steps.stage.outputs.changed }}');
+    expect(generate).toMatch(/uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9[\s\S]*retention-days: 1/);
 
     expect(publish).toContain('needs: [generate]');
+    expect(publish).toContain("if: always() && needs.generate.result != 'skipped' && needs.generate.result != 'cancelled'");
     expect(publish).toContain('contents: write');
+    expect(publish).toContain('pull-requests: write');
+    expect(publish).toContain("needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'");
+    expect(publish).toContain('uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+    expect(publish).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
     expect(publish).toContain('persist-credentials: false');
+    expect(publish).toMatch(/uses: actions\/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333[\s\S]*path: \$\{\{ runner\.temp \}\}\/readme-assets/);
 
     const steps = publish.split(/\n {6}- /);
     const withToken = steps.filter((step) => step.includes('github.token'));
@@ -535,6 +552,39 @@ describe('README asset refresh (readme-assets.yml)', () => {
     expect(pushCmdIdx).toBeGreaterThan(branchGuardIdx);
     expect(push.slice(branchGuardIdx, pushCmdIdx)).toContain('::error::');
     expect(push.slice(branchGuardIdx, pushCmdIdx)).toContain('exit 1');
+  });
+
+  it('validates WebP/PNG headers, rejects symlinks and unexpected paths, and keeps publish execution clean', () => {
+    // WebP (RIFF/WEBP) and PNG (89504e470d0a1a0a) header validation, symlink/non-regular file checks, and allowed paths
+    expect(publish).toContain('[ ! -d "$staging_dir" ] || [ -L "$staging_dir" ]');
+    expect(publish).toContain('[ -L "$target_dir" ] || [ ! -d "$target_dir" ] || [ -L "$target_dir/screenshots" ]');
+    expect(publish).toContain('[ -L "$entry" ] || [ ! -f "$entry" ]');
+    expect(publish).toContain('^screenshots/[a-z]+-(light|dark)\\.webp$');
+    expect(publish).toContain('[ "$riff" != "RIFF" ] || [ "$webp" != "WEBP" ]');
+    expect(publish).toContain('[ "$rel" = "social-preview.png" ]');
+    expect(publish).toContain('[ "$magic" != "89504e470d0a1a0a" ]');
+    expect(publish).toContain('[ -L "$target_dir/$rel" ] || { [ -e "$target_dir/$rel" ] && [ ! -f "$target_dir/$rel" ]; }');
+    expect(publish).toContain('cp -T -- "$entry" "$target_dir/$rel"');
+
+    // Clean publish execution invariants
+    expect(publish).toContain('git -c core.hooksPath=/dev/null add docs/assets');
+    expect(publish).not.toMatch(/git[^\n]*add (-A|\.|--all)/);
+    expect(publish).not.toMatch(/git config[^\n]*extraheader/);
+    expect(publish).not.toMatch(/\bpnpm\b/);
+    expect(publish).not.toMatch(/\bnode\b/);
+    expect(publish).not.toContain('.github/actions/setup');
+    expect(publish).not.toContain('scripts/');
+
+    // SOURCE_SHA validation, ancestry check, token masking, and expected-tip lease push
+    expect(publish).toContain('SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}');
+    expect(publish).toContain('^[0-9a-f]{40}$');
+    expect(publish).toContain('merge-base --is-ancestor "${SOURCE_SHA}^{commit}" HEAD');
+    expect(publish).toContain('echo "::add-mask::$auth"');
+    expect(publish).toContain('-c core.hooksPath=/dev/null');
+    expect(publish).toContain('-c "http.https://github.com/.extraheader=');
+    expect(publish).toContain('"--force-with-lease=refs/heads/$BRANCH:$SOURCE_SHA"');
+    expect(publish).toContain('"HEAD:refs/heads/$BRANCH"');
+    expect(publish).not.toMatch(/push[^\n]*(--force(?:\s|$)|\s-f\b|\+HEAD:)/);
   });
 });
 
