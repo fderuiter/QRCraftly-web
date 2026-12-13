@@ -27,6 +27,7 @@ if (typeof globalThis.DOMParser === 'undefined') {
   globalThis.Node = dom.window.Node;
 }
 
+import { base64ToUtf8, utf8ToBase64 } from '../encoding';
 import { isDangerousUrl, safeJsonLdStringify, cleanPhoneNumber, sanitizeInput, validateImageUpload, sanitizeSvg } from '../security';
 
 describe('Security Utils', () => {
@@ -406,6 +407,132 @@ describe('Security Utils', () => {
           expect(cleaned).toContain("url('#grad')");
           expect(cleaned).toContain(safePng);
           expect(cleaned).not.toContain('text/html');
+      });
+
+      it('recursively sanitizes nested data:image/svg+xml URIs across all active content and external link bypass vectors', () => {
+          const nestedPayloads = [
+              {
+                  name: 'foreignObject',
+                  svg: '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10"><iframe xmlns="http://www.w3.org/1999/xhtml" src="javascript:alert(1)"></iframe></foreignObject><rect width="10" height="10"/></svg>',
+                  forbidden: ['foreignObject', 'iframe', 'alert(1)'],
+              },
+              {
+                  name: 'onclick and onbegin',
+                  svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" onclick="alert(1)" onbegin="alert(2)"/></svg>',
+                  forbidden: ['onclick', 'onbegin', 'alert('],
+              },
+              {
+                  name: 'SMIL animate',
+                  svg: '<svg xmlns="http://www.w3.org/2000/svg"><animate attributeName="href" to="javascript:alert(1)"/><rect width="10" height="10"/></svg>',
+                  forbidden: ['animate', 'javascript:', 'alert(1)'],
+              },
+              {
+                  name: 'external href',
+                  svg: '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image href="https://evil.example/a.png" xlink:href="https://evil.example/b.png"/><rect width="10" height="10"/></svg>',
+                  forbidden: ['evil.example'],
+              },
+              {
+                  name: 'CSS @import',
+                  svg: '<svg xmlns="http://www.w3.org/2000/svg"><style>@import "https://evil.example/c.css";</style><rect width="10" height="10"/></svg>',
+                  forbidden: ['@import', 'evil.example'],
+              },
+              {
+                  name: 'XML-entity scheme',
+                  svg: '<svg xmlns="http://www.w3.org/2000/svg"><image href="&#x6A;avascript:alert(1)"/><rect width="10" height="10"/></svg>',
+                  forbidden: ['javascript:', 'alert(1)'],
+              },
+          ];
+
+          for (const { svg: nestedSvg, forbidden } of nestedPayloads) {
+              const variants = [
+                  `<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,${utf8ToBase64(nestedSvg)}"/></svg>`,
+                  `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="data:image/svg+xml,${encodeURIComponent(nestedSvg)}"/></svg>`,
+                  `<svg xmlns="http://www.w3.org/2000/svg"><style>rect { fill: url("data:image/svg+xml;base64,${utf8ToBase64(nestedSvg)}"); }</style><rect width="10" height="10"/></svg>`,
+              ];
+
+              for (const raw of variants) {
+                  const cleaned = sanitizeSvg(raw);
+                  const match = cleaned.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+                  expect(match).not.toBeNull();
+                  const decoded = base64ToUtf8(match![1]);
+                  expect(decoded).toContain('<rect');
+                  for (const token of forbidden) {
+                      expect(decoded.toLowerCase()).not.toContain(token.toLowerCase());
+                  }
+              }
+          }
+      });
+
+      it('enforces the maximum nesting depth of 2 for nested data:image/svg+xml URIs', () => {
+          const level3 = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>';
+          const level2 = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/><image href="data:image/svg+xml;base64,${utf8ToBase64(level3)}"/></svg>`;
+          const level1 = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/><image href="data:image/svg+xml;base64,${utf8ToBase64(level2)}"/></svg>`;
+          const outer = `<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,${utf8ToBase64(level1)}"/></svg>`;
+
+          const cleanedOuter = sanitizeSvg(outer);
+          const m1 = cleanedOuter.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+          expect(m1).not.toBeNull();
+          const decoded1 = base64ToUtf8(m1![1]);
+          expect(decoded1).toContain('width="1"');
+
+          const m2 = decoded1.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+          expect(m2).not.toBeNull();
+          const decoded2 = base64ToUtf8(m2![1]);
+          expect(decoded2).toContain('width="2"');
+          expect(decoded2).not.toContain('data:image/svg+xml');
+          expect(decoded2).not.toContain('href=');
+      });
+
+      it('round-trips safe nested UTF-8 SVG data URIs as canonical base64', () => {
+          const utf8Nested = '<svg xmlns="http://www.w3.org/2000/svg"><text>Café 日本語 🚀</text></svg>';
+          const fromBase64 = sanitizeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,${utf8ToBase64(utf8Nested)}"/></svg>`);
+          const fromPlain = sanitizeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml,${encodeURIComponent(utf8Nested)}"/></svg>`);
+
+          for (const cleaned of [fromBase64, fromPlain]) {
+              const match = cleaned.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+              expect(match).not.toBeNull();
+              expect(base64ToUtf8(match![1])).toContain('Café 日本語 🚀');
+          }
+      });
+
+      it('fails closed on malformed base64 and non-base64 raster data URIs across href, xlink:href, style, and presentation attributes', () => {
+          const badUris = [
+              'data:image/png;base64,!!!not-base64!!!',
+              'data:image/jpeg;base64,%%%bad%%%',
+              'data:image/jpg;base64,@@@bad@@@',
+              'data:image/gif;base64,!!!bad!!!',
+              'data:image/webp;base64,!!!bad!!!',
+              'data:image/png,plain-not-base64',
+              'data:image/svg+xml,%E0%A4%A',
+              `data:image/svg+xml;base64,${btoa(String.fromCharCode(0xff, 0xfe))}`,
+          ];
+
+          for (const badUri of badUris) {
+              const raw = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>rect { fill: url("${badUri}"); }</style><image href="${badUri}" xlink:href="${badUri}"/><rect style="background-image: url('${badUri}')" fill="url('${badUri}')"/></svg>`;
+              const cleaned = sanitizeSvg(raw);
+              expect(cleaned).not.toContain(badUri);
+              expect(cleaned).not.toContain('href=');
+              expect(cleaned).toContain('url(#)');
+          }
+      });
+
+      it('strips top-level <?xml-stylesheet?> processing instructions, <!DOCTYPE> declarations, and embedded processing instructions', () => {
+          const raw = `<?xml-stylesheet type="text/xsl" href="https://evil.example/x.xsl"?><!DOCTYPE svg [<!ENTITY test "val">]><svg xmlns="http://www.w3.org/2000/svg"><?xml-stylesheet type="text/css" href="https://evil.example/y.css"?><rect width="10" height="10"/></svg>`;
+          const cleaned = sanitizeSvg(raw);
+          expect(cleaned).not.toContain('xml-stylesheet');
+          expect(cleaned).not.toContain('DOCTYPE');
+          expect(cleaned).not.toContain('evil.example');
+          expect(cleaned).not.toContain('<?');
+          expect(cleaned).toContain('<rect');
+      });
+
+      it('returns the clean fallback <svg> without surviving prologs for non-SVG documents with leading XML prologs', () => {
+          const raw = `<?xml-stylesheet type="text/xsl" href="https://evil.example/x.xsl"?><!DOCTYPE html><html><body><script>alert(1)</script></body></html>`;
+          const cleaned = sanitizeSvg(raw);
+          expect(cleaned).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>');
+          expect(cleaned).not.toContain('xml-stylesheet');
+          expect(cleaned).not.toContain('DOCTYPE');
+          expect(cleaned).not.toContain('evil.example');
       });
   });
 

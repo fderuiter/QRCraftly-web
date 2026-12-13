@@ -27,6 +27,7 @@ if (typeof globalThis.DOMParser === 'undefined') {
   globalThis.Node = dom.window.Node;
 }
 
+import { base64ToUtf8, utf8ToBase64 } from '@/packages/core/encoding';
 import { isDangerousUrl, safeJsonLdStringify, sanitizeSvg } from '@/packages/core/security';
 
 /**
@@ -64,6 +65,16 @@ const SVG_PAYLOADS: Record<string, string> = {
   'style attribute expression()': svg('<rect style="width:expression(alert(1))"/>'),
   'malformed markup': '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</svg',
   'HTML document instead of SVG': '<html><body><img src=x onerror=alert(1)></body></html>',
+  'nested SVG data URI with foreignObject': svg(`<image href="data:image/svg+xml;base64,${utf8ToBase64('<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><iframe xmlns="http://www.w3.org/1999/xhtml" src="javascript:alert(1)"></iframe></foreignObject></svg>')}"/>`),
+  'nested SVG data URI with onclick and onbegin': svg(`<image href="data:image/svg+xml;base64,${utf8ToBase64('<svg xmlns="http://www.w3.org/2000/svg"><rect onclick="alert(1)" onbegin="alert(2)"/></svg>')}"/>`),
+  'nested SVG data URI with SMIL animate': svg(`<image href="data:image/svg+xml;base64,${utf8ToBase64('<svg xmlns="http://www.w3.org/2000/svg"><animate attributeName="href" to="javascript:alert(1)"/></svg>')}"/>`),
+  'nested SVG data URI with external href': svg(`<image href="data:image/svg+xml;base64,${utf8ToBase64('<svg xmlns="http://www.w3.org/2000/svg"><image href="https://tracker.example/pixel.png"/></svg>')}"/>`),
+  'nested SVG data URI with CSS @import': svg(`<image href="data:image/svg+xml;base64,${utf8ToBase64('<svg xmlns="http://www.w3.org/2000/svg"><style>@import "https://evil.example/a.css";</style></svg>')}"/>`),
+  'nested SVG data URI with XML-entity scheme': svg(`<image href="data:image/svg+xml;base64,${utf8ToBase64('<svg xmlns="http://www.w3.org/2000/svg"><image href="&#x6A;avascript:alert(1)"/></svg>')}"/>`),
+  'malformed base64 raster data URI': svg('<image href="data:image/png;base64,!!!invalid!!!" xlink:href="data:image/jpeg;base64,!!!invalid!!!"/><rect style="fill:url(data:image/webp;base64,!!!invalid!!!)" fill="url(data:image/gif;base64,!!!invalid!!!)"/>'),
+  'top-level xml-stylesheet PI and DOCTYPE': '<?xml-stylesheet type="text/xsl" href="https://evil.example/x.xsl"?><!DOCTYPE svg [<!ENTITY xxe "pwn">]><svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>',
+  'embedded xml-stylesheet PI inside svg': svg('<?xml-stylesheet type="text/xsl" href="https://evil.example/y.xsl"?><rect width="1" height="1"/>'),
+  'non-SVG with leading XML prologs': '<?xml-stylesheet type="text/xsl" href="https://evil.example/z.xsl"?><!DOCTYPE html><html><body><img src=x onerror=alert(1)></body></html>',
 };
 
 const ALLOWED = new Set([
@@ -79,8 +90,10 @@ const ALLOWED = new Set([
  */
 function findActiveContent(output: string): string[] {
   if (output === '') return [];
-  const doc = new DOMParser().parseFromString(output, 'image/svg+xml');
   const problems: string[] = [];
+  if (/<\?/.test(output)) problems.push('processing instruction');
+  if (/<!DOCTYPE/i.test(output)) problems.push('DOCTYPE declaration');
+  const doc = new DOMParser().parseFromString(output, 'image/svg+xml');
   for (const element of Array.from(doc.getElementsByTagName('*'))) {
     const tag = element.localName.toLowerCase();
     if (!ALLOWED.has(tag) && tag !== 'parsererror') problems.push(`element <${tag}>`);
@@ -90,6 +103,13 @@ function findActiveContent(output: string): string[] {
       if (name.startsWith('on')) problems.push(`handler ${attr.name}`);
       if (name === 'href' && value !== '' && !value.startsWith('#') && !/^data:image\/(png|jpeg|gif|webp|svg\+xml)[;,]/.test(value)) {
         problems.push(`${attr.name}="${attr.value}"`);
+      }
+      if (name === 'href' && value.startsWith('data:image/svg+xml;base64,')) {
+        const nestedBase64 = attr.value.trim().slice('data:image/svg+xml;base64,'.length);
+        const nestedSvg = base64ToUtf8(nestedBase64);
+        for (const nestedProblem of findActiveContent(nestedSvg)) {
+          problems.push(`nested ${nestedProblem}`);
+        }
       }
       if (name === 'style' && /url\(\s*['"]?(?!#|data:image\/)[^)]/.test(value)) problems.push(`style ${attr.value}`);
     }

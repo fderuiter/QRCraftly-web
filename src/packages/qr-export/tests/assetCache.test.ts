@@ -89,7 +89,7 @@ describe('Asset Cache Utility', () => {
 
     try {
       const logoUrl = 'https://example.com/cached-logo.png';
-      const base64Data = 'data:image/png;base64,cached_data_uri_representation';
+      const base64Data = `data:image/png;base64,${btoa('\x89PNG\r\n\x1a\ncached')}`;
 
       // Manually pre-populate the cache (simulating preview loading completion)
       setCachedAsset(logoUrl, base64Data);
@@ -122,9 +122,11 @@ describe('Asset Cache Utility', () => {
     });
     global.fetch = fetchSpy;
 
+    const networkBase64Data = `data:image/png;base64,${btoa('\x89PNG\r\n\x1a\nnetwork')}`;
+
     class MockFileReader {
       onload: () => void = () => {};
-      result = 'data:image/png;base64,network_data_uri_from_fetch';
+      result = networkBase64Data;
       readAsDataURL() {
         this.onload();
       }
@@ -145,7 +147,7 @@ describe('Asset Cache Utility', () => {
       const svg = await generateQRSvg(config);
 
       // Verify fetched image is embedded
-      expect(svg).toContain('data:image/png;base64,network_data_uri_from_fetch');
+      expect(svg).toContain(networkBase64Data);
 
       // Verify HTTP fetch was indeed triggered since it was not in the cache
       expect(fetchSpy).toHaveBeenCalledWith(logoUrl, expect.objectContaining({ mode: 'cors' }));
