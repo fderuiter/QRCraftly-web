@@ -58,8 +58,8 @@ describe('AppShell', () => {
     const company = within(footer).getByRole('navigation', { name: 'Company' });
     expect(within(company).getByRole('link', { name: 'Security Policy' })).toHaveAttribute('href', '/security#security');
     expect(within(company).getByRole('link', { name: 'Privacy Architecture' })).toHaveAttribute('href', '/security#compliance');
-    expect(within(company).getByRole('link', { name: 'iPhone & Mac App Privacy' })).toHaveAttribute('href', '/privacy');
-    expect(within(company).getByRole('link', { name: 'iPhone & Mac App Support' })).toHaveAttribute('href', '/support');
+    expect(within(company).getByRole('link', { name: 'Support' })).toHaveAttribute('href', '/support');
+    expect(within(company).queryByRole('link', { name: /iPhone|App Privacy/ })).not.toBeInTheDocument();
     expect(within(company).getByRole('link', { name: 'Contact' })).toHaveAttribute('href', 'mailto:fpderuiter+qrcraftly@gmail.com');
     expect(footer).not.toHaveTextContent(/Open Source/);
   });

@@ -23,7 +23,7 @@ describe('Breadcrumbs', () => {
   });
 
   it('shows the same trail as the BreadcrumbList data for each content page', () => {
-    const pageIds = ['about', 'privacy', 'free-forever', 'support', 'acknowledgements', 'guides', 'guides/why-qr-codes-stop-working'];
+    const pageIds = ['about', 'free-forever', 'support', 'acknowledgements', 'guides', 'guides/why-qr-codes-stop-working'];
     for (const pageId of pageIds) {
       const { unmount } = render(<Breadcrumbs pageId={pageId} />);
       const shown = screen.getAllByRole('listitem').map((item) => item.textContent?.replace(/^\/\s*/, '').trim());

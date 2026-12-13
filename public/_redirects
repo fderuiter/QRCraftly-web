@@ -6,3 +6,6 @@
 # Dynamic QR codes were removed (#1088); the old dashboard sends visitors to the generator.
 /dynamic-dashboard / 301
 /dynamic-dashboard/ / 301
+# /privacy was the policy for a native app that is not out yet; the web app's privacy lives on /security.
+/privacy /security 301
+/privacy/ /security 301

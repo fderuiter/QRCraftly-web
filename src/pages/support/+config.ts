@@ -17,9 +17,9 @@
 */
 
 /**
- * Page-specific configuration for the iPhone, iPad and Mac app support page.
+ * Page-specific configuration for the web troubleshooting manual.
  * Title and description come from the support entry in auxiliaryRegistry.
  */
 export default {
-    imageAlt: 'QRCraftly for iPhone, iPad and Mac support'
+    imageAlt: 'QRCraftly web troubleshooting manual'
 }

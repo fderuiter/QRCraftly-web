@@ -34,8 +34,7 @@ const COMPANY_LINKS = [
   ['Security Policy', '/security#security'],
   ['Privacy Architecture', '/security#compliance'],
   ['Third-Party Licenses', '/acknowledgements'],
-  ['iPhone & Mac App Privacy', '/privacy'],
-  ['iPhone & Mac App Support', '/support'],
+  ['Support', '/support'],
 ] as const;
 
 /**
