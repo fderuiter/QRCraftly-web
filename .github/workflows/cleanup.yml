@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cleanup
+  cancel-in-progress: false
+
 jobs:
   cleanup_branches:
     name: Clean up abandoned/merged branches

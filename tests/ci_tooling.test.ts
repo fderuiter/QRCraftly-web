@@ -515,14 +515,32 @@ describe('README asset refresh (readme-assets.yml)', () => {
   });
 
   it('preserves the read-only generate / privileged publish split and validates BRANCH before pushing', () => {
+    expect(generate).toContain('runs-on: ubuntu-24.04');
     expect(generate).toMatch(/permissions:\n\s+contents: read/);
     expect(generate).not.toContain('contents: write');
+    expect(generate).not.toContain('pull-requests: write');
     expect(generate).not.toContain('github.token');
+    expect(generate).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
     expect(generate).toContain('persist-credentials: false');
+    expect(generate).toContain('uses: ./.github/actions/setup');
+    expect(generate).toContain('pnpm run build');
+    expect(generate).toContain('pnpm run readme:capture');
+    expect(generate).toContain('node scripts/readme_audit.js');
+    expect(generate).toMatch(/-L\b/);
+    expect(generate).toMatch(/! -f\b/);
+    expect(generate).toContain('^(screenshots/[a-z]+-(light|dark)\\.webp|social-preview\\.png)$');
+    expect(generate).toContain('changed: ${{ steps.stage.outputs.changed }}');
+    expect(generate).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40}[\s\S]*retention-days: 1/);
 
     expect(publish).toContain('needs: [generate]');
+    expect(publish).toContain("if: always() && needs.generate.result != 'skipped' && needs.generate.result != 'cancelled'");
     expect(publish).toContain('contents: write');
+    expect(publish).toContain('pull-requests: write');
+    expect(publish).toContain("needs.generate.result == 'success' && needs.generate.outputs.changed == 'true'");
+    expect(publish).toMatch(/uses: actions\/checkout@[0-9a-f]{40}/);
+    expect(publish).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
     expect(publish).toContain('persist-credentials: false');
+    expect(publish).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}[\s\S]*path: \$\{\{ runner\.temp \}\}\/readme-assets/);
 
     const steps = publish.split(/\n {6}- /);
     const withToken = steps.filter((step) => step.includes('github.token'));
@@ -535,6 +553,42 @@ describe('README asset refresh (readme-assets.yml)', () => {
     expect(pushCmdIdx).toBeGreaterThan(branchGuardIdx);
     expect(push.slice(branchGuardIdx, pushCmdIdx)).toContain('::error::');
     expect(push.slice(branchGuardIdx, pushCmdIdx)).toContain('exit 1');
+  });
+
+  it('validates WebP/PNG headers, rejects symlinks and unexpected paths, and keeps publish execution clean', () => {
+    const validateStep = publish.split(/\n {6}- /).find((step) => step.startsWith('name: Validate and apply assets'));
+    expect(validateStep).toBeDefined();
+
+    // WebP (RIFF/WEBP) and PNG (89504e470d0a1a0a) header validation, symlink/non-regular file checks, and allowed paths
+    expect(validateStep).toContain('RIFF');
+    expect(validateStep).toContain('WEBP');
+    expect(validateStep).toContain('89504e470d0a1a0a');
+    expect(validateStep).toContain('^screenshots/[a-z]+-(light|dark)\\.webp$');
+    expect(validateStep).toContain('social-preview.png');
+    expect(validateStep).toMatch(/-L\b/);
+    expect(validateStep).toMatch(/! -f\b/);
+    expect(validateStep).toMatch(/! -d\b/);
+    expect(validateStep).toMatch(/\bcp\s+-T\s+--\s/);
+
+    // Clean publish execution invariants
+    expect(publish).toMatch(/git\s+-c\s+core\.hooksPath=\/dev\/null\s+add\b[^\n]*docs\/assets/);
+    expect(publish).not.toMatch(/git[^\n]*add (-A|\.|--all)/);
+    expect(publish).not.toMatch(/git config[^\n]*extraheader/);
+    expect(publish).not.toMatch(/\bpnpm\b/);
+    expect(publish).not.toMatch(/\bnode\b/);
+    expect(publish).not.toContain('.github/actions/setup');
+    expect(publish).not.toContain('scripts/');
+
+    // SOURCE_SHA validation, ancestry check, token masking, and expected-tip lease push
+    expect(publish).toContain('SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}');
+    expect(publish).toContain('^[0-9a-f]{40}$');
+    expect(publish).toMatch(/merge-base\s+--is-ancestor\b[^\n]*SOURCE_SHA[^\n]*HEAD/);
+    expect(publish).toMatch(/::add-mask::/);
+    expect(publish).toContain('core.hooksPath=/dev/null');
+    expect(publish).toContain('http.https://github.com/.extraheader=');
+    expect(publish).toMatch(/--force-with-lease=refs\/heads\/\$BRANCH:\$SOURCE_SHA/);
+    expect(publish).toMatch(/HEAD:refs\/heads\/\$BRANCH/);
+    expect(publish).not.toMatch(/push[^\n]*(--force(?:\s|$)|\s-f\b|\+HEAD:)/);
   });
 });
 
