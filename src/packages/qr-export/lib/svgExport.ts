@@ -24,7 +24,7 @@ import { getQrTypeLabel } from '@/packages/qr-payload/core';
 import { SafeUrlPipeline, normalizeUrl } from '@/packages/core/url';
 import { base64ToUtf8, utf8ToBase64 } from '@/packages/core/encoding';
 import { getCachedAsset, setCachedAsset } from './assetCache';
-import { sanitizeSvg } from '@/packages/core/security';
+import { MAX_SVG_DATA_URI_DEPTH, sanitizeSvg } from '@/packages/core/security';
 
 import { validateConfigAsync, getQrTypeDescriptionAsync } from '@/packages/qr-payload/contracts';
 import { buildMatrix, loadQrEncoder, type ModuleRenderOptions } from '@/packages/qr-matrix';
@@ -328,7 +328,9 @@ export async function generateQRSvg(
     throw err;
   }
 
-  return sanitizeSvg(ctx.serialize());
+  // The export root wraps already-sanitized SVG logos by one level; allow +1 depth so logos
+  // keep the same nested SVG depth budget as upload/preview while still sanitizing the export.
+  return sanitizeSvg(ctx.serialize(), { maxDepth: MAX_SVG_DATA_URI_DEPTH + 1 });
 }
 
 /** Upper bound for an SVG blob image to load before rasterization is abandoned. */
