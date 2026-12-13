@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
 import { walkFiles } from './utils/sourceFiles.js';
+import { runFileAudit } from './utils/auditRunner.js';
 
 const require = createRequire(import.meta.url);
 // typescript ships as CJS without an `exports` field; use createRequire so the
@@ -9,15 +10,22 @@ const require = createRequire(import.meta.url);
 const ts = require('typescript');
 
 const repoRoot = path.join(import.meta.dirname, '..');
-const distDir = path.join(repoRoot, 'dist');
+const DEFAULT_DIST_DIR = path.join(repoRoot, 'dist');
 
-const BANNED_APIS = new Set(['fetch', 'WebSocket', 'XMLHttpRequest', 'sendBeacon']);
+const BANNED_APIS = new Set([
+  'fetch',
+  'WebSocket',
+  'XMLHttpRequest',
+  'sendBeacon',
+  'EventSource',
+  'RTCPeerConnection',
+]);
 
 // `fetch` is allowed only at call sites that are individually authorized. A chunk
 // is never authorized as a whole, and only real string literals in the compiled
 // AST count as evidence, so a comment or an unrelated string elsewhere in the
-// chunk cannot unlock network access. WebSocket, XMLHttpRequest and sendBeacon
-// have no exemption anywhere.
+// chunk cannot unlock network access. WebSocket, XMLHttpRequest, sendBeacon,
+// EventSource and RTCPeerConnection have no exemption anywhere.
 
 // A fetch call is authorized when the nearest enclosing
 // function contains one of these exact string literals, which identify the
@@ -112,7 +120,7 @@ export function isAuthorizedFetchSite(node) {
 /**
  * Audit a single compiled bundle file using AST scanning.
  */
-export function auditFile(filePath, baseDir = distDir) {
+export function auditFile(filePath, baseDir = DEFAULT_DIST_DIR) {
   const relativePath = path.relative(repoRoot, filePath).replace(/\\/g, '/');
   const distRelativePath = path.relative(baseDir, filePath).split(path.sep).join('/');
   const content = fs.readFileSync(filePath, 'utf8');
@@ -203,50 +211,81 @@ export function auditFile(filePath, baseDir = distDir) {
   return violations;
 }
 
-export function runBundleComplianceAudit() {
+export function runBundleComplianceAudit({
+  distDir = DEFAULT_DIST_DIR,
+  scan = (file) => auditFile(file, distDir),
+  exit = process.exit,
+  writeError = (line) => console.error(line),
+} = {}) {
   console.log('\n=== [Bundle Compliance AST Audit] Scanning Compiled Production Bundles ===');
-  console.time('AST Scan Duration');
 
   if (!fs.existsSync(distDir)) {
-    console.warn('⚠️ [Bundle Compliance AST Audit] dist/ directory not found. Have you built the production assets?');
-    return;
+    writeError(`❌ [Bundle Compliance AST Audit] ${distDir} does not exist. Run the production build first.`);
+    exit(1);
+    return 1;
   }
 
-  const jsFiles = findJsFiles(distDir);
+  let jsFiles;
+  try {
+    jsFiles = findJsFiles(distDir);
+  } catch (err) {
+    writeError(
+      `❌ [Bundle Compliance AST Audit] Error scanning directory ${distDir}: ${err instanceof Error ? err.message : String(err)}`
+    );
+    exit(1);
+    return 1;
+  }
+
+  if (jsFiles.length === 0) {
+    writeError(
+      `❌ [Bundle Compliance AST Audit] No compiled JavaScript files (.js, .mjs) found in ${distDir}. Ensure 'vite build' produced bundle assets.`
+    );
+    exit(1);
+    return 1;
+  }
+
   console.log(`[Bundle Compliance AST Audit] Found ${jsFiles.length} compiled bundle file(s) to scan.`);
+  console.time('AST Scan Duration');
 
-  let allViolations = [];
-  for (const file of jsFiles) {
-    try {
-      const fileViolations = auditFile(file);
-      allViolations = allViolations.concat(fileViolations);
-    } catch (err) {
-      console.error(`❌ [Bundle Compliance AST Audit] Error scanning file ${file}:`, err.message);
-    }
-  }
+  const { findings: allViolations, exitCode } = runFileAudit({
+    auditorName: 'Bundle Compliance AST Audit',
+    files: jsFiles,
+    scanFile: scan,
+    rootDir: repoRoot,
+    writeError,
+  });
 
   console.timeEnd('AST Scan Duration');
 
   if (allViolations.length > 0) {
-    console.error(`\n❌ [BUNDLE COMPLIANCE AST AUDIT FAILURE] Detected ${allViolations.length} compliance violation(s) in compiled production bundles:\n`);
+    writeError(
+      `\n❌ [BUNDLE COMPLIANCE AST AUDIT FAILURE] Detected ${allViolations.length} compliance violation(s) in compiled production bundles:\n`
+    );
 
-    allViolations.forEach(v => {
-      console.error(`📍 Location:  ${v.file}:${v.line}:${v.character}`);
-      console.error(`🏷️  Pattern:   ${v.pattern}`);
-      console.error(`⚠️  Banned API: ${v.apiName}`);
-      console.error(`💻 Node Text:  ${v.text}`);
-      console.error('--------------------------------------------------\n');
+    allViolations.forEach((v) => {
+      writeError(`📍 Location:  ${v.file}:${v.line}:${v.character}`);
+      writeError(`🏷️  Pattern:   ${v.pattern}`);
+      writeError(`⚠️  Banned API: ${v.apiName}`);
+      writeError(`💻 Node Text:  ${v.text}`);
+      writeError('--------------------------------------------------\n');
     });
 
-    console.error('💡 How to resolve:');
-    console.error('   1. Ensure no Web Workers perform any network/fetch/WebSocket/XMLHttpRequest calls.');
-    console.error('   2. Do not introduce unauthorized third-party libraries that make network requests.');
-    console.error('   3. Keep client-side data privacy boundaries intact.\n');
+    writeError('💡 How to resolve:');
+    writeError(
+      '   1. Ensure no Web Workers or client bundles perform any network/fetch/WebSocket/XMLHttpRequest/sendBeacon/EventSource/RTCPeerConnection calls.'
+    );
+    writeError('   2. Do not introduce unauthorized third-party libraries that make network requests.');
+    writeError('   3. Keep client-side data privacy boundaries intact.\n');
+  }
 
-    process.exit(1);
+  if (exitCode !== 0) {
+    exit(1);
+    return 1;
   }
 
   console.log('✅ Compiled production bundles compliance AST audit passed successfully!\n');
+  exit(0);
+  return 0;
 }
 
 if (process.argv[1] && (process.argv[1] === import.meta.filename || process.argv[1].endsWith('bundle_ast_audit.js'))) {

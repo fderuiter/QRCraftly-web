@@ -8,6 +8,7 @@ try {
   const mode = process.env.NODE_ENV || 'production';
   env = loadEnv(mode, process.cwd(), '');
 } catch (error) {
+  // fail-open-audit: allow -- falls back to process.env.VITE_DOMAIN or default domain when Vite loadEnv fails.
   console.warn('[Sitemap] Failed to load env via Vite loadEnv:', error);
 }
 
@@ -70,6 +71,7 @@ export function getRegistryRoutes(): string[] {
           const parsed = new URL(item.url);
           route = parsed.pathname;
         } catch {
+          // fail-open-audit: allow -- relative registry URLs are not absolute URLs and are used directly as route paths.
           route = item.url;
         }
       } else if (item.id) {
@@ -92,6 +94,7 @@ export function getRegistryRoutes(): string[] {
           const parsed = new URL(url);
           route = parsed.pathname;
         } catch {
+          // fail-open-audit: allow -- relative auxiliary registry URLs are not absolute URLs and are used directly as route paths.
           route = url;
         }
       } else if (item.id) {
@@ -149,6 +152,7 @@ function isShallow(): boolean {
   try {
     return execBinary('git', ['rev-parse', '--is-shallow-repository'], { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== 'false';
   } catch {
+    // fail-open-audit: allow -- conservatively treats checkout as shallow when git metadata is unavailable.
     return true;
   }
 }
@@ -168,6 +172,7 @@ function hasFullHistory(): boolean {
         execBinary('git', ['fetch', '--unshallow', '--filter=blob:none', '--quiet', 'origin'], { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
         historyAvailable = !isShallow();
       } catch (error) {
+        // fail-open-audit: allow -- omits non-guide lastmod dates if unshallowing git history fails.
         console.warn(`[Sitemap] Could not fetch git history, so pages other than guides get no lastmod: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
@@ -216,6 +221,7 @@ export function getLastModified(cleanPath: string): string | null {
     const iso = execBinary('git', ['log', '-1', '--format=%cI', '--', ...sources], { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     return /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : null;
   } catch {
+    // fail-open-audit: allow -- omits lastmod when git log cannot determine a commit date for the route.
     return null;
   }
 }
