@@ -16,10 +16,13 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { compileWasmUrl, instantiateWasm, wasmModuleUrl } from '@/packages/wasm-runtime';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
-import { loadQrReader, type QrPoint, type QrReader } from '../index';
+import { createQrReader, loadQrReader, type QrPoint, type QrReader } from '../index';
 import type { QrSegmentInput, QrEncodeOptions } from '@/packages/qr-matrix';
+
+const QR_DECODE_WASM_URL = new URL('../../../wasm/qr-decode.wasm', import.meta.url);
 
 const SCALE = 4;
 
@@ -152,5 +155,128 @@ describe('qr-decode reader (#1178)', () => {
     expect(() => reader.read(new Uint8ClampedArray(10), 4, 4)).toThrow(/grey or RGBA/);
     expect(() => reader.read(new Uint8ClampedArray(0), 0, 0)).toThrow();
     expect(reader.read(new Uint8ClampedArray(64 * 64 * 4), 64, 64)).toEqual([]);
+  });
+
+  it('reuses WASM scratch buffers across repeated read and readTracked calls and grows cleanly', async () => {
+    const mod = await compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'));
+    const instance = await instantiateWasm(mod);
+    const allocSpy = vi.spyOn(instance, 'alloc');
+    const freeSpy = vi.spyOn(instance, 'free');
+    const reader = createQrReader(instance);
+
+    // 1) Initial 240x240 read allocates request (12 + 240*240) and out buffer once.
+    const smallA = frameOf(240, 240);
+    draw(smallA, 'frame-a', 40, 40);
+    expect(reader.read(smallA.data, 240, 240)[0]?.text).toBe('frame-a');
+    expect(allocSpy).toHaveBeenCalledTimes(2);
+    expect(freeSpy).toHaveBeenCalledTimes(0);
+
+    // 2) Second 240x240 read reuses both buffers with zero new allocations.
+    const smallB = frameOf(240, 240);
+    draw(smallB, 'frame-b', 40, 40);
+    expect(reader.read(smallB.data, 240, 240)[0]?.text).toBe('frame-b');
+    expect(allocSpy).toHaveBeenCalledTimes(2);
+    expect(freeSpy).toHaveBeenCalledTimes(0);
+
+    // 3) Growing to 360x360 frees and reallocates only the request buffer.
+    const medium = frameOf(360, 360);
+    draw(medium, 'frame-medium', 60, 60);
+    expect(reader.read(medium.data, 360, 360)[0]?.text).toBe('frame-medium');
+    expect(allocSpy).toHaveBeenCalledTimes(3);
+    expect(freeSpy).toHaveBeenCalledTimes(1);
+
+    // 4) readTracked with 4-channel RGBA grows the request buffer (raw RGBA > 1-channel 360x360).
+    const trackedFrame = frameOf(480, 240);
+    const side1 = draw(trackedFrame, 'tracked-1', 40, 40, { errorCorrectionLevel: 'M' });
+    const side2 = draw(trackedFrame, 'tracked-2', 280, 40, { errorCorrectionLevel: 'M' });
+    const [found] = reader.read(trackedFrame.data, 480, 240);
+    const version = found.version;
+    const makeCorners = (x: number, side: number): [QrPoint, QrPoint, QrPoint, QrPoint] => [
+      { x, y: 40 },
+      { x: x + side, y: 40 },
+      { x: x + side, y: 40 + side },
+      { x, y: 40 + side },
+    ];
+
+    const singleTracked = reader.readTracked(trackedFrame.data, 480, 240, [{ corners: makeCorners(40, side1), version, level: 'M' }]);
+    expect(singleTracked[0]?.text).toBe('tracked-1');
+    const allocsAfterSingleTracked = allocSpy.mock.calls.length;
+    const freesAfterSingleTracked = freeSpy.mock.calls.length;
+
+    // 5) Growing to 2 tracked tiles grows both request (+36 bytes) and out (capacity for 2 codes), then repeats with 0 allocs.
+    const twoTiles = [
+      { corners: makeCorners(40, side1), version, level: 'M' as const },
+      { corners: makeCorners(280, side2), version, level: 'M' as const },
+    ];
+    const pair1 = reader.readTracked(trackedFrame.data, 480, 240, twoTiles);
+    expect(pair1.map((r) => r?.text)).toEqual(['tracked-1', 'tracked-2']);
+    expect(allocSpy.mock.calls.length).toBeGreaterThan(allocsAfterSingleTracked);
+    expect(freeSpy.mock.calls.length).toBeGreaterThan(freesAfterSingleTracked);
+
+    const allocsAfterGrow = allocSpy.mock.calls.length;
+    const freesAfterGrow = freeSpy.mock.calls.length;
+    const pair2 = reader.readTracked(trackedFrame.data, 480, 240, twoTiles);
+    expect(pair2.map((r) => r?.text)).toEqual(['tracked-1', 'tracked-2']);
+    expect(reader.read(smallA.data, 240, 240)[0]?.text).toBe('frame-a');
+    expect(allocSpy).toHaveBeenCalledTimes(allocsAfterGrow);
+    expect(freeSpy).toHaveBeenCalledTimes(freesAfterGrow);
+  });
+
+  it('writes bit-exact BT.601 luma into the 1-channel request buffer', async () => {
+    const mod = await compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'));
+    const instance = await instantiateWasm(mod);
+    let capturedHeaderChannel = -1;
+    let capturedLuma: Uint8Array | null = null;
+    const originalFn = instance.fn.bind(instance);
+    vi.spyOn(instance, 'fn').mockImplementation((name: string) => {
+      const target = originalFn(name);
+      if (name !== 'qr_decode') return target;
+      return (...args: number[]) => {
+        const [reqPtr, reqLen] = args;
+        const reqBytes = new Uint8Array(instance.memory.buffer, reqPtr, reqLen);
+        capturedHeaderChannel = reqBytes[8];
+        capturedLuma = reqBytes.slice(12);
+        return target(...args);
+      };
+    });
+
+    const reader = createQrReader(instance);
+    const width = 240;
+    const height = 240;
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    // Fill with varied non-grey background colors before drawing a colored QR code.
+    for (let i = 0; i < width * height; i++) {
+      rgba[i * 4] = 220 + (i % 35);
+      rgba[i * 4 + 1] = 200 + ((i * 3) % 55);
+      rgba[i * 4 + 2] = 180 + ((i * 7) % 75);
+      rgba[i * 4 + 3] = 255;
+    }
+    const { size, data } = qrEncoder.create('bt601-luma-parity', { errorCorrectionLevel: 'M' }).modules;
+    for (let y = -4 * SCALE; y < (size + 4) * SCALE; y++) {
+      for (let x = -4 * SCALE; x < (size + 4) * SCALE; x++) {
+        const row = Math.floor(y / SCALE);
+        const col = Math.floor(x / SCALE);
+        const on = row >= 0 && col >= 0 && row < size && col < size && data[row * size + col] === 1;
+        const idx = ((40 + y) * width + 40 + x) * 4;
+        rgba[idx] = on ? 24 : 230;
+        rgba[idx + 1] = on ? 52 : 212;
+        rgba[idx + 2] = on ? 88 : 184;
+        rgba[idx + 3] = 255;
+      }
+    }
+
+    const expectedGrey = new Uint8Array(width * height);
+    for (let i = 0, p = 0; i < expectedGrey.length; i++, p += 4) {
+      expectedGrey[i] = (306 * rgba[p] + 601 * rgba[p + 1] + 117 * rgba[p + 2] + 512) >> 10;
+    }
+
+    const fromRgba = reader.read(rgba, width, height);
+    expect(capturedHeaderChannel).toBe(1);
+    expect(capturedLuma).toEqual(expectedGrey);
+
+    const fromGrey = reader.read(expectedGrey, width, height);
+    expect(fromRgba).toHaveLength(1);
+    expect(fromRgba[0].text).toBe('bt601-luma-parity');
+    expect(fromRgba).toEqual(fromGrey);
   });
 });

@@ -408,3 +408,49 @@ fn damaged_codes_never_panic() {
         }
     }
 }
+
+#[test]
+fn qr_decode_abi_one_channel_matches_four_channel() {
+    let payload = b"zero-copy 1-channel ABI";
+    let c = code(payload, 1, 2, 3);
+    let luma = plain(&c, 5);
+
+    let mut req_grey = Vec::with_capacity(12 + luma.data.len());
+    req_grey.extend_from_slice(&(luma.width as u32).to_le_bytes());
+    req_grey.extend_from_slice(&(luma.height as u32).to_le_bytes());
+    req_grey.extend_from_slice(&[1, FLAG_GLOBAL | FLAG_HALF, 1, 0]);
+    req_grey.extend_from_slice(&luma.data);
+
+    let mut req_rgba = Vec::with_capacity(12 + luma.data.len() * 4);
+    req_rgba.extend_from_slice(&(luma.width as u32).to_le_bytes());
+    req_rgba.extend_from_slice(&(luma.height as u32).to_le_bytes());
+    req_rgba.extend_from_slice(&[4, FLAG_GLOBAL | FLAG_HALF, 1, 0]);
+    for &v in &luma.data {
+        req_rgba.extend_from_slice(&[v, v, v, 255]);
+    }
+
+    let mut out_grey = vec![0u8; qr_decode_capacity(1)];
+    let mut out_rgba = vec![0u8; qr_decode_capacity(1)];
+    // SAFETY: request and output slices are valid for their lengths.
+    let status_grey = unsafe {
+        qr_decode(
+            req_grey.as_ptr(),
+            req_grey.len(),
+            out_grey.as_mut_ptr(),
+            out_grey.len(),
+        )
+    };
+    // SAFETY: request and output slices are valid for their lengths.
+    let status_rgba = unsafe {
+        qr_decode(
+            req_rgba.as_ptr(),
+            req_rgba.len(),
+            out_rgba.as_mut_ptr(),
+            out_rgba.len(),
+        )
+    };
+    assert_eq!(status_grey, STATUS_OK);
+    assert_eq!(status_rgba, STATUS_OK);
+    assert_eq!(out_grey[0], 1);
+    assert_eq!(out_grey, out_rgba);
+}

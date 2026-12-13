@@ -87,7 +87,7 @@ pub mod transform;
 
 use alloc::vec::Vec;
 use bitstream::Content;
-use image::{Binary, Luma};
+use image::{Binary, Luma, LumaView};
 use qrcraftly_core::abi::{STATUS_BAD_INPUT, STATUS_BUFFER_TOO_SMALL, STATUS_OK};
 use qrcraftly_core::qr::Ecc;
 use symbol::{decode_grid, Failure};
@@ -164,7 +164,7 @@ pub struct Decoded {
 }
 
 /// Tries every size a triple suggests until one decodes.
-fn decode_triple(binary: &Binary, luma: &Luma, t: &detect::Triple) -> Option<Decoded> {
+fn decode_triple(binary: &Binary, luma: LumaView<'_>, t: &detect::Triple) -> Option<Decoded> {
     let (module, sizes, widths) = detect::dimensions(binary, t);
     let mut queue = sizes;
     let mut tried: Vec<usize> = Vec::new();
@@ -196,7 +196,7 @@ fn decode_triple(binary: &Binary, luma: &Luma, t: &detect::Triple) -> Option<Dec
 /// information is pushed onto `queue`.
 fn decode_placement(
     binary: &Binary,
-    luma: &Luma,
+    luma: LumaView<'_>,
     t: &detect::Triple,
     placement: &detect::Placement,
     queue: &mut Vec<usize>,
@@ -265,7 +265,7 @@ fn decode_placement(
 }
 
 /// Finds and decodes up to `max` codes in one binarised frame.
-fn scan(binary: &Binary, luma: &Luma, dense: bool, max: usize, out: &mut Vec<Decoded>) {
+fn scan(binary: &Binary, luma: LumaView<'_>, dense: bool, max: usize, out: &mut Vec<Decoded>) {
     let finders = finder::find(binary, dense);
     if finders.len() < 3 {
         return;
@@ -302,6 +302,10 @@ fn scan(binary: &Binary, luma: &Luma, dense: bool, max: usize, out: &mut Vec<Dec
 
 /// Decodes up to `options.max_codes` codes from a greyscale frame.
 pub fn decode(luma: &Luma, options: &Options) -> Vec<Decoded> {
+    decode_view(luma.as_view(), options)
+}
+
+fn decode_view(luma: LumaView<'_>, options: &Options) -> Vec<Decoded> {
     let max = options.max_codes.clamp(1, MAX_CODES);
     let mut out = Vec::new();
     let mut binary = Binary::hybrid(luma);
@@ -324,35 +328,37 @@ pub fn decode(luma: &Luma, options: &Options) -> Vec<Decoded> {
     }
     drop(binary);
     if out.is_empty() && options.global {
-        let mut binary = Binary::global(luma);
-        if options.inverted_only {
-            binary.invert();
-            scan(&binary, luma, true, max, &mut out);
-            for d in &mut out {
-                d.inverted = true;
-            }
-        } else {
-            scan(&binary, luma, true, max, &mut out);
-            if out.is_empty() && options.inverted {
+        if let Some(mut binary) = Binary::try_global(luma) {
+            if options.inverted_only {
                 binary.invert();
-                scan(&binary, luma, true, max, &mut out);
+                scan(&binary, luma, options.dense, max, &mut out);
                 for d in &mut out {
                     d.inverted = true;
+                }
+            } else {
+                scan(&binary, luma, options.dense, max, &mut out);
+                if out.is_empty() && options.inverted {
+                    binary.invert();
+                    scan(&binary, luma, options.dense, max, &mut out);
+                    for d in &mut out {
+                        d.inverted = true;
+                    }
                 }
             }
         }
     }
     if out.is_empty() && options.half && luma.width >= 2 * 40 && luma.height >= 2 * 40 {
         let half = luma.half();
-        let mut binary = Binary::hybrid(&half);
+        let half_view = half.as_view();
+        let mut binary = Binary::hybrid(half_view);
         if options.inverted_only {
             binary.invert();
-            scan(&binary, &half, options.dense, max, &mut out);
+            scan(&binary, half_view, options.dense, max, &mut out);
             for d in &mut out {
                 d.inverted = true;
             }
         } else {
-            scan(&binary, &half, options.dense, max, &mut out);
+            scan(&binary, half_view, options.dense, max, &mut out);
         }
         for d in &mut out {
             for p in d
@@ -373,8 +379,8 @@ fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 
-/// Validates a request and converts its pixels to grey.
-pub fn parse_request(bytes: &[u8]) -> Option<(Luma, Options)> {
+/// Validates a request header and slices out its pixel payload without copying.
+fn parse_request_parts(bytes: &[u8]) -> Option<(usize, usize, usize, &[u8], Options)> {
     let width = read_u32(bytes, 0)? as usize;
     let height = read_u32(bytes, 4)? as usize;
     let channels = *bytes.get(8)? as usize;
@@ -396,6 +402,20 @@ pub fn parse_request(bytes: &[u8]) -> Option<(Luma, Options)> {
     if pixels.len() != width * height * channels {
         return None;
     }
+    let options = Options {
+        dense: flags & FLAG_DENSE != 0,
+        inverted: flags & FLAG_INVERTED != 0,
+        inverted_only: flags & FLAG_INVERTED_ONLY != 0,
+        global: flags & FLAG_GLOBAL != 0,
+        half: flags & FLAG_HALF != 0,
+        max_codes,
+    };
+    Some((width, height, channels, pixels, options))
+}
+
+/// Validates a request and converts its pixels to grey.
+pub fn parse_request(bytes: &[u8]) -> Option<(Luma, Options)> {
+    let (width, height, channels, pixels, options) = parse_request_parts(bytes)?;
     let luma = if channels == 4 {
         Luma::from_rgba(width, height, pixels)
     } else {
@@ -404,14 +424,6 @@ pub fn parse_request(bytes: &[u8]) -> Option<(Luma, Options)> {
             height,
             data: pixels.to_vec(),
         }
-    };
-    let options = Options {
-        dense: flags & FLAG_DENSE != 0,
-        inverted: flags & FLAG_INVERTED != 0,
-        inverted_only: flags & FLAG_INVERTED_ONLY != 0,
-        global: flags & FLAG_GLOBAL != 0,
-        half: flags & FLAG_HALF != 0,
-        max_codes,
     };
     Some((luma, options))
 }
@@ -533,10 +545,15 @@ pub unsafe extern "C" fn qr_decode(
     let request = unsafe { core::slice::from_raw_parts(req_ptr, req_len) };
     // SAFETY: guaranteed by the caller.
     let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, out_len) };
-    let Some((luma, options)) = parse_request(request) else {
+    let Some((width, height, channels, pixels, options)) = parse_request_parts(request) else {
         return STATUS_BAD_INPUT;
     };
-    let codes = decode(&luma, &options);
+    let codes = if channels == 1 {
+        decode_view(LumaView::new(width, height, pixels), &options)
+    } else {
+        let luma = Luma::from_rgba(width, height, pixels);
+        decode_view(luma.as_view(), &options)
+    };
     match write_result(&codes, out) {
         Ok(_) => STATUS_OK,
         Err(_) => STATUS_BUFFER_TOO_SMALL,
