@@ -26,10 +26,11 @@ import { useGeneratorPreview } from './useGeneratorPreview';
 
 const checkScannability = vi.hoisted(() => vi.fn());
 const scannabilityConfigs = vi.hoisted((): Array<{ value: string }> => []);
+const mockState = vi.hoisted(() => ({ status: 'fail' as 'idle' | 'fail' }));
 vi.mock('./useScannability', () => ({
   useScannability: (_ref: unknown, config: { value: string }) => {
     scannabilityConfigs.push(config);
-    return { status: 'fail', health: { score: 10, warnings: [], criticalWarnings: ['x'] }, checkScannability, workerRecoveryActive: false };
+    return { status: mockState.status, health: { score: 10, warnings: [], criticalWarnings: ['x'] }, checkScannability, workerRecoveryActive: false };
   },
 }));
 
@@ -46,6 +47,7 @@ describe('useGeneratorPreview', () => {
   beforeEach(() => {
     checkScannability.mockReset();
     scannabilityConfigs.length = 0;
+    mockState.status = 'fail';
   });
 
   it('passes a real code and its verdict through', () => {
@@ -141,6 +143,43 @@ describe('useGeneratorPreview', () => {
     act(() => result.current.preview.onRendered({ moduleCount: 25, virtualImageData: image }));
     expect(result.current.preview.isEmpty).toBe(false);
     expect(result.current.preview.moduleCount).toBe(25);
+    expect(checkScannability).toHaveBeenCalledTimes(1);
+    expect(checkScannability).toHaveBeenCalledWith(image, undefined, 25);
+  });
+
+  it('short-circuits scannability with a synthetic physical-pass verdict for the untouched default baseline', () => {
+    mockState.status = 'idle';
+    const { result } = renderPreview({});
+    const close = vi.fn();
+    const bitmap: ImageBitmap = { width: 512, height: 512, close };
+
+    expect(result.current.preview.isDefaultBaseline).toBe(true);
+    expect(result.current.preview.deferScanCheck).toBe(true);
+    expect(result.current.preview.noVerdict).toBe(false);
+    expect(result.current.preview.verdict).toBe('physical-pass');
+    expect(result.current.preview.health).toEqual({ score: 100, warnings: [], criticalWarnings: [] });
+
+    act(() => result.current.preview.onRendered({ moduleCount: 29, virtualImageBitmap: bitmap }));
+    expect(result.current.preview.moduleCount).toBe(29);
+    expect(checkScannability).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches to live scannability verification on the first mutation from default baseline', () => {
+    mockState.status = 'idle';
+    const { result } = renderPreview({});
+    const image: ImageData = { data: new Uint8ClampedArray(4), width: 1, height: 1, colorSpace: 'srgb' };
+
+    expect(result.current.preview.isDefaultBaseline).toBe(true);
+    expect(result.current.preview.deferScanCheck).toBe(true);
+
+    mockState.status = 'fail';
+    act(() => result.current.store.updateConfig({ value: 'https://example.com' }));
+    expect(result.current.preview.isDefaultBaseline).toBe(false);
+    expect(result.current.preview.deferScanCheck).toBe(false);
+    expect(result.current.preview.verdict).toBe('fail');
+
+    act(() => result.current.preview.onRendered({ moduleCount: 25, virtualImageData: image }));
     expect(checkScannability).toHaveBeenCalledTimes(1);
     expect(checkScannability).toHaveBeenCalledWith(image, undefined, 25);
   });

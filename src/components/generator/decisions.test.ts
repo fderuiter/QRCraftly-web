@@ -18,7 +18,16 @@
 
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import { QRErrorCorrectionLevel, QRStyle, QRType, type QRConfig, type QRModules } from '@/packages/core/types';
+import {
+  EyeShape,
+  QRErrorCorrectionLevel,
+  QRStyle,
+  QRType,
+  SocialFormat,
+  TemplateStyle,
+  type QRConfig,
+  type QRModules,
+} from '@/packages/core/types';
 import { calculateLayout, getLogoMetrics, renderModules } from '@/packages/qr-matrix';
 import { getSamplePayload } from '@/packages/qr-payload';
 import { calculateScannabilityHealth, SYSTEM_LIMITS } from '@/packages/scannability';
@@ -29,6 +38,7 @@ import {
   exportDecision,
   fixPatch,
   isEmptyValue,
+  isVerifiedDefaultBaseline,
   resetPatch,
   resolveEffectiveConfig,
   type ExportAction,
@@ -40,6 +50,61 @@ const healthy = { status: 'physical-pass' as const, health: undefined };
 const failing = { status: 'fail' as const, health: { score: 20, warnings: [], criticalWarnings: ['Low contrast'] } };
 
 const named = (name: string, message = '') => Object.assign(new Error(message), { name });
+
+describe('isVerifiedDefaultBaseline', () => {
+  it('returns true for untouched DEFAULT_CONFIG and case-insensitive hex equivalents', () => {
+    expect(isVerifiedDefaultBaseline({ ...DEFAULT_CONFIG })).toBe(true);
+    expect(
+      isVerifiedDefaultBaseline({
+        ...DEFAULT_CONFIG,
+        fgColor: '#000000',
+        bgColor: '#FFFFFF',
+        eyeColor: '#000000',
+        gradientType: 'none',
+      })
+    ).toBe(true);
+  });
+
+  it.each<[string, Partial<QRConfig>]>([
+    ['URL payload', { value: 'https://example.com' }],
+    ['empty payload', { value: '' }],
+    ['QR type', { type: QRType.TEXT }],
+    ['foreground color', { fgColor: '#111111' }],
+    ['background color', { bgColor: '#f8fafc' }],
+    ['transparent background', { bgColor: 'transparent' }],
+    ['eye color', { eyeColor: '#1d4ed8' }],
+    ['custom eye flag', { isCustomEyeColor: true }],
+    ['eye frame color', { eyeFrameColor: '#1d4ed8' }],
+    ['eye ball color', { eyeBallColor: '#1d4ed8' }],
+    ['eye frame shape', { eyeFrameShape: EyeShape.ROUNDED }],
+    ['eye ball shape', { eyeBallShape: EyeShape.CIRCLE }],
+    ['gradient type', { gradientType: 'linear' }],
+    ['gradient stops', { gradientColorStops: [{ offset: 0, color: '#000000' }, { offset: 1, color: '#111111' }] }],
+    ['style', { style: QRStyle.MODERN }],
+    ['error correction level', { errorCorrectionLevel: QRErrorCorrectionLevel.M }],
+    ['quiet zone', { quietZoneModules: 2 }],
+    ['logo URL', { logoUrl: 'data:image/png;base64,abc' }],
+    ['logo size', { logoSize: 0.25 }],
+    ['background image', { backgroundImageUrl: 'data:image/png;base64,abc' }],
+    ['luminance masking', { isLuminanceMaskingEnabled: true }],
+    ['mosaic image', { mosaicImageUrl: 'data:image/png;base64,abc' }],
+    ['border enabled', { isBorderEnabled: true }],
+    ['border logo', { borderLogoUrl: 'data:image/png;base64,abc' }],
+    ['border text', { borderText: 'Scan me' }],
+    ['maze enabled', { isMazeEnabled: true }],
+    ['maze solution', { showMazeSolution: true }],
+    ['frame style', { frameStyle: 'pill' }],
+    ['frame text', { frameText: 'SCAN ME' }],
+    ['frame icon', { frameIcon: 'scan' }],
+    ['template style', { templateStyle: TemplateStyle.MINIMALIST }],
+    ['template headline', { templateHeadline: 'Hello' }],
+    ['social format', { socialFormat: SocialFormat.PORTRAIT_4_5 }],
+    ['animation active', { isAnimating: true }],
+    ['animation values', { animationValues: ['https://example.com'] }],
+  ])('returns false when %s differs from DEFAULT_CONFIG', (_label, patch) => {
+    expect(isVerifiedDefaultBaseline({ ...DEFAULT_CONFIG, ...patch })).toBe(false);
+  });
+});
 
 describe('resolveEffectiveConfig', () => {
   it.each([QRType.URL, QRType.TEXT, QRType.WIFI, QRType.EMAIL])('shows the %s sample for a blank or whitespace-only value', (type) => {

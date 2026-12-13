@@ -11,13 +11,13 @@ const WASM_DIR = path.resolve(import.meta.dirname, '../src/wasm');
 // loads at startup (static imports, not lazy chunks or workers). The worst page is the number that
 // matters for load time, so this is the budget that catches JavaScript bloat.
 export const MAX_PAGE_FIRST_LOAD_KB = 260;
-// The same first load plus the Rust modules the page fetches as soon as it opens (#1594). Generator
-// pages fetch the QR encoder (11.2 KB) and the decoder behind the scannability check (29.3 KB),
-// which took them from 255 KB of code to 296 KB on 2026-10-24. WebAssembly compiles off the main
-// thread while streaming, so it does not hold up the first paint the way scripts do; it gets this
-// separate line, set about 4% above the measured worst page like the code budget, instead of a
-// higher code budget that would let scripts grow into the room.
-export const MAX_PAGE_FIRST_LOAD_WITH_WASM_KB = 308;
+// The same first load plus the Rust modules the page fetches as soon as it opens (#1594). All
+// generator pages now fetch only the QR encoder (11.7 KB) on open — non-URL pages start on empty
+// forms and URL landing pages short-circuit startup scannability for the untouched DEFAULT_CONFIG
+// baseline — bringing the worst page down from 296 KB to ~257.5 KB. WebAssembly compiles off the
+// main thread while streaming, so it does not hold up the first paint the way scripts do; it gets
+// this separate line, locked under 265 KB to preserve the startup WASM savings.
+export const MAX_PAGE_FIRST_LOAD_WITH_WASM_KB = 264;
 // Tools that start their workers only when the visitor starts a scan or a transfer, so none of
 // the modules their startup scripts can reach is fetched on open. e2e/startup-wasm.spec.ts checks
 // this list and the rule in {@link readStartupWasm} against what a browser really fetches.
@@ -28,21 +28,31 @@ export const ON_DEMAND_WASM_PAGES = [
   'qr-code-scanner/index.html',
 ];
 // Pages that skip optional Rust modules on open: Arcade runs the Scannability Worker in 'digital'
-// mode (never fetching `optical-sim`), and the 14 non-URL generator pages open with empty forms
-// and defer virtual scan capture until the visitor types content (skipping `optical-sim` and
-// `qr-decode` on open). e2e/startup-wasm.spec.ts verifies this map against what Chromium really fetches.
+// mode (never fetching `optical-sim`), the 14 non-URL generator pages open with empty forms and
+// defer virtual scan capture until the visitor types content, and the 8 URL landing pages
+// short-circuit startup scannability for the untouched `DEFAULT_CONFIG` baseline (skipping
+// `optical-sim` and `qr-decode` on open until first edit or export). e2e/startup-wasm.spec.ts
+// verifies this map against what Chromium really fetches.
 export const PAGE_SKIPPED_WASM_MODULES = {
+  'index.html': ['optical-sim', 'qr-decode'],
   'arcade/index.html': ['optical-sim'],
   'bulk-csv-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'email-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'event-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'google-review-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'instagram-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'location-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'meeting-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'menu-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'mosaic-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'payment-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'pdf-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'phone-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'qr-code-with-logo/index.html': ['optical-sim', 'qr-decode'],
   'sms-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'social-qr-code/index.html': ['optical-sim', 'qr-decode'],
+  'static-qr-code-generator/index.html': ['optical-sim', 'qr-decode'],
+  'svg-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'text-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'vcard-qr-code/index.html': ['optical-sim', 'qr-decode'],
   'whatsapp-qr-code/index.html': ['optical-sim', 'qr-decode'],

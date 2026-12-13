@@ -26,6 +26,7 @@ import { FORMAT_LABELS, clampSize, type DownloadFormat } from '@/components/Expo
 import { useToast } from '@/components/ui/Toast';
 import { previewFailureMessage, type PreviewFailure } from '@/utils/previewFailure';
 import { useQRDownload, BLOCKED_EXPORT_MESSAGE, type AssetOptions, type ExportFormat } from './useQRDownload';
+import { warmScanCheck } from '@/packages/scannability/scan';
 import type { HealthScore } from './useScannability';
 
 /** Message shown when there is nothing to export yet. */
@@ -71,6 +72,8 @@ export interface ExportFlowInput {
   effectiveConfig: QRConfig;
   isEmpty: boolean;
   refused: boolean;
+  /** True when the active config is the untouched deterministic `DEFAULT_CONFIG` baseline. */
+  isDefaultBaseline?: boolean;
   previewFailure: PreviewFailure | null;
   verdict: ScannabilityStatus;
   health: HealthScore | undefined;
@@ -81,9 +84,29 @@ export interface ExportFlowInput {
  * and the wallet dialog. Every export goes through `exportBlockReason` and `exportDecision`.
  * Must be used within `QRProvider` and the toast provider.
  */
-export function useExportFlow({ config, effectiveConfig, isEmpty, refused, previewFailure, verdict, health }: ExportFlowInput) {
+export function useExportFlow({
+  config,
+  effectiveConfig,
+  isEmpty,
+  refused,
+  isDefaultBaseline = false,
+  previewFailure,
+  verdict,
+  health,
+}: ExportFlowInput) {
   const { addToast } = useToast();
-  const { exportAsset: runExport } = useQRDownload(effectiveConfig, { warmScan: !isEmpty && !refused });
+  const { exportAsset: runExport } = useQRDownload(effectiveConfig, {
+    warmScan: !isEmpty && !refused && !isDefaultBaseline,
+  });
+
+  const warmedBaselineRef = useRef(false);
+  const warmExportCheck = useCallback(() => {
+    if (isEmpty || refused || !isDefaultBaseline || warmedBaselineRef.current) return;
+    warmedBaselineRef.current = true;
+    void warmScanCheck().catch(() => {
+      warmedBaselineRef.current = false;
+    });
+  }, [isEmpty, refused, isDefaultBaseline]);
 
   // Focus returns to the button that started an export.
   const downloadButtonRef = useRef<HTMLButtonElement>(null);
@@ -231,6 +254,7 @@ export function useExportFlow({ config, effectiveConfig, isEmpty, refused, previ
     run,
     guard,
     notifyExportsOff,
+    warmExportCheck,
     exportsOff,
     downloadButtonRef,
     copyButtonRef,

@@ -152,12 +152,13 @@ describe('Bundle Size Verification Script Tests', () => {
     const assets = path.join(TEMP_TEST_DIR, 'assets');
     fs.mkdirSync(path.join(assets, 'static'), { recursive: true });
     fs.mkdirSync(path.join(assets, 'entries'), { recursive: true });
+    fs.mkdirSync(path.join(TEMP_TEST_DIR, 'sample'), { recursive: true });
     fs.mkdirSync(path.join(TEMP_TEST_DIR, 'about'), { recursive: true });
-    fs.writeFileSync(path.join(TEMP_TEST_DIR, 'index.html'), '<script src="/assets/entries/home.js"></script>');
+    fs.writeFileSync(path.join(TEMP_TEST_DIR, 'sample', 'index.html'), '<script src="/assets/entries/sample.js"></script>');
     fs.writeFileSync(path.join(TEMP_TEST_DIR, 'about', 'index.html'), '<script src="/assets/entries/about.js"></script>');
     // The page loads the encoder itself and starts a worker that loads a second copy and the decoder.
     fs.writeFileSync(
-      path.join(assets, 'entries', 'home.js'),
+      path.join(assets, 'entries', 'sample.js'),
       'new URL("/assets/static/qr-encode.Ab12Cd34.wasm",import.meta.url);new Worker(new URL("/assets/worker-matrix-Ef56Gh78.js",import.meta.url));'
     );
     fs.writeFileSync(
@@ -169,14 +170,14 @@ describe('Bundle Size Verification Script Tests', () => {
       fs.writeFileSync(path.join(assets, file), randomBytes(2000));
     }
 
-    expect([...readStartupWasm(TEMP_TEST_DIR, 'index.html').keys()].sort()).toEqual(['qr-decode', 'qr-encode']);
-    const [home, about] = measurePageLoads(TEMP_TEST_DIR);
-    expect(home.page).toBe('index.html');
-    expect(home.wasm).toEqual(['qr-decode', 'qr-encode']);
+    expect([...readStartupWasm(TEMP_TEST_DIR, 'sample/index.html').keys()].sort()).toEqual(['qr-decode', 'qr-encode']);
+    const [sample, about] = measurePageLoads(TEMP_TEST_DIR);
+    expect(sample.page).toBe('sample/index.html');
+    expect(sample.wasm).toEqual(['qr-decode', 'qr-encode']);
     // Two 2000-byte random modules, counted once each; random bytes barely compress.
-    expect(home.wasmGzipSize).toBeGreaterThan(4000);
-    expect(home.wasmGzipSize).toBeLessThan(4200);
-    expect(home.totalGzipSize).toBe(home.gzipSize + home.wasmGzipSize);
+    expect(sample.wasmGzipSize).toBeGreaterThan(4000);
+    expect(sample.wasmGzipSize).toBeLessThan(4200);
+    expect(sample.totalGzipSize).toBe(sample.gzipSize + sample.wasmGzipSize);
     expect(about.wasm).toEqual([]);
     expect(about.totalGzipSize).toBe(about.gzipSize);
   });
@@ -193,7 +194,8 @@ describe('Bundle Size Verification Script Tests', () => {
   });
 
   it('leaves out optional worker modules a page skips at runtime', () => {
-    const [page, skipped] = Object.entries(PAGE_SKIPPED_WASM_MODULES)[0];
+    const page = 'arcade/index.html';
+    const skipped = PAGE_SKIPPED_WASM_MODULES[page];
     const skippedModule = skipped[0];
     fs.mkdirSync(path.join(TEMP_TEST_DIR, path.dirname(page)), { recursive: true });
     fs.mkdirSync(path.join(TEMP_TEST_DIR, 'assets'), { recursive: true });
@@ -211,6 +213,10 @@ describe('Bundle Size Verification Script Tests', () => {
     }
 
     expect([...readStartupWasm(TEMP_TEST_DIR, page).keys()].sort()).toEqual(['qr-decode', 'qr-encode']);
+
+    // URL landing pages skip both optical-sim and qr-decode on open.
+    fs.writeFileSync(path.join(TEMP_TEST_DIR, 'index.html'), '<script src="/assets/arcade.js"></script>');
+    expect([...readStartupWasm(TEMP_TEST_DIR, 'index.html').keys()].sort()).toEqual(['qr-encode']);
   });
 
   it('names a built module whatever hash it carries', () => {

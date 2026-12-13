@@ -29,16 +29,31 @@ import { ExportBar } from './ExportBar';
 import { EMPTY_STATE_ID } from './exportsOffNote';
 
 const exportAsset = vi.hoisted(() => vi.fn());
+const warmScanCheckMock = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('@/hooks/useQRDownload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/useQRDownload')>()),
   useQRDownload: () => ({ exportAsset }),
 }));
+vi.mock('@/packages/scannability/scan', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/packages/scannability/scan')>()),
+  warmScanCheck: warmScanCheckMock,
+}));
 
 const config: QRConfig = { ...DEFAULT_CONFIG, type: QRType.URL, value: 'https://example.com' };
 
-function Harness({ isEmpty = false }: { isEmpty?: boolean }) {
+function Harness({ isEmpty = false, isDefaultBaseline = false }: { isEmpty?: boolean; isDefaultBaseline?: boolean }) {
   const rowRef = useRef<HTMLDivElement>(null);
-  const flow = useExportFlow({ config, effectiveConfig: config, isEmpty, refused: false, previewFailure: null, verdict: 'physical-pass', health: undefined });
+  const activeConfig = isDefaultBaseline ? DEFAULT_CONFIG : config;
+  const flow = useExportFlow({
+    config: activeConfig,
+    effectiveConfig: activeConfig,
+    isEmpty,
+    refused: false,
+    isDefaultBaseline,
+    previewFailure: null,
+    verdict: 'physical-pass',
+    health: undefined,
+  });
   return (
     <>
       {isEmpty && <p id={EMPTY_STATE_ID}>Sample Preview</p>}
@@ -47,13 +62,16 @@ function Harness({ isEmpty = false }: { isEmpty?: boolean }) {
   );
 }
 
-const renderBar = (isEmpty?: boolean) => render(<ToastProvider><Harness isEmpty={isEmpty} /></ToastProvider>);
+const renderBar = (isEmpty?: boolean, isDefaultBaseline?: boolean) =>
+  render(<ToastProvider><Harness isEmpty={isEmpty} isDefaultBaseline={isDefaultBaseline} /></ToastProvider>);
 const downloadButton = () => screen.getByRole('button', { name: /^Download PNG$|^Downloaded$/ });
 
 describe('ExportBar', () => {
   beforeEach(() => {
     exportAsset.mockReset();
     exportAsset.mockImplementation(async (format: string) => ({ success: true, format }));
+    warmScanCheckMock.mockReset();
+    warmScanCheckMock.mockResolvedValue(undefined);
   });
 
   it('marks every export off, says why, and exports nothing while there is no content', async () => {
@@ -128,5 +146,18 @@ describe('ExportBar', () => {
     unmount();
     const off = renderBar(true);
     expect(await axe(off.container)).toHaveNoViolations();
+  });
+
+  it('warms the export scan check once when hovering or focusing export controls on the default baseline', async () => {
+    const user = userEvent.setup();
+    renderBar(false, true);
+    expect(warmScanCheckMock).not.toHaveBeenCalled();
+
+    const copyButton = screen.getByRole('button', { name: 'Copy QR code to clipboard' });
+    await user.hover(copyButton);
+    expect(warmScanCheckMock).toHaveBeenCalledTimes(1);
+
+    copyButton.focus();
+    expect(warmScanCheckMock).toHaveBeenCalledTimes(1);
   });
 });

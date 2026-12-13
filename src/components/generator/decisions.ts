@@ -21,7 +21,7 @@
  * tested on its own and QRToolInner only wires them to state, toasts and focus.
  */
 
-import { DEFAULT_CONFIG } from '@/packages/core/config';
+import { DEFAULT_CONFIG, hasCustomEyeColor } from '@/packages/core/config';
 import { type QRConfig, QRErrorCorrectionLevel, QRStyle } from '@/packages/core/types';
 import { isDangerousUrl } from '@/packages/core/security';
 import { getExportRiskPolicy, SYSTEM_LIMITS, type ExportRiskPolicyInput, type ScanFix, type ScannabilityStatus } from '@/packages/scannability';
@@ -29,6 +29,73 @@ import { SCAN_VALIDATION_ERROR, type ExportStatus } from '@/hooks/useQRDownload'
 import type { PreviewFailure } from '@/utils/previewFailure';
 
 type Health = ExportRiskPolicyInput['health'];
+
+function sameColor(actual: string | undefined, expected: string): boolean {
+  return (actual ?? '').trim().toLowerCase() === expected.trim().toLowerCase();
+}
+
+/**
+ * Returns `true` only when `config` matches the deterministic `DEFAULT_CONFIG` baseline across
+ * payload, type, colors, style, error correction, quiet zone, logo, border, maze, frame,
+ * template, and social format. Route paths are never inspected so retained appearance, staged
+ * scanner content, and custom presets always run live scannability verification.
+ */
+export function isVerifiedDefaultBaseline(config: QRConfig): boolean {
+  return (
+    config.type === DEFAULT_CONFIG.type &&
+    config.value === DEFAULT_CONFIG.value &&
+    sameColor(config.fgColor, DEFAULT_CONFIG.fgColor) &&
+    sameColor(config.bgColor, DEFAULT_CONFIG.bgColor) &&
+    !hasCustomEyeColor(config) &&
+    sameColor(config.eyeColor, DEFAULT_CONFIG.eyeColor) &&
+    (!config.eyeFrameColor || sameColor(config.eyeFrameColor, DEFAULT_CONFIG.eyeColor)) &&
+    (!config.eyeBallColor || sameColor(config.eyeBallColor, DEFAULT_CONFIG.eyeColor)) &&
+    config.eyeFrameShape === undefined &&
+    config.eyeBallShape === undefined &&
+    (!config.gradientType || config.gradientType === 'none') &&
+    !config.gradientColorStops?.length &&
+    config.style === DEFAULT_CONFIG.style &&
+    config.errorCorrectionLevel === DEFAULT_CONFIG.errorCorrectionLevel &&
+    (config.quietZoneModules ?? DEFAULT_CONFIG.quietZoneModules) === DEFAULT_CONFIG.quietZoneModules &&
+    !config.logoUrl &&
+    config.logoSize === DEFAULT_CONFIG.logoSize &&
+    config.logoPaddingStyle === DEFAULT_CONFIG.logoPaddingStyle &&
+    config.logoPadding === DEFAULT_CONFIG.logoPadding &&
+    config.logoBackgroundColor === DEFAULT_CONFIG.logoBackgroundColor &&
+    !config.backgroundImageUrl &&
+    !config.isLuminanceMaskingEnabled &&
+    !config.mosaicImageUrl &&
+    !config.isBorderEnabled &&
+    config.borderSize === DEFAULT_CONFIG.borderSize &&
+    sameColor(config.borderColor, DEFAULT_CONFIG.borderColor) &&
+    config.borderStyle === DEFAULT_CONFIG.borderStyle &&
+    config.borderText === DEFAULT_CONFIG.borderText &&
+    config.borderTextPosition === DEFAULT_CONFIG.borderTextPosition &&
+    sameColor(config.borderTextColor, DEFAULT_CONFIG.borderTextColor) &&
+    !config.borderLogoUrl &&
+    config.borderLogoPosition === DEFAULT_CONFIG.borderLogoPosition &&
+    config.socialFormat === DEFAULT_CONFIG.socialFormat &&
+    config.templateStyle === DEFAULT_CONFIG.templateStyle &&
+    (config.templateHeadline ?? DEFAULT_CONFIG.templateHeadline) === DEFAULT_CONFIG.templateHeadline &&
+    (config.templateSubtext ?? DEFAULT_CONFIG.templateSubtext) === DEFAULT_CONFIG.templateSubtext &&
+    !config.templateBgColor &&
+    !config.templateTextColor &&
+    (config.templateQrScale ?? DEFAULT_CONFIG.templateQrScale) === DEFAULT_CONFIG.templateQrScale &&
+    !config.isMazeEnabled &&
+    (config.isMazeBridgesEnabled ?? DEFAULT_CONFIG.isMazeBridgesEnabled) === DEFAULT_CONFIG.isMazeBridgesEnabled &&
+    sameColor(config.mazeColor ?? DEFAULT_CONFIG.mazeColor, DEFAULT_CONFIG.mazeColor) &&
+    !config.showMazeSolution &&
+    (config.frameStyle ?? DEFAULT_CONFIG.frameStyle) === DEFAULT_CONFIG.frameStyle &&
+    (config.frameText ?? DEFAULT_CONFIG.frameText) === DEFAULT_CONFIG.frameText &&
+    sameColor(config.frameTextColor ?? DEFAULT_CONFIG.frameTextColor, DEFAULT_CONFIG.frameTextColor) &&
+    sameColor(config.frameBgColor ?? DEFAULT_CONFIG.frameBgColor, DEFAULT_CONFIG.frameBgColor) &&
+    (config.framePosition ?? DEFAULT_CONFIG.framePosition) === DEFAULT_CONFIG.framePosition &&
+    (config.frameIcon ?? DEFAULT_CONFIG.frameIcon) === DEFAULT_CONFIG.frameIcon &&
+    (config.frameFontFamily ?? DEFAULT_CONFIG.frameFontFamily) === DEFAULT_CONFIG.frameFontFamily &&
+    !config.isAnimating &&
+    !config.animationValues?.length
+  );
+}
 
 /**
  * The config the preview and exports use. A refused field draws nothing rather than a code

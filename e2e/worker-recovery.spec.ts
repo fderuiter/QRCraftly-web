@@ -87,6 +87,10 @@ test.describe('Isolated Web Worker Recovery & Export Bypass', () => {
     const urlInput = page.locator('#url-input');
     await urlInput.waitFor({ state: 'visible' });
 
+    // Move off the untouched default URL baseline so live scannability verification
+    // spawns the background worker on demand.
+    await urlInput.fill('https://qrcraftly.com/worker-recovery-test');
+
     // Wait for the active worker instance to be instantiated and captured with an active message configId
     await expect.poll(async () => {
       return await page.evaluate(() => !!((window as any).activeWorker && (window as any).activeWorker.lastConfigId !== undefined));

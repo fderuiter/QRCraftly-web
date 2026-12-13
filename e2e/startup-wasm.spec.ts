@@ -63,6 +63,24 @@ test.describe('WebAssembly fetched on open', () => {
     });
   }
 
+  for (const route of ['/', '/mosaic-qr-code/']) {
+    test(`${route} fetches only qr-encode on initial load and loads scannability WebAssembly on first URL edit`, async ({ page, context }) => {
+      const fetched = new Set<string>();
+      context.on('request', (request) => {
+        const name = wasmModuleName(new URL(request.url()).pathname);
+        if (name) fetched.add(name);
+      });
+
+      await page.goto(route, { waitUntil: 'networkidle' });
+      await expect(page.getByTestId('preview-status')).toContainText('Scans reliably', { timeout: 15_000 });
+      await expect.poll(() => [...fetched].sort(), { timeout: 15_000 }).toEqual(['qr-encode']);
+
+      await page.locator('#url-input').fill('https://example.com');
+      await expect.poll(() => [...fetched].sort(), { timeout: 15_000 }).toEqual(['optical-sim', 'qr-decode', 'qr-encode']);
+      await expect(page.getByTestId('preview-status')).toContainText('Scans reliably', { timeout: 15_000 });
+    });
+  }
+
   test('/vcard-qr-code/ loads scannability WebAssembly on demand and renders a scan verdict once content is entered', async ({ page, context }) => {
     const fetched = new Set<string>();
     context.on('request', (request) => {
