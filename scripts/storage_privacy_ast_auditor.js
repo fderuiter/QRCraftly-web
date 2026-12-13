@@ -18,13 +18,41 @@ export const ALLOWED_STORAGE_KEYS = new Set([
   '__test__'
 ]);
 
-// Banned persistent storage APIs when accessed directly or via window
+// Banned persistent storage APIs when accessed directly as identifiers
 const BANNED_STORAGE_APIS = new Set([
   'sessionStorage',
   'indexedDB',
   'cookie',
   'document.cookie',
-  'caches'
+  'caches',
+]);
+
+// Banned persistent storage APIs when accessed as properties or bracketed keys on any receiver
+const BANNED_PROPERTY_STORAGE_APIS = new Set([
+  'sessionStorage',
+  'indexedDB',
+  'caches',
+]);
+
+// Global receiver identifiers that alias the global object
+const GLOBAL_RECEIVERS = new Set(['window', 'globalThis', 'self']);
+
+// Standard Storage methods that take a key as their first argument
+const STORAGE_KEY_METHODS = new Set(['getItem', 'setItem', 'removeItem']);
+
+// Standard Storage methods allowed on localStorage
+const STANDARD_STORAGE_METHODS = new Set([
+  'getItem',
+  'setItem',
+  'removeItem',
+  'clear',
+  'key',
+]);
+
+// Standard Storage properties and methods allowed for direct dot access on localStorage
+const STANDARD_STORAGE_PROPERTIES = new Set([
+  ...STANDARD_STORAGE_METHODS,
+  'length',
 ]);
 
 const EXCLUDE_DIRS = ['node_modules', '.git', 'dist', 'build', 'coverage'];
@@ -57,26 +85,41 @@ export function isExcludedFile(filePath) {
 }
 
 /**
+ * Unwraps parenthesized and non-null assertion expressions.
+ */
+function unwrapExpression(node) {
+  let current = node;
+  while (
+    current &&
+    (ts.isParenthesizedExpression(current) || ts.isNonNullExpression(current))
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+/**
  * Statically evaluates a string node expression.
  */
 export function evaluateExpression(node) {
-  if (!node) return null;
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    return node.text;
+  const expr = unwrapExpression(node);
+  if (!expr) return null;
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
+    return expr.text;
   }
-  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    const left = evaluateExpression(node.left);
-    const right = evaluateExpression(node.right);
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = evaluateExpression(expr.left);
+    const right = evaluateExpression(expr.right);
     if (left !== null && right !== null) {
       return left + right;
     }
   }
-  if (ts.isTemplateExpression(node)) {
-    let text = node.head.text;
-    for (const span of node.templateSpans) {
-      const expr = evaluateExpression(span.expression);
-      if (expr === null) return null;
-      text += expr + span.literal.text;
+  if (ts.isTemplateExpression(expr)) {
+    let text = expr.head.text;
+    for (const span of expr.templateSpans) {
+      const spanValue = evaluateExpression(span.expression);
+      if (spanValue === null) return null;
+      text += spanValue + span.literal.text;
     }
     return text;
   }
@@ -84,15 +127,71 @@ export function evaluateExpression(node) {
 }
 
 /**
- * Helper to check if an expression node refers to localStorage.
+ * Checks whether an expression node refers to a global receiver
+ * (e.g., window, globalThis, self, window.self, globalThis.window, window['self']).
  */
-function isLocalStorageObject(node) {
-  if (!node) return false;
-  if (ts.isIdentifier(node) && node.text === 'localStorage') return true;
-  if (ts.isPropertyAccessExpression(node)) {
-    if (node.name.text === 'localStorage') return true;
+function isGlobalReceiver(node) {
+  const expr = unwrapExpression(node);
+  if (!expr) return false;
+  if (ts.isIdentifier(expr) && GLOBAL_RECEIVERS.has(expr.text)) return true;
+  if (ts.isPropertyAccessExpression(expr)) {
+    return GLOBAL_RECEIVERS.has(expr.name.text) && isGlobalReceiver(expr.expression);
+  }
+  if (ts.isElementAccessExpression(expr)) {
+    const prop = evaluateExpression(expr.argumentExpression);
+    return prop !== null && GLOBAL_RECEIVERS.has(prop) && isGlobalReceiver(expr.expression);
   }
   return false;
+}
+
+/**
+ * Checks whether an expression node refers to document or a global receiver's document
+ * (e.g., document, window.document, globalThis.document, self.document, window['document']).
+ */
+function isDocumentObject(node) {
+  const expr = unwrapExpression(node);
+  if (!expr) return false;
+  if (ts.isIdentifier(expr) && expr.text === 'document') return true;
+  if (ts.isPropertyAccessExpression(expr)) {
+    return expr.name.text === 'document' && isGlobalReceiver(expr.expression);
+  }
+  if (ts.isElementAccessExpression(expr)) {
+    return evaluateExpression(expr.argumentExpression) === 'document' && isGlobalReceiver(expr.expression);
+  }
+  return false;
+}
+
+/**
+ * Helper to check if an expression node refers to localStorage
+ * (direct identifier, any `.localStorage` property access, or any `['localStorage']` bracketed access).
+ */
+function isLocalStorageObject(node) {
+  const expr = unwrapExpression(node);
+  if (!expr) return false;
+  if (ts.isIdentifier(expr) && expr.text === 'localStorage') return true;
+  if (ts.isPropertyAccessExpression(expr)) {
+    return expr.name.text === 'localStorage';
+  }
+  if (ts.isElementAccessExpression(expr)) {
+    return evaluateExpression(expr.argumentExpression) === 'localStorage';
+  }
+  return false;
+}
+
+/**
+ * Checks whether an expression node is the direct callee of a CallExpression
+ * (accounting for optional parentheses or non-null assertions).
+ */
+function isCallCallee(node) {
+  let current = node;
+  while (
+    current &&
+    current.parent &&
+    (ts.isParenthesizedExpression(current.parent) || ts.isNonNullExpression(current.parent))
+  ) {
+    current = current.parent;
+  }
+  return Boolean(current && current.parent && ts.isCallExpression(current.parent) && current.parent.expression === current);
 }
 
 /**
@@ -136,10 +235,11 @@ export function auditStorageFile(filePath) {
         const parent = node.parent;
         const isPropertyAccessName = ts.isPropertyAccessExpression(parent) && parent.name === node && parent.expression !== node;
         const isPropertyAssignmentName = ts.isPropertyAssignment(parent) && parent.name === node;
+        const isPropertySignatureName = ts.isPropertySignature(parent) && parent.name === node;
         const isTypeReference = ts.isTypeReferenceNode(parent) || ts.isInterfaceDeclaration(parent) || ts.isTypeAliasDeclaration(parent);
         const isImportSpecifier = ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent);
 
-        if (!isPropertyAccessName && !isPropertyAssignmentName && !isTypeReference && !isImportSpecifier) {
+        if (!isPropertyAccessName && !isPropertyAssignmentName && !isPropertySignatureName && !isTypeReference && !isImportSpecifier) {
           addViolation(
             node,
             'Unauthorized Persistent Storage API Call',
@@ -149,78 +249,111 @@ export function auditStorageFile(filePath) {
       }
     }
 
-    // 2. Check for property access on document.cookie or window.sessionStorage etc.
+    // 2. Check for property access on document.cookie, global banned APIs, or direct localStorage properties
     if (ts.isPropertyAccessExpression(node)) {
       const propName = node.name.text;
-      if (propName === 'cookie') {
-        const objText = node.expression.getText(sourceFile);
-        if (objText === 'document' || objText === 'window.document') {
-          addViolation(
-            node,
-            'Unauthorized Cookie Storage Call',
-            `Direct access to document.cookie is prohibited. Zero-transit privacy policy mandates volatile in-memory storage.`
-          );
-        }
+      if (propName === 'cookie' && isDocumentObject(node.expression)) {
+        addViolation(
+          node,
+          'Unauthorized Cookie Storage Call',
+          `Direct access to document.cookie is prohibited. Zero-transit privacy policy mandates volatile in-memory storage.`
+        );
+      } else if (BANNED_PROPERTY_STORAGE_APIS.has(propName)) {
+        addViolation(
+          node,
+          'Unauthorized Persistent Storage API Call',
+          `Use of banned storage API '${propName}'. Transient QR payload and persistent application data must conform to privacy boundaries.`
+        );
+      } else if (isLocalStorageObject(node.expression) && !STANDARD_STORAGE_PROPERTIES.has(propName)) {
+        addViolation(
+          node,
+          'Unauthorized Persistent Storage Key',
+          `Direct property access '${propName}' on localStorage is prohibited. Persistent storage requires an allowlisted key through standard Storage methods.`,
+          propName
+        );
       }
     }
 
-    // 3. Check for localStorage method calls (getItem, setItem, removeItem, clear) or property/element access
+    // 3. Check for localStorage method calls (dot or bracketed: getItem, setItem, removeItem, clear)
     if (ts.isCallExpression(node)) {
-      const expr = node.expression;
+      const expr = unwrapExpression(node.expression);
       let method = null;
       let targetObj = null;
 
       if (ts.isPropertyAccessExpression(expr)) {
         method = expr.name.text;
         targetObj = expr.expression;
+      } else if (ts.isElementAccessExpression(expr)) {
+        method = evaluateExpression(expr.argumentExpression);
+        targetObj = expr.expression;
       }
 
-      if (method && ['getItem', 'setItem', 'removeItem', 'clear'].includes(method)) {
-        if (isLocalStorageObject(targetObj)) {
-          if (method === 'clear') {
-            // clear() has no key argument
-          } else if (node.arguments.length > 0) {
-            const keyArg = node.arguments[0];
-            const evaluatedStorageKey = evaluateExpression(keyArg);
+      if (method && STORAGE_KEY_METHODS.has(method) && isLocalStorageObject(targetObj)) {
+        if (node.arguments.length > 0) {
+          const keyArg = node.arguments[0];
+          const evaluatedStorageKey = evaluateExpression(keyArg);
 
-            if (evaluatedStorageKey === null) {
-              addViolation(
-                node,
-                'Unresolvable Dynamic Storage Key',
-                `Storage call '${method}' uses an unresolvable or dynamic storage key. All persistent storage keys must be statically allowlisted.`
-              );
-            } else if (!ALLOWED_STORAGE_KEYS.has(evaluatedStorageKey)) {
-              addViolation(
-                node,
-                'Unauthorized Persistent Storage Key',
-                `Storage call '${method}' uses unauthorized key '${evaluatedStorageKey}'. Sensitive QR payload data must remain in volatile runtime memory.`,
-                evaluatedStorageKey
-              );
-            }
+          if (evaluatedStorageKey === null) {
+            addViolation(
+              node,
+              'Unresolvable Dynamic Storage Key',
+              `Storage call '${method}' uses an unresolvable or dynamic storage key. All persistent storage keys must be statically allowlisted.`
+            );
+          } else if (!ALLOWED_STORAGE_KEYS.has(evaluatedStorageKey)) {
+            addViolation(
+              node,
+              'Unauthorized Persistent Storage Key',
+              `Storage call '${method}' uses unauthorized key '${evaluatedStorageKey}'. Sensitive QR payload data must remain in volatile runtime memory.`,
+              evaluatedStorageKey
+            );
           }
         }
       }
     }
 
-    // 4. Check for direct element access on localStorage (e.g., localStorage['unapproved_key'])
+    // 4. Check for bracketed access on document.cookie, global storage APIs, and localStorage
     if (ts.isElementAccessExpression(node)) {
-      if (isLocalStorageObject(node.expression)) {
-        const arg = node.argumentExpression;
-        const evaluatedStorageKey = evaluateExpression(arg);
+      const evaluatedKey = evaluateExpression(node.argumentExpression);
 
-        if (evaluatedStorageKey === null) {
-          addViolation(
-            node,
-            'Unresolvable Dynamic Storage Key',
-            `Element access on localStorage uses an unresolvable dynamic key. All persistent storage keys must be statically allowlisted.`
-          );
-        } else if (!ALLOWED_STORAGE_KEYS.has(evaluatedStorageKey)) {
-          addViolation(
-            node,
-            'Unauthorized Persistent Storage Key',
-            `Element access on localStorage uses unauthorized key '${evaluatedStorageKey}'.`,
-            evaluatedStorageKey
-          );
+      if (evaluatedKey === 'cookie' && isDocumentObject(node.expression)) {
+        addViolation(
+          node,
+          'Unauthorized Cookie Storage Call',
+          `Direct access to document.cookie is prohibited. Zero-transit privacy policy mandates volatile in-memory storage.`
+        );
+      } else if (evaluatedKey !== null && BANNED_PROPERTY_STORAGE_APIS.has(evaluatedKey)) {
+        addViolation(
+          node,
+          'Unauthorized Persistent Storage API Call',
+          `Use of banned storage API '${evaluatedKey}' via bracketed access. Transient QR payload and persistent application data must conform to privacy boundaries.`
+        );
+      } else if (evaluatedKey === 'localStorage') {
+        addViolation(
+          node,
+          'Unauthorized Persistent Storage API Call',
+          `Bracketed access to 'localStorage' is prohibited. Use standard localStorage methods with allowlisted keys.`
+        );
+      } else if (isLocalStorageObject(node.expression)) {
+        const isStandardMethodCall =
+          evaluatedKey !== null &&
+          STANDARD_STORAGE_METHODS.has(evaluatedKey) &&
+          isCallCallee(node);
+
+        if (!isStandardMethodCall) {
+          if (evaluatedKey === null) {
+            addViolation(
+              node,
+              'Unresolvable Dynamic Storage Key',
+              `Element access on localStorage uses an unresolvable dynamic key. All persistent storage keys must be statically allowlisted.`
+            );
+          } else if (!ALLOWED_STORAGE_KEYS.has(evaluatedKey)) {
+            addViolation(
+              node,
+              'Unauthorized Persistent Storage Key',
+              `Element access on localStorage uses unauthorized key '${evaluatedKey}'.`,
+              evaluatedKey
+            );
+          }
         }
       }
     }
