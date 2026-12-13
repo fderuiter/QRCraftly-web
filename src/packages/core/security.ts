@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { base64ToUtf8, utf8ToBase64 } from './encoding';
 import { SafeUrlPipeline } from './url';
 
 const jsonLdCache = new Map<string, string>();
@@ -150,6 +151,18 @@ const SAFE_ELEMENTS = new Set([
   'desc', 'metadata'
 ]);
 
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const FALLBACK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>';
+const MAX_SVG_DATA_URI_DEPTH = 2;
+
+const RASTER_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/gif',
+  'image/webp',
+]);
+
 /**
  * Whether a decoded binary string starts with a PNG, JPEG, GIF or WebP file signature.
  * @param bytes - The decoded payload, one character per byte.
@@ -162,24 +175,34 @@ const hasRasterSignature = (bytes: string): boolean =>
   (bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP');
 
 /**
- * Validates data URIs to ensure they use safe image MIME-types and contain no active payloads.
- */
-/**
  * Whether CSS can load something without `url()`: `@import` and `image-set()` take a bare string,
  * and `expression()` and `javascript:` are legacy script hooks. Such styles are dropped whole.
  * @param css - A style block or attribute.
  */
 const hasUnsafeCss = (css: string): boolean => /@import|image-set\s*\(|expression\s*\(|javascript:/i.test(css);
 
-const isSafeDataUri = (uri: string): boolean => {
+/**
+ * Validates and normalizes a `data:` URI to ensure it uses a safe image MIME type and carries no
+ * active content or external references.
+ * - Raster MIME types (`image/png`, `image/jpeg`, `image/jpg`, `image/gif`, `image/webp`) must be
+ *   base64-encoded and start with a valid file signature; decode errors fail closed (`null`).
+ * - `image/svg+xml` payloads are recursively sanitized up to {@link MAX_SVG_DATA_URI_DEPTH},
+ *   verified to parse as an `<svg>` root without `parsererror`, and re-encoded as canonical
+ *   `data:image/svg+xml;base64,...` URIs.
+ *
+ * @param uri - The raw data URI string.
+ * @param depth - Current SVG nesting depth (`0` for the top-level document).
+ * @returns A safe normalized data URI, or `null` if the URI must be rejected.
+ */
+const sanitizeDataUri = (uri: string, depth: number): string | null => {
   const trimmed = uri.trim();
   if (!trimmed.toLowerCase().startsWith('data:')) {
-    return true;
+    return null;
   }
 
   const commaIndex = trimmed.indexOf(',');
   if (commaIndex === -1) {
-    return false;
+    return null;
   }
 
   const header = trimmed.slice(0, commaIndex);
@@ -187,71 +210,76 @@ const isSafeDataUri = (uri: string): boolean => {
 
   const headerParts = header.slice(5).split(';');
   const mimeType = headerParts[0].trim().toLowerCase() || 'text/plain';
+  const isBase64 = headerParts.some((part) => part.trim().toLowerCase() === 'base64');
 
-  const ALLOWED_MIME_TYPES = new Set([
-    'image/png',
-    'image/jpeg',
-    'image/jpg',
-    'image/gif',
-    'image/webp',
-    'image/svg+xml'
-  ]);
+  if (RASTER_MIME_TYPES.has(mimeType)) {
+    if (!isBase64) {
+      return null;
+    }
 
-  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
-    return false;
-  }
-
-  const isBase64 = headerParts.some(part => part.trim().toLowerCase() === 'base64');
-  let decodedPayload = '';
-
-  if (isBase64) {
+    let decodedBytes: string;
     try {
-      decodedPayload = atob(payload.replace(/\s/g, ''));
+      decodedBytes = atob(payload.replace(/\s/g, ''));
     } catch {
       try {
         const uriDecoded = decodeURIComponent(payload.trim());
-        decodedPayload = atob(uriDecoded.replace(/\s/g, ''));
+        decodedBytes = atob(uriDecoded.replace(/\s/g, ''));
       } catch {
-        decodedPayload = payload;
+        return null;
       }
     }
-  } else {
-    try {
-      decodedPayload = decodeURIComponent(payload);
-    } catch {
-      decodedPayload = payload;
+
+    // A base64 raster image is checked by its file signature, not by text patterns: random base64
+    // can spell "onload" by chance, which used to drop well-formed logos from SVG exports (#1257).
+    return hasRasterSignature(decodedBytes) ? trimmed : null;
+  }
+
+  if (mimeType === 'image/svg+xml') {
+    if (depth >= MAX_SVG_DATA_URI_DEPTH) {
+      return null;
     }
-  }
 
-  // A base64 raster image is checked by its file signature, not by text patterns: random base64
-  // can spell "onload" by chance, which used to drop well-formed logos from SVG exports (#1257).
-  if (isBase64 && mimeType !== 'image/svg+xml' && decodedPayload !== payload) {
-    return hasRasterSignature(decodedPayload);
-  }
-
-  const DANGEROUS_PATTERNS = [
-    '<script',
-    // eslint-disable-next-line no-script-url -- a pattern to block, never a URL we navigate to.
-    'javascript:',
-    'onload',
-    'onerror',
-    '<html',
-    '<body',
-    'xml-stylesheet'
-  ];
-
-  // Text checks run on the decoded content, plus the raw text when it was not base64.
-  const checks = isBase64 ? [decodedPayload] : [payload, decodedPayload];
-  for (const content of checks) {
-    const lowerContent = content.toLowerCase();
-    for (const pattern of DANGEROUS_PATTERNS) {
-      if (lowerContent.includes(pattern)) {
-        return false;
+    let decodedSvg: string;
+    if (isBase64) {
+      try {
+        decodedSvg = base64ToUtf8(payload.replace(/\s/g, ''));
+      } catch {
+        try {
+          const uriDecoded = decodeURIComponent(payload.trim());
+          decodedSvg = base64ToUtf8(uriDecoded.replace(/\s/g, ''));
+        } catch {
+          return null;
+        }
+      }
+    } else {
+      try {
+        decodedSvg = decodeURIComponent(payload);
+      } catch {
+        return null;
       }
     }
+
+    const sanitizedNested = sanitizeSvgInternal(decodedSvg, depth + 1);
+    if (sanitizedNested === null) {
+      return null;
+    }
+
+    const verifiedDoc = parseInertMarkup(sanitizedNested, 'image/svg+xml');
+    const verifiedRoot = verifiedDoc.documentElement;
+    if (
+      !verifiedRoot ||
+      verifiedRoot.localName.toLowerCase() !== 'svg' ||
+      verifiedRoot.namespaceURI !== SVG_NAMESPACE ||
+      verifiedDoc.getElementsByTagName('parsererror').length > 0 ||
+      verifiedDoc.getElementsByTagNameNS('*', 'parsererror').length > 0
+    ) {
+      return null;
+    }
+
+    return `data:image/svg+xml;base64,${utf8ToBase64(sanitizedNested)}`;
   }
 
-  return true;
+  return null;
 };
 
 /**
@@ -362,12 +390,13 @@ const CSS_URL = /url\s*\(\s*(?:"([^"]*)"\s*|'([^']*)'\s*|([^'"()\s]+)\s*)?\)/gi;
 const hasUnreadableCssUrl = (css: string): boolean => CSS_URL_START.test(css.replace(CSS_URL, ''));
 
 /**
- * Keeps CSS `url()` references to a local fragment (`url(#grad)`) or a safe data URI, and turns
- * every other one into `url(#)`, so the markup never asks another host for a resource.
+ * Keeps CSS `url()` references to a local fragment (`url(#grad)`) or a safe sanitized data URI,
+ * and turns every other one into `url(#)`, so the markup never asks another host for a resource.
  * @param css - A normalized style attribute, style block, or presentation attribute's value.
- * @returns The same text with external references neutralised.
+ * @param depth - Current SVG nesting depth.
+ * @returns The same text with external and unsafe references neutralised.
  */
-const neutraliseCssUrls = (css: string): string =>
+const neutraliseCssUrls = (css: string, depth: number): string =>
   css.replace(
     CSS_URL,
     (
@@ -378,7 +407,13 @@ const neutraliseCssUrls = (css: string): string =>
     ) => {
       const urlContent = doubleQuoted ?? singleQuoted ?? unquoted ?? '';
       const trimmedUrl = urlContent.trim();
-      if (trimmedUrl.toLowerCase().startsWith('data:')) return isSafeDataUri(trimmedUrl) ? match : 'url(#)';
+      if (trimmedUrl.toLowerCase().startsWith('data:')) {
+        const safeUri = sanitizeDataUri(trimmedUrl, depth);
+        if (safeUri === null) return 'url(#)';
+        if (doubleQuoted !== undefined) return `url("${safeUri}")`;
+        if (singleQuoted !== undefined) return `url('${safeUri}')`;
+        return `url(${safeUri})`;
+      }
       if (trimmedUrl.startsWith('#') || trimmedUrl === '') return match;
       return 'url(#)';
     },
@@ -389,14 +424,15 @@ const neutraliseCssUrls = (css: string): string =>
  * Fails closed (`null`) if the CSS has malformed comments or escapes, unsafe directives,
  * or any unreadable `url()` reference.
  * @param css - Raw CSS text.
+ * @param depth - Current SVG nesting depth.
  * @returns Sanitized CSS text, or `null` when the style must be dropped.
  */
-const sanitizeCssValue = (css: string): string | null => {
+const sanitizeCssValue = (css: string, depth: number): string | null => {
   const normalized = normalizeCssForSecurity(css);
   if (normalized === null || hasUnsafeCss(normalized)) {
     return null;
   }
-  const cleanCss = neutraliseCssUrls(normalized);
+  const cleanCss = neutraliseCssUrls(normalized, depth);
   if (hasUnreadableCssUrl(cleanCss)) {
     return null;
   }
@@ -404,9 +440,158 @@ const sanitizeCssValue = (css: string): string | null => {
 };
 
 /**
+ * Updates an attribute value while preserving its XML namespace if present.
+ * @param element - The owner element.
+ * @param attr - The existing attribute node.
+ * @param value - The sanitized attribute value to write back.
+ */
+const setElementAttr = (element: Element, attr: Attr, value: string): void => {
+  if (attr.namespaceURI) {
+    element.setAttributeNS(attr.namespaceURI, attr.name, value);
+  } else {
+    element.setAttribute(attr.name, value);
+  }
+};
+
+/**
+ * Removes an attribute while respecting its XML namespace if present.
+ * @param element - The owner element.
+ * @param attr - The attribute node to remove.
+ */
+const removeElementAttr = (element: Element, attr: Attr): void => {
+  if (attr.namespaceURI) {
+    element.removeAttributeNS(attr.namespaceURI, attr.localName);
+  } else {
+    element.removeAttribute(attr.name);
+  }
+};
+
+/**
+ * Internal depth-tracked SVG sanitizer. Returns `null` when the input does not parse into a
+ * valid `<svg>` root element without `parsererror`.
+ * @param svgText - The raw SVG markup to sanitize.
+ * @param depth - Current nesting depth (`0` for top-level SVG).
+ * @returns Serialized `<svg>` root markup, or `null` when invalid.
+ */
+const sanitizeSvgInternal = (svgText: string, depth: number): string | null => {
+  const doc = parseInertMarkup(svgText, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (
+    !root ||
+    root.localName.toLowerCase() !== 'svg' ||
+    root.tagName.toLowerCase() !== 'svg' ||
+    doc.getElementsByTagName('parsererror').length > 0 ||
+    doc.getElementsByTagNameNS('*', 'parsererror').length > 0
+  ) {
+    return null;
+  }
+
+  // Traverse the document and sanitize
+  const cleanNode = (node: Node) => {
+    if (node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) {
+      node.parentNode?.removeChild(node);
+      return;
+    }
+
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const element = node as Element;
+      const tagName = element.tagName.toLowerCase();
+
+      // 1. Enforce strict safe-element allowlist
+      if (!SAFE_ELEMENTS.has(tagName)) {
+        if (element.parentNode) {
+          element.parentNode.removeChild(element);
+        } else {
+          element.remove?.();
+        }
+        return; // Node is discarded completely
+      }
+
+      // 2. Zero-tolerance style block sanitization (fail closed on unsafe or unreadable CSS)
+      if (tagName === 'style') {
+        const cleanStyle = sanitizeCssValue(element.textContent || '', depth);
+        if (cleanStyle === null) {
+          if (element.parentNode) {
+            element.parentNode.removeChild(element);
+          } else {
+            element.remove?.();
+          }
+          return; // Node is discarded completely
+        }
+        element.textContent = cleanStyle;
+      }
+
+      const attrs = Array.from(element.attributes);
+      for (const attr of attrs) {
+        const attrName = attr.name.toLowerCase();
+
+        // 3. Remove script events (attributes starting with "on")
+        if (attrName.startsWith('on')) {
+          removeElementAttr(element, attr);
+        }
+        // 4. Zero-tolerance style attribute sanitization (fail closed on unsafe or unreadable CSS)
+        else if (attrName === 'style') {
+          const cleanStyle = sanitizeCssValue(attr.value, depth);
+          if (cleanStyle === null) {
+            removeElementAttr(element, attr);
+          } else {
+            setElementAttr(element, attr, cleanStyle);
+          }
+        }
+        // 5. Remove/neutralize external resource requests in href / xlink:href. The local
+        // name catches the XLink attribute under any prefix (`<image foo:href>`).
+        else if (attrName === 'href' || attr.localName.toLowerCase() === 'href') {
+          const val = attr.value.trim();
+          const isLocalOrEmpty = val.startsWith('#') || val === '';
+          if (isLocalOrEmpty) {
+            continue;
+          }
+          if (val.toLowerCase().startsWith('data:')) {
+            const safeUri = sanitizeDataUri(val, depth);
+            if (safeUri !== null) {
+              setElementAttr(element, attr, safeUri);
+              continue;
+            }
+          }
+          removeElementAttr(element, attr);
+        }
+        // 6. Any other attribute that takes url() (fill, stroke, filter, mask, clip-path,
+        // marker-*...) gets the same rule as style, checked by value rather than by name (#1591).
+        else {
+          const normalized = normalizeCssForSecurity(attr.value);
+          if (normalized === null || hasUnsafeCss(normalized)) {
+            removeElementAttr(element, attr);
+          } else if (CSS_URL_START.test(normalized)) {
+            const cleanValue = neutraliseCssUrls(normalized, depth);
+            // A url( the rule cannot read (an unclosed one, say) is dropped with its attribute.
+            if (hasUnreadableCssUrl(cleanValue)) {
+              removeElementAttr(element, attr);
+            } else {
+              setElementAttr(element, attr, cleanValue);
+            }
+          }
+        }
+      }
+    }
+
+    // Recursively sanitize child nodes
+    const children = Array.from(node.childNodes);
+    for (const child of children) {
+      cleanNode(child);
+    }
+  };
+
+  cleanNode(root);
+
+  const serializer = new XMLSerializer();
+  return serializer.serializeToString(root);
+};
+
+/**
  * Sanitizes an SVG string to prevent DOM-XSS and structural XML injection.
- * Removes all script elements, script events, and external resource requests (href, and url() in
- * style and in every other attribute).
+ * Removes all script elements, script events, XML processing instructions, and external resource
+ * requests (href, and url() in style and in every other attribute), recursively sanitizing nested
+ * `data:image/svg+xml` URIs and serializing only the `<svg>` root element.
  * Standard presentation attributes, clip paths, linear gradients, and responsive viewBox configurations are allowed.
  *
  * @param svgText The raw, potentially unsafe SVG string.
@@ -416,98 +601,10 @@ export const sanitizeSvg = (svgText: string): string => {
   if (!svgText) return '';
 
   try {
-    const doc = parseInertMarkup(svgText, 'image/svg+xml');
-
-    // Traverse the document and sanitize
-    const cleanNode = (node: Node) => {
-      if (node.nodeType === Node.ELEMENT_NODE) {
-        const element = node as Element;
-        const tagName = element.tagName.toLowerCase();
-
-        // 1. Enforce strict safe-element allowlist
-        if (!SAFE_ELEMENTS.has(tagName)) {
-          if (element.parentNode) {
-            element.parentNode.removeChild(element);
-          } else {
-            element.remove?.();
-          }
-          return; // Node is discarded completely
-        }
-
-        // 2. Zero-tolerance style block sanitization (fail closed on unsafe or unreadable CSS)
-        if (tagName === 'style') {
-          const cleanStyle = sanitizeCssValue(element.textContent || '');
-          if (cleanStyle === null) {
-            if (element.parentNode) {
-              element.parentNode.removeChild(element);
-            } else {
-              element.remove?.();
-            }
-            return; // Node is discarded completely
-          }
-          element.textContent = cleanStyle;
-        }
-
-        const attrs = Array.from(element.attributes);
-        for (const attr of attrs) {
-          const attrName = attr.name.toLowerCase();
-
-          // 3. Remove script events (attributes starting with "on")
-          if (attrName.startsWith('on')) {
-            element.removeAttribute(attr.name);
-          }
-          // 4. Zero-tolerance style attribute sanitization (fail closed on unsafe or unreadable CSS)
-          else if (attrName === 'style') {
-            const cleanStyle = sanitizeCssValue(attr.value);
-            if (cleanStyle === null) {
-              element.removeAttribute(attr.name);
-            } else {
-              element.setAttribute(attr.name, cleanStyle);
-            }
-          }
-          // 5. Remove/neutralize external resource requests in href / xlink:href. The local
-          // name catches the XLink attribute under any prefix (`<image foo:href>`).
-          else if (attrName === 'href' || attr.localName.toLowerCase() === 'href') {
-            const val = attr.value.trim();
-            const isLocalOrEmpty = val.startsWith('#') || val === '';
-            const isSafeData = val.toLowerCase().startsWith('data:') && isSafeDataUri(val);
-            if (!isLocalOrEmpty && !isSafeData) {
-              element.removeAttribute(attr.name);
-            }
-          }
-          // 6. Any other attribute that takes url() (fill, stroke, filter, mask, clip-path,
-          // marker-*...) gets the same rule as style, checked by value rather than by name (#1591).
-          else {
-            const normalized = normalizeCssForSecurity(attr.value);
-            if (normalized === null || hasUnsafeCss(normalized)) {
-              element.removeAttribute(attr.name);
-            } else if (CSS_URL_START.test(normalized)) {
-              const cleanValue = neutraliseCssUrls(normalized);
-              // A url( the rule cannot read (an unclosed one, say) is dropped with its attribute.
-              if (hasUnreadableCssUrl(cleanValue)) {
-                element.removeAttribute(attr.name);
-              } else {
-                element.setAttribute(attr.name, cleanValue);
-              }
-            }
-          }
-        }
-      }
-
-      // Recursively sanitize child nodes
-      const children = Array.from(node.childNodes);
-      for (const child of children) {
-        cleanNode(child);
-      }
-    };
-
-    cleanNode(doc.documentElement);
-
-    const serializer = new XMLSerializer();
-    return serializer.serializeToString(doc);
+    return sanitizeSvgInternal(svgText, 0) ?? FALLBACK_SVG;
   } catch (error) {
     console.error('SVG sanitization failed:', error);
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>';
+    return FALLBACK_SVG;
   }
 };
 

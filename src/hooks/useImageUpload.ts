@@ -49,19 +49,33 @@ const isFileReaderMocked = (): boolean => {
 export const UNDRAWABLE_SVG_MESSAGE = "This SVG can't be drawn. Check that it is a complete SVG file with an xmlns attribute, or upload a PNG instead.";
 
 /**
+ * Parses SVG markup and returns its `<svg>` root element when well-formed without parser errors.
+ * @param svg - SVG markup string.
+ * @returns The `<svg>` root element, or `null` if empty, malformed, or not an `<svg>` document.
+ */
+const parseValidSvgRoot = (svg: string): Element | null => {
+  if (!svg.trim()) return null;
+  const doc = parseInertMarkup(svg, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (
+    !root ||
+    doc.getElementsByTagName('parsererror').length > 0 ||
+    doc.getElementsByTagNameNS('*', 'parsererror').length > 0 ||
+    root.localName.toLowerCase() !== 'svg'
+  ) {
+    return null;
+  }
+  return root;
+};
+
+/**
  * Whether sanitised SVG markup can be drawn as an image: browsers only draw a well-formed
  * document whose root is an `<svg>` in the SVG namespace (#1257).
  * @param svg - Sanitised SVG markup.
  */
 const isDrawableSvg = (svg: string): boolean => {
-  if (!svg.trim()) return false;
-  const doc = parseInertMarkup(svg, 'image/svg+xml');
-  const root = doc.documentElement;
-  return (
-    doc.getElementsByTagName('parsererror').length === 0 &&
-    root.localName === 'svg' &&
-    root.namespaceURI === 'http://www.w3.org/2000/svg'
-  );
+  const root = parseValidSvgRoot(svg);
+  return root !== null && root.localName === 'svg' && root.namespaceURI === 'http://www.w3.org/2000/svg';
 };
 
 /**
@@ -101,7 +115,7 @@ export function useImageUpload(): UseImageUploadReturn {
         reader.onload = (event) => {
           const rawSvg = event.target?.result as string;
           const sanitizedSvg = sanitizeSvg(rawSvg);
-          if (!isDrawableSvg(sanitizedSvg)) {
+          if (parseValidSvgRoot(rawSvg) === null || !isDrawableSvg(sanitizedSvg)) {
             // Keep the current logo rather than cutting a hole for an image that never draws.
             fail(UNDRAWABLE_SVG_MESSAGE);
             return;
