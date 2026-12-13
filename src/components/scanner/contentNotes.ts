@@ -17,8 +17,41 @@
 */
 
 import { QRType, WifiEncryption } from '@/packages/core/types';
-import { QR_GENERATORS, checkCryptoAddress, parseProtocol } from '@/packages/qr-payload';
+import { parseProtocol, type CryptoNetwork } from '@/packages/qr-payload/core';
+import { getRegisteredContract, loadGeneratorContract } from '@/packages/qr-payload/contracts';
 import { hasInvisibleCharacters, revealInvisibleCharacters } from '@/packages/core/files';
+
+type CryptoAddressChecker = (network: CryptoNetwork, address: string) => 'valid' | 'invalid' | 'unknown' | 'unchecked';
+let cachedCheckCryptoAddress: CryptoAddressChecker | null = null;
+
+/**
+ * Loads the generator hydrator (and payment checksum verifier) needed to describe `type`
+ * on demand so scanner routes never bundle all 13 generators at startup.
+ * @param type - The detected QR type.
+ */
+export async function loadContentHydrator(type: QRType): Promise<void> {
+  switch (type) {
+    case QRType.WIFI:
+    case QRType.EMAIL:
+    case QRType.VCARD:
+    case QRType.EVENT:
+    case QRType.LOCATION:
+      await loadGeneratorContract(type);
+      return;
+    case QRType.PAYMENT:
+      await Promise.all([
+        loadGeneratorContract(QRType.PAYMENT),
+        cachedCheckCryptoAddress
+          ? Promise.resolve()
+          : import('@/packages/qr-payload/payment').then((m) => {
+              cachedCheckCryptoAddress = m.checkCryptoAddress;
+            }),
+      ]);
+      return;
+    default:
+      return;
+  }
+}
 
 /** One line of the readable summary, for example "Network: Cafe guest". */
 export interface ScanSummaryRow {
@@ -172,8 +205,10 @@ function redactWifiPassword(text: string): string {
   return prefix[0] + fields;
 }
 
-function wifiNotes(text: string): ContentNotes {
-  const wifi = QR_GENERATORS[QRType.WIFI].hydrate(text);
+function wifiNotes(text: string): ContentNotes | null {
+  const contract = getRegisteredContract(QRType.WIFI);
+  if (!contract) return null;
+  const wifi = contract.hydrate(text);
   const cautions: string[] = [];
   if (wifi.encryption === WifiEncryption.NOPASS) {
     cautions.push('This network has no password. Other people nearby can read what you send over it.');
@@ -219,9 +254,11 @@ function authenticatorNotes(text: string): ContentNotes | null {
   };
 }
 
-function paymentNotes(text: string): ContentNotes {
-  const payment = QR_GENERATORS[QRType.PAYMENT].hydrate(text);
-  const check = checkCryptoAddress(payment.network, payment.address);
+function paymentNotes(text: string): ContentNotes | null {
+  const contract = getRegisteredContract(QRType.PAYMENT);
+  if (!contract) return null;
+  const payment = contract.hydrate(text);
+  const check = cachedCheckCryptoAddress ? cachedCheckCryptoAddress(payment.network, payment.address) : 'unknown';
   const cautions =
     check === 'invalid'
       ? ['The address does not pass its built-in check, so it has a typo or is not a real address. Money sent to it can be lost for good.']
@@ -255,33 +292,55 @@ export function describeContent(type: QRType, text: string): ContentNotes {
   return notes;
 }
 
+/**
+ * Loads the type's hydrator on demand (if not already registered) and then describes
+ * what a scanned non-link code holds.
+ * @param type - The code's generator type.
+ * @param text - The decoded text.
+ * @returns Rows, cautions and the secret.
+ */
+export async function describeContentAsync(type: QRType, text: string): Promise<ContentNotes> {
+  await loadContentHydrator(type);
+  return describeContent(type, text);
+}
+
 function describeByType(type: QRType, text: string): ContentNotes {
   const empty: ContentNotes = { rows: [], cautions: [], secret: null, redacted: text };
   try {
     switch (type) {
       case QRType.WIFI:
-        return wifiNotes(text);
-      case QRType.EMAIL:
-        return emailNotes(text) ?? { rows: rows([['To', QR_GENERATORS[QRType.EMAIL].hydrate(text).email]]), cautions: [], secret: null, redacted: text };
+        return wifiNotes(text) ?? empty;
+      case QRType.EMAIL: {
+        const notes = emailNotes(text);
+        if (notes) return notes;
+        const contract = getRegisteredContract(QRType.EMAIL);
+        return contract ? { rows: rows([['To', contract.hydrate(text).email]]), cautions: [], secret: null, redacted: text } : empty;
+      }
       case QRType.SMS:
         return smsNotes(text) ?? empty;
       case QRType.PHONE:
         return phoneNotes(text) ?? empty;
       case QRType.PAYMENT:
-        return paymentNotes(text);
+        return paymentNotes(text) ?? empty;
       case QRType.VCARD: {
-        const card = QR_GENERATORS[QRType.VCARD].hydrate(text);
+        const contract = getRegisteredContract(QRType.VCARD);
+        if (!contract) return empty;
+        const card = contract.hydrate(text);
         return { ...empty, rows: rows([['Name', `${card.firstName} ${card.lastName}`], ['Organization', card.organization], ['Phone', card.phone], ['Email', card.email]]) };
       }
       case QRType.EVENT: {
-        const event = QR_GENERATORS[QRType.EVENT].hydrate(text);
+        const contract = getRegisteredContract(QRType.EVENT);
+        if (!contract) return empty;
+        const event = contract.hydrate(text);
         return {
           ...empty,
           rows: rows([['Event', event.title], ['Starts', readableDate(event.startDate)], ['Ends', readableDate(event.endDate)], ['Location', event.location]]),
         };
       }
       case QRType.LOCATION: {
-        const place = QR_GENERATORS[QRType.LOCATION].hydrate(text);
+        const contract = getRegisteredContract(QRType.LOCATION);
+        if (!contract) return empty;
+        const place = contract.hydrate(text);
         return { ...empty, rows: rows([['Coordinates', place.latitude && place.longitude ? `${place.latitude}, ${place.longitude}` : undefined]]) };
       }
       default:

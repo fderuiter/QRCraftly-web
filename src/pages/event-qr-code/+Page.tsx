@@ -17,6 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { eventInputRuntime } from '@/components/inputs/eventRuntime';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/event-qr-code';
 
@@ -24,5 +25,5 @@ import { copy } from '@/data/copy/event-qr-code';
  * Event QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.EVENT} title="Event QR Code" toolId="event-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.EVENT} inputRuntime={eventInputRuntime} title="Event QR Code" toolId="event-qr-code" copy={copy} />;
 }

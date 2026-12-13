@@ -19,14 +19,14 @@
 import { type QRConfig, type QRModules, TemplateStyle, SocialFormat } from '@/packages/core/types';
 import { SvgContext } from './svgContext';
 import { drawWithTemplate, SOCIAL_DIMENSIONS } from './templateRenderer';
-import { getQrTypeLabel, getQrTypeDescription } from '@/packages/qr-payload';
+import { getQrTypeLabel } from '@/packages/qr-payload/core';
 
 import { SafeUrlPipeline, normalizeUrl } from '@/packages/core/url';
 import { base64ToUtf8, utf8ToBase64 } from '@/packages/core/encoding';
 import { getCachedAsset, setCachedAsset } from './assetCache';
 import { sanitizeSvg } from '@/packages/core/security';
 
-import { validateConfig } from '@/packages/qr-payload';
+import { validateConfigAsync, getQrTypeDescriptionAsync } from '@/packages/qr-payload/contracts';
 import { buildMatrix, loadQrEncoder, type ModuleRenderOptions } from '@/packages/qr-matrix';
 import { loadMosaicSource } from '@/packages/qr-matrix/mosaic';
 import { isCanvasScannable } from '@/packages/scannability/scan';
@@ -283,7 +283,7 @@ export async function generateQRSvg(
 ): Promise<string> {
   // Defence in depth: no caller can render an unvalidated payload unless it opts out explicitly.
   if (!options?.skipPayloadValidation) {
-    const violations = validateConfig(config);
+    const violations = await validateConfigAsync(config);
     if (violations.length > 0) {
       throw new PayloadRejectedError(violations);
     }
@@ -316,7 +316,7 @@ export async function generateQRSvg(
 
   // Resolve metadata for accessibility
   const title = `${getQrTypeLabel(config.type)} QR Code`;
-  const description = getQrTypeDescription(config.type, config.value);
+  const description = await getQrTypeDescriptionAsync(config.type, config.value);
 
   // Create SVG context and render with title and description metadata
   const ctx = new SvgContext(svgWidth, svgHeight, title, description);

@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QRConfig } from '@/packages/core/types';
 import { getScanAdvice, type ScanAdvice, type ScannabilityStatus } from '@/packages/scannability';
-import { hydrateWifiData } from '@/packages/qr-payload';
+import { parseWifiSummary } from '@/packages/qr-payload/core';
 import { QRType } from '@/packages/core/types';
 import { exportBlockReason, exportDecision, type ExportAction, type ExportBlockReason } from '@/components/generator/decisions';
 import { FORMAT_LABELS, clampSize, type DownloadFormat } from '@/components/ExportOptions';
@@ -47,7 +47,7 @@ export function suggestFilename(config: Pick<QRConfig, 'type' | 'value'>): strin
   let hint = '';
   try {
     if (config.type === QRType.URL) hint = new URL(config.value).hostname.replace(/^www\./, '');
-    if (config.type === QRType.WIFI) hint = hydrateWifiData(config.value).ssid;
+    if (config.type === QRType.WIFI) hint = parseWifiSummary(config.value).ssid;
   } catch {
     // Not a complete URL or WiFi code yet.
   }

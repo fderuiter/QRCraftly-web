@@ -17,6 +17,8 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { socialInputRuntime } from '@/components/inputs/SocialInput';
+import { QRType } from '@/packages/core/types';
 import { LANDING_PRESETS } from '@/data/landingPages';
 import { usePageContent } from '@/data/PageContentContext';
 
@@ -35,6 +37,7 @@ export function LandingPage({ id }: { id: string }) {
   return (
     <QRTypePage
       type={preset.type}
+      inputRuntime={preset.type === QRType.SOCIAL ? socialInputRuntime : undefined}
       socialPlatform={preset.socialPlatform}
       title={preset.title}
       toolId={id}

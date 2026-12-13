@@ -17,11 +17,8 @@
 */
 
 
-/** Most data rows a bulk batch keeps in memory. Rows past this are counted, not stored. */
-export const MAX_BULK_CSV_ROWS = 500;
-
-/** Largest CSV text, in UTF-16 code units, the parser accepts (about 2 MB of ASCII). */
-export const MAX_BULK_CSV_CHARS = 2 * 1024 * 1024;
+import { MAX_BULK_CSV_ROWS, MAX_BULK_CSV_CHARS } from './limits';
+export { MAX_BULK_CSV_ROWS, MAX_BULK_CSV_CHARS };
 
 /** One data row keyed by header name. */
 export type CsvRow = Record<string, string>;

@@ -1,13 +1,14 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { ScannabilityIndicator } from '../src/components/ScannabilityIndicator';
 import { PatternControls } from '../src/components/style-controls/PatternControls';
 import QRCanvas from '../src/components/QRCanvas';
 import QRTool from '../src/components/QRTool';
 import { ToastProvider } from '../src/components/ui/Toast';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import { QRStyle, type QRConfig } from '@/packages/core/types';
+import { QRStyle, QRType, type QRConfig } from '@/packages/core/types';
+import { loadGeneratorContract } from '@/packages/qr-payload/contracts';
 
 describe('Structural Isolation and Reserved Space for QR Preview', () => {
   
@@ -76,6 +77,10 @@ describe('Structural Isolation and Reserved Space for QR Preview', () => {
   });
 
   describe('Requirement 3: Aspect-Ratio-Locked Container for Validation Alerts', () => {
+    beforeAll(async () => {
+      await loadGeneratorContract(QRType.LOCATION);
+    });
+
     it('uses relative container and absolute positioning for validation alerts to prevent layout jumps', () => {
       const config: QRConfig = {
         ...DEFAULT_CONFIG,

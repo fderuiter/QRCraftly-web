@@ -20,14 +20,14 @@ import React, { useEffect, useLayoutEffect, useRef, useCallback, useState, useMe
 import { type QRConfig, SocialFormat, type QRModules } from '@/packages/core/types';
 import { drawWithTemplate } from '@/packages/qr-export';
 import { useImage } from '../hooks/useImage';
-import { validateConfig, describeViolation } from '@/packages/qr-payload';
+import { describeViolation, getQrTypeLabel } from '@/packages/qr-payload/core';
+import { validateConfigWithRegistry, loadGeneratorContract } from '@/packages/qr-payload/contracts';
 import { Alert } from './ui/Alert';
 import { useOptionalQRStoreSelector } from '../context/QRContext';
 import { loadMosaicSource } from '@/packages/qr-matrix/mosaic';
 import { buildMatrix, drawQR, QrEncodeError, type QrEncoder } from '@/packages/qr-matrix';
 import { getQrCanvasRuntime } from '../utils/qrCanvasRuntime';
 import { tooLongMessage, type PreviewFailure } from '../utils/previewFailure';
-import { getQrTypeLabel } from '@/packages/qr-payload';
 import { calculateCanvasDimensions } from './qr-canvas/canvasDimensions';
 import { crossfadeFrom } from './qr-canvas/crossfade';
 import { scheduleVirtualRender, type RenderedInfo, type ScheduledRender } from './qr-canvas/virtualRender';
@@ -142,6 +142,8 @@ function QRCanvas({
   const onRenderFailedRef = useRef(onRenderFailed);
   // Set when the content does not fit the chosen error-correction level, so the preview can say so.
   const [isTooLong, setIsTooLong] = useState(false);
+  // Bumped when a dynamically loaded payload contract finishes loading so violations re-render.
+  const [, setContractVersion] = useState(0);
   const sizeRef = useRef(size);
   const captureScanCopyRef = useRef(captureScanCopy);
   const virtualRenderTimerRef = useRef<ScheduledRender | null>(null);
@@ -284,44 +286,73 @@ function QRCanvas({
       onRenderFailedRef.current?.(reason);
     };
 
-    const violations = validateConfig(currentConfig);
+    const { violations, pendingType } = validateConfigWithRegistry(currentConfig);
     if (violations.length > 0) {
       fail('blocked');
       return;
     }
 
-    if (workerRef.current && !isWorkerFallbackRef.current) {
-      workerRef.current.postMessage({
-        config: currentConfig,
-        sequenceId: currentSeqId,
-      });
-    } else {
-      // Main-thread fallback when no matrix worker is available (blocked or unsupported)
-      const encodeOnMainThread = (QRCode: QrEncoder) => {
-        if (currentSeqId !== sequenceIdRef.current) return;
-        try {
-          const modules = buildMatrix(currentConfig, QRCode);
-          lastModulesRef.current = modules;
-          setIsTooLong(false);
-          paintMatrix(modules);
-        } catch (e) {
-          console.warn("QR generation failed:", e instanceof Error ? e.name : typeof e);
-          fail(e instanceof QrEncodeError && e.kind === 'too-long' ? 'too-long' : 'failed');
-        }
-      };
-
-      const encoder = getQrCanvasRuntime().loadEncoder();
-      if (encoder instanceof Promise) {
-        encoder.then(encodeOnMainThread, (e: unknown) => {
-          // A failure for an older request must not clear a newer request's result.
-          if (currentSeqId !== sequenceIdRef.current) return;
-          console.warn("QR encoder failed to load:", e instanceof Error ? e.name : typeof e);
-          fail('failed');
+    const runEncode = () => {
+      if (workerRef.current && !isWorkerFallbackRef.current) {
+        workerRef.current.postMessage({
+          config: currentConfig,
+          sequenceId: currentSeqId,
         });
       } else {
-        encodeOnMainThread(encoder);
+        // Main-thread fallback when no matrix worker is available (blocked or unsupported)
+        const encodeOnMainThread = (QRCode: QrEncoder) => {
+          if (currentSeqId !== sequenceIdRef.current) return;
+          try {
+            const modules = buildMatrix(currentConfig, QRCode);
+            lastModulesRef.current = modules;
+            setIsTooLong(false);
+            paintMatrix(modules);
+          } catch (e) {
+            console.warn("QR generation failed:", e instanceof Error ? e.name : typeof e);
+            fail(e instanceof QrEncodeError && e.kind === 'too-long' ? 'too-long' : 'failed');
+          }
+        };
+
+        const encoder = getQrCanvasRuntime().loadEncoder();
+        if (encoder instanceof Promise) {
+          encoder.then(encodeOnMainThread, (e: unknown) => {
+            // A failure for an older request must not clear a newer request's result.
+            if (currentSeqId !== sequenceIdRef.current) return;
+            console.warn("QR encoder failed to load:", e instanceof Error ? e.name : typeof e);
+            fail('failed');
+          });
+        } else {
+          encodeOnMainThread(encoder);
+        }
       }
+    };
+
+    if (pendingType !== null) {
+      // Never render or encode an unregistered type before its contract finishes loading
+      // and returns zero violations.
+      lastModulesRef.current = null;
+      clearCanvasAndResize();
+      loadGeneratorContract(pendingType).then(
+        () => {
+          if (currentSeqId !== sequenceIdRef.current) return;
+          const rechecked = validateConfigWithRegistry(currentConfig);
+          setContractVersion((v) => v + 1);
+          if (rechecked.violations.length > 0) {
+            fail('blocked');
+            return;
+          }
+          runEncode();
+        },
+        (e: unknown) => {
+          if (currentSeqId !== sequenceIdRef.current) return;
+          console.warn("QR payload validator failed to load:", e instanceof Error ? e.name : typeof e);
+          fail('failed');
+        },
+      );
+      return;
     }
+
+    runEncode();
   }, [paintMatrix, clearCanvasAndResize, cancelVirtualRender]);
 
   // Web Worker lifecycle management
@@ -478,7 +509,7 @@ function QRCanvas({
 
   const containerClasses = className ? `${className} ${aspectRatioClass}` : aspectRatioClass;
 
-  const violations = validateConfig(config);
+  const { violations } = validateConfigWithRegistry(config);
   const hasViolations = violations.length > 0;
 
   if (hasViolations) {

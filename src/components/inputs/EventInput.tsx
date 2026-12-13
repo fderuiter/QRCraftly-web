@@ -1,5 +1,6 @@
 import React from "react";
-import { type EventData, CalendarProvider, describeViolation, hasChronologicalViolation } from "@/packages/qr-payload";
+import { type EventData, CalendarProvider, describeViolation } from "@/packages/qr-payload/core";
+import { hasChronologicalViolation } from "@/packages/qr-payload/event";
 import { TextField, TextAreaField, SelectField } from "../ui/FormFields";
 import { FieldNotes, LinkHints, firstWebAddress, hintsId } from "./FieldHints";
 import { CONTAINER_SPACING_CLASSES } from "../ui/styles";

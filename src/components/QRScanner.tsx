@@ -5,7 +5,7 @@ import { Button } from './ui/Button';
 import { ScannerCameraControls } from './ScannerCameraControls';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { ScanResultSheet } from './scanner/ScanResultSheet';
-import { describeScan, scanHeadline, type ScanDescription } from './scanner/describeScan';
+import { describeScanAsync, scanHeadline, type ScanDescription } from './scanner/describeScan';
 import { currentScanHistory, rememberScan } from './scanner/scanHistory';
 import { useCameraPermission } from './scanner/useCameraPermission';
 import { prefersReducedMotion, useScanFeedback } from './scanner/useScanFeedback';
@@ -66,6 +66,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({
 
   const lockTimerRef = useRef<number | null>(null);
   const foundRef = useRef(false);
+  const scanRequestIdRef = useRef(0);
   const scannerInputRef = useRef<HTMLDivElement>(null);
   const onScanSuccessRef = useRef(onScanSuccess);
 
@@ -78,12 +79,15 @@ export const QRScanner: React.FC<QRScannerProps> = ({
   });
 
   const showResult = useCallback((text: string) => {
-    const scan = describeScan(text);
-    setLock(null);
-    setResult(scan);
-    setHistory(rememberScan(scan));
-    setAnnouncement(`QR code found: ${scanHeadline(scan)}`);
-    onScanSuccessRef.current?.(text);
+    const requestId = ++scanRequestIdRef.current;
+    void describeScanAsync(text).then((scan) => {
+      if (requestId !== scanRequestIdRef.current) return;
+      setLock(null);
+      setResult(scan);
+      setHistory(rememberScan(scan));
+      setAnnouncement(`QR code found: ${scanHeadline(scan)}`);
+      onScanSuccessRef.current?.(text);
+    });
   }, []);
 
   // The scan session owns the camera stream, the video element's source and the frame loop.

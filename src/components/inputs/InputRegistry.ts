@@ -1,10 +1,26 @@
 import { getPublicDomain } from "@/packages/core/site";
 import type { ComponentType } from "react";
-import { CryptoNetwork, SocialPlatform, type UrlData, type TextData, type EmailData, type VCardData, type PhoneData, type SmsData, type PaymentData, type EventData, CalendarProvider, type LocationData, type MeetingData, type SocialData, type BulkCsvData } from "@/packages/qr-payload";
+import {
+  CryptoNetwork,
+  SocialPlatform,
+  CalendarProvider,
+  type UrlData,
+  type TextData,
+  type EmailData,
+  type VCardData,
+  type PhoneData,
+  type SmsData,
+  type PaymentData,
+  type EventData,
+  type LocationData,
+  type MeetingData,
+  type SocialData,
+  type BulkCsvData,
+} from "@/packages/qr-payload/core";
 import { QRType, WifiEncryption, type WifiData } from "@/packages/core/types";
-import { QR_GENERATORS, CONTAINMENT_PROFILES, emailListError, cardFieldsFor, vCardFieldError, paymentRefusal, hasChronologicalViolation, socialInputError } from "@/packages/qr-payload";
-import { isDangerousUrl } from "@/packages/core/security";
+import { UrlContract, TextContract } from "@/packages/qr-payload/contracts";
 import { findBlockingViolation } from "./linkViolations";
+import { getInputRuntime } from "./inputRuntimes";
 
 import { UrlInput } from "./UrlInput";
 import { LazyPaymentInput } from "./LazyPaymentInput";
@@ -131,47 +147,24 @@ export type Registry = {
   [K in QRType]: InputEntry<K>;
 };
 
-/** Accepts anything: the type has no field that the form refuses. */
-const acceptAll = (): null => null;
-
-/** Refuses a control or zero-width character in any WiFi field, which phones read differently. */
-const validateWifi = (wifi: WifiData): string | null => {
-  const fields = [wifi.ssid, wifi.password, wifi.eapIdentity];
-  return fields.some((field) => field && CONTAINMENT_PROFILES.STRICT_NO_CONTROL.test(field)) ? 'CONTROL_CHARACTER_VIOLATION' : null;
-};
-
-/** Refuses a malformed recipient list once the form holds anything. */
-const validateEmail = (message: EmailData): string | null => {
-  const hasContent = [message.email, message.cc, message.bcc, message.subject, message.body].some((f) => f?.trim());
-  if (!hasContent) return null;
-  return emailListError(message.email, { required: true }) ?? emailListError(message.cc) ?? emailListError(message.bcc) ?? null;
-};
-
-/** Refuses the first card field its version cannot hold. */
-const validateVCard = (vcard: VCardData): string | null => {
-  for (const field of cardFieldsFor(vcard.version)) {
-    const error = vCardFieldError(field, vcard[field]);
-    if (error) return error;
-  }
-  return null;
-};
-
-/** Refuses a script or data link as the address, then anything the payment rules refuse. */
-const validatePayment = (payment: PaymentData): string | null => {
-  const address = payment.network === CryptoNetwork.EPC_SEPA ? (payment.iban || payment.address || '') : (payment.address || '');
-  if (address && isDangerousUrl(address)) return 'URI_INJECTION_VIOLATION';
-  return paymentRefusal(payment);
-};
-
-/** Refuses inverted event timestamps where the end time precedes the start time. */
-const validateEvent = (event: EventData): string | null => {
-  return hasChronologicalViolation(event.startDate, event.endDate) ? 'EVENT_CHRONOLOGICAL_VIOLATION' : null;
-};
-
-/** Refuses an invalid, mismatched, or unsafe social handle or profile link. */
-const validateSocial = (social: SocialData): string | null => {
-  return socialInputError(social) ?? null;
-};
+/**
+ * Builds an input registry entry whose contract and form validator are supplied by the
+ * on-demand runtime registry (`inputRuntimes.ts`) instead of static imports.
+ */
+function createDeferredEntry<K extends QRType>(
+  type: K,
+  Component: ComponentType<InputProps<K>>,
+  initialState: InputDataMap[K],
+): InputEntry<K> {
+  return {
+    Component,
+    initialState,
+    validate: (data) => getInputRuntime(type)?.validate(data) ?? null,
+    construct: (data) => getInputRuntime(type)?.contract.construct(data) ?? "",
+    hydrate: (raw) => getInputRuntime(type)?.contract.hydrate(raw) ?? { ...initialState },
+    canHydrate: (raw) => getInputRuntime(type)?.contract.matches(raw) ?? false,
+  };
+}
 
 export const INPUT_REGISTRY: Registry = {
   [QRType.URL]: {
@@ -180,9 +173,9 @@ export const INPUT_REGISTRY: Registry = {
       url: getPublicDomain(),
     },
     validate: (data) => findBlockingViolation(QRType.URL, data),
-    construct: QR_GENERATORS[QRType.URL].construct,
-    hydrate: QR_GENERATORS[QRType.URL].hydrate,
-    canHydrate: QR_GENERATORS[QRType.URL].matches,
+    construct: UrlContract.construct,
+    hydrate: UrlContract.hydrate,
+    canHydrate: UrlContract.matches,
   },
   [QRType.TEXT]: {
     Component: LazyTextInput,
@@ -190,157 +183,80 @@ export const INPUT_REGISTRY: Registry = {
       text: "",
     },
     validate: (data) => findBlockingViolation(QRType.TEXT, data),
-    construct: QR_GENERATORS[QRType.TEXT].construct,
-    hydrate: QR_GENERATORS[QRType.TEXT].hydrate,
-    canHydrate: QR_GENERATORS[QRType.TEXT].matches,
+    construct: TextContract.construct,
+    hydrate: TextContract.hydrate,
+    canHydrate: TextContract.matches,
   },
-  [QRType.WIFI]: {
-    Component: LazyWifiInput,
-    initialState: {
-      ssid: "",
-      password: "",
-      encryption: WifiEncryption.WPA,
-      hidden: false,
-      eapIdentity: "",
-    },
-    validate: validateWifi,
-    construct: QR_GENERATORS[QRType.WIFI].construct,
-    hydrate: QR_GENERATORS[QRType.WIFI].hydrate,
-    canHydrate: QR_GENERATORS[QRType.WIFI].matches,
-  },
-  [QRType.EVENT]: {
-    Component: LazyEventInput,
-    initialState: {
-      title: "",
-      startDate: "",
-      endDate: "",
-      timezone: "",
-      location: "",
-      description: "",
-      provider: CalendarProvider.ICAL,
-    },
-    validate: validateEvent,
-    construct: QR_GENERATORS[QRType.EVENT].construct,
-    hydrate: QR_GENERATORS[QRType.EVENT].hydrate,
-    canHydrate: QR_GENERATORS[QRType.EVENT].matches,
-  },
-  [QRType.EMAIL]: {
-    Component: LazyEmailInput,
-    initialState: {
-      email: "",
-      cc: "",
-      bcc: "",
-      subject: "",
-      body: "",
-    },
-    validate: validateEmail,
-    construct: QR_GENERATORS[QRType.EMAIL].construct,
-    hydrate: QR_GENERATORS[QRType.EMAIL].hydrate,
-    canHydrate: QR_GENERATORS[QRType.EMAIL].matches,
-  },
-  [QRType.VCARD]: {
-    Component: LazyVCardInput,
-    initialState: {
-      version: "3.0",
-      firstName: "",
-      lastName: "",
-      organization: "",
-      title: "",
-      phone: "",
-      email: "",
-      website: "",
-      street: "",
-      city: "",
-      state: "",
-      zip: "",
-      country: "",
-    },
-    validate: validateVCard,
-    construct: QR_GENERATORS[QRType.VCARD].construct,
-    hydrate: QR_GENERATORS[QRType.VCARD].hydrate,
-    canHydrate: QR_GENERATORS[QRType.VCARD].matches,
-  },
-  [QRType.PHONE]: {
-    Component: LazyPhoneInput,
-    initialState: {
-      number: "",
-    },
-    validate: acceptAll,
-    construct: QR_GENERATORS[QRType.PHONE].construct,
-    hydrate: QR_GENERATORS[QRType.PHONE].hydrate,
-    canHydrate: QR_GENERATORS[QRType.PHONE].matches,
-  },
-  [QRType.SMS]: {
-    Component: LazySmsInput,
-    initialState: {
-      number: "",
-      message: "",
-    },
-    validate: acceptAll,
-    construct: QR_GENERATORS[QRType.SMS].construct,
-    hydrate: QR_GENERATORS[QRType.SMS].hydrate,
-    canHydrate: QR_GENERATORS[QRType.SMS].matches,
-  },
-  [QRType.PAYMENT]: {
-    Component: LazyPaymentInput,
-    initialState: {
-      network: CryptoNetwork.BITCOIN,
-      address: "",
-      amount: "",
-      label: "",
-    },
-    validate: validatePayment,
-    construct: QR_GENERATORS[QRType.PAYMENT].construct,
-    hydrate: QR_GENERATORS[QRType.PAYMENT].hydrate,
-    canHydrate: QR_GENERATORS[QRType.PAYMENT].matches,
-  },
-  [QRType.LOCATION]: {
-    Component: LazyLocationInput,
-    initialState: {
-      latitude: "",
-      longitude: "",
-    },
-    validate: acceptAll,
-    construct: QR_GENERATORS[QRType.LOCATION].construct,
-    hydrate: QR_GENERATORS[QRType.LOCATION].hydrate,
-    canHydrate: QR_GENERATORS[QRType.LOCATION].matches,
-  },
-  [QRType.MEETING]: {
-    Component: LazyMeetingInput,
-    initialState: {
-      url: "",
-    },
-    validate: (data) => findBlockingViolation(QRType.MEETING, data),
-    construct: QR_GENERATORS[QRType.MEETING].construct,
-    hydrate: QR_GENERATORS[QRType.MEETING].hydrate,
-    canHydrate: QR_GENERATORS[QRType.MEETING].matches,
-  },
-  [QRType.SOCIAL]: {
-    // Not code-split: a landing page prerenders this form, and a lazy one swapped the prerendered
-    // form for its skeleton during hydration and back, shifting the page twice.
-    Component: SocialInput,
-    initialState: {
-      platform: SocialPlatform.INSTAGRAM,
-      handle: "",
-    },
-    validate: validateSocial,
-    construct: QR_GENERATORS[QRType.SOCIAL].construct,
-    hydrate: QR_GENERATORS[QRType.SOCIAL].hydrate,
-    canHydrate: QR_GENERATORS[QRType.SOCIAL].matches,
-  },
-  [QRType.BULK_CSV]: {
-    Component: LazyBulkCsvInput,
-    initialState: {
-      csvContent: "",
-      payloadColumn: "",
-      filenameColumn: "",
-      exportFormat: "png",
-    },
-    validate: acceptAll,
-    construct: QR_GENERATORS[QRType.BULK_CSV].construct,
-    hydrate: QR_GENERATORS[QRType.BULK_CSV].hydrate,
-    canHydrate: QR_GENERATORS[QRType.BULK_CSV].matches,
-  },
+  [QRType.WIFI]: createDeferredEntry(QRType.WIFI, LazyWifiInput, {
+    ssid: "",
+    password: "",
+    encryption: WifiEncryption.WPA,
+    hidden: false,
+    eapIdentity: "",
+  }),
+  [QRType.EVENT]: createDeferredEntry(QRType.EVENT, LazyEventInput, {
+    title: "",
+    startDate: "",
+    endDate: "",
+    timezone: "",
+    location: "",
+    description: "",
+    provider: CalendarProvider.ICAL,
+  }),
+  [QRType.EMAIL]: createDeferredEntry(QRType.EMAIL, LazyEmailInput, {
+    email: "",
+    cc: "",
+    bcc: "",
+    subject: "",
+    body: "",
+  }),
+  [QRType.VCARD]: createDeferredEntry(QRType.VCARD, LazyVCardInput, {
+    version: "3.0",
+    firstName: "",
+    lastName: "",
+    organization: "",
+    title: "",
+    phone: "",
+    email: "",
+    website: "",
+    street: "",
+    city: "",
+    state: "",
+    zip: "",
+    country: "",
+  }),
+  [QRType.PHONE]: createDeferredEntry(QRType.PHONE, LazyPhoneInput, {
+    number: "",
+  }),
+  [QRType.SMS]: createDeferredEntry(QRType.SMS, LazySmsInput, {
+    number: "",
+    message: "",
+  }),
+  [QRType.PAYMENT]: createDeferredEntry(QRType.PAYMENT, LazyPaymentInput, {
+    network: CryptoNetwork.BITCOIN,
+    address: "",
+    amount: "",
+    label: "",
+  }),
+  [QRType.LOCATION]: createDeferredEntry(QRType.LOCATION, LazyLocationInput, {
+    latitude: "",
+    longitude: "",
+  }),
+  [QRType.MEETING]: createDeferredEntry(QRType.MEETING, LazyMeetingInput, {
+    url: "",
+  }),
+  // SocialInput stays eager for SSR prerendering of /social-qr-code, /instagram-qr-code, and
+  // /whatsapp-qr-code; its payload contract and validator register via QRTypePage / inputRuntimes.
+  [QRType.SOCIAL]: createDeferredEntry(QRType.SOCIAL, SocialInput, {
+    platform: SocialPlatform.INSTAGRAM,
+    handle: "",
+  }),
+  [QRType.BULK_CSV]: createDeferredEntry(QRType.BULK_CSV, LazyBulkCsvInput, {
+    csvContent: "",
+    payloadColumn: "",
+    filenameColumn: "",
+    exportFormat: "png",
+  }),
 };
 
 /** The payload string for a type's form data. */

@@ -20,7 +20,7 @@ import {
   BULK_CONTACT_FIELDS,
   isContactContentType,
   type BulkContentType,
-} from '@/packages/qr-payload';
+} from '@/packages/qr-payload/bulkCsv';
 
 /** Standard downloadable sample CSV template for link bulk QR code generation. */
 export const SAMPLE_CSV_TEMPLATE = `url,filename

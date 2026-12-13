@@ -27,6 +27,7 @@ import { createFakeQrEncoder, useCanvasEncoder } from '../../tests/fixtures/fake
 import { qrEncoder } from '../../tests/fixtures/qrEncoder';
 import { setQrCanvasRuntime } from '../utils/qrCanvasRuntime';
 import { QrEncodeError, type QrEncoder } from '@/packages/qr-matrix';
+import { unregisterGeneratorContractForTest } from '@/packages/qr-payload/contracts';
 import * as qrExport from '@/packages/qr-export';
 import React from 'react';
 
@@ -2325,5 +2326,24 @@ describe('QRCanvas captureScanCopy gating', () => {
     await waitFor(() => {
       expect(scheduleSpy).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('never encodes an invalid payload while an unregistered contract loads asynchronously, and shows Generation Blocked once loaded', async () => {
+    unregisterGeneratorContractForTest(QRType.LOCATION);
+
+    const invalidLocationConfig: QRConfig = {
+      ...DEFAULT_CONFIG,
+      type: QRType.LOCATION,
+      value: 'geo:110,-74',
+    };
+
+    render(<QRCanvas config={invalidLocationConfig} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Generation Blocked/)).toBeInTheDocument();
+      expect(screen.getByText('Latitude must remain between -90 and 90 degrees.')).toBeInTheDocument();
+    });
+
+    expect(QRCode.create).not.toHaveBeenCalled();
   });
 });

@@ -17,6 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { socialInputRuntime } from '@/components/inputs/SocialInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/social-qr-code';
 
@@ -24,5 +25,5 @@ import { copy } from '@/data/copy/social-qr-code';
  * Social QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.SOCIAL} title="Social QR Code" toolId="social-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.SOCIAL} inputRuntime={socialInputRuntime} title="Social QR Code" toolId="social-qr-code" copy={copy} />;
 }

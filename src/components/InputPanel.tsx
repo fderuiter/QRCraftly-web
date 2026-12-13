@@ -18,7 +18,8 @@
 
 import React, { Suspense, useState, useEffect } from 'react';
 import type { QRConfig } from '@/packages/core/types';
-import { TypeSelector, useInputLogic } from './inputs';
+import { TypeSelector } from './inputs/TypeSelector';
+import { useInputLogic } from './inputs/useInputLogic';
 import { acceptIncomingContent } from './inputs/retainedDrafts';
 import { useDynamicFocus } from '../hooks/useDynamicFocus';
 import { Button } from './ui/Button';

@@ -17,7 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
-import { WifiInput } from '@/components/inputs/WifiInput';
+import { WifiInput, wifiInputRuntime } from '@/components/inputs/WifiInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/wifi-qr-code';
 
@@ -29,5 +29,14 @@ import { copy } from '@/data/copy/wifi-qr-code';
  * @returns The WiFi QR code page layout.
  */
 export default function Page() {
-  return <QRTypePage type={QRType.WIFI} inputComponent={WifiInput} title="WiFi QR Code" toolId="wifi-qr-code" copy={copy} />;
+  return (
+    <QRTypePage
+      type={QRType.WIFI}
+      inputComponent={WifiInput}
+      inputRuntime={wifiInputRuntime}
+      title="WiFi QR Code"
+      toolId="wifi-qr-code"
+      copy={copy}
+    />
+  );
 }

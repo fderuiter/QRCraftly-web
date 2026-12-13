@@ -20,7 +20,7 @@ import { useCallback, useEffect } from 'react';
 import { type QRConfig, TemplateStyle, SocialFormat } from '@/packages/core/types';
 import { getContrastRatio } from '@/packages/core/encoding';
 import { QrEncodeError } from '@/packages/qr-matrix';
-import { describeViolation } from '@/packages/qr-payload';
+import { describeViolation } from '@/packages/qr-payload/core';
 import { previewFailureMessage, tooLongMessage } from '../utils/previewFailure';
 import { handOffBlob } from '../utils/blobHandoff';
 import { useCapabilities } from './useCapabilities';

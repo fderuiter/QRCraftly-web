@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import type { QRType } from '@/packages/core/types';
+import type { QRType, WifiData } from '@/packages/core/types';
 
 /**
  * The standard contract for QR payload generators and hydrators.
@@ -300,4 +300,21 @@ export interface BulkCsvData {
   fileName?: string;
   /** Column mapping for contact card (vCard) mode. */
   contactMapping?: BulkContactMapping;
+}
+
+/** The structured payload data type of each QR type (e.g. `WifiData` for `QRType.WIFI`). */
+export interface QRPayloadDataMap {
+  [QRType.WIFI]: WifiData;
+  [QRType.EMAIL]: EmailData;
+  [QRType.VCARD]: VCardData;
+  [QRType.PHONE]: PhoneData;
+  [QRType.SMS]: SmsData;
+  [QRType.PAYMENT]: PaymentData;
+  [QRType.EVENT]: EventData;
+  [QRType.URL]: UrlData;
+  [QRType.TEXT]: TextData;
+  [QRType.LOCATION]: LocationData;
+  [QRType.MEETING]: MeetingData;
+  [QRType.SOCIAL]: SocialData;
+  [QRType.BULK_CSV]: BulkCsvData;
 }

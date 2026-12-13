@@ -20,8 +20,9 @@ import React, { useMemo, type ComponentType } from 'react';
 import QRTool from '@/components/QRTool';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRType, type QRConfig } from '@/packages/core/types';
-import type { SocialPlatform } from '@/packages/qr-payload';
+import type { SocialPlatform } from '@/packages/qr-payload/core';
 import type { InputProps } from '@/components/inputs/InputRegistry';
+import { registerInputRuntime, type AnyInputRuntime } from '@/components/inputs/inputRuntimes';
 import {
   PresetInputComponent,
   PresetSocialPlatform,
@@ -37,6 +38,8 @@ interface QRTypePageProps<K extends QRType = QRType> {
   type: K;
   /** Eagerly imported input form for this landing page's own type, prerendered in static HTML. */
   inputComponent?: ComponentType<InputProps<K>>;
+  /** Eagerly imported payload contract and form validator registered before first render. */
+  inputRuntime?: AnyInputRuntime;
   /** Social platform to pre-select when opening the Social generator. */
   socialPlatform?: SocialPlatform;
   /** The title to display in the QRTool header. */
@@ -66,6 +69,7 @@ const NO_SECTIONS: readonly string[] = [];
 export function QRTypePage<K extends QRType = QRType>({
   type,
   inputComponent,
+  inputRuntime,
   socialPlatform,
   title,
   toolId,
@@ -74,6 +78,12 @@ export function QRTypePage<K extends QRType = QRType>({
   openSections = NO_SECTIONS,
   primaryAction,
 }: QRTypePageProps<K>): React.ReactElement {
+  // Register the route's own payload contract and form validator synchronously before first
+  // render so SSR, first-keystroke validation, and QRCanvas never wait on a dynamic import.
+  if (inputRuntime) {
+    registerInputRuntime(inputRuntime);
+  }
+
   // Only the link generator starts with an example link; every other type starts empty, so its
   // preview shows the type's sample with exports off until something is typed (#1272).
   const config = {
@@ -83,8 +93,8 @@ export function QRTypePage<K extends QRType = QRType>({
   };
 
   const eagerInput = useMemo<EagerInputOverride | null>(
-    () => (inputComponent ? { type, Component: inputComponent } : null),
-    [type, inputComponent],
+    () => (inputComponent || inputRuntime ? { type, Component: inputComponent, runtime: inputRuntime } : null),
+    [type, inputComponent, inputRuntime],
   );
 
   return (
@@ -101,4 +111,3 @@ export function QRTypePage<K extends QRType = QRType>({
     </PageCopyContext.Provider>
   );
 }
-

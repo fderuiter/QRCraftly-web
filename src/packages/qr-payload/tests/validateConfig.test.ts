@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { validateConfig } from '../index';
+import { validateConfigBase } from '../core';
+import {
+  loadGeneratorContract,
+  unregisterGeneratorContractForTest,
+  validateConfigWithRegistry,
+} from '../contracts';
 import { type QRConfig, QRType, QRErrorCorrectionLevel, SocialFormat, TemplateStyle, QRStyle } from '@/packages/core/types';
 
 const getBaseConfig = (): QRConfig => ({
@@ -108,6 +114,32 @@ describe('validateConfig', () => {
         const violations = validateConfig(config);
         expect(violations).toBeDefined();
       }).not.toThrow();
+    });
+  });
+
+  describe('on-demand contract validation', () => {
+    it('validateConfigBase catches universal violations without needing a type contract', () => {
+      const config = getBaseConfig();
+      config.type = QRType.LOCATION;
+      config.borderText = 'Bad\u200BText';
+      expect(validateConfigBase(config)).toContain('Border Text contains invalid control or zero-width characters');
+    });
+
+    it('validateConfigWithRegistry signals pendingType when a non-eager contract is unregistered, then validates after loading', async () => {
+      unregisterGeneratorContractForTest(QRType.LOCATION);
+      const config = getBaseConfig();
+      config.type = QRType.LOCATION;
+      config.value = 'geo:110,-74';
+
+      const pending = validateConfigWithRegistry(config);
+      expect(pending.pendingType).toBe(QRType.LOCATION);
+      expect(pending.violations).toEqual([]);
+
+      await loadGeneratorContract(QRType.LOCATION);
+
+      const loaded = validateConfigWithRegistry(config);
+      expect(loaded.pendingType).toBeNull();
+      expect(loaded.violations).toContain('LATITUDE_OUT_OF_BOUNDS_VIOLATION');
     });
   });
 });

@@ -1,8 +1,17 @@
 import React from "react";
-import type { PhoneData } from "@/packages/qr-payload";
+import { QRType } from "@/packages/core/types";
+import type { PhoneData } from "@/packages/qr-payload/core";
 import { TextField } from "../ui/FormFields";
 import { FieldNotes, hintsId } from "./FieldHints";
-import { droppedPhoneCharacters } from "@/packages/qr-payload";
+import { PhoneContract, droppedPhoneCharacters } from "@/packages/qr-payload/phone";
+import type { InputRuntime } from "./inputRuntimes";
+
+/** Payload contract and form validator co-located with the Phone input chunk. */
+export const phoneInputRuntime: InputRuntime<typeof QRType.PHONE> = {
+  type: QRType.PHONE,
+  contract: PhoneContract,
+  validate: () => null,
+};
 
 /** A leading or trailing `*` or `#` makes the number a dialer (USSD) code. */
 export const USSD_NOTE =

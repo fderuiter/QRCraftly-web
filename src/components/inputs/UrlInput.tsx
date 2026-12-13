@@ -1,8 +1,8 @@
 import React from "react";
-import type { UrlData } from "@/packages/qr-payload";
+import type { UrlData } from "@/packages/qr-payload/core";
 import { TextField } from "../ui/FormFields";
 import { looksLikeWebAddress, normalizeUrl } from "@/packages/core/url";
-import { describeViolation, SAMPLE_PAYLOADS } from "@/packages/qr-payload";
+import { describeViolation, SAMPLE_PAYLOADS } from "@/packages/qr-payload/core";
 import { QRType } from "@/packages/core/types";
 import { FieldNotes, LinkHints, hintsId } from './FieldHints';
 import { findBlockingViolation } from "./linkViolations";

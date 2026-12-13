@@ -16,77 +16,28 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { CryptoNetwork, SocialPlatform } from './types';
-import { QRType, WifiEncryption } from '@/packages/core/types';
-import { formatPayload } from './registry';
+import { QRType } from '@/packages/core/types';
 
 /**
- * Default type-aware sample fallback payload generator data for all 13 QR types.
+ * Default type-aware sample fallback payload strings for all 13 QR types.
+ * Pre-formatted statically so callers never pull the full generator registry at startup.
  */
 export const SAMPLE_PAYLOADS: Record<QRType, string> = {
   [QRType.URL]: 'https://qrcraftly.com',
   [QRType.TEXT]: 'Welcome to QRCraftly! Customize colors, frames, and patterns.',
-  [QRType.BULK_CSV]: formatPayload(QRType.BULK_CSV, {
-    csvContent: 'url,name\nhttps://qrcraftly.com,QRCraftly',
-    payloadColumn: 'url',
-    filenameColumn: 'name',
-    exportFormat: 'png',
-  }),
-  [QRType.WIFI]: formatPayload(QRType.WIFI, {
-    ssid: 'QRCraftly_Guest',
-    password: 'examplepass123',
-    encryption: WifiEncryption.WPA,
-    hidden: false,
-  }),
-  [QRType.VCARD]: formatPayload(QRType.VCARD, {
-    firstName: 'Jane',
-    lastName: 'Doe',
-    organization: 'QRCraftly',
-    title: 'Product Designer',
-    phone: '+1 555-0199',
-    email: 'jane.doe@example.com',
-    website: 'https://qrcraftly.com',
-    street: '123 Tech Lane',
-    city: 'San Francisco',
-    zip: '94105',
-    country: 'USA',
-  }),
-  [QRType.EMAIL]: formatPayload(QRType.EMAIL, {
-    email: 'hello@example.com',
-    subject: 'Inquiry',
-    body: 'Hello from QRCraftly!',
-  }),
-  [QRType.PHONE]: formatPayload(QRType.PHONE, {
-    number: '+1 555-0199',
-  }),
-  [QRType.SMS]: formatPayload(QRType.SMS, {
-    number: '+1 555-0199',
-    message: 'Hello from QRCraftly!',
-  }),
-  [QRType.PAYMENT]: formatPayload(QRType.PAYMENT, {
-    network: CryptoNetwork.BITCOIN,
-    address: '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa',
-    amount: '0.01',
-    label: 'Coffee',
-  }),
-  [QRType.EVENT]: formatPayload(QRType.EVENT, {
-    title: 'QRCraftly Launch',
-    startDate: '2026-10-15T10:00',
-    endDate: '2026-10-15T12:00',
-    location: 'San Francisco, CA',
-    description: 'Sample Event Description',
-  }),
-  [QRType.LOCATION]: formatPayload(QRType.LOCATION, {
-    latitude: '37.7749',
-    longitude: '-122.4194',
-  }),
-  [QRType.MEETING]: formatPayload(QRType.MEETING, {
-    url: 'https://meet.example.com/qrcraftly-demo',
-  }),
-  [QRType.SOCIAL]: formatPayload(QRType.SOCIAL, {
-    platform: SocialPlatform.INSTAGRAM,
-    handle: 'qrcraftly',
-  }),
+  [QRType.BULK_CSV]: 'https://qrcraftly.com/',
+  [QRType.WIFI]: 'WIFI:T:WPA;S:QRCraftly_Guest;P:examplepass123;;',
+  [QRType.VCARD]:
+    'BEGIN:VCARD\r\nVERSION:3.0\r\nN:Doe;Jane;;;\r\nFN:Jane Doe\r\nORG:QRCraftly\r\nTITLE:Product Designer\r\nTEL:+1 555-0199\r\nEMAIL:jane.doe@example.com\r\nURL:https://qrcraftly.com/\r\nADR:;;123 Tech Lane;San Francisco;;94105;USA\r\nEND:VCARD',
+  [QRType.EMAIL]: 'mailto:hello@example.com?subject=Inquiry&body=Hello%20from%20QRCraftly!',
+  [QRType.PHONE]: 'tel:+1555-0199',
+  [QRType.SMS]: 'sms:+1555-0199?body=Hello%20from%20QRCraftly!',
+  [QRType.PAYMENT]: 'bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa?amount=0.01&label=Coffee',
+  [QRType.EVENT]:
+    'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//QRCraftly//EN\r\nBEGIN:VEVENT\r\nUID:35f2c2e9790bbe9f@qrcraftly.com\r\nDTSTAMP:20261015T100000Z\r\nSUMMARY:QRCraftly Launch\r\nDTSTART:20261015T100000\r\nDTEND:20261015T120000\r\nLOCATION:San Francisco\\, CA\r\nDESCRIPTION:Sample Event Description\r\nEND:VEVENT\r\nEND:VCALENDAR',
+  [QRType.LOCATION]: 'geo:37.7749,-122.4194',
+  [QRType.MEETING]: 'https://meet.example.com/qrcraftly-demo',
+  [QRType.SOCIAL]: 'https://instagram.com/qrcraftly',
 };
 
 /**

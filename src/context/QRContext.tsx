@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { QRConfig } from '@/packages/core/types';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import { sanitizeConfig } from '@/packages/qr-payload';
+import { sanitizeConfig } from '@/packages/qr-payload/core';
 
 /**
  * Payload of the `scannability-fail` signal. It stays in memory on this device and only

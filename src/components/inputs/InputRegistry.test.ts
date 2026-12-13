@@ -18,7 +18,7 @@
 
 import { createElement, type ComponentType } from 'react';
 import { renderToString } from 'react-dom/server';
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { QRType } from '@/packages/core/types';
 import { CryptoNetwork, SocialPlatform, getSamplePayload } from '@/packages/qr-payload';
 import { ThemeProvider } from '@/context/ThemeContext';
@@ -32,8 +32,13 @@ import SmsQRPage from '@/pages/sms-qr-code/+Page';
 import LocationQRPage from '@/pages/location-qr-code/+Page';
 import MeetingQRPage from '@/pages/meeting-qr-code/+Page';
 import { INPUT_REGISTRY, constructInput, hydrateInput, validateInput } from './InputRegistry';
+import { loadAllInputRuntimes } from './inputRuntimes';
 
 const TYPES = Object.values(QRType);
+
+beforeAll(async () => {
+  await loadAllInputRuntimes();
+});
 
 describe('INPUT_REGISTRY contract', () => {
   it('has an entry for every QR type', () => {

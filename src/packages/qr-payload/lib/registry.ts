@@ -16,10 +16,10 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import type { QRGeneratorContract } from './types';
+import type { QRGeneratorContract, QRPayloadDataMap } from './types';
 import { QRType } from '@/packages/core/types';
-import { isDangerousUrl } from '@/packages/core/security';
-import { identifyProtocol, CONTAINMENT_PROFILES } from './protocol';
+import { identifyProtocol } from './protocol';
+import { validatePayloadBase } from './baseValidation';
 import { WifiContract } from './generators/wifi';
 import { EmailContract } from './generators/email';
 import { VCardContract } from './generators/vcard';
@@ -34,7 +34,9 @@ import { MeetingContract } from './generators/meeting';
 import { SocialContract } from './generators/social';
 import { BulkCsvContract } from './generators/bulkCsv';
 
-const GENERATOR_CONTRACTS = {
+export type { QRPayloadDataMap };
+
+const GENERATOR_CONTRACTS: { readonly [K in QRType]: QRGeneratorContract<QRPayloadDataMap[K]> } = {
   [QRType.WIFI]: WifiContract,
   [QRType.EMAIL]: EmailContract,
   [QRType.VCARD]: VCardContract,
@@ -50,13 +52,8 @@ const GENERATOR_CONTRACTS = {
   [QRType.BULK_CSV]: BulkCsvContract,
 };
 
-type ContractData<C> = C extends QRGeneratorContract<infer T> ? T : never;
-
-/** The structured payload data type of each QR type (e.g. `WifiData` for `QRType.WIFI`). */
-export type QRPayloadDataMap = { [K in QRType]: ContractData<(typeof GENERATOR_CONTRACTS)[K]> };
-
 /**
- * Pure, statically initialized dictionary of all 12 QR code generator contracts, keyed by type.
+ * Pure, statically initialized dictionary of all 13 QR code generator contracts, keyed by type.
  * Free from side-effects or dynamic runtime mutations.
  */
 export const QR_GENERATORS: { readonly [K in QRType]: QRGeneratorContract<QRPayloadDataMap[K]> } = GENERATOR_CONTRACTS;
@@ -98,30 +95,8 @@ export function formatPayload(type: QRType, data: unknown): string {
  */
 export function validatePayload(raw: string, type?: QRType): string[] {
   if (!raw || typeof raw !== 'string') return [];
-  const violations: string[] = [];
   const effectiveType = type || identifyProtocol(raw) || QRType.TEXT;
-
-  // Use stateless non-global regex to prevent lastIndex state leakage across validation calls
-  const hiddenChars =
-    effectiveType === QRType.WIFI ? CONTAINMENT_PROFILES.STRICT_NO_CONTROL : CONTAINMENT_PROFILES.TEXT_NO_CONTROL;
-  if (hiddenChars.test(raw)) {
-    violations.push('Payload contains invalid control or zero-width characters');
-  }
-
-  // Text-direction controls are refused where real text never needs them (#1160).
-  if (
-    (effectiveType === QRType.WIFI || effectiveType === QRType.PHONE || effectiveType === QRType.SMS) &&
-    CONTAINMENT_PROFILES.BIDI_CONTROL.test(raw)
-  ) {
-    violations.push('Payload contains hidden text-direction characters');
-  }
-
-  // Every type, not only link types: a Text, Phone or Wi-Fi payload that opens with a script or
-  // data scheme is refused too. The check is the starts-with-after-normalisation rule, so prose
-  // that merely mentions "javascript:" mid-sentence still passes.
-  if (isDangerousUrl(raw)) {
-    violations.push('URI_INJECTION_VIOLATION');
-  }
+  const violations = validatePayloadBase(raw, effectiveType);
 
   const generator = getGenerator(effectiveType);
 

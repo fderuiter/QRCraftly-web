@@ -17,6 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { paymentInputRuntime } from '@/components/inputs/paymentRuntime';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/payment-qr-code';
 
@@ -24,5 +25,5 @@ import { copy } from '@/data/copy/payment-qr-code';
  * Payment QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.PAYMENT} title="Payment QR Code" toolId="payment-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.PAYMENT} inputRuntime={paymentInputRuntime} title="Payment QR Code" toolId="payment-qr-code" copy={copy} />;
 }

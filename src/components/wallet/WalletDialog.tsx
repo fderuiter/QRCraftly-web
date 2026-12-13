@@ -20,7 +20,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Download, Loader2, Share2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { type QRConfig, QRType } from '@/packages/core/types';
 import { renderWalletCard, walletRefusalReason, WALLET_CARD_TEXT_LIMITS, WALLET_CARD_SIZE } from '@/packages/qr-export';
-import { hydrateWifiData } from '@/packages/qr-payload';
+import { hydrateWifiData } from '@/packages/qr-payload/wifi';
 import { getQRTypeLabel } from '@/data/qrTypeLabels';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useCapabilities } from '@/hooks/useCapabilities';

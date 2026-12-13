@@ -17,6 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
+import { bulkCsvInputRuntime } from '@/components/inputs/bulkCsvRuntime';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/bulk-csv-qr-code';
 
@@ -24,5 +25,5 @@ import { copy } from '@/data/copy/bulk-csv-qr-code';
  * Bulk CSV Batch QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.BULK_CSV} title="Bulk QR Code Generator from CSV" toolId="bulk-csv-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.BULK_CSV} inputRuntime={bulkCsvInputRuntime} title="Bulk QR Code Generator from CSV" toolId="bulk-csv-qr-code" copy={copy} />;
 }

@@ -26,7 +26,8 @@
     "tests/scripts/boundaries/fixtures/**"
   ],
   "ignoreIssues": {
-    "src/packages/*/*.ts": ["types"]
+    "src/packages/*/*.ts": ["types"],
+    "src/packages/qr-payload/index.ts": ["exports", "types"]
   },
   "ignoreBinaries": ["shellcheck", "semgrep"],
   "ignoreDependencies": ["wrangler", "@ngraveio/bc-ur", "marked", "estree"],

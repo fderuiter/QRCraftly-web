@@ -19,7 +19,6 @@ export const LEGACY_TYPE_ASSERTION_FILES = Object.freeze([
   "src/components/inputs/SocialInput.tsx",
   "src/components/inputs/VCardInput.tsx",
   "src/components/inputs/WifiInput.tsx",
-  "src/components/inputs/linkViolations.ts",
   "src/components/mockups/MockupView.tsx",
   "src/components/qr-canvas/virtualRender.ts",
   "src/components/style-controls/BorderControls.tsx",

@@ -16,8 +16,14 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { QRType } from '@/packages/core/types';
+import { loadContentHydrator } from './contentNotes';
 import { describeScan } from './describeScan';
+
+beforeAll(async () => {
+  await Promise.all(Object.values(QRType).map((type) => loadContentHydrator(type)));
+});
 
 const RLO = String.fromCharCode(0x202e);
 const cautionsOf = (text: string) => describeScan(text).cautions.join(' | ');

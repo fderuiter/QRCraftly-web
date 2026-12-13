@@ -1,9 +1,24 @@
 import React, { useState } from "react";
-import { type WifiData, WifiEncryption, WifiEapMethod, WifiEapPhase2 } from "@/packages/core/types";
+import { QRType, type WifiData, WifiEncryption, WifiEapMethod, WifiEapPhase2 } from "@/packages/core/types";
 import { TextField, SelectField, CheckboxField } from "../ui/FormFields";
-import { CONTAINMENT_PROFILES, wifiPassphraseProblem } from "@/packages/qr-payload";
+import { CONTAINMENT_PROFILES } from "@/packages/qr-payload/core";
+import { WifiContract, wifiPassphraseProblem } from "@/packages/qr-payload/wifi";
+import type { InputRuntime } from "./inputRuntimes";
 import { FormBlock } from "../ui/FormBlock";
 import { FieldNotes, hintsId } from "./FieldHints";
+
+/** Refuses a control or zero-width character in any WiFi field, which phones read differently. */
+const validateWifi = (wifi: WifiData): string | null => {
+  const fields = [wifi.ssid, wifi.password, wifi.eapIdentity];
+  return fields.some((field) => field && CONTAINMENT_PROFILES.STRICT_NO_CONTROL.test(field)) ? 'CONTROL_CHARACTER_VIOLATION' : null;
+};
+
+/** Payload contract and form validator co-located with the WiFi input chunk. */
+export const wifiInputRuntime: InputRuntime<typeof QRType.WIFI> = {
+  type: QRType.WIFI,
+  contract: WifiContract,
+  validate: validateWifi,
+};
 
 const SAE_NOTE =
   "Only for WPA3-only networks. Android phones read this; iPhone cameras may not. Choose WPA / WPA2 / WPA3 unless your router is set to WPA3 only.";

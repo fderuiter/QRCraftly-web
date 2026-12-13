@@ -17,7 +17,7 @@
 */
 
 import { QRTypePage } from '@/components/QRTypePage';
-import { SmsInput } from '@/components/inputs/SmsInput';
+import { SmsInput, smsInputRuntime } from '@/components/inputs/SmsInput';
 import { QRType } from '@/packages/core/types';
 import { copy } from '@/data/copy/sms-qr-code';
 
@@ -25,5 +25,5 @@ import { copy } from '@/data/copy/sms-qr-code';
  * SMS QR Code Page Component
  */
 export default function Page() {
-  return <QRTypePage type={QRType.SMS} inputComponent={SmsInput} title="SMS QR Code" toolId="sms-qr-code" copy={copy} />;
+  return <QRTypePage type={QRType.SMS} inputComponent={SmsInput} inputRuntime={smsInputRuntime} title="SMS QR Code" toolId="sms-qr-code" copy={copy} />;
 }

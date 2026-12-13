@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { QRType } from '@/packages/core/types';
 import { getSamplePayload, SAMPLE_PAYLOADS, validatePayload, QR_GENERATORS } from '../index';
 
@@ -30,6 +30,34 @@ describe('Type-Aware Fallback Sample Payloads', () => {
       expect(typeof sample).toBe('string');
       expect(sample.length).toBeGreaterThan(0);
       expect(SAMPLE_PAYLOADS[type]).toBe(sample);
+    }
+  });
+
+  it('matches live QR_GENERATORS[type].construct output for every structured QR type', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-15T10:00:00Z'));
+    try {
+      for (const type of allTypes) {
+        const sample = SAMPLE_PAYLOADS[type];
+        if (type === QRType.URL) {
+          expect(sample).toBe('https://qrcraftly.com');
+          expect(QR_GENERATORS[QRType.URL].construct({ url: sample })).toBe('https://qrcraftly.com/');
+          continue;
+        }
+        if (type === QRType.BULK_CSV) {
+          expect(sample).toBe('https://qrcraftly.com/');
+          continue;
+        }
+        const generator = QR_GENERATORS[type];
+        const hydrated = generator.hydrate(sample);
+        expect(hydrated).not.toBeNull();
+        if (hydrated) {
+          const constructed = (generator.construct as (data: unknown) => string)(hydrated);
+          expect(constructed).toBe(sample);
+        }
+      }
+    } finally {
+      vi.useRealTimers();
     }
   });
 

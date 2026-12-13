@@ -17,7 +17,7 @@
 */
 
 import { type QRConfig, type QRModules, QRType } from '@/packages/core/types';
-import { validateConfig } from '@/packages/qr-payload';
+import { validateConfigAsync } from '@/packages/qr-payload/contracts';
 import { buildMatrix, loadQrEncoder } from '@/packages/qr-matrix';
 import { REGEX_BIDI_CONTROL_CHARS, REGEX_STRICT_CONTROL_CHARS } from '@/packages/core/security';
 import { PayloadRejectedError } from './svgExport';
@@ -202,7 +202,7 @@ export function paintWalletCard(ctx: WalletCardContext, plan: WalletCardPlan): v
 export async function renderWalletCard(config: QRConfig, text: WalletCardText): Promise<HTMLCanvasElement> {
   const refusal = walletRefusalReason(config.type);
   if (refusal) throw new WalletCardRefusedError(refusal);
-  const violations = validateConfig(config);
+  const violations = await validateConfigAsync(config);
   if (violations.length > 0) throw new PayloadRejectedError(violations);
 
   const modules = buildMatrix(config, await loadQrEncoder());
