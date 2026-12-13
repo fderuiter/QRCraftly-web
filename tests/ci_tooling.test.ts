@@ -419,12 +419,16 @@ describe('visual baseline refresh (#1426)', () => {
   const generate = jobBlock('generate', workflowFile);
   const publish = jobBlock('publish', workflowFile);
 
-  it('runs from a label or by hand, and never on main or a fork PR', () => {
+  it('runs from a label or by hand, and never on main, production, or a fork PR', () => {
+    expect(workflow).toContain('never on main or production');
     expect(workflow).toMatch(/pull_request:\n\s+types: \[labeled\]/);
     expect(workflow).toContain('workflow_dispatch:');
     expect(generate).toContain("github.ref != 'refs/heads/main'");
+    expect(generate).toContain("github.ref != 'refs/heads/production'");
     expect(generate).toContain("github.event.label.name == 'update-snapshots'");
     expect(generate).toContain('github.event.pull_request.head.repo.full_name == github.repository');
+    expect(generate).toContain("github.event.pull_request.head.ref != 'main'");
+    expect(generate).toContain("github.event.pull_request.head.ref != 'production'");
   });
 
   it('generates baselines in a read-only job with zero token references and uploads validated PNGs and deletions', () => {
@@ -486,6 +490,51 @@ describe('visual baseline refresh (#1426)', () => {
     expect(push).toContain('-c core.hooksPath=/dev/null');
     expect(push).toContain('-c "http.https://github.com/.extraheader=');
     expect(push).not.toMatch(/git config[^\n]*extraheader/);
+    const branchGuardIdx = push.indexOf('""|main|production)');
+    const pushCmdIdx = push.indexOf('push "--force-with-lease=refs/heads/$BRANCH:$SOURCE_SHA"');
+    expect(branchGuardIdx).toBeGreaterThan(-1);
+    expect(pushCmdIdx).toBeGreaterThan(branchGuardIdx);
+    expect(push.slice(branchGuardIdx, pushCmdIdx)).toContain('::error::');
+    expect(push.slice(branchGuardIdx, pushCmdIdx)).toContain('exit 1');
+  });
+});
+
+describe('README asset refresh (readme-assets.yml)', () => {
+  const workflowFile = '.github/workflows/readme-assets.yml';
+  const workflow = read(workflowFile);
+  const generate = jobBlock('generate', workflowFile);
+  const publish = jobBlock('publish', workflowFile);
+
+  it('runs by hand only, and never on main or production', () => {
+    expect(workflow).toContain('never on main or production');
+    expect(workflow).toContain('workflow_dispatch:');
+    expect(workflow).not.toMatch(/^\s+pull_request:/m);
+    expect(generate).toContain("github.event_name == 'workflow_dispatch'");
+    expect(generate).toContain("github.ref != 'refs/heads/main'");
+    expect(generate).toContain("github.ref != 'refs/heads/production'");
+  });
+
+  it('preserves the read-only generate / privileged publish split and validates BRANCH before pushing', () => {
+    expect(generate).toMatch(/permissions:\n\s+contents: read/);
+    expect(generate).not.toContain('contents: write');
+    expect(generate).not.toContain('github.token');
+    expect(generate).toContain('persist-credentials: false');
+
+    expect(publish).toContain('needs: [generate]');
+    expect(publish).toContain('contents: write');
+    expect(publish).toContain('persist-credentials: false');
+
+    const steps = publish.split(/\n {6}- /);
+    const withToken = steps.filter((step) => step.includes('github.token'));
+    expect(withToken.map((step) => step.split(/\r?\n/)[0])).toEqual(['name: Push changed assets', 'name: Remove label']);
+    const push = withToken[0];
+    expect(push).toContain('BRANCH: ${{ github.head_ref || github.ref_name }}');
+    const branchGuardIdx = push.indexOf('""|main|production)');
+    const pushCmdIdx = push.indexOf('push "--force-with-lease=refs/heads/$BRANCH:$SOURCE_SHA"');
+    expect(branchGuardIdx).toBeGreaterThan(-1);
+    expect(pushCmdIdx).toBeGreaterThan(branchGuardIdx);
+    expect(push.slice(branchGuardIdx, pushCmdIdx)).toContain('::error::');
+    expect(push.slice(branchGuardIdx, pushCmdIdx)).toContain('exit 1');
   });
 });
 
