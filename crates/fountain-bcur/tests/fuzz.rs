@@ -152,7 +152,12 @@ fn snapshot(d: &BcUrDecoder) -> Snapshot {
         message_len: d.message_len,
         checksum: d.checksum,
         fragment_length: d.fragment_length,
-        simple: d.simple.iter().map(|(&k, v)| (k, v.clone())).collect(),
+        simple: d
+            .solved
+            .iter()
+            .enumerate()
+            .filter_map(|(k, v)| v.as_ref().map(|data| (k, data.clone())))
+            .collect(),
         done: d.done.is_some(),
     }
 }

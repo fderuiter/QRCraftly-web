@@ -583,7 +583,7 @@ pub unsafe extern "C" fn bcur_decoder_received_count(wrapper: *const BcUrDecoder
     if wrapper.is_null() {
         0
     } else {
-        unsafe { &*wrapper }.decoder.simple.len() as u32
+        unsafe { &*wrapper }.decoder.solved_count as u32
     }
 }
 

@@ -16,7 +16,6 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 pub struct Mulberry32 {
@@ -185,14 +184,39 @@ pub fn get_neighbors_for_seq(seq: usize, k: usize, cdf_opt: Option<&[f64]>) -> (
         return (1, alloc::vec![idx]);
     }
 
-    let mut selected = BTreeSet::new();
-    while selected.len() < degree {
-        let candidate = floor(prng.next_f64() * (k as f64)) as usize;
-        selected.insert(candidate);
-    }
+    let indices = if degree <= 64 {
+        let mut selected = Vec::with_capacity(degree);
+        while selected.len() < degree {
+            let candidate = floor(prng.next_f64() * (k as f64)) as usize;
+            if let Err(pos) = selected.binary_search(&candidate) {
+                selected.insert(pos, candidate);
+            }
+        }
+        selected
+    } else {
+        let mut bits = alloc::vec![0u64; k.div_ceil(64)];
+        let mut count = 0usize;
+        while count < degree {
+            let candidate = floor(prng.next_f64() * (k as f64)) as usize;
+            let word = candidate / 64;
+            let mask = 1u64 << (candidate % 64);
+            if word < bits.len() && (bits[word] & mask) == 0 {
+                bits[word] |= mask;
+                count += 1;
+            }
+        }
+        let mut selected = Vec::with_capacity(degree);
+        for (w, &word_val) in bits.iter().enumerate() {
+            let mut rem = word_val;
+            while rem != 0 {
+                let bit = rem.trailing_zeros() as usize;
+                selected.push(w * 64 + bit);
+                rem &= rem - 1;
+            }
+        }
+        selected
+    };
 
-    let mut indices: Vec<usize> = selected.into_iter().collect();
-    indices.sort_unstable();
     (degree, indices)
 }
 
@@ -209,5 +233,26 @@ mod tests {
         let (deg2, indices2) = get_neighbors_for_seq(10, 10, None);
         assert_eq!(deg2, 1);
         assert_eq!(indices2, &[9]);
+    }
+
+    #[test]
+    fn test_soliton_repair_sorted_and_unique_across_degrees() {
+        let k = 256;
+        let cdf = build_robust_soliton_cdf(k, 0.1, 0.05);
+        let mut saw_low = false;
+        let mut saw_high = false;
+        for seq in (k + 1)..(k + 500) {
+            let (deg, indices) = get_neighbors_for_seq(seq, k, Some(&cdf));
+            assert_eq!(deg, indices.len());
+            assert!(indices.windows(2).all(|w| w[0] < w[1]));
+            assert!(indices.iter().all(|&i| i < k));
+            if (2..=64).contains(&deg) {
+                saw_low = true;
+            } else if deg > 64 && deg < k {
+                saw_high = true;
+            }
+        }
+        assert!(saw_low);
+        assert!(saw_high);
     }
 }
