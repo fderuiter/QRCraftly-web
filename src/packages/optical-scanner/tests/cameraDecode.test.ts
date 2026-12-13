@@ -119,6 +119,19 @@ describe('camera-frame decoding', () => {
       rgba[i + 2] = 200;
       rgba[i + 3] = 255;
     }
+    // Set the top-left 2x2 source block to a black/white checkerboard to verify box-averaging
+    // (point sampling would yield 0 or 255; box-averaging yields 128).
+    const setPixel = (x: number, y: number, v: number) => {
+      const idx = (y * srcWidth + x) * 4;
+      rgba[idx] = v;
+      rgba[idx + 1] = v;
+      rgba[idx + 2] = v;
+      rgba[idx + 3] = 255;
+    };
+    setPixel(0, 0, 0);
+    setPixel(1, 0, 255);
+    setPixel(0, 1, 255);
+    setPixel(1, 1, 0);
 
     let capturedPixels: Uint8ClampedArray | Uint8Array | null = null;
     let capturedWidth = 0;
@@ -166,8 +179,10 @@ describe('camera-frame decoding', () => {
     expect(capturedHeight).toBe(600);
     expect(capturedPixels).toBeInstanceOf(Uint8Array);
     expect(capturedPixels).toHaveLength(FRAME_PASS_MAX_DIMENSION * 600);
-    // Expected BT.601 luma for RGB(100, 150, 200): (306*100 + 601*150 + 117*200 + 512) >> 10 = 141
-    expect(capturedPixels?.[0]).toBe(141);
+    // Top-left 2x2 block is a black/white checkerboard: box-average = round(127.5) = 128
+    expect(capturedPixels?.[0]).toBe(128);
+    // Remaining pixels are uniform RGB(100, 150, 200): (306*100 + 601*150 + 117*200 + 512) >> 10 = 141
+    expect(capturedPixels?.[1]).toBe(141);
     expect(decoded?.corners).toEqual([
       { x: 200, y: 100 },
       { x: 600, y: 100 },
