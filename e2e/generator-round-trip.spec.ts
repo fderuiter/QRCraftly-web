@@ -85,7 +85,7 @@ test.describe('Generator round trip: download, then read back with the checker',
     await open(page, '/vcard-qr-code');
     await page.getByLabel('First Name').fill('Jane');
     await page.getByLabel('Last Name').fill('Doe');
-    await page.getByLabel('GitHub').fill('@janedoe');
+    await page.getByRole('textbox', { name: 'GitHub' }).fill('@janedoe');
     await page.getByLabel('LinkedIn').fill('linkedin.com/in/janedoe');
 
     const text = await readBack(page, await downloadPng(page));
