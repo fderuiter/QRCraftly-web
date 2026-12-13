@@ -61,12 +61,12 @@ export default function Page() {
           <>
             A free, open-source QR code generator that runs in your browser. No ads, no tracking and no sign-up.
             {!isDangerousUrl(REPOSITORY_URL) && (
-              <span className="mt-2.5 block">
+              <span className="mt-2 block">
                 <a
                   href={REPOSITORY_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-sm font-medium text-accent underline-offset-2 hover:underline"
+                  className="inline-flex min-h-6 items-center gap-1 py-0.5 text-sm font-medium text-accent underline-offset-2 hover:underline"
                 >
                   <span>View source on GitHub (GNU AGPL v3.0)</span>
                   <ArrowUpRight className="size-3.5" aria-hidden="true" />
