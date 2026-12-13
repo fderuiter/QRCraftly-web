@@ -387,6 +387,138 @@ function findUnprotectedCheckouts(content: string, file: string): string[] {
   return violations;
 }
 
+const PRODUCTION_PUSH_ALLOWED_WORKFLOWS = new Set(['.github/workflows/release.yml']);
+const GIT_PUSH_CMD =
+  /\bgit\b(?:\s+(?:-[A-Za-z](?:\s+(?:"[^"]*"|'[^']*'|\S+))?|--[a-z-]+(?:=(?:"[^"]*"|'[^']*'|\S+))?))*\s+push\b/;
+const LITERAL_PRODUCTION_PUSH = /(?:^|[\s:'"/])(?:refs\/heads\/)?production(?=$|[\s:'"])/;
+const SHELL_PRODUCTION_GUARD = /\bproduction\b/;
+const SHELL_NON_ZERO_EXIT = /\bexit\s+[1-9]\d*\b/;
+
+/** Returns true if a workflow declares `contents: write` or `permissions: write-all`. */
+function hasContentsWritePermission(content: string): boolean {
+  for (const line of content.split(/\r?\n/)) {
+    const cleaned = stripYamlComment(line);
+    if (/(?:^|\s|\{|,)contents\s*:\s*['"]?write['"]?(?:\s|,|\}|$)/i.test(cleaned)) {
+      return true;
+    }
+    if (/^\s*permissions\s*:\s*['"]?write-all['"]?\s*$/i.test(cleaned)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Joins backslash-continued shell lines inside a `run:` block into logical commands. */
+function joinShellCommands(block: ExecBlock): Array<{ lineNumber: number; command: string }> {
+  const commands: Array<{ lineNumber: number; command: string }> = [];
+  let current = '';
+  let startLine = -1;
+
+  for (const entry of block.lines) {
+    const trimmed = entry.text.trim();
+    if (current.length === 0) {
+      if (trimmed.length === 0 || trimmed.startsWith('#')) continue;
+      startLine = entry.lineNumber;
+    }
+
+    if (trimmed.endsWith('\\')) {
+      current += `${trimmed.slice(0, -1).trimEnd()} `;
+    } else {
+      current += trimmed;
+      commands.push({ lineNumber: startLine, command: current.trim() });
+      current = '';
+      startLine = -1;
+    }
+  }
+
+  if (current.length > 0 && startLine >= 0) {
+    commands.push({ lineNumber: startLine, command: current.trim() });
+  }
+
+  return commands;
+}
+
+/**
+ * Verifies that only `.github/workflows/release.yml` can push to or mutate the `production` branch.
+ * Scans every workflow file that declares `contents: write` or executes `git push`.
+ */
+function findProductionBranchPushViolations(content: string, file: string): string[] {
+  const normalizedFile = file.replace(/\\/g, '/');
+  if (PRODUCTION_PUSH_ALLOWED_WORKFLOWS.has(normalizedFile)) {
+    return [];
+  }
+
+  const { blocks } = parseWorkflowExecBlocks(content);
+  const pushBlocks: Array<{ block: ExecBlock; pushLines: Array<{ lineNumber: number; command: string }> }> = [];
+
+  for (const block of blocks) {
+    if (block.key !== 'run') continue;
+    const commands = joinShellCommands(block);
+    const pushLines = commands.filter((entry) => GIT_PUSH_CMD.test(entry.command));
+    if (pushLines.length > 0) {
+      pushBlocks.push({ block, pushLines });
+    }
+  }
+
+  const declaresContentsWrite = hasContentsWritePermission(content);
+  if (!declaresContentsWrite && pushBlocks.length === 0) {
+    return [];
+  }
+
+  const violations: string[] = [];
+
+  if (pushBlocks.length > 0) {
+    for (const { block, pushLines } of pushBlocks) {
+      const commands = joinShellCommands(block);
+      for (const pushLine of pushLines) {
+        if (LITERAL_PRODUCTION_PUSH.test(pushLine.command)) {
+          violations.push(
+            `${normalizedFile}:${pushLine.lineNumber}: only .github/workflows/release.yml may push to the production branch`
+          );
+          continue;
+        }
+
+        const precedingText = commands
+          .filter((entry) => entry.lineNumber < pushLine.lineNumber)
+          .map((entry) => entry.command)
+          .join('\n');
+
+        if (!SHELL_PRODUCTION_GUARD.test(precedingText) || !SHELL_NON_ZERO_EXIT.test(precedingText)) {
+          violations.push(
+            `${normalizedFile}:${pushLine.lineNumber}: git push step must reject the production branch and exit non-zero before pushing`
+          );
+        }
+      }
+    }
+
+    if (/^\s*workflow_dispatch\s*:/m.test(content) && !content.includes("github.ref != 'refs/heads/production'")) {
+      violations.push(
+        `${normalizedFile}: workflow_dispatch workflow with git push must block refs/heads/production in a job if: condition`
+      );
+    }
+
+    if (
+      /^\s*pull_request\s*:/m.test(content) &&
+      !content.includes("github.event.pull_request.head.ref != 'production'")
+    ) {
+      violations.push(
+        `${normalizedFile}: pull_request workflow with git push must block head.ref == 'production' in a job if: condition`
+      );
+    }
+  } else if (declaresContentsWrite) {
+    const scriptText = blocks
+      .map((block) => block.lines.map((entry) => entry.text).join('\n'))
+      .join('\n');
+    if (!/['"]production['"]/.test(scriptText)) {
+      violations.push(
+        `${normalizedFile}: workflow declaring contents: write must explicitly protect the production branch`
+      );
+    }
+  }
+
+  return violations;
+}
+
 /** Workflow files under `.github/workflows/`. */
 function listWorkflowFiles(): string[] {
   const workflowsDir = path.join(repoRoot, '.github/workflows');
@@ -446,6 +578,19 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
 
     const violations = files.flatMap((file) =>
       findUnguardedTeePipelines(fs.readFileSync(path.join(repoRoot, file), 'utf8'), file)
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('audits all workflow files to ensure only release.yml can push to or mutate the production branch', () => {
+    const files = listWorkflowFiles();
+    expect(files.length).toBeGreaterThan(0);
+    expect(files).toContain('.github/workflows/release.yml');
+    expect(files).toContain('.github/workflows/update-snapshots.yml');
+    expect(files).toContain('.github/workflows/readme-assets.yml');
+
+    const violations = files.flatMap((file) =>
+      findProductionBranchPushViolations(fs.readFileSync(path.join(repoRoot, file), 'utf8'), file)
     );
     expect(violations).toEqual([]);
   });
@@ -630,6 +775,146 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
     it('flags an unprotected checkout inside a composite action', () => {
       const action = 'runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@v7\n';
       expect(findUnprotectedCheckouts(action, 'action.yml')).toHaveLength(1);
+    });
+  });
+
+  describe('production branch protection scanner', () => {
+    it('flags a synthetic workflow that pushes to BRANCH with contents: write without rejecting production', () => {
+      const workflow = [
+        'name: Synthetic Bot',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  publish:',
+        '    if: github.event_name == \'workflow_dispatch\' && github.ref != \'refs/heads/main\'',
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - name: Push branch',
+        '        env:',
+        '          BRANCH: ${{ github.ref_name }}',
+        '        run: |',
+        '          set -euo pipefail',
+        '          git -c core.hooksPath=/dev/null \\',
+        '            push origin "HEAD:refs/heads/$BRANCH"',
+        '',
+      ].join('\n');
+
+      const violations = findProductionBranchPushViolations(workflow, '.github/workflows/synthetic-bot.yml');
+      expect(violations.length).toBeGreaterThanOrEqual(2);
+      expect(violations.some((v) => v.includes('synthetic-bot.yml') && v.includes('git push step must reject'))).toBe(true);
+      expect(violations.some((v) => v.includes('refs/heads/production'))).toBe(true);
+    });
+
+    it('flags a non-release workflow pushing directly to refs/heads/production', () => {
+      const workflow = [
+        'name: Direct Production Push',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  deploy:',
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: git push origin "HEAD:refs/heads/production"',
+        '',
+      ].join('\n');
+
+      const violations = findProductionBranchPushViolations(workflow, '.github/workflows/direct-prod.yml');
+      expect(violations.some((v) => v.includes('only .github/workflows/release.yml may push to the production branch'))).toBe(
+        true
+      );
+    });
+
+    it('allows .github/workflows/release.yml to push to production', () => {
+      const workflow = [
+        'name: Release',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - run: git push origin "$RELEASE_COMMIT:refs/heads/production"',
+        '',
+      ].join('\n');
+
+      expect(findProductionBranchPushViolations(workflow, '.github/workflows/release.yml')).toEqual([]);
+    });
+
+    it('flags a non-push contents: write workflow that does not protect production', () => {
+      const workflow = [
+        'name: Branch Mutator',
+        'on:',
+        '  workflow_dispatch:',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  mutate:',
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - uses: actions/github-script@v7',
+        '        with:',
+        '          script: |',
+        '            await github.rest.git.deleteRef({ owner, repo, ref: "heads/temp" });',
+        '',
+      ].join('\n');
+
+      const violations = findProductionBranchPushViolations(workflow, '.github/workflows/branch-mutator.yml');
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain('branch-mutator.yml');
+    });
+
+    it('accepts a guarded workflow that rejects main and production in job if: and before git push', () => {
+      const workflow = [
+        'name: Guarded Bot',
+        'on:',
+        '  workflow_dispatch:',
+        '  pull_request:',
+        '    types: [labeled]',
+        'permissions:',
+        '  contents: read',
+        'jobs:',
+        '  generate:',
+        '    if: >-',
+        "      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' &&",
+        "      github.ref != 'refs/heads/production') ||",
+        "      (github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'main' &&",
+        "      github.event.pull_request.head.ref != 'production')",
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: echo ok',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    permissions:',
+        '      contents: write',
+        '    steps:',
+        '      - name: Push',
+        '        env:',
+        '          BRANCH: ${{ github.head_ref || github.ref_name }}',
+        '        run: |',
+        '          set -euo pipefail',
+        '          case "${BRANCH:-}" in',
+        '            ""|main|production)',
+        '              echo "::error::Refusing to push to protected branch"',
+        '              exit 1',
+        '              ;;',
+        '          esac',
+        '          git push origin "HEAD:refs/heads/$BRANCH"',
+        '',
+      ].join('\n');
+
+      expect(findProductionBranchPushViolations(workflow, '.github/workflows/guarded-bot.yml')).toEqual([]);
     });
   });
 });

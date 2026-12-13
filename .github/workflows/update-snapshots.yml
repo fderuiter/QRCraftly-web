@@ -4,7 +4,7 @@ name: Update Visual Baselines
 # on a CI runner, so the baselines carry the same fonts and rendering that E2E compares
 # against. Screenshots taken on a laptop or in a cloud session never match CI.
 #
-# Two ways to run it, both on a branch, never on main:
+# Two ways to run it, both on a branch, never on main or production:
 # - add the `update-snapshots` label to a pull request from this repository;
 # - run it by hand on a branch (Actions > Update Visual Baselines > Run workflow).
 # The read-only `generate` job runs branch code and uploads changed PNGs (plus any
@@ -37,9 +37,12 @@ jobs:
     name: Generate visual baselines
     # Fork PRs get a read-only token and cannot receive the commit, so only same-repo PRs run.
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' &&
+      github.ref != 'refs/heads/production') ||
       (github.event_name == 'pull_request' && github.event.label.name == 'update-snapshots' &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != 'main' &&
+      github.event.pull_request.head.ref != 'production')
     # The same image as the e2e job in main.yml, so the baselines match what CI compares.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -326,6 +329,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          case "${BRANCH:-}" in
+            ""|main|production)
+              echo "::error::Refusing to push to protected or empty branch: '${BRANCH:-}'"
+              exit 1
+              ;;
+          esac
           if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Invalid source commit SHA: $SOURCE_SHA"
             exit 1

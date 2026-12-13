@@ -9,7 +9,7 @@ name: README Assets
 # the same source commit on a clean runner, accepts only WebP and PNG files at the expected
 # paths, commits them and pushes with an expected-tip lease.
 #
-# Run it by hand on a branch (Actions > README Assets > Run workflow), never on main.
+# Run it by hand on a branch (Actions > README Assets > Run workflow), never on main or production.
 # GitHub holds the CI runs for the bot commit as "action
 # required" until a maintainer approves them. Only Chromium is installed and no tests run,
 # so a run takes a few minutes (ADR 0050).
@@ -31,7 +31,10 @@ concurrency:
 jobs:
   generate:
     name: Capture README assets
-    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref != 'refs/heads/main' &&
+      github.ref != 'refs/heads/production'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -233,6 +236,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          case "${BRANCH:-}" in
+            ""|main|production)
+              echo "::error::Refusing to push to protected or empty branch: '${BRANCH:-}'"
+              exit 1
+              ;;
+          esac
           if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Invalid source commit SHA: $SOURCE_SHA"
             exit 1
