@@ -388,11 +388,111 @@ function findUnprotectedCheckouts(content: string, file: string): string[] {
 }
 
 const PRODUCTION_PUSH_ALLOWED_WORKFLOWS = new Set(['.github/workflows/release.yml']);
-const GIT_PUSH_CMD =
-  /\bgit\b(?:\s+(?:-[A-Za-z](?:\s+(?:"[^"]*"|'[^']*'|\S+))?|--[a-z-]+(?:=(?:"[^"]*"|'[^']*'|\S+))?))*\s+push\b/;
+const GIT_GLOBAL_OPTS_WITH_ARG = new Set([
+  '-C',
+  '-c',
+  '--git-dir',
+  '--work-tree',
+  '--namespace',
+  '--config-env',
+  '--super-prefix',
+  '--exec-path',
+]);
 const LITERAL_PRODUCTION_PUSH = /(?:^|[\s:'"/])(?:refs\/heads\/)?production(?=$|[\s:'"])/;
 const SHELL_PRODUCTION_GUARD = /\bproduction\b/;
 const SHELL_NON_ZERO_EXIT = /\bexit\s+[1-9]\d*\b/;
+
+/** Splits a shell command line into tokens in O(n) time, respecting quotes and shell separators. */
+function tokenizeShellCommand(command: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let hasToken = false;
+  let quote: "'" | '"' | null = null;
+
+  const flush = () => {
+    if (hasToken) {
+      tokens.push(current);
+      current = '';
+      hasToken = false;
+    }
+  };
+
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+
+    if (quote === '"') {
+      if (ch === '\\' && i + 1 < command.length) {
+        current += command[++i];
+      } else if (ch === '"') {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+
+    if (ch === '#' && !hasToken) {
+      break;
+    }
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+      flush();
+      continue;
+    }
+    if (ch === ';' || ch === '|' || ch === '&' || ch === '(' || ch === ')') {
+      flush();
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      hasToken = true;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < command.length) {
+      current += command[++i];
+      hasToken = true;
+      continue;
+    }
+
+    current += ch;
+    hasToken = true;
+  }
+
+  flush();
+  return tokens;
+}
+
+/** Returns true if a logical shell command invokes `git [global-options...] push`. */
+function isGitPushCommand(command: string): boolean {
+  const tokens = tokenizeShellCommand(command);
+
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] !== 'git') continue;
+
+    let j = i + 1;
+    while (j < tokens.length && tokens[j].startsWith('-')) {
+      const opt = tokens[j];
+      j++;
+      if (GIT_GLOBAL_OPTS_WITH_ARG.has(opt) && j < tokens.length) {
+        j++;
+      }
+    }
+
+    if (j < tokens.length && tokens[j] === 'push') {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 /** Returns true if a workflow declares `contents: write` or `permissions: write-all`. */
 function hasContentsWritePermission(content: string): boolean {
@@ -454,7 +554,7 @@ function findProductionBranchPushViolations(content: string, file: string): stri
   for (const block of blocks) {
     if (block.key !== 'run') continue;
     const commands = joinShellCommands(block);
-    const pushLines = commands.filter((entry) => GIT_PUSH_CMD.test(entry.command));
+    const pushLines = commands.filter((entry) => isGitPushCommand(entry.command));
     if (pushLines.length > 0) {
       pushBlocks.push({ block, pushLines });
     }
@@ -915,6 +1015,24 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
       ].join('\n');
 
       expect(findProductionBranchPushViolations(workflow, '.github/workflows/guarded-bot.yml')).toEqual([]);
+    });
+
+    it('detects git push commands in linear time without backtracking on adversarial inputs', () => {
+      expect(isGitPushCommand('git push origin "HEAD:refs/heads/$BRANCH"')).toBe(true);
+      expect(
+        isGitPushCommand(
+          'git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH" push origin main'
+        )
+      ).toBe(true);
+      expect(isGitPushCommand('git add -A && git --no-pager -C /tmp/repo push origin HEAD')).toBe(true);
+      expect(isGitPushCommand('git commit -m "push changes"')).toBe(false);
+      expect(isGitPushCommand('echo "git push origin main"')).toBe(false);
+      expect(isGitPushCommand('# git push origin production')).toBe(false);
+
+      // Adversarial inputs that triggered exponential backtracking in regex-based matching
+      expect(isGitPushCommand(`git${' -A -A'.repeat(2000)} x`)).toBe(false);
+      expect(isGitPushCommand(`git ${'"" -A '.repeat(2000)}x`)).toBe(false);
+      expect(isGitPushCommand(`git ${'"" ---='.repeat(2000)}x`)).toBe(false);
     });
   });
 });
