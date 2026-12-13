@@ -16,8 +16,56 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
+
+const UNMAPPED_COLUMN: u32 = u32::MAX;
+const MAX_DIRECT_COLUMN: usize = 1 << 17;
+
+enum ColumnMap<'a> {
+    Direct(Vec<u32>),
+    SortedSlice(&'a [usize]),
+    Sparse(Vec<(usize, usize)>),
+}
+
+impl<'a> ColumnMap<'a> {
+    fn new(unknowns: &'a [usize]) -> Self {
+        let width = unknowns.len();
+        let max_col = unknowns.iter().copied().max().unwrap_or(0);
+        if max_col < MAX_DIRECT_COLUMN && max_col <= width.saturating_mul(8).max(256) {
+            let mut pos = alloc::vec![UNMAPPED_COLUMN; max_col + 1];
+            for (i, &col) in unknowns.iter().enumerate() {
+                pos[col] = i as u32;
+            }
+            Self::Direct(pos)
+        } else if unknowns.windows(2).all(|w| w[0] < w[1]) {
+            Self::SortedSlice(unknowns)
+        } else {
+            let mut map: Vec<(usize, usize)> = Vec::with_capacity(width);
+            for (i, &col) in unknowns.iter().enumerate() {
+                match map.binary_search_by_key(&col, |&(k, _)| k) {
+                    Ok(pos) => map[pos].1 = i,
+                    Err(pos) => map.insert(pos, (col, i)),
+                }
+            }
+            Self::Sparse(map)
+        }
+    }
+
+    fn get(&self, col: usize) -> Option<usize> {
+        match self {
+            Self::Direct(pos) => pos
+                .get(col)
+                .copied()
+                .filter(|&p| p != UNMAPPED_COLUMN)
+                .map(|p| p as usize),
+            Self::SortedSlice(slice) => slice.binary_search(&col).ok(),
+            Self::Sparse(map) => map
+                .binary_search_by_key(&col, |&(k, _)| k)
+                .ok()
+                .map(|pos| map[pos].1),
+        }
+    }
+}
 
 pub struct GF2Equation {
     pub columns: Vec<usize>,
@@ -25,7 +73,7 @@ pub struct GF2Equation {
 }
 
 pub struct GF2Solution {
-    pub solved: BTreeMap<usize, Vec<u8>>,
+    pub solved: Vec<(usize, Vec<u8>)>,
     pub residual: Vec<GF2Equation>,
     pub rank: usize,
 }
@@ -55,17 +103,14 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
     let width = unknowns.len();
     if width == 0 || equations.is_empty() {
         return GF2Solution {
-            solved: BTreeMap::new(),
+            solved: Vec::new(),
             residual: Vec::new(),
             rank: 0,
         };
     }
 
     let words = width.div_ceil(64);
-    let mut position = BTreeMap::new();
-    for (i, &col) in unknowns.iter().enumerate() {
-        position.insert(col, i);
-    }
+    let position = ColumnMap::new(unknowns);
 
     let mut rows: Vec<Vec<u64>> = Vec::with_capacity(equations.len());
     let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(equations.len());
@@ -74,7 +119,7 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
         let mut bits = alloc::vec![0u64; words];
         let mut non_zero = false;
         for &col in &eq.columns {
-            if let Some(&p) = position.get(&col) {
+            if let Some(p) = position.get(col) {
                 bits[p / 64] ^= 1u64 << (p % 64);
                 non_zero = true;
             }
@@ -162,7 +207,7 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
         }
     }
 
-    let mut solved = BTreeMap::new();
+    let mut solved: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut residual = Vec::new();
 
     for (r, row) in rows.iter().enumerate().take(rank) {
@@ -180,10 +225,16 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
         }
 
         if columns.len() == 1 {
-            solved.insert(
-                unknowns[pivot_columns[r]],
-                core::mem::take(&mut payloads[r]),
-            );
+            let col = unknowns[pivot_columns[r]];
+            let data = core::mem::take(&mut payloads[r]);
+            if solved.last().is_none_or(|&(last, _)| last < col) {
+                solved.push((col, data));
+            } else {
+                match solved.binary_search_by_key(&col, |&(k, _)| k) {
+                    Ok(pos) => solved[pos].1 = data,
+                    Err(pos) => solved.insert(pos, (col, data)),
+                }
+            }
         } else if !columns.is_empty() {
             residual.push(GF2Equation {
                 columns,
@@ -204,6 +255,13 @@ mod tests {
     use super::*;
     use crate::fountain_decoder::FountainDecoder;
 
+    fn find_solved(solved: &[(usize, Vec<u8>)], col: usize) -> Option<&[u8]> {
+        solved
+            .binary_search_by_key(&col, |&(k, _)| k)
+            .ok()
+            .map(|pos| solved[pos].1.as_slice())
+    }
+
     #[test]
     fn test_solve_gf2_simple() {
         let eq1 = GF2Equation {
@@ -219,8 +277,42 @@ mod tests {
         let sol = solve_gf2(&[eq1, eq2], &unknowns, 1);
 
         assert_eq!(sol.rank, 2);
-        assert_eq!(sol.solved.get(&1).unwrap(), &[0x01]);
-        assert_eq!(sol.solved.get(&0).unwrap(), &[0x02]);
+        assert_eq!(find_solved(&sol.solved, 1).unwrap(), &[0x01]);
+        assert_eq!(find_solved(&sol.solved, 0).unwrap(), &[0x02]);
+    }
+
+    #[test]
+    fn test_solve_gf2_sparse_and_unsorted_unknowns() {
+        let eq1 = GF2Equation {
+            columns: alloc::vec![500_000, 1_000_000],
+            data: alloc::vec![0x06],
+        };
+        let eq2 = GF2Equation {
+            columns: alloc::vec![1_000_000],
+            data: alloc::vec![0x02],
+        };
+
+        let sol_sorted = solve_gf2(&[eq1, eq2], &[500_000, 1_000_000], 1);
+        assert_eq!(sol_sorted.rank, 2);
+        assert_eq!(
+            sol_sorted.solved,
+            alloc::vec![(500_000, alloc::vec![0x04]), (1_000_000, alloc::vec![0x02])]
+        );
+
+        let eq3 = GF2Equation {
+            columns: alloc::vec![500_000, 1_000_000],
+            data: alloc::vec![0x06],
+        };
+        let eq4 = GF2Equation {
+            columns: alloc::vec![1_000_000],
+            data: alloc::vec![0x02],
+        };
+        let sol_unsorted = solve_gf2(&[eq3, eq4], &[1_000_000, 500_000], 1);
+        assert_eq!(sol_unsorted.rank, 2);
+        assert_eq!(
+            sol_unsorted.solved,
+            alloc::vec![(500_000, alloc::vec![0x04]), (1_000_000, alloc::vec![0x02])]
+        );
     }
 
     #[test]
@@ -258,7 +350,7 @@ mod tests {
             assert_eq!(sol.rank, n);
             assert!(sol.residual.is_empty());
             for (i, expected) in blocks.iter().enumerate() {
-                assert_eq!(sol.solved.get(&i).unwrap(), expected);
+                assert_eq!(find_solved(&sol.solved, i).unwrap(), expected.as_slice());
             }
         }
     }

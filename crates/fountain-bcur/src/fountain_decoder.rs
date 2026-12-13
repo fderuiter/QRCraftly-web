@@ -18,7 +18,7 @@
 
 use crate::gf2::{solve_gf2, xor_slice, GF2Equation};
 use crate::soliton::{build_robust_soliton_cdf, get_neighbors_for_seq};
-use alloc::collections::{BTreeSet, VecDeque};
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use qrcraftly_core::crc32;
 
@@ -36,8 +36,83 @@ pub fn max_received_seq_numbers(k: usize) -> usize {
         .clamp(MAX_PENDING_EQUATIONS, MAX_RECEIVED_SEQ_NUMBERS)
 }
 
+const MAX_SEQ_BITSET_BITS: usize = 1 << 18;
+
+/// Compact sequence-number deduplication set backed by a bitset for in-range
+/// sequence numbers and a sorted overflow vector for out-of-range values.
+pub struct ReceivedSeqSet {
+    bit_limit: usize,
+    bits: Vec<u64>,
+    overflow: Vec<usize>,
+    count: usize,
+}
+
+impl ReceivedSeqSet {
+    pub fn new(k: usize) -> Self {
+        let bit_limit = k
+            .saturating_add(max_received_seq_numbers(k))
+            .min(MAX_SEQ_BITSET_BITS);
+        Self {
+            bit_limit,
+            bits: Vec::new(),
+            overflow: Vec::new(),
+            count: 0,
+        }
+    }
+
+    pub fn contains(&self, seq: usize) -> bool {
+        if seq < self.bit_limit {
+            let word = seq / 64;
+            self.bits
+                .get(word)
+                .is_some_and(|&w| (w & (1u64 << (seq % 64))) != 0)
+        } else {
+            self.overflow.binary_search(&seq).is_ok()
+        }
+    }
+
+    pub fn insert(&mut self, seq: usize) -> bool {
+        if seq < self.bit_limit {
+            let word = seq / 64;
+            if word >= self.bits.len() {
+                self.bits.resize(word + 1, 0);
+            }
+            let mask = 1u64 << (seq % 64);
+            if (self.bits[word] & mask) == 0 {
+                self.bits[word] |= mask;
+                self.count += 1;
+                return true;
+            }
+            false
+        } else {
+            match self.overflow.binary_search(&seq) {
+                Ok(_) => false,
+                Err(pos) => {
+                    self.overflow.insert(pos, seq);
+                    self.count += 1;
+                    true
+                }
+            }
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    pub fn clear(&mut self) {
+        self.bits.clear();
+        self.overflow.clear();
+        self.count = 0;
+    }
+}
+
 pub struct PendingEquation {
-    pub neighbors: BTreeSet<usize>,
+    pub neighbors: Vec<usize>,
     pub data: Vec<u8>,
     pub independent: bool,
 }
@@ -55,7 +130,7 @@ pub struct FountainDecoder {
     pub pending_count: usize,
     pub independent_count: usize,
     pub block_to_equations: Vec<Vec<usize>>,
-    pub received_seq_numbers: BTreeSet<usize>,
+    pub received_seq_numbers: ReceivedSeqSet,
     pub droplets: usize,
     pub equations_since_elimination: usize,
     pub elimination_runs: usize,
@@ -84,7 +159,7 @@ impl FountainDecoder {
             pending_count: 0,
             independent_count: 0,
             block_to_equations: alloc::vec![Vec::new(); k],
-            received_seq_numbers: BTreeSet::new(),
+            received_seq_numbers: ReceivedSeqSet::new(k),
             droplets: 0,
             equations_since_elimination: 0,
             elimination_runs: 0,
@@ -108,12 +183,7 @@ impl FountainDecoder {
         (self.solved_count + self.independent_count).min(self.k)
     }
 
-    fn add_pending_equation(
-        &mut self,
-        neighbors: BTreeSet<usize>,
-        data: Vec<u8>,
-        independent: bool,
-    ) {
+    fn add_pending_equation(&mut self, neighbors: Vec<usize>, data: Vec<u8>, independent: bool) {
         if self.pending_count >= MAX_PENDING_EQUATIONS {
             return;
         }
@@ -142,7 +212,7 @@ impl FountainDecoder {
     }
 
     pub fn ingest_droplet(&mut self, seq: usize, data: &[u8]) -> bool {
-        if self.is_complete() || self.received_seq_numbers.contains(&seq) {
+        if self.is_complete() || self.received_seq_numbers.contains(seq) {
             return false;
         }
         if self.received_seq_numbers.len() < max_received_seq_numbers(self.k) {
@@ -163,17 +233,24 @@ impl FountainDecoder {
         let copy_len = data.len().min(self.block_size);
         payload[..copy_len].copy_from_slice(&data[..copy_len]);
 
-        let mut remaining = BTreeSet::new();
+        let mut remaining: Vec<usize> = Vec::with_capacity(indices.len());
         for &idx in indices {
             if idx >= self.k {
                 return false;
             }
             if let Some(ref solved) = self.solved_blocks[idx] {
                 xor_slice(&mut payload, solved);
-            } else if remaining.contains(&idx) {
-                remaining.remove(&idx);
+            } else if remaining.last().is_none_or(|&last| last < idx) {
+                remaining.push(idx);
             } else {
-                remaining.insert(idx);
+                match remaining.binary_search(&idx) {
+                    Ok(pos) => {
+                        remaining.remove(pos);
+                    }
+                    Err(pos) => {
+                        remaining.insert(pos, idx);
+                    }
+                }
             }
         }
 
@@ -183,7 +260,7 @@ impl FountainDecoder {
 
         let before = self.solved_count;
         if remaining.len() == 1 {
-            let first = *remaining.iter().next().unwrap();
+            let first = remaining[0];
             let mut queue = VecDeque::with_capacity(1);
             queue.push_back((first, payload));
             self.ripple(queue);
@@ -211,13 +288,14 @@ impl FountainDecoder {
                     continue;
                 };
                 xor_slice(&mut eq.data, &block_data);
-                eq.neighbors.remove(&index);
+                if let Ok(pos) = eq.neighbors.binary_search(&index) {
+                    eq.neighbors.remove(pos);
+                }
                 let deg = eq.neighbors.len();
                 if deg <= 1 {
                     if let Some(eq) = self.remove_pending_equation(id) {
                         if deg == 1 {
-                            let first = *eq.neighbors.iter().next().unwrap();
-                            queue.push_back((first, eq.data));
+                            queue.push_back((eq.neighbors[0], eq.data));
                         }
                     }
                 }
@@ -260,7 +338,7 @@ impl FountainDecoder {
             .into_iter()
             .flatten()
             .map(|eq| GF2Equation {
-                columns: eq.neighbors.into_iter().collect(),
+                columns: eq.neighbors,
                 data: eq.data,
             })
             .collect();
@@ -268,7 +346,7 @@ impl FountainDecoder {
         let sol = solve_gf2(&gf2_equations, &unknowns, self.block_size);
 
         for eq in sol.residual {
-            self.add_pending_equation(eq.columns.into_iter().collect(), eq.data, true);
+            self.add_pending_equation(eq.columns, eq.data, true);
         }
 
         let mut queue = VecDeque::with_capacity(sol.solved.len());
@@ -382,5 +460,25 @@ mod tests {
         // Verify decoder stays valid when ingesting a droplet
         decoder.ingest_droplet(1, &payload);
         assert_eq!(decoder.solved_count, 1);
+    }
+
+    #[test]
+    fn received_seq_set_handles_in_range_and_overflow_sequences() {
+        let mut set = ReceivedSeqSet::new(16);
+        assert!(set.is_empty());
+        assert!(set.insert(1));
+        assert!(!set.insert(1));
+        assert!(set.contains(1));
+        assert!(set.insert(1_000_000));
+        assert!(!set.insert(1_000_000));
+        assert!(set.contains(1_000_000));
+        assert!(set.insert(500_000));
+        assert!(set.contains(500_000));
+        assert!(!set.contains(750_000));
+        assert_eq!(set.len(), 3);
+        set.clear();
+        assert!(set.is_empty());
+        assert!(!set.contains(1));
+        assert!(!set.contains(1_000_000));
     }
 }
