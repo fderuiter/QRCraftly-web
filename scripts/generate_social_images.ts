@@ -24,6 +24,7 @@ let env: Record<string, string> = {};
 try {
   env = loadEnv(process.env.NODE_ENV || 'production', process.cwd(), '');
 } catch (error) {
+  // fail-open-audit: allow -- falls back to process.env.VITE_DOMAIN or default domain when Vite loadEnv fails.
   console.warn('[ShareImages] Failed to load env via Vite loadEnv:', error);
 }
 process.env.VITE_DOMAIN = env.VITE_DOMAIN || process.env.VITE_DOMAIN || 'https://qrcraftly.com';
