@@ -20,6 +20,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
 import shippedPackages, { licensesFile } from 'virtual:shipped-packages';
+import { REPOSITORY_URL } from '@/data/repository';
 import Page from './+Page';
 
 describe('Acknowledgements page', () => {
@@ -43,6 +44,10 @@ describe('Acknowledgements page', () => {
     expect(screen.getByRole('link', { name: 'react' })).toHaveAttribute('href', expect.stringMatching(/^https:\/\/github\.com\//));
     expect(screen.getByRole('link', { name: 'third-party-licenses.txt' })).toHaveAttribute('href', licensesFile);
     expect(licensesFile).toBe('/third-party-licenses.txt');
+    const githubLink = screen.getByRole('link', { name: 'GitHub' });
+    expect(githubLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(githubLink).toHaveAttribute('target', '_blank');
+    expect(githubLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('has a single h1, ordered headings and no axe violations', async () => {

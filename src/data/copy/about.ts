@@ -21,7 +21,7 @@ export const copy: ToolCopy = {
     },
     {
       question: 'Is QRCraftly open source?',
-      answer: 'Not any more. The code published up to October 2026 was released under the GNU AGPL v3.0; later versions are not public. You do not need the code to check the privacy promises: the security page shows how to check them in your own browser.',
+      answer: 'Yes. QRCraftly is open source under the GNU AGPL v3.0, and the full source code is public on GitHub. You can inspect the code directly or check the privacy promises in your own browser on the security page at /security.',
     },
   ],
 };

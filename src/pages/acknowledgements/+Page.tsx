@@ -19,6 +19,7 @@
 import type { ReactNode } from 'react';
 import shippedPackages, { licensesFile } from 'virtual:shipped-packages';
 import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components/ArticleLayout';
+import { REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/security';
 
 const SECTIONS: readonly ArticleSection[] = [
@@ -111,8 +112,8 @@ export default function Page() {
           developer machines and in continuous integration. None of their code is sent to your browser.
         </p>
         <p>
-          QRCraftly&apos;s own code is not open source. The code published up to October 2026 was released under the
-          GNU AGPL v3.0.{' '}
+          QRCraftly&apos;s own source code is open source under the GNU AGPL v3.0 and available on{' '}
+          <DataLink href={REPOSITORY_URL} external>GitHub</DataLink>.{' '}
           <a href="/about#how-its-built" className={LINK_CLASSES}>How QRCraftly is built</a>
         </p>
       </section>

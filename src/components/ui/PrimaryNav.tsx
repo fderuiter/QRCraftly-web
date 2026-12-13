@@ -31,6 +31,12 @@ import {
   getCurrentPrimaryNavId,
   normalizePathname,
 } from '@/data/navigation';
+import { REPOSITORY_URL } from '@/data/repository';
+
+const MOBILE_HELP_LINKS: readonly (readonly [label: string, href: string])[] = [
+  ...HELP_LINKS,
+  ['Open Source (GitHub)', REPOSITORY_URL],
+];
 
 /**
  * Returns the current pathname from Vike's page context, falling back to the browser
@@ -125,12 +131,15 @@ function MenuSection({
       <ul>
         {links.map(([label, href]) => {
           if (!isDangerousUrl(href)) {
-            const isCurrent = normalizePathname(href) === current;
+            const isExternal = /^https?:\/\//i.test(href);
+            const isCurrent = !isExternal && normalizePathname(href) === current;
             return (
               <li key={href}>
                 <a
                   href={href}
                   aria-current={isCurrent ? 'page' : undefined}
+                  target={isExternal ? '_blank' : undefined}
+                  rel={isExternal ? 'noopener noreferrer' : undefined}
                   onClick={onNavigate}
                   className={`flex min-h-11 items-center rounded-lg px-3 text-sm font-medium transition-colors hover:bg-surface-hover hover:text-accent ${isCurrent ? 'bg-accent-soft text-accent-strong' : 'text-fg-muted'}`}
                 >
@@ -199,7 +208,7 @@ export function PrimaryNav() {
         </nav>
         <div className="mt-4 space-y-4">
           <MenuSection title="QR code types" links={GENERATOR_FOOTER_LINKS} pathname={pathname} onNavigate={close} />
-          <MenuSection title="Help" links={HELP_LINKS} pathname={pathname} onNavigate={close} />
+          <MenuSection title="Help" links={MOBILE_HELP_LINKS} pathname={pathname} onNavigate={close} />
         </div>
       </Modal>
     </nav>

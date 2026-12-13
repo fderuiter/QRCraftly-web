@@ -358,7 +358,7 @@ describe('audit_markdown', () => {
         const kinds: Array<keyof typeof REMEDIATION_HINTS> = [
           'missingFile', 'publishApproved', 'placeholder', 'outsideRoot',
           'brokenFile', 'brokenAnchor', 'snippet', 'unsupported', 'inlinePath',
-          'unmatchedBacktick', 'privateRepoUrl', 'dangerousUrl', 'packageCoverage'
+          'unmatchedBacktick', 'dangerousUrl', 'packageCoverage'
         ];
         expect([...kinds].sort()).toEqual(Object.keys(REMEDIATION_HINTS).sort());
         for (const kind of kinds) {
@@ -380,7 +380,7 @@ describe('audit_markdown', () => {
       expect(checkIntegrationPackageCoverage()).toBe(false);
     });
 
-    it('rejects unmatched backticks, private repo URLs, dangerous links, and broken anchors in guides.ts', () => {
+    it('rejects unmatched backticks, dangerous links, and broken anchors in guides.ts while allowing public GitHub repo links', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         const badGuides = `export const guides = [
@@ -393,7 +393,7 @@ describe('audit_markdown', () => {
                 id: 'intro',
                 heading: 'Intro',
                 blocks: [
-                  { type: 'p', text: 'Private [doc](https://github.com/fderuiter/QRCraftly-web/blob/HEAD/README.md) and [xss](javascript:alert(1)) and [missing](#no-such-anchor).' }
+                  { type: 'p', text: 'Public [repo](https://github.com/fderuiter/QRCraftly-web) and [xss](javascript:alert(1)) and [missing](#no-such-anchor).' }
                 ]
               }
             ],
@@ -406,20 +406,20 @@ describe('audit_markdown', () => {
         expect(auditGuidesData(badGuides)).toBe(true);
         const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
         expect(messages).toContain(REMEDIATION_HINTS.unmatchedBacktick);
-        expect(messages).toContain(REMEDIATION_HINTS.privateRepoUrl);
         expect(messages).toContain(REMEDIATION_HINTS.dangerousUrl);
         expect(messages).toContain(REMEDIATION_HINTS.brokenAnchor);
+        expect(messages).not.toContain('github.com/fderuiter/QRCraftly-web');
       } finally {
         errorSpy.mockRestore();
       }
     });
 
-    it('flags private repository links in docs/public Markdown files', () => {
+    it('allows public repository links in docs/public Markdown files', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        const content = '[Scaling](https://github.com/fderuiter/QRCraftly-web/blob/HEAD/docs/public/SCALING.md)';
-        expect(verifyLinks('docs/public/INTEGRATION.md', content, {})).toBe(true);
-        expect(String(errorSpy.mock.calls[0][0])).toContain(REMEDIATION_HINTS.privateRepoUrl);
+        const content = '[Repository](https://github.com/fderuiter/QRCraftly-web)';
+        expect(verifyLinks('docs/public/INTEGRATION.md', content, {})).toBe(false);
+        expect(errorSpy).not.toHaveBeenCalled();
       } finally {
         errorSpy.mockRestore();
       }

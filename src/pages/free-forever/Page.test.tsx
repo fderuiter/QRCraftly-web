@@ -20,6 +20,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import Page from './+Page';
 import { PLEDGE_COLLECTED, PLEDGE_COMMITMENT, PLEDGE_HEADLINE, PLEDGE_NOT_COLLECTED, PLEDGE_PROMISES } from '@/data/pledge';
+import { REPOSITORY_URL } from '@/data/repository';
 
 describe('Free Forever (pledge) Page', () => {
   it('states the no-ads pledge as the page heading', () => {
@@ -45,10 +46,13 @@ describe('Free Forever (pledge) Page', () => {
     expect(screen.getAllByText(/Cloudflare, which hosts the site/i).length).toBeGreaterThan(0);
   });
 
-  it('points to checks that need no source code', () => {
+  it('points to browser verification and the public GitHub repository', () => {
     render(<Page />);
     expect(screen.getByRole('link', { name: 'security page' })).toHaveAttribute('href', '/security#compliance');
-    expect(screen.queryByRole('link', { name: /GitHub/i })).not.toBeInTheDocument();
+    const githubLink = screen.getByRole('link', { name: 'GitHub' });
+    expect(githubLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(githubLink).toHaveAttribute('target', '_blank');
+    expect(githubLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('has no donation or ad links', () => {

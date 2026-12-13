@@ -70,8 +70,15 @@ export function renderInline(text: string): ReactNode[] {
         </code>
       );
     } else if (!isDangerousUrl(href)) {
+      const isExternal = /^https?:\/\//i.test(href);
       nodes.push(
-        <a key={match.index} href={href} className={LINK_CLASSES}>
+        <a
+          key={match.index}
+          href={href}
+          target={isExternal ? '_blank' : undefined}
+          rel={isExternal ? 'noopener noreferrer' : undefined}
+          className={LINK_CLASSES}
+        >
           {renderCodeSpans(label, String(match.index))}
         </a>
       );
