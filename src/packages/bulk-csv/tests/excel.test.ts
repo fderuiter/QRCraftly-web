@@ -19,7 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
-import { parseExcelToCsv } from '../index';
+import { CsvParseError, MAX_BULK_CSV_CHARS, parseExcelToCsv } from '../index';
 
 function createZip(files: { name: string; content: string; deflate?: boolean }[]): Uint8Array {
   const parts: Uint8Array[] = [];
@@ -198,25 +198,61 @@ describe('Excel WebAssembly Parser', () => {
     );
   });
 
-  it('rejects a small deflated sparse XLSX with 1500 rows at column XFD cleanly', async () => {
+  it('rejects a small deflated sparse XLSX with 1500 rows at column XFD with CsvParseError', async () => {
     const rowXmlParts: string[] = [];
     for (let r = 1; r <= 1500; r++) {
       rowXmlParts.push(`<row r="${r}"><c r="XFD${r}"><v>1</v></c></row>`);
     }
     const sheetXml = `<worksheet><sheetData>${rowXmlParts.join('')}</sheetData></worksheet>`;
     const zip = createZip([{ name: 'xl/worksheets/sheet1.xml', content: sheetXml, deflate: true }]);
-    const result = await parseExcelToCsv(zip);
-    expect(result).toBe('');
+    await expect(parseExcelToCsv(zip)).rejects.toThrow(CsvParseError);
   });
 
-  it('rejects a high single-row number (r=1048576) cleanly without expanding empty rows', async () => {
+  it('rejects a high single-row number (r=1048576) with CsvParseError without expanding empty rows', async () => {
     const zip = createStoredZip([
       {
         name: 'xl/worksheets/sheet1.xml',
         content: '<worksheet><sheetData><row r="1048576"><c r="A1048576"><v>1</v></c></row></sheetData></worksheet>',
       },
     ]);
-    const result = await parseExcelToCsv(zip);
-    expect(result).toBe('');
+    await expect(parseExcelToCsv(zip)).rejects.toThrow(CsvParseError);
+  });
+
+  it('parses a sheet at MAX_TOTAL_CELLS (500,000) and rejects one just over (500,001)', async () => {
+    // Column NTP is 0-based index 9,999 (width 10,000): 50 rows = 500,000 cells, ~500 KB CSV (< 2 MiB).
+    const rowXmlParts: string[] = [];
+    for (let r = 1; r <= 50; r++) {
+      rowXmlParts.push(`<row r="${r}"><c r="NTP${r}"><v>1</v></c></row>`);
+    }
+    const atLimitZip = createZip([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: `<worksheet><sheetData>${rowXmlParts.join('')}</sheetData></worksheet>`,
+        deflate: true,
+      },
+    ]);
+    const csv = await parseExcelToCsv(atLimitZip);
+    expect(csv.split(/\r?\n/)).toHaveLength(50);
+
+    const justOverZip = createZip([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: `<worksheet><sheetData>${rowXmlParts.join('')}<row r="51"><c r="A51"><v>1</v></c></row></sheetData></worksheet>`,
+        deflate: true,
+      },
+    ]);
+    await expect(parseExcelToCsv(justOverZip)).rejects.toThrow(CsvParseError);
+  });
+
+  it('rejects a sheet just over MAX_CSV_OUTPUT_BYTES (2 MiB + 1 byte) with CsvParseError', async () => {
+    const bigCell = 'a'.repeat(MAX_BULK_CSV_CHARS + 1);
+    const zip = createZip([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${bigCell}</t></is></c></row></sheetData></worksheet>`,
+        deflate: true,
+      },
+    ]);
+    await expect(parseExcelToCsv(zip)).rejects.toThrow(CsvParseError);
   });
 });

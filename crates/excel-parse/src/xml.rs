@@ -132,6 +132,13 @@ pub const MAX_TOTAL_CELLS: usize = 500_000;
 /// Maximum CSV output size in bytes (2 MiB, aligned with `MAX_BULK_CSV_CHARS` on the TypeScript side).
 pub const MAX_CSV_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 
+/// Failure returned when a worksheet exceeds [`MAX_TOTAL_CELLS`] or [`MAX_CSV_OUTPUT_BYTES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SheetBudgetError {
+    TooManyCells,
+    OutputTooLarge,
+}
+
 /// Converts column letters (`A`, `AA`, `XFD`) to a 0-based index. A column past [`MAX_COLUMNS`]
 /// returns `MAX_COLUMNS`, so callers need only one bound check and the arithmetic cannot overflow.
 pub fn col_letters_to_index(col: &str) -> usize {
@@ -233,7 +240,10 @@ fn append_csv_cell(csv: &mut String, cell: &str, max_bytes: usize) -> bool {
 
 type SparseSheetRows = Vec<(usize, Vec<(usize, String)>)>;
 
-fn parse_sheet_sparse_rows(xml: &str, shared_strings: &[String]) -> Option<SparseSheetRows> {
+fn parse_sheet_sparse_rows(
+    xml: &str,
+    shared_strings: &[String],
+) -> Result<SparseSheetRows, SheetBudgetError> {
     let mut rows: SparseSheetRows = Vec::new();
     let mut parsed_cells: usize = 0;
     let mut parsed_value_bytes: usize = 0;
@@ -373,31 +383,35 @@ fn parse_sheet_sparse_rows(xml: &str, shared_strings: &[String]) -> Option<Spars
             }
             parsed_cells = parsed_cells.saturating_add(1);
             parsed_value_bytes = parsed_value_bytes.saturating_add(cell_val.len());
-            if parsed_cells > MAX_TOTAL_CELLS || parsed_value_bytes > MAX_CSV_OUTPUT_BYTES {
-                return None;
+            if parsed_cells > MAX_TOTAL_CELLS {
+                return Err(SheetBudgetError::TooManyCells);
+            }
+            if parsed_value_bytes > MAX_CSV_OUTPUT_BYTES {
+                return Err(SheetBudgetError::OutputTooLarge);
             }
             row_cells.push((col_idx, cell_val));
         }
 
         let explicit_row_idx = row_num.unwrap_or(rows.len());
         if rows.len() >= MAX_TOTAL_CELLS {
-            return None;
+            return Err(SheetBudgetError::TooManyCells);
         }
         rows.push((explicit_row_idx, row_cells));
         pos = row_end;
     }
 
     rows.sort_by_key(|(r, _)| *r);
-    Some(rows)
+    Ok(rows)
 }
 
-pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>> {
-    let Some(rows) = parse_sheet_sparse_rows(xml, shared_strings) else {
-        return Vec::new();
-    };
+pub fn try_parse_sheet_xml(
+    xml: &str,
+    shared_strings: &[String],
+) -> Result<Vec<Vec<String>>, SheetBudgetError> {
+    let rows = parse_sheet_sparse_rows(xml, shared_strings)?;
 
     if rows.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     let mut result_matrix: Vec<Vec<String>> = Vec::new();
@@ -414,8 +428,11 @@ pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>>
                 empty_rows
             };
             total_csv_bytes = total_csv_bytes.saturating_add(empty_newlines);
-            if total_cells > MAX_TOTAL_CELLS || total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
-                return Vec::new();
+            if total_cells > MAX_TOTAL_CELLS {
+                return Err(SheetBudgetError::TooManyCells);
+            }
+            if total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
+                return Err(SheetBudgetError::OutputTooLarge);
             }
             for _ in 0..empty_rows {
                 result_matrix.push(Vec::new());
@@ -429,8 +446,11 @@ pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>>
             total_csv_bytes = total_csv_bytes.saturating_add(1);
         }
         total_csv_bytes = total_csv_bytes.saturating_add(row_width.saturating_sub(1));
-        if total_cells > MAX_TOTAL_CELLS || total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
-            return Vec::new();
+        if total_cells > MAX_TOTAL_CELLS {
+            return Err(SheetBudgetError::TooManyCells);
+        }
+        if total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
+            return Err(SheetBudgetError::OutputTooLarge);
         }
 
         let mut row_vec = Vec::with_capacity(row_width);
@@ -448,26 +468,31 @@ pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>>
         for cell in &row_vec {
             total_csv_bytes = total_csv_bytes.saturating_add(csv_cell_byte_len(cell));
             if total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
-                return Vec::new();
+                return Err(SheetBudgetError::OutputTooLarge);
             }
         }
 
         result_matrix.push(row_vec);
     }
 
-    result_matrix
+    Ok(result_matrix)
+}
+
+pub fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Vec<Vec<String>> {
+    try_parse_sheet_xml(xml, shared_strings).unwrap_or_default()
 }
 
 /// Streams a worksheet directly from sorted sparse rows into bounded CSV text without
-/// materializing a dense `Vec<Vec<String>>`. Returns an empty `String` if either
+/// materializing a dense `Vec<Vec<String>>`. Returns [`SheetBudgetError`] if either
 /// [`MAX_TOTAL_CELLS`] or [`MAX_CSV_OUTPUT_BYTES`] is exceeded.
-pub fn parse_sheet_xml_to_csv(xml: &str, shared_strings: &[String]) -> String {
-    let Some(rows) = parse_sheet_sparse_rows(xml, shared_strings) else {
-        return String::new();
-    };
+pub fn try_parse_sheet_xml_to_csv(
+    xml: &str,
+    shared_strings: &[String],
+) -> Result<String, SheetBudgetError> {
+    let rows = parse_sheet_sparse_rows(xml, shared_strings)?;
 
     if rows.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
 
     let mut csv = String::new();
@@ -483,10 +508,11 @@ pub fn parse_sheet_xml_to_csv(xml: &str, shared_strings: &[String]) -> String {
             } else {
                 empty_rows
             };
-            if total_cells > MAX_TOTAL_CELLS
-                || csv.len().saturating_add(empty_newlines) > MAX_CSV_OUTPUT_BYTES
-            {
-                return String::new();
+            if total_cells > MAX_TOTAL_CELLS {
+                return Err(SheetBudgetError::TooManyCells);
+            }
+            if csv.len().saturating_add(empty_newlines) > MAX_CSV_OUTPUT_BYTES {
+                return Err(SheetBudgetError::OutputTooLarge);
             }
             for _ in 0..empty_newlines {
                 csv.push('\n');
@@ -497,12 +523,12 @@ pub fn parse_sheet_xml_to_csv(xml: &str, shared_strings: &[String]) -> String {
         let row_width = cells.iter().map(|(c, _)| c + 1).max().unwrap_or(0);
         total_cells = total_cells.saturating_add(row_width.max(1));
         if total_cells > MAX_TOTAL_CELLS {
-            return String::new();
+            return Err(SheetBudgetError::TooManyCells);
         }
 
         if current_row > 0 {
             if csv.len().saturating_add(1) > MAX_CSV_OUTPUT_BYTES {
-                return String::new();
+                return Err(SheetBudgetError::OutputTooLarge);
             }
             csv.push('\n');
         }
@@ -523,14 +549,14 @@ pub fn parse_sheet_xml_to_csv(xml: &str, shared_strings: &[String]) -> String {
             };
             if commas > 0 {
                 if csv.len().saturating_add(commas) > MAX_CSV_OUTPUT_BYTES {
-                    return String::new();
+                    return Err(SheetBudgetError::OutputTooLarge);
                 }
                 for _ in 0..commas {
                     csv.push(',');
                 }
             }
             if !append_csv_cell(&mut csv, val, MAX_CSV_OUTPUT_BYTES) {
-                return String::new();
+                return Err(SheetBudgetError::OutputTooLarge);
             }
             col = c_idx + 1;
         }
@@ -538,10 +564,17 @@ pub fn parse_sheet_xml_to_csv(xml: &str, shared_strings: &[String]) -> String {
         current_row += 1;
     }
 
-    csv
+    Ok(csv)
 }
 
-pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
+/// Streams a worksheet directly from sorted sparse rows into bounded CSV text without
+/// materializing a dense `Vec<Vec<String>>`. Returns an empty `String` if either
+/// [`MAX_TOTAL_CELLS`] or [`MAX_CSV_OUTPUT_BYTES`] is exceeded.
+pub fn parse_sheet_xml_to_csv(xml: &str, shared_strings: &[String]) -> String {
+    try_parse_sheet_xml_to_csv(xml, shared_strings).unwrap_or_default()
+}
+
+pub fn try_parse_spreadsheetml_or_html(text: &str) -> Result<Vec<Vec<String>>, SheetBudgetError> {
     let mut matrix = Vec::new();
     let lower = text.to_lowercase();
     let is_html = lower.contains("<table") || lower.contains("<tr");
@@ -603,8 +636,11 @@ pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
             total_csv_bytes = total_csv_bytes
                 .saturating_add(sep_bytes)
                 .saturating_add(csv_cell_byte_len(&cell_text));
-            if total_cells > MAX_TOTAL_CELLS || total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
-                return Vec::new();
+            if total_cells > MAX_TOTAL_CELLS {
+                return Err(SheetBudgetError::TooManyCells);
+            }
+            if total_csv_bytes > MAX_CSV_OUTPUT_BYTES {
+                return Err(SheetBudgetError::OutputTooLarge);
             }
 
             row_cells.push(cell_text);
@@ -617,31 +653,39 @@ pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
         pos = r_end;
     }
 
-    matrix
+    Ok(matrix)
 }
 
-pub fn format_matrix_to_csv(matrix: &[Vec<String>]) -> String {
+pub fn parse_spreadsheetml_or_html(text: &str) -> Vec<Vec<String>> {
+    try_parse_spreadsheetml_or_html(text).unwrap_or_default()
+}
+
+pub fn try_format_matrix_to_csv(matrix: &[Vec<String>]) -> Result<String, SheetBudgetError> {
     let mut csv = String::new();
     for (r_idx, row) in matrix.iter().enumerate() {
         if r_idx > 0 {
             if csv.len().saturating_add(1) > MAX_CSV_OUTPUT_BYTES {
-                return String::new();
+                return Err(SheetBudgetError::OutputTooLarge);
             }
             csv.push('\n');
         }
         for (c_idx, cell) in row.iter().enumerate() {
             if c_idx > 0 {
                 if csv.len().saturating_add(1) > MAX_CSV_OUTPUT_BYTES {
-                    return String::new();
+                    return Err(SheetBudgetError::OutputTooLarge);
                 }
                 csv.push(',');
             }
             if !append_csv_cell(&mut csv, cell, MAX_CSV_OUTPUT_BYTES) {
-                return String::new();
+                return Err(SheetBudgetError::OutputTooLarge);
             }
         }
     }
-    csv
+    Ok(csv)
+}
+
+pub fn format_matrix_to_csv(matrix: &[Vec<String>]) -> String {
+    try_format_matrix_to_csv(matrix).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -778,5 +822,52 @@ mod tests {
         assert_eq!(csv.len(), MAX_COLUMNS);
         assert!(csv.ends_with(",1"));
         assert_eq!(csv.bytes().filter(|&b| b == b',').count(), MAX_COLUMNS - 1);
+    }
+
+    #[test]
+    fn distinguishes_cell_budget_boundary_at_and_just_over_max_total_cells() {
+        // Column NTP is 0-based index 9_999 (width 10_000).
+        // 50 rows x 10_000 cells = 500_000 (exact MAX_TOTAL_CELLS), ~500 KB CSV (< 2 MiB).
+        assert_eq!(col_letters_to_index("NTP"), 9_999);
+        let mut at_limit = String::from("<worksheet><sheetData>");
+        for r in 1..=50 {
+            at_limit.push_str(&alloc::format!(
+                r#"<row r="{r}"><c r="NTP{r}"><v>1</v></c></row>"#
+            ));
+        }
+        let mut just_over = at_limit.clone();
+        at_limit.push_str("</sheetData></worksheet>");
+        just_over.push_str(r#"<row r="51"><c r="A51"><v>1</v></c></row></sheetData></worksheet>"#);
+
+        let ok_csv = try_parse_sheet_xml_to_csv(&at_limit, &[])
+            .expect("sheet at exact MAX_TOTAL_CELLS should parse");
+        assert_eq!(ok_csv.lines().count(), 50);
+
+        assert_eq!(
+            try_parse_sheet_xml_to_csv(&just_over, &[]),
+            Err(SheetBudgetError::TooManyCells),
+            "sheet at MAX_TOTAL_CELLS + 1 must report TooManyCells"
+        );
+    }
+
+    #[test]
+    fn distinguishes_csv_byte_budget_boundary_at_and_just_over_max_csv_output_bytes() {
+        let at_limit_val = "a".repeat(MAX_CSV_OUTPUT_BYTES);
+        let at_limit_xml = alloc::format!(
+            r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{at_limit_val}</t></is></c></row></sheetData></worksheet>"#
+        );
+        let ok_csv = try_parse_sheet_xml_to_csv(&at_limit_xml, &[])
+            .expect("sheet at exact MAX_CSV_OUTPUT_BYTES should parse");
+        assert_eq!(ok_csv.len(), MAX_CSV_OUTPUT_BYTES);
+
+        let just_over_val = "a".repeat(MAX_CSV_OUTPUT_BYTES + 1);
+        let just_over_xml = alloc::format!(
+            r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{just_over_val}</t></is></c></row></sheetData></worksheet>"#
+        );
+        assert_eq!(
+            try_parse_sheet_xml_to_csv(&just_over_xml, &[]),
+            Err(SheetBudgetError::OutputTooLarge),
+            "sheet at MAX_CSV_OUTPUT_BYTES + 1 must report OutputTooLarge"
+        );
     }
 }

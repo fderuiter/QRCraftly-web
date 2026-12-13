@@ -16,7 +16,15 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { checkStatus, compileWasmUrl, instantiateWasm, type WasmInstance, wasmModuleUrl } from '@/packages/wasm-runtime';
+import {
+  WASM_STATUS,
+  checkStatus,
+  compileWasmUrl,
+  instantiateWasm,
+  type WasmInstance,
+  wasmModuleUrl,
+} from '@/packages/wasm-runtime';
+import { CsvParseError, MAX_BULK_CSV_CHARS } from '@/packages/qr-payload/bulkCsv';
 
 const EXCEL_PARSE_WASM_URL = new URL('../../../wasm/excel-parse.wasm', import.meta.url);
 
@@ -37,6 +45,7 @@ async function getExcelParser(): Promise<WasmInstance> {
 /**
  * Parses Excel files (.xlsx) using our Rust WebAssembly kernel
  * and returns normalized CSV text.
+ * @throws {CsvParseError} when the spreadsheet exceeds the parser's cell or output-size budget.
  */
 export async function parseExcelToCsv(fileBytes: Uint8Array): Promise<string> {
   const instance = await getExcelParser();
@@ -45,6 +54,14 @@ export async function parseExcelToCsv(fileBytes: Uint8Array): Promise<string> {
     const lenPtr = instance.alloc(4);
     try {
       let status = instance.fn('excel_parse_to_csv')(inPtr, inLen, 0, 0, lenPtr);
+      if (status === WASM_STATUS.DATA_TOO_LONG) {
+        throw new CsvParseError(
+          `The spreadsheet is too large (limit ${MAX_BULK_CSV_CHARS} characters or 500,000 cells).`,
+        );
+      }
+      if (status !== WASM_STATUS.OK && status !== WASM_STATUS.BUFFER_TOO_SMALL) {
+        checkStatus(status, 'excel_parse_to_csv');
+      }
       const neededLen = new Uint32Array(instance.memory.buffer, lenPtr, 1)[0] ?? 0;
 
       if (neededLen === 0) {

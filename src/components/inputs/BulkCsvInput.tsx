@@ -468,8 +468,16 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
           : { csvContent: content, fileName: file.name }
       );
       addToast({ type: 'success', message: `Loaded ${file.name}.`, duration: 3000 });
-    } catch {
+    } catch (err) {
       if (!isCurrentLoad()) return;
+      if (err instanceof CsvParseError) {
+        addToast({
+          type: 'error',
+          message: `${file.name} is too large to import. Split it into a smaller file and try again.`,
+          duration: 5000,
+        });
+        return;
+      }
       addToast({ type: 'error', message: `Could not read ${file.name}. Choose the file again.`, duration: 5000 });
     }
   };
