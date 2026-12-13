@@ -1,3 +1,6 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { describe, it, expect, vi } from 'vitest';
 import {
   generateMaze,
@@ -9,8 +12,19 @@ import {
   getCachedMaze,
   storeMaze,
   clearMazeCache,
+  type MazeData,
 } from '../maze';
-import { QRStyle, QRType, QRErrorCorrectionLevel } from '@/packages/core/types';
+import { createQrEncoder } from '../encoder';
+import { instantiateWasmSync } from '@/packages/wasm-runtime';
+import {
+  QRStyle,
+  QRType,
+  QRErrorCorrectionLevel,
+  SocialFormat,
+  TemplateStyle,
+  type QRConfig,
+  type QRModules,
+} from '@/packages/core/types';
 
 describe('isFinderPatternWithMargin', () => {
   it('identifies top-left finder eye zone correctly', () => {
@@ -618,5 +632,182 @@ describe('applyMazeHaloMask & Canvas Clearance', () => {
     expect(ctx.save).toHaveBeenCalled();
     expect(ctx.fill).toHaveBeenCalled();
     expect(ctx.restore).toHaveBeenCalled();
+  });
+});
+
+describe('Deterministic Equivalence & Version 40 Scaling', () => {
+  const wasmBytes = fs.readFileSync(new URL('../../../wasm/qr-encode.wasm', import.meta.url));
+  const qrEncoder = createQrEncoder(instantiateWasmSync(new WebAssembly.Module(wasmBytes)));
+
+  const typedBaseConfig: QRConfig = {
+    value: 'https://qrcraftly.com',
+    type: QRType.URL,
+    fgColor: '#000000',
+    bgColor: '#ffffff',
+    style: QRStyle.STANDARD,
+    logoUrl: null,
+    logoSize: 0.2,
+    logoPaddingStyle: 'none',
+    logoPadding: 0,
+    logoBackgroundColor: '#ffffff',
+    eyeColor: '#000000',
+    errorCorrectionLevel: QRErrorCorrectionLevel.M,
+    isBorderEnabled: false,
+    borderSize: 0.05,
+    borderColor: '#000000',
+    borderStyle: 'solid',
+    borderText: '',
+    borderTextPosition: 'bottom-center',
+    borderTextColor: '#ffffff',
+    borderLogoUrl: null,
+    borderLogoPosition: 'bottom-center',
+    isMazeEnabled: true,
+    mazeColor: '#3b82f6',
+    showMazeSolution: true,
+    socialFormat: SocialFormat.SQUARE_1_1,
+    templateStyle: TemplateStyle.NONE,
+  };
+
+  const hashMazeData = (maze: MazeData): string =>
+    crypto.createHash('sha256').update(JSON.stringify(maze)).digest('hex');
+
+  it('guards size === 0 without throwing and returns empty MazeData', () => {
+    clearMazeCache();
+    const emptyModules: QRModules = { size: 0, get: () => false };
+    const result = generateMaze(emptyModules, typedBaseConfig, 0);
+
+    expect(result).toEqual({
+      nodes: [],
+      edges: [],
+      start: null,
+      end: null,
+      key: null,
+      solution: [],
+    });
+  });
+
+  it('produces bit-for-bit identical output across small, fragmented, bridged, logo-covered, and dense QR matrices', () => {
+    // Golden SHA-256 digests of JSON.stringify({ nodes, edges, start, end, key, solution })
+    // captured from the reference baseline generateMaze implementation.
+    const expectedVersionHashes: Record<number, string> = {
+      1: 'eeb437ccd58a07efef9238cd7ff8dedba01a467c2fe3ce7e6d4ce07b641eac94',
+      2: '3d68260b7dae79643aee793b23aa2dde57d093f60eb5c41abcf6bc93e45b29d6',
+      5: 'c04cdc6ecf50f252e6d092f9d681af9bd1939481f13ead143a54586e4570edc2',
+      10: '5c5921176bf22838b30e97a0c976aa81f9deaf07fa03da945312ea229e43216b',
+      20: 'd8df83f4dca74ab6f4ea6228fd7be598180b592972218c482b642eb272b4d85b',
+      40: '3dd29d666184406618f7b71fde980c4e180f3fbb43fed9bbe76be9c822ddc253',
+    };
+
+    for (const [versionStr, expectedHash] of Object.entries(expectedVersionHashes)) {
+      const version = Number(versionStr);
+      const value = `maze-v${version}`;
+      const symbol = qrEncoder.create(value, {
+        errorCorrectionLevel: QRErrorCorrectionLevel.M,
+        version,
+      });
+      const cfg: QRConfig = { ...typedBaseConfig, value };
+
+      clearMazeCache();
+      const first = generateMaze(symbol.modules, cfg, symbol.modules.size);
+      clearMazeCache();
+      const second = generateMaze(symbol.modules, cfg, symbol.modules.size);
+
+      expect(second).toEqual(first);
+      expect(hashMazeData(first)).toBe(expectedHash);
+    }
+
+    // Small V1 without bridges
+    {
+      const symbol = qrEncoder.create('small', { errorCorrectionLevel: QRErrorCorrectionLevel.M, version: 1 });
+      clearMazeCache();
+      const maze = generateMaze(
+        symbol.modules,
+        { ...typedBaseConfig, value: 'small', isMazeBridgesEnabled: false },
+        symbol.modules.size,
+      );
+      expect(hashMazeData(maze)).toBe('688c308d3bc19e81397d9edd0a971cd79280b7d01dfb2e22477656b5e9881798');
+    }
+
+    // Fragmented matrix with vertical dark walls requiring connector cells
+    {
+      const size = 21;
+      const dark = new Set<string>();
+      for (let r = 0; r < size; r++) {
+        dark.add(`${r},7`);
+        dark.add(`${r},14`);
+      }
+      const modules: QRModules = { size, get: (r, c) => dark.has(`${r},${c}`) };
+      clearMazeCache();
+      const maze = generateMaze(
+        modules,
+        { ...typedBaseConfig, value: 'fragmented-test', isMazeBridgesEnabled: false },
+        size,
+      );
+      expect(hashMazeData(maze)).toBe('91a4fb23ec96d88e44cfcde2da8d24a54d0c0a600094bdd891abb9282945396d');
+    }
+
+    // Bridged V3
+    {
+      const symbol = qrEncoder.create('bridged-v3', { errorCorrectionLevel: QRErrorCorrectionLevel.H, version: 3 });
+      clearMazeCache();
+      const maze = generateMaze(
+        symbol.modules,
+        { ...typedBaseConfig, value: 'bridged-v3', isMazeBridgesEnabled: true },
+        symbol.modules.size,
+      );
+      expect(hashMazeData(maze)).toBe('6774879ff2bc08b748bde309fb8a1f986eef06bc2cacf759c3bdb22c9c1b02e5');
+    }
+
+    // Logo-covered V5
+    {
+      const symbol = qrEncoder.create('logo-v5', { errorCorrectionLevel: QRErrorCorrectionLevel.H, version: 5 });
+      clearMazeCache();
+      const maze = generateMaze(
+        symbol.modules,
+        {
+          ...typedBaseConfig,
+          value: 'logo-v5',
+          logoUrl: 'https://qrcraftly.com/logo.png',
+          logoSize: 0.25,
+          logoPaddingStyle: 'circle',
+          logoPadding: 2,
+        },
+        symbol.modules.size,
+      );
+      expect(hashMazeData(maze)).toBe('181c3c0aa0ace4f74d0fbc9de6850914bc8b763c885f74779fdd7275dbe808a0');
+    }
+  });
+
+  it('generates a dense Version 40 maze well within the linear-time performance budget', () => {
+    const value = 'bench-v40';
+    const symbol = qrEncoder.create(value, {
+      errorCorrectionLevel: QRErrorCorrectionLevel.M,
+      version: 40,
+    });
+    const cfg: QRConfig = { ...typedBaseConfig, value };
+    expect(symbol.modules.size).toBe(177);
+
+    // Warm up JIT once before measuring
+    clearMazeCache();
+    const warmup = generateMaze(symbol.modules, cfg, symbol.modules.size);
+    expect(warmup.nodes.length).toBeGreaterThan(10_000);
+    expect(warmup.edges.length).toBeGreaterThan(10_000);
+    expect(warmup.solution.length).toBeGreaterThan(100);
+    expect(warmup.start).not.toBeNull();
+    expect(warmup.end).not.toBeNull();
+    expect(warmup.key).not.toBeNull();
+
+    const durationsMs: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      clearMazeCache();
+      const startMs = performance.now();
+      generateMaze(symbol.modules, cfg, symbol.modules.size);
+      durationsMs.push(performance.now() - startMs);
+    }
+    durationsMs.sort((a, b) => a - b);
+    const medianMs = durationsMs[1];
+
+    // Quadratic rescanning took ~11,000 ms; flat arrays + O(1) DSU completes in ~15-30 ms.
+    expect(medianMs).toBeLessThan(250);
   });
 });

@@ -83,39 +83,56 @@ export function isBridgeCell(r: number, c: number, size: number): boolean {
 }
 
 /**
- * Disjoint Set Union (DSU) implementation for finding spanning forest.
+ * Flat Int32Array-backed Disjoint Set Union (DSU) indexed by `r * size + c`.
+ * Tracks connected component count in O(1) time using iterative path compression
+ * and union by size.
  */
-class DSU {
-  parent: Map<string, string>;
-  constructor(keys: string[]) {
-    this.parent = new Map();
-    for (const key of keys) {
-      this.parent.set(key, key);
+class FlatDSU {
+  private readonly parent: Int32Array;
+  private readonly size: Int32Array;
+  componentCount = 0;
+
+  constructor(capacity: number) {
+    this.parent = new Int32Array(capacity);
+    this.parent.fill(-1);
+    this.size = new Int32Array(capacity);
+  }
+
+  add(x: number): void {
+    if (this.parent[x] === -1) {
+      this.parent[x] = x;
+      this.size[x] = 1;
+      this.componentCount++;
     }
   }
 
-  add(x: string): void {
-    if (!this.parent.has(x)) {
-      this.parent.set(x, x);
+  find(x: number): number {
+    let root = x;
+    while (this.parent[root] !== root) {
+      root = this.parent[root];
     }
-  }
-
-  find(x: string): string {
-    const px = this.parent.get(x)!;
-    if (px === x) return x;
-    const root = this.find(px);
-    this.parent.set(x, root);
+    let curr = x;
+    while (curr !== root) {
+      const next = this.parent[curr];
+      this.parent[curr] = root;
+      curr = next;
+    }
     return root;
   }
 
-  union(x: string, y: string): boolean {
-    const rx = this.find(x);
-    const ry = this.find(y);
-    if (rx !== ry) {
-      this.parent.set(rx, ry);
-      return true;
+  union(x: number, y: number): boolean {
+    let rx = this.find(x);
+    let ry = this.find(y);
+    if (rx === ry) return false;
+    if (this.size[rx] < this.size[ry]) {
+      const tmp = rx;
+      rx = ry;
+      ry = tmp;
     }
-    return false;
+    this.parent[ry] = rx;
+    this.size[rx] += this.size[ry];
+    this.componentCount--;
+    return true;
   }
 }
 
@@ -143,21 +160,38 @@ export function getMazeCacheKey(config: QRConfig, size: number, modules?: QRModu
  */
 export function generateMaze(modules: QRModules, config: QRConfig, size: number): MazeData {
   const cacheKey = getMazeCacheKey(config, size, modules);
-  if (mazeCache.has(cacheKey)) {
-    return mazeCache.get(cacheKey)!;
+  const cached = mazeCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  if (size <= 0) {
+    const emptyResult: MazeData = {
+      nodes: [],
+      edges: [],
+      start: null,
+      end: null,
+      key: null,
+      solution: [],
+    };
+    mazeCache.set(cacheKey, emptyResult);
+    return emptyResult;
   }
 
   // Calculate Logo cutout zone using existing helpers
   const logoMetrics = getLogoMetrics(config, size, 10); // temporary cell size for metric module counting
   const isCoveredByLogo = getIsCoveredByLogo(config, size, logoMetrics);
 
+  const totalCells = size * size;
   const nodes: MazeNode[] = [];
-  const nodeMap = new Map<string, MazeNode>();
+  const nodeGrid: (MazeNode | undefined)[] = new Array(totalCells);
+  const initialDsu = new FlatDSU(totalCells);
 
   const bridgesEnabled = config.isMazeBridgesEnabled !== false;
 
   // Extract traversable cells strictly inside inner matrix [0, size - 1]
   for (let r = 0; r < size; r++) {
+    const rowOffset = r * size;
     for (let c = 0; c < size; c++) {
       const isBridge = !!(bridgesEnabled && isBridgeCell(r, c, size));
       if (isFinderPatternWithMargin(r, c, size)) {
@@ -175,51 +209,40 @@ export function generateMaze(modules: QRModules, config: QRConfig, size: number)
         continue;
       }
 
+      const idx = rowOffset + c;
       const node: MazeNode = { r, c };
       nodes.push(node);
-      nodeMap.set(`${r},${c}`, node);
+      nodeGrid[idx] = node;
+      initialDsu.add(idx);
     }
   }
 
   // Handle potential maze fragmentation inside the inner matrix by adjusting cell connectivity.
-  // Check component connectivity using DSU.
-  const initialDsu = new DSU(nodes.map((n) => `${n.r},${n.c}`));
-  for (const node of nodes) {
-    const rightKey = `${node.r},${node.c + 1}`;
-    const downKey = `${node.r + 1},${node.c}`;
-    if (nodeMap.has(rightKey)) {
-      initialDsu.union(`${node.r},${node.c}`, rightKey);
+  // Check component connectivity using FlatDSU.
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const idx = node.r * size + node.c;
+    if (node.c + 1 < size && nodeGrid[idx + 1] !== undefined) {
+      initialDsu.union(idx, idx + 1);
     }
-    if (nodeMap.has(downKey)) {
-      initialDsu.union(`${node.r},${node.c}`, downKey);
+    if (node.r + 1 < size && nodeGrid[idx + size] !== undefined) {
+      initialDsu.union(idx, idx + size);
     }
   }
 
-  // Helper to count unique connected components
-  const getComponentCount = () => {
-    const roots = new Set<string>();
-    for (const node of nodes) {
-      roots.add(initialDsu.find(`${node.r},${node.c}`));
-    }
-    return roots.size;
-  };
-
   // If fragmented (multiple components), adjust connectivity by adding bridge connector cells
-  if (nodes.length > 0 && getComponentCount() > 1) {
-    const dirs = [
-      [0, 1],
-      [1, 0],
-      [0, -1],
-      [-1, 0],
-    ];
+  if (nodes.length > 0 && initialDsu.componentCount > 1) {
+    const adjacentRoots = new Int32Array(4);
+    const validNeighborIndices = new Int32Array(4);
     let addedNewCell = true;
 
-    while (addedNewCell && getComponentCount() > 1) {
+    while (addedNewCell && initialDsu.componentCount > 1) {
       addedNewCell = false;
       for (let r = 0; r < size; r++) {
+        const rowOffset = r * size;
         for (let c = 0; c < size; c++) {
-          const key = `${r},${c}`;
-          if (nodeMap.has(key)) continue;
+          const idx = rowOffset + c;
+          if (nodeGrid[idx] !== undefined) continue;
           if (isCoveredByLogo(r, c)) continue;
           // Avoid finder patterns and quiet zone boundaries (0..7 x 0..7, 0..7 x size-8..size-1, size-8..size-1 x 0..7)
           if (
@@ -230,50 +253,67 @@ export function generateMaze(modules: QRModules, config: QRConfig, size: number)
             continue;
           }
 
-          // Check adjacent neighbor components
-          const adjacentRoots = new Set<string>();
-          const validNeighbors: MazeNode[] = [];
-          for (const [dr, dc] of dirs) {
-            const nr = r + dr;
-            const nc = c + dc;
-            const nKey = `${nr},${nc}`;
-            if (nodeMap.has(nKey)) {
-              adjacentRoots.add(initialDsu.find(nKey));
-              validNeighbors.push(nodeMap.get(nKey)!);
+          // Check adjacent neighbor components (right, down, left, up)
+          let neighborCount = 0;
+          if (c + 1 < size && nodeGrid[idx + 1] !== undefined) validNeighborIndices[neighborCount++] = idx + 1;
+          if (r + 1 < size && nodeGrid[idx + size] !== undefined) validNeighborIndices[neighborCount++] = idx + size;
+          if (c > 0 && nodeGrid[idx - 1] !== undefined) validNeighborIndices[neighborCount++] = idx - 1;
+          if (r > 0 && nodeGrid[idx - size] !== undefined) validNeighborIndices[neighborCount++] = idx - size;
+
+          let rootCount = 0;
+          if (neighborCount > 1) {
+            for (let i = 0; i < neighborCount; i++) {
+              const root = initialDsu.find(validNeighborIndices[i]);
+              let seen = false;
+              for (let k = 0; k < rootCount; k++) {
+                if (adjacentRoots[k] === root) {
+                  seen = true;
+                  break;
+                }
+              }
+              if (!seen) {
+                adjacentRoots[rootCount++] = root;
+              }
             }
           }
 
-          if (adjacentRoots.size > 1) {
+          if (rootCount > 1) {
             // This cell connects 2+ distinct components! Add it as a connector cell.
             const newNode: MazeNode = { r, c };
             nodes.push(newNode);
-            nodeMap.set(key, newNode);
-            initialDsu.add(key);
+            nodeGrid[idx] = newNode;
+            initialDsu.add(idx);
 
-            for (const neighbor of validNeighbors) {
-              initialDsu.union(key, `${neighbor.r},${neighbor.c}`);
+            for (let k = 0; k < neighborCount; k++) {
+              initialDsu.union(idx, validNeighborIndices[k]);
             }
 
             addedNewCell = true;
-            if (getComponentCount() <= 1) break;
+            if (initialDsu.componentCount <= 1) break;
           }
         }
-        if (getComponentCount() <= 1) break;
+        if (initialDsu.componentCount <= 1) break;
       }
     }
   }
 
-  // Build all potential edges between adjacent nodes
+  // Build all potential edges between adjacent nodes in insertion order (right then down)
   const edges: MazeEdge[] = [];
-  for (const node of nodes) {
-    const rightKey = `${node.r},${node.c + 1}`;
-    const downKey = `${node.r + 1},${node.c}`;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    const idx = node.r * size + node.c;
 
-    if (nodeMap.has(rightKey)) {
-      edges.push({ u: node, v: nodeMap.get(rightKey)! });
+    if (node.c + 1 < size) {
+      const rightNode = nodeGrid[idx + 1];
+      if (rightNode !== undefined) {
+        edges.push({ u: node, v: rightNode });
+      }
     }
-    if (nodeMap.has(downKey)) {
-      edges.push({ u: node, v: nodeMap.get(downKey)! });
+    if (node.r + 1 < size) {
+      const downNode = nodeGrid[idx + size];
+      if (downNode !== undefined) {
+        edges.push({ u: node, v: downNode });
+      }
     }
   }
 
@@ -288,26 +328,30 @@ export function generateMaze(modules: QRModules, config: QRConfig, size: number)
   }
 
   // Spanning Forest using Kruskal's
-  const dsu = new DSU(nodes.map((n) => `${n.r},${n.c}`));
+  const dsu = new FlatDSU(totalCells);
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    dsu.add(node.r * size + node.c);
+  }
   const mazeEdges: MazeEdge[] = [];
-  for (const edge of shuffledEdges) {
-    const uKey = `${edge.u.r},${edge.u.c}`;
-    const vKey = `${edge.v.r},${edge.v.c}`;
-    if (dsu.union(uKey, vKey)) {
+  for (let i = 0; i < shuffledEdges.length; i++) {
+    const edge = shuffledEdges[i];
+    const uIdx = edge.u.r * size + edge.u.c;
+    const vIdx = edge.v.r * size + edge.v.c;
+    if (dsu.union(uIdx, vIdx)) {
       mazeEdges.push(edge);
     }
   }
 
-  // Find adjacency list for BFS
-  const adj = new Map<string, MazeNode[]>();
-  for (const node of nodes) {
-    adj.set(`${node.r},${node.c}`, []);
-  }
-  for (const edge of mazeEdges) {
-    const uKey = `${edge.u.r},${edge.u.c}`;
-    const vKey = `${edge.v.r},${edge.v.c}`;
-    adj.get(uKey)!.push(edge.v);
-    adj.get(vKey)!.push(edge.u);
+  // Dense integer-indexed adjacency buffers (each grid cell has degree <= 4)
+  const adjNeighbors = new Int32Array(totalCells * 4);
+  const adjDegree = new Uint8Array(totalCells);
+  for (let i = 0; i < mazeEdges.length; i++) {
+    const edge = mazeEdges[i];
+    const uIdx = edge.u.r * size + edge.u.c;
+    const vIdx = edge.v.r * size + edge.v.c;
+    adjNeighbors[uIdx * 4 + adjDegree[uIdx]++] = vIdx;
+    adjNeighbors[vIdx * 4 + adjDegree[vIdx]++] = uIdx;
   }
 
   // Pathfinder algorithm with dynamic minimum step threshold
@@ -316,63 +360,85 @@ export function generateMaze(modules: QRModules, config: QRConfig, size: number)
   let solution: MazeNode[] = [];
 
   if (nodes.length > 1) {
-    // Group nodes by component root in the spanning forest
-    const componentMap = new Map<string, MazeNode[]>();
-    for (const node of nodes) {
-      const root = dsu.find(`${node.r},${node.c}`);
-      if (!componentMap.has(root)) {
-        componentMap.set(root, []);
+    // Group nodes by component root in nodes iteration order so seedNode and tie-breaking stay identical
+    const componentIndexByRoot = new Int32Array(totalCells);
+    componentIndexByRoot.fill(-1);
+    const components: number[][] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const idx = node.r * size + node.c;
+      const root = dsu.find(idx);
+      let compIdx = componentIndexByRoot[root];
+      if (compIdx === -1) {
+        compIdx = components.length;
+        componentIndexByRoot[root] = compIdx;
+        components.push([idx]);
+      } else {
+        components[compIdx].push(idx);
       }
-      componentMap.get(root)!.push(node);
     }
+
+    const queue = new Int32Array(nodes.length);
+    const parent = new Int32Array(totalCells);
+    parent.fill(-1);
+
+    // Helper function: BFS to find furthest node from source and optional path
+    const bfsFurthest = (startIdx: number, buildPath: boolean) => {
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = startIdx;
+      parent[startIdx] = -2;
+
+      let furthestIdx = startIdx;
+
+      while (head < tail) {
+        const curr = queue[head++];
+        furthestIdx = curr;
+        const base = curr * 4;
+        const deg = adjDegree[curr];
+
+        for (let k = 0; k < deg; k++) {
+          const nIdx = adjNeighbors[base + k];
+          if (parent[nIdx] === -1) {
+            parent[nIdx] = curr;
+            queue[tail++] = nIdx;
+          }
+        }
+      }
+
+      const path: MazeNode[] = [];
+      if (buildPath) {
+        let curr = furthestIdx;
+        while (curr !== -2) {
+          const node = nodeGrid[curr];
+          if (node !== undefined) {
+            path.push(node);
+          }
+          curr = parent[curr];
+        }
+        path.reverse();
+      }
+
+      for (let i = 0; i < tail; i++) {
+        parent[queue[i]] = -1;
+      }
+
+      return { furthestIdx, path };
+    };
 
     let overallBestPath: MazeNode[] = [];
 
     // For each component, find tree diameter (longest simple path)
-    for (const compNodes of componentMap.values()) {
+    for (let i = 0; i < components.length; i++) {
+      const compNodes = components[i];
       if (compNodes.length < 2) continue;
 
-      // Helper function: BFS to find furthest node from source and path
-      const bfsFurthest = (start: MazeNode) => {
-        const queue: MazeNode[] = [start];
-        const visited = new Map<string, MazeNode | null>();
-        visited.set(`${start.r},${start.c}`, null);
-
-        let furthestNode = start;
-
-        while (queue.length > 0) {
-          const curr = queue.shift()!;
-          furthestNode = curr;
-          const currKey = `${curr.r},${curr.c}`;
-          const neighbors = adj.get(currKey)!;
-
-          for (const n of neighbors) {
-            const nKey = `${n.r},${n.c}`;
-            if (!visited.has(nKey)) {
-              visited.set(nKey, curr);
-              queue.push(n);
-            }
-          }
-        }
-
-        // Reconstruct path to furthestNode
-        const path: MazeNode[] = [];
-        let curr: MazeNode | null = furthestNode;
-        while (curr) {
-          path.push(curr);
-          curr = visited.get(`${curr.r},${curr.c}`)!;
-        }
-        path.reverse();
-
-        return { furthestNode, path };
-      };
-
       // Pick seed node
-      const seedNode = compNodes[0];
+      const seedIdx = compNodes[0];
       // 1. First BFS from seedNode to find one extreme end A
-      const { furthestNode: endA } = bfsFurthest(seedNode);
+      const { furthestIdx: endA } = bfsFurthest(seedIdx, false);
       // 2. Second BFS from endA to find opposite extreme end B and exact path
-      const { path: diameterPath } = bfsFurthest(endA);
+      const { path: diameterPath } = bfsFurthest(endA, true);
 
       if (diameterPath.length > overallBestPath.length) {
         overallBestPath = diameterPath;
