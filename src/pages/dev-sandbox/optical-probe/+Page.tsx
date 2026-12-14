@@ -12,9 +12,11 @@ export default function OpticalProbePage() {
   useEffect(() => {
     if (!enabled) return undefined;
     let current = true;
-    void import('./ProbeApp').then((module) => {
-      if (current) setApp(() => module.default);
-    });
+    if (import.meta.env.VITE_OPTICAL_MODEM === 'true') {
+      void import('./ProbeApp').then((module) => {
+        if (current) setApp(() => module.default);
+      });
+    }
     return () => {
       current = false;
     };

@@ -23,6 +23,7 @@
  * returns.
  */
 import { createHash } from 'node:crypto';
+import { isModemRequired } from '../scripts/utils/rustWorkspace.js';
 import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
@@ -53,11 +54,12 @@ const BATTERIES = [
 ];
 
 for (const { module: name, battery, sha256 } of BATTERIES) {
+  const moduleUrl = new URL(`../src/wasm/${name}.wasm`, import.meta.url);
   const modulePath = `/__foundry/${name}.wasm`;
   const workerPath = `/__foundry/${name}-worker.js`;
   // Read inside the test, not while Playwright collects the file: `modem.wasm` is built, not
   // committed, and the `@prod` smoke run collects every spec without building it.
-  const readModule = (): Buffer => fs.readFileSync(new URL(`../src/wasm/${name}.wasm`, import.meta.url));
+  const readModule = (): Buffer => fs.readFileSync(moduleUrl);
 
   /** The worker: instantiates the module it is sent and runs the battery on it. */
   const workerSource = `const runBattery = ${battery.toString()};
@@ -72,6 +74,10 @@ onmessage = async (event) => {
 };`;
 
   test(`the ${name} module gives the same output in a worker as in Node`, async ({ page }) => {
+    test.skip(
+      name === 'modem' && !isModemRequired() && !fs.existsSync(moduleUrl),
+      'src/wasm/modem.wasm is not built locally unless VITE_OPTICAL_MODEM=true or CI is set',
+    );
     // Both files are served from the page's own origin, as the site serves its modules. A blob:
     // worker would not do: WebKit does not load one through Playwright's request interception.
     const moduleBytes = readModule();

@@ -2,7 +2,7 @@
 
 QRCraftly's compute kernels (QR encoding and decoding, transfer error correction and similar codecs) are written in plain Rust and compiled to WebAssembly. Everything else stays in TypeScript. The rules and the reasoning are in [ADR 0033](./adr/0033-rust-webassembly-modules.md).
 
-You only need Rust to change something in `crates/` or to build uncommitted modules such as `src/wasm/modem.wasm` (which `pnpm dev`, `pnpm build` and `pnpm test` compile from `crates/modem` on demand via `pnpm run wasm:ensure`). The other built modules are committed in `src/wasm/` alongside every module's `.wasm.sha256` sidecar.
+You don't need Rust for day-to-day work: `pnpm dev`, `pnpm build` and `pnpm test` run without Rust by default using the committed WebAssembly modules in `src/wasm/`. You only need Rust to change something in `crates/` or to compile uncommitted modules such as `src/wasm/modem.wasm`, which `pnpm run wasm:ensure` builds only when `VITE_OPTICAL_MODEM=true`, in CI (`CI` or `WORKERS_CI`), or when invoked explicitly via `pnpm run wasm:ensure modem`. Every module's `.wasm.sha256` sidecar is committed in `src/wasm/`.
 
 ## Setup
 
@@ -11,16 +11,16 @@ You only need Rust to change something in `crates/` or to build uncommitted modu
 
 ## Commands
 
-| Command                                                                          | What it does                                                                                                                      |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm run wasm:build`                                                            | Builds every module and writes `src/wasm/<module>.wasm` and `src/wasm/<module>.wasm.sha256`.                                      |
-| `pnpm run wasm:check`                                                            | Builds every module and fails if any committed file or sidecar differs. The `wasm-reproducible` CI job runs it.                   |
-| `pnpm run wasm:ensure`                                                           | Builds uncommitted modules (such as `src/wasm/modem.wasm`) from `crates/` when missing or out of date.                            |
-| `cargo test` (in `crates/`)                                                      | Runs the Rust unit tests on your machine.                                                                                         |
-| `cargo fmt --all` and `cargo clippy --all-targets -- -D warnings` (in `crates/`) | Format and lint, as CI does.                                                                                                      |
-| `node scripts/rust_no_deps_check.js`                                             | Part of `pnpm run lint`. Fails on any crate from outside the workspace, or a committed `.wasm` that does not match its `.sha256`. |
-| `pnpm run bench:wasm`                                                            | Reports each module's size, cold start and per-call time. Add `--json <file>` to save it.                                         |
-| `pnpm run bench:qr-encode`                                                       | Times the QR encoder per encode (p50 and p95) through its TypeScript wrapper. Add `--json <file>` to save it.                     |
+| Command                                                                          | What it does                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm run wasm:build`                                                            | Builds every module and writes `src/wasm/<module>.wasm` and `src/wasm/<module>.wasm.sha256`.                                                                                                              |
+| `pnpm run wasm:check`                                                            | Builds every module and fails if any committed file or sidecar differs. The `wasm-reproducible` CI job runs it.                                                                                           |
+| `pnpm run wasm:ensure`                                                           | Ensures uncommitted modules when needed: skips `src/wasm/modem.wasm` locally by default, and builds it when `VITE_OPTICAL_MODEM=true`, in CI (`CI` or `WORKERS_CI`), or via `pnpm run wasm:ensure modem`. |
+| `cargo test` (in `crates/`)                                                      | Runs the Rust unit tests on your machine.                                                                                                                                                                 |
+| `cargo fmt --all` and `cargo clippy --all-targets -- -D warnings` (in `crates/`) | Format and lint, as CI does.                                                                                                                                                                              |
+| `node scripts/rust_no_deps_check.js`                                             | Part of `pnpm run lint`. Fails on any crate from outside the workspace, or a committed `.wasm` that does not match its `.sha256`.                                                                         |
+| `pnpm run bench:wasm`                                                            | Reports each module's size, cold start and per-call time. Add `--json <file>` to save it.                                                                                                                 |
+| `pnpm run bench:qr-encode`                                                       | Times the QR encoder per encode (p50 and p95) through its TypeScript wrapper. Add `--json <file>` to save it.                                                                                             |
 
 ## Layout
 

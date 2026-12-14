@@ -41,9 +41,9 @@ banner() {
   _clear
   printf '\n%s%s  %s%s\n' "$BOLD" "$BLUE" "$1" "$RESET"
   printf '%s  %s stages%s\n\n' "$DIM" "$TOTAL_STAGES" "$RESET"
-  printf '%s  You drive the browser; this wizard tells you exactly what to do and\n' "$DIM"
-  printf '  captures the values you copy back. Stop any time with Ctrl-C and re-run\n'
-  printf '  later, since it remembers values already saved.%s\n' "$RESET"
+  printf '%s  This wizard walks you through verifying Node.js and pnpm, installing\n' "$DIM"
+  printf '  dependencies and git hooks, and running the local verification suite.\n'
+  printf '  Stop any time with Ctrl-C and re-run later.%s\n' "$RESET"
   pause "Ready to start?"
 }
 
@@ -204,7 +204,7 @@ if command -v pnpm >/dev/null 2>&1; then
   PNPM_VER=$(pnpm -v)
   say "✓ Detected pnpm: $PNPM_VER"
 else
-  warn "pnpm is not found on PATH. Please install pnpm globally (npm i -g pnpm)."
+  warn "pnpm is not found on PATH. Run 'corepack enable' to pick up the pnpm version pinned in package.json."
 fi
 
 pause "Press Enter to proceed to dependency installation."
@@ -220,10 +220,10 @@ pause "Press Enter after package installation finishes."
 # ── Stage 3: Local Environment & Verification ───────────────────────────────
 stage "Verification: Quality Gates & Test Suite"
 say "Verifying that your workspace passes all linting, AST privacy, and unit tests."
-step "You can run 'pnpm run lint' and 'pnpm test' to verify local health."
+step "You can run 'pnpm run lint' and 'pnpm exec vitest run' to verify local health."
 
 if confirm "Would you like to run the test suite now?"; then
-  pnpm test || warn "Vitest reported failures."
+  pnpm exec vitest run || warn "Vitest reported failures."
 fi
 
 finish

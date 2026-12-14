@@ -3,7 +3,7 @@
  *
  *   pnpm run wasm:build   build all modules, then write src/wasm/<module>.wasm and .wasm.sha256
  *   pnpm run wasm:check   build all modules, then fail if any committed file or sidecar differs (CI job wasm-reproducible)
- *   pnpm run wasm:ensure  build uncommitted modules (e.g. modem.wasm) if missing or out of date
+ *   pnpm run wasm:ensure  build uncommitted modules when requested (modem.wasm only when VITE_OPTICAL_MODEM=true, in CI, or passed explicitly)
  *
  * The toolchain comes from crates/rust-toolchain.toml. Build paths are remapped,
  * so the bytes do not depend on where the repository is checked out.
@@ -20,6 +20,7 @@ import {
   WASM_DIR,
   WASM_TARGET,
   hashLine,
+  isModemRequired,
   readCrates,
   sha256,
 } from './utils/rustWorkspace.js';
@@ -349,6 +350,22 @@ export function compareWithCommitted(built, wasmDir = WASM_DIR, uncommittedModul
   return problems;
 }
 
+/**
+ * Resolves the module targets for `pnpm run wasm:ensure`.
+ * Explicit positional targets are always respected. When no positional targets are given,
+ * `modem` is skipped locally unless `VITE_OPTICAL_MODEM=true`, `CI`, or `WORKERS_CI` is set,
+ * keeping default local `pnpm dev`, `pnpm build`, and `pnpm test` runs zero-Rust.
+ * @param {string[]} [positional]
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {Set<string>} [uncommittedModules]
+ * @returns {string[]}
+ */
+export function resolveEnsureTargets(positional = [], env = process.env, uncommittedModules = UNCOMMITTED_MODULES) {
+  if (positional.length > 0) return [...positional];
+  const includeModem = isModemRequired(env);
+  return [...uncommittedModules].filter(name => name !== 'modem' || includeModem);
+}
+
 function main() {
   const args = process.argv.slice(2);
   const check = args.includes('--check');
@@ -356,7 +373,7 @@ function main() {
   const positional = args.filter(arg => !arg.startsWith('--'));
 
   if (ensure) {
-    const targets = positional.length > 0 ? positional : [...UNCOMMITTED_MODULES];
+    const targets = resolveEnsureTargets(positional);
     try {
       ensureModules(targets);
     } catch (err) {
