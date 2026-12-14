@@ -25,6 +25,35 @@
  * The optional members are canvas features the SVG context does not reproduce: reading pixels,
  * line caps and joins, and compositing. Code that needs pixels checks for `getImageData` first.
  */
+/** Structural image reference that non-DOM surfaces (such as SvgContext) can embed via `src`. */
+export interface SurfaceImageRef {
+  src: string;
+  width?: number;
+  height?: number;
+  naturalWidth?: number;
+  naturalHeight?: number;
+}
+
+/** Image accepted by QR renderers: either a loaded DOM image or a structural SVG image ref. */
+export type RenderImage = HTMLImageElement | SurfaceImageRef;
+
+interface SurfaceOverrides {
+  drawImage(image: CanvasImageSource | SurfaceImageRef, dx: number, dy: number): void;
+  drawImage(image: CanvasImageSource | SurfaceImageRef, dx: number, dy: number, dw: number, dh: number): void;
+  drawImage(
+    image: CanvasImageSource | SurfaceImageRef,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number
+  ): void;
+  measureText(text: string): Pick<TextMetrics, 'width'>;
+}
+
 export type RenderSurface = Pick<
   CanvasRenderingContext2D,
   | 'arc'
@@ -34,7 +63,6 @@ export type RenderSurface = Pick<
   | 'closePath'
   | 'createLinearGradient'
   | 'createRadialGradient'
-  | 'drawImage'
   | 'fill'
   | 'fillRect'
   | 'fillStyle'
@@ -42,7 +70,6 @@ export type RenderSurface = Pick<
   | 'font'
   | 'lineTo'
   | 'lineWidth'
-  | 'measureText'
   | 'moveTo'
   | 'quadraticCurveTo'
   | 'rect'
@@ -58,4 +85,5 @@ export type RenderSurface = Pick<
   | 'textBaseline'
   | 'translate'
 > &
+  SurfaceOverrides &
   Partial<Pick<CanvasRenderingContext2D, 'getImageData' | 'globalCompositeOperation' | 'lineCap' | 'lineJoin'>>;

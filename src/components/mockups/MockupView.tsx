@@ -58,9 +58,6 @@ interface MockupViewProps {
   guardExport?: (run: () => Promise<void>) => void;
 }
 
-/** Device orientation permission call that iOS Safari adds to the event constructor. */
-type OrientationPermission = { requestPermission?: () => Promise<'granted' | 'denied'> };
-
 /**
  * "In the wild" preview: the live QR placed on an original scene (poster, business card, table
  * tent, phone screen or sticker), with print size, scan distance, a viewing test under real
@@ -136,11 +133,11 @@ export default function MockupView({ sourceRef, renderKey, config, moduleCount, 
   }, [movement, coarsePointer, move]);
 
   const onTiltChange = async (next: boolean) => {
-    if (next && coarsePointer) {
-      const orientation = (typeof DeviceOrientationEvent !== 'undefined' ? DeviceOrientationEvent : undefined) as OrientationPermission | undefined;
-      if (orientation?.requestPermission) {
+    if (next && coarsePointer && typeof DeviceOrientationEvent !== 'undefined' && 'requestPermission' in DeviceOrientationEvent) {
+      const requestPermission: unknown = DeviceOrientationEvent.requestPermission;
+      if (typeof requestPermission === 'function') {
         try {
-          if ((await orientation.requestPermission()) !== 'granted') return;
+          if ((await requestPermission.call(DeviceOrientationEvent)) !== 'granted') return;
         } catch {
           return;
         }
@@ -169,7 +166,8 @@ export default function MockupView({ sourceRef, renderKey, config, moduleCount, 
     setExporting(true);
     try {
       // Export the scene at rest, without the parallax shift.
-      const clone = svg.cloneNode(true) as SVGSVGElement;
+      const clone = svg.cloneNode(true);
+      if (!(clone instanceof SVGSVGElement)) return;
       clone.querySelectorAll('[data-layer]').forEach((layer) => layer.setAttribute('transform', 'translate(0 0)'));
       clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       clone.setAttribute('width', String(EXPORT_WIDTH_PX));

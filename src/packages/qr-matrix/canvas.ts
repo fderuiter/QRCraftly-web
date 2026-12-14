@@ -21,4 +21,4 @@
  * social templates (rounded rects, polygons, stars and the module shape painters).
  */
 export { drawRoundRect } from './lib/canvasHelpers';
-export type { RenderSurface } from './lib/surface';
+export type { RenderImage, RenderSurface, SurfaceImageRef } from './lib/surface';

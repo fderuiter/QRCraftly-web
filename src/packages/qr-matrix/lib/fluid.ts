@@ -290,10 +290,12 @@ export function extractFluidContours(
 
   for (const seg of segments) {
     const k = ptKey(seg.p1);
-    if (!adjacency.has(k)) {
-      adjacency.set(k, []);
+    let list = adjacency.get(k);
+    if (!list) {
+      list = [];
+      adjacency.set(k, list);
     }
-    adjacency.get(k)!.push({ segment: seg, used: false });
+    list.push({ segment: seg, used: false });
   }
 
   const contours: Contour[] = [];

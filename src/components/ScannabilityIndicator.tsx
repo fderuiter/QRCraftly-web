@@ -153,7 +153,7 @@ export const ScannabilityIndicator: React.FC<Props> = ({
       }
     };
     const onPointer = (event: PointerEvent) => {
-      if (!wrapperRef.current?.contains(event.target as Node)) setOpen(false);
+      if (!(event.target instanceof Node) || !wrapperRef.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointer);

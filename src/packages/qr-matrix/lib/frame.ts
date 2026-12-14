@@ -101,7 +101,7 @@ function drawIcon(
   color: string
 ): void {
   if (!icon || icon === 'none') return;
-  const pathData = ICON_PATHS[icon as Exclude<FrameIcon, 'none'>];
+  const pathData = ICON_PATHS[icon];
   if (!pathData) return;
 
   ctx.save();

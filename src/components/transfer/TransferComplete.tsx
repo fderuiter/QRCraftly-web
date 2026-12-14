@@ -92,7 +92,7 @@ export function TransferComplete({ fileName, fileSize, mimeType: announcedType, 
       setThumbnail(null);
       return;
     }
-    const url = URL.createObjectURL(new Blob([data as BlobPart], { type: mimeType }));
+    const url = URL.createObjectURL(new Blob([new Uint8Array(data)], { type: mimeType }));
     setThumbnail(url);
     return () => URL.revokeObjectURL(url);
   }, [showThumbnail, data, mimeType]);
@@ -108,7 +108,7 @@ export function TransferComplete({ fileName, fileSize, mimeType: announcedType, 
 
   const open = () => {
     if (!data) return;
-    handOffBlob(new Blob([data as BlobPart], { type: mimeType }), { kind: 'open', revokeAfterMs: OPEN_URL_LIFETIME_MS });
+    handOffBlob(new Blob([new Uint8Array(data)], { type: mimeType }), { kind: 'open', revokeAfterMs: OPEN_URL_LIFETIME_MS });
   };
 
   return (

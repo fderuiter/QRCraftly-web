@@ -1,5 +1,4 @@
 import type { PageContext } from 'vike/types';
-import type { PageContent } from '../data/pageContent';
 
 /**
  * The document title, from the page's content (see `+data.ts`). It runs in the browser on
@@ -8,5 +7,9 @@ import type { PageContent } from '../data/pageContent';
  * @returns The title.
  */
 export default function title(pageContext: PageContext): string {
-  return (pageContext.data as PageContent | undefined)?.title ?? 'QRCraftly';
+  const data = pageContext.data;
+  if (typeof data === 'object' && data !== null && 'title' in data && typeof data.title === 'string') {
+    return data.title;
+  }
+  return 'QRCraftly';
 }

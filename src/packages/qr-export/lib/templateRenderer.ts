@@ -18,7 +18,7 @@
 
 import { type QRConfig, type QRModules, QRType, SocialFormat, TemplateStyle, WifiEncryption } from '@/packages/core/types';
 import { drawQRInternal, type ModuleRenderOptions, type MazeData } from '@/packages/qr-matrix';
-import { drawRoundRect, type RenderSurface } from '@/packages/qr-matrix/canvas';
+import { drawRoundRect, type RenderImage, type RenderSurface } from '@/packages/qr-matrix/canvas';
 import { hexToRgba, getContrastRatio } from '@/packages/core/encoding';
 import { parseWifiSummary, type WifiSummary } from '@/packages/qr-payload/core';
 
@@ -445,9 +445,9 @@ export interface TemplateTarget {
   /** Number of QR modules per row/column. */
   moduleCount: number;
   /** Pre-loaded centre logo image. */
-  logoImg?: HTMLImageElement | null;
+  logoImg?: RenderImage | null;
   /** Pre-loaded border logo image. */
-  borderLogoImg?: HTMLImageElement | null;
+  borderLogoImg?: RenderImage | null;
   /** True when drawing off screen (SVG export, virtual canvas). */
   isVirtual?: boolean;
   /** Pre-computed maze overlay. */

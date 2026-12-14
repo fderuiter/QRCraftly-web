@@ -26,7 +26,7 @@ import { renderMaze, type MazeData } from './maze';
 import { getCachedMosaicPlan, renderMosaic, DEFAULT_MOSAIC_OPTIONS } from './mosaic';
 import { getMosaicSource } from './mosaicSource';
 import { renderFrame } from './frame';
-import type { RenderSurface } from './surface';
+import type { RenderImage, RenderSurface } from './surface';
 
 /**
  * Renders the QR code onto the canvas.
@@ -98,8 +98,8 @@ export const drawQRInternal = (
   ctx: RenderSurface,
   modules: QRModules,
   config: QRConfig,
-  logoImg: HTMLImageElement | null,
-  borderLogoImg: HTMLImageElement | null,
+  logoImg: RenderImage | null,
+  borderLogoImg: RenderImage | null,
   displaySize: number,
   moduleCount: number,
   isVirtual: boolean = false,

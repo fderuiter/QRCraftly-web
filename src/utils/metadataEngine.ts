@@ -46,8 +46,9 @@ export const getMetadataCacheSizes = (): { sanitizedPath: number; domainForPath:
 export const resolveDomainForPath = (path: string): string => {
   const domain = getPublicDomain();
   const cacheKey = `${domain}::${path}`;
-  if (domainForPathCache.has(cacheKey)) {
-    return domainForPathCache.get(cacheKey)!;
+  const cached = domainForPathCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
   }
 
   if (!path) {
@@ -113,8 +114,9 @@ const normalizeTrailingSlashes = (path: string): string => {
 
 export const getSanitizedPath = (path: string): string => {
   const cacheKey = path || '';
-  if (sanitizedPathCache.has(cacheKey)) {
-    return sanitizedPathCache.get(cacheKey)!;
+  const cached = sanitizedPathCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
   }
 
   let cleanPath = path || '/';
@@ -137,8 +139,9 @@ export const getSanitizedPath = (path: string): string => {
 export const resolvePublicUrl = (path: string): string => {
   const domain = getPublicDomain();
   const cacheKey = `${domain}::${path}`;
-  if (publicUrlCache.has(cacheKey)) {
-    return publicUrlCache.get(cacheKey)!;
+  const cached = publicUrlCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
   }
 
   const resolvedDomain = resolveDomainForPath(path);

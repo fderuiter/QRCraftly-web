@@ -60,16 +60,19 @@ export function renderVirtualCopy(
   try {
     const virtualSize = Math.max(512, Math.min(1024, (modules.size + 8) * 10));
     let vCanvas: HTMLCanvasElement | OffscreenCanvas;
+    let vCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 
     if (typeof OffscreenCanvas !== 'undefined') {
-      vCanvas = new OffscreenCanvas(virtualSize, virtualSize);
+      const offscreen = new OffscreenCanvas(virtualSize, virtualSize);
+      vCanvas = offscreen;
+      vCtx = offscreen.getContext('2d', { willReadFrequently: true });
     } else {
-      vCanvas = document.createElement('canvas');
-      vCanvas.width = virtualSize;
-      vCanvas.height = virtualSize;
+      const canvas = document.createElement('canvas');
+      canvas.width = virtualSize;
+      canvas.height = virtualSize;
+      vCanvas = canvas;
+      vCtx = canvas.getContext('2d', { willReadFrequently: true });
     }
-
-    const vCtx = vCanvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null;
     if (!vCtx || typeof vCtx.fillRect !== 'function' || typeof vCtx.clearRect !== 'function') {
       onRendered({ moduleCount: modules.size });
       return;

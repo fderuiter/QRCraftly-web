@@ -48,11 +48,12 @@ export function renderFrame(layout: FrameLayout, symbols: readonly Rgb[], header
   const image: RgbaImage = { width: cols * pitch, height: rows * pitch, data: new Uint8ClampedArray(cols * rows * pitch * pitch * 4).fill(255) };
   const black: Rgb = [0, 0, 0];
   const white: Rgb = [255, 255, 255];
-  for (let f = 0; f < 4; f++) {
+  const fiducials: readonly FiducialIndex[] = [0, 1, 2, 3];
+  for (const f of fiducials) {
     const [col0, row0] = layout.fiducialOrigins[f];
     for (let dy = 1; dy < FIDUCIAL_SIZE - 1; dy++) {
       for (let dx = 1; dx < FIDUCIAL_SIZE - 1; dx++) {
-        if (fiducialCellIsDark(f as FiducialIndex, dx, dy)) paintCell(image, cols, (row0 + dy) * cols + col0 + dx, pitch, black);
+        if (fiducialCellIsDark(f, dx, dy)) paintCell(image, cols, (row0 + dy) * cols + col0 + dx, pitch, black);
       }
     }
   }

@@ -27,6 +27,10 @@ import { PageContentContext } from '../data/PageContentContext';
 import type { PageContent } from '../data/pageContent';
 import { usePageContext } from 'vike-react/usePageContext';
 
+function isPageContent(value: unknown): value is PageContent {
+  return typeof value === 'object' && value !== null && 'title' in value && typeof value.title === 'string';
+}
+
 /**
  * LayoutDefault Component
  *
@@ -39,7 +43,8 @@ import { usePageContext } from 'vike-react/usePageContext';
 export default function LayoutDefault({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   // The page's own content from the global `+data` hook (#1058).
-  const content = (usePageContext()?.data as PageContent | undefined) ?? null;
+  const rawData: unknown = usePageContext()?.data;
+  const content = isPageContent(rawData) ? rawData : null;
   useEffect(() => {
     setHydrated(true);
   }, []);

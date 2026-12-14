@@ -18,12 +18,12 @@
 
 import type { QRConfig } from '@/packages/core/types';
 import type { LayoutMetrics, LogoMetrics } from './utils';
-import type { RenderSurface } from './surface';
+import type { RenderImage, RenderSurface } from './surface';
 
 export const renderLogo = (
   ctx: RenderSurface,
   config: QRConfig,
-  logoImg: HTMLImageElement | null,
+  logoImg: RenderImage | null,
   layout: Pick<LayoutMetrics, 'drawX' | 'drawY' | 'drawSize'>,
   logoMetrics: LogoMetrics
 ) => {

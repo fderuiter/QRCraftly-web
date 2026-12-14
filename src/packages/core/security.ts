@@ -32,8 +32,9 @@ export const safeJsonLdStringify = (data: unknown): string => {
   const str = JSON.stringify(data);
   if (!str) return '{}';
 
-  if (jsonLdCache.has(str)) {
-    return jsonLdCache.get(str)!;
+  const cached = jsonLdCache.get(str);
+  if (cached !== undefined) {
+    return cached;
   }
 
   const escaped = str.replace(/</g, '\\u003c')
@@ -491,6 +492,8 @@ const sanitizeSvgInternal = (svgText: string, depth: number, maxDepth: number): 
     return null;
   }
 
+  const isElementNode = (node: Node): node is Element => node.nodeType === Node.ELEMENT_NODE;
+
   // Traverse the document and sanitize
   const cleanNode = (node: Node) => {
     if (node.nodeType === Node.PROCESSING_INSTRUCTION_NODE) {
@@ -498,8 +501,8 @@ const sanitizeSvgInternal = (svgText: string, depth: number, maxDepth: number): 
       return;
     }
 
-    if (node.nodeType === Node.ELEMENT_NODE) {
-      const element = node as Element;
+    if (isElementNode(node)) {
+      const element = node;
       const tagName = element.tagName.toLowerCase();
 
       // 1. Enforce strict safe-element allowlist

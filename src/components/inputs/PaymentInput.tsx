@@ -98,7 +98,10 @@ export const PaymentInput: React.FC<PaymentInputProps> = ({
         id="payment-network"
         label="Currency / Network"
         value={data.network}
-        onChange={(e) => onChange({ network: e.target.value as CryptoNetwork })}
+        onChange={(e) => {
+          const nextNetwork = Object.values(CryptoNetwork).find((n) => n === e.target.value);
+          if (nextNetwork) onChange({ network: nextNetwork });
+        }}
       >
         <option value={CryptoNetwork.BITCOIN}>Bitcoin (BTC)</option>
         <option value={CryptoNetwork.ETHEREUM}>Ethereum (ETH)</option>

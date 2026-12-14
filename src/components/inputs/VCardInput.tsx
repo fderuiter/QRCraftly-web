@@ -74,9 +74,11 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
         id="vcard-version"
         label="Contact Format"
         value={data.version || "3.0"}
-        onChange={(e) =>
-          onChange({ version: e.target.value as VCardData["version"] })
-        }
+        onChange={(e) => {
+          const versions: readonly NonNullable<VCardData["version"]>[] = ["3.0", "4.0", "2.1", "mecard"];
+          const nextVersion = versions.find((v) => v === e.target.value);
+          if (nextVersion) onChange({ version: nextVersion });
+        }}
       >
         <option value="3.0">vCard 3.0 (Standard)</option>
         <option value="4.0">vCard 4.0 (Modern RFC 6350)</option>

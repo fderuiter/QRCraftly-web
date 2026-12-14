@@ -318,14 +318,16 @@ function arePropsEqual(prev: StyleControlsProps, next: StyleControlsProps) {
   if (prev.config === next.config) return true;
 
   // Compare all config properties except 'value' and 'type'
-  const keys = new Set([...Object.keys(prev.config), ...Object.keys(next.config)] as (keyof QRConfig)[]);
+  const prevEntries: Record<string, unknown> = { ...prev.config };
+  const nextEntries: Record<string, unknown> = { ...next.config };
+  const keys = new Set([...Object.keys(prevEntries), ...Object.keys(nextEntries)]);
 
   for (const key of keys) {
     // Skip content-related properties
     if (key === 'value' || key === 'type') continue;
 
     // If any style property differs, re-render
-    if (prev.config[key] !== next.config[key]) {
+    if (prevEntries[key] !== nextEntries[key]) {
       return false;
     }
   }

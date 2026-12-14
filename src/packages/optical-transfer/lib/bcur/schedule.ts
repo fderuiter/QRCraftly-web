@@ -33,8 +33,9 @@ function buildAliasTable(count: number): { probs: Float64Array; aliases: Uint32A
   const probs = new Float64Array(count);
   const aliases = new Uint32Array(count);
   while (small.length > 0 && large.length > 0) {
-    const less = small.pop() as number;
-    const more = large.pop() as number;
+    const less = small.pop();
+    const more = large.pop();
+    if (less === undefined || more === undefined) break;
     probs[less] = weights[less];
     aliases[less] = more;
     weights[more] = weights[more] + weights[less] - 1;

@@ -179,12 +179,12 @@ export const LayoutControls: React.FC<LayoutControlsProps> = ({ config, onChange
                 labelClassName="text-xs text-fg-muted"
               />
             </div>
-            {hasBgOverride && (
+            {config.templateBgColor !== undefined && (
               <ColorInput
                 id="templateBgColor"
                 label="Template Background Color"
                 hideLabel={true}
-                value={config.templateBgColor!}
+                value={config.templateBgColor}
                 onChange={(val) => onChange({ templateBgColor: val })}
               />
             )}
@@ -210,12 +210,12 @@ export const LayoutControls: React.FC<LayoutControlsProps> = ({ config, onChange
                 labelClassName="text-xs text-fg-muted"
               />
             </div>
-            {hasTextOverride && (
+            {config.templateTextColor !== undefined && (
               <ColorInput
                 id="templateTextColor"
                 label="Template Text Color"
                 hideLabel={true}
-                value={config.templateTextColor!}
+                value={config.templateTextColor}
                 onChange={(val) => onChange({ templateTextColor: val })}
               />
             )}

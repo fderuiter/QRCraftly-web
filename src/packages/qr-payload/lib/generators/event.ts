@@ -173,8 +173,9 @@ export const hydrateEventData = (raw: string): EventData => {
       result.provider = calendar;
       result.title = parsed.params.get('subject') || '';
       Object.assign(result, hydrateOutlookDates(parsed.params));
-      if (parsed.params.get('ctz')) {
-        result.timezone = parsed.params.get('ctz')!;
+      const ctz = parsed.params.get('ctz');
+      if (ctz) {
+        result.timezone = ctz;
       }
       result.location = parsed.params.get('location') || '';
       result.description = parsed.params.get('body') || '';
@@ -311,7 +312,7 @@ const buildRRule = (freq?: string, count?: number | string): string[] => {
  * instead of duplicating it.
  */
 const deriveEventUid = (data: EventData): string => {
-  const hasRecurrence = Boolean(data.recurrenceFreq && data.recurrenceFreq !== 'NONE');
+  const recurrenceFreq = data.recurrenceFreq && data.recurrenceFreq !== 'NONE' ? data.recurrenceFreq : undefined;
   const key = [
     data.title,
     data.startDate,
@@ -320,7 +321,7 @@ const deriveEventUid = (data: EventData): string => {
     data.location,
     data.description,
     ...(data.allDay ? ['all-day'] : []),
-    ...(hasRecurrence ? [data.recurrenceFreq!, ...(data.recurrenceCount ? [String(data.recurrenceCount)] : [])] : []),
+    ...(recurrenceFreq ? [recurrenceFreq, ...(data.recurrenceCount ? [String(data.recurrenceCount)] : [])] : []),
   ]
     .map((part) => part || '')
     .join('\u001f');

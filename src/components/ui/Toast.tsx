@@ -188,7 +188,7 @@ const ToastItem = (props: { toast: ToastMessage; onRemove: (id: string) => void 
       onMouseLeave={() => setIsHovered(false)}
       onFocus={() => setIsFocused(true)}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) {
           setIsFocused(false);
         }
       }}

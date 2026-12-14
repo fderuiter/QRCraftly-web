@@ -337,8 +337,9 @@ export const hydratePaymentData = (raw: string): PaymentData => {
   const colonIndex = raw.indexOf(':');
   if (colonIndex !== -1) {
     // Schemes are case-insensitive, and upper-case BIP-21 URIs make smaller QR codes.
-    const networkPart = raw.substring(0, colonIndex).toLowerCase() as CryptoNetwork;
-    if (validNetworks.includes(networkPart)) {
+    const rawNetwork = raw.substring(0, colonIndex).toLowerCase();
+    const networkPart = validNetworks.find((n) => n === rawNetwork);
+    if (networkPart) {
       result.network = networkPart;
 
       const rest = raw.substring(colonIndex + 1);

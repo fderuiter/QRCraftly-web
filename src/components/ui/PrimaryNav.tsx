@@ -44,7 +44,7 @@ const MOBILE_HELP_LINKS: readonly (readonly [label: string, href: string])[] = [
  * @returns The current pathname.
  */
 function useCurrentPathname(): string {
-  const pageContext = usePageContext() as { urlPathname?: string } | undefined;
+  const pageContext: { urlPathname?: string } | undefined = usePageContext();
   if (pageContext?.urlPathname) return pageContext.urlPathname;
   return typeof window !== 'undefined' ? window.location.pathname : '/';
 }

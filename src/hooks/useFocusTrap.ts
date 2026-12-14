@@ -69,7 +69,7 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, isActi
     const container = containerRef.current;
     if (!container) return;
 
-    const previouslyFocused = document.activeElement as HTMLElement;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     // Direct keyboard focus to the first interactive element inside the modal upon opening
     const focusFirst = () => {
@@ -99,12 +99,12 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, isActi
 
       const firstEl = currentFocusables[0];
       const lastEl = currentFocusables[currentFocusables.length - 1];
-      const activeEl = document.activeElement as HTMLElement;
+      const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
       // Programmatic traversal to guarantee consistent multi-browser behavior
       e.preventDefault();
 
-      const currentIndex = currentFocusables.indexOf(activeEl);
+      const currentIndex = activeEl ? currentFocusables.indexOf(activeEl) : -1;
       if (e.shiftKey) {
         const focusPrev = () => {
           if (currentIndex > 0) {

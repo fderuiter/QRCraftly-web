@@ -54,7 +54,10 @@ export const SocialInput: React.FC<SocialInputProps> = ({ data, onChange }) => {
         id="social-platform"
         label="Platform"
         value={data.platform}
-        onChange={(e) => onChange({ platform: e.target.value as SocialPlatform })}
+        onChange={(e) => {
+          const nextPlatform = Object.values(SocialPlatform).find((p) => p === e.target.value);
+          if (nextPlatform) onChange({ platform: nextPlatform });
+        }}
       >
         <option value={SocialPlatform.INSTAGRAM}>Instagram</option>
         <option value={SocialPlatform.TWITTER}>Twitter / X</option>

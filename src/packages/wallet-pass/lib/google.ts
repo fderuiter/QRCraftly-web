@@ -47,12 +47,20 @@ export function readServiceAccount(json: string): GoogleServiceAccount {
   } catch {
     throw new WalletPassError('This file is not JSON. Choose the service-account key file Google Cloud downloaded.');
   }
-  const record = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
-  const [serviceAccountEmail, privateKeyPem] = [record['client_email'], record['private_key']];
-  if (record.type !== 'service_account' || typeof serviceAccountEmail !== 'string' || typeof privateKeyPem !== 'string' || !serviceAccountEmail.includes('@')) {
+  if (
+    typeof data !== 'object' ||
+    data === null ||
+    !('type' in data) ||
+    !('client_email' in data) ||
+    !('private_key' in data) ||
+    data.type !== 'service_account' ||
+    typeof data.client_email !== 'string' ||
+    typeof data.private_key !== 'string' ||
+    !data.client_email.includes('@')
+  ) {
     throw new WalletPassError('This is not a service-account key file. In Google Cloud, open the service account, then Keys, and add a JSON key.');
   }
-  return { serviceAccountEmail, privateKeyPem };
+  return { serviceAccountEmail: data.client_email, privateKeyPem: data.private_key };
 }
 
 /** A Google Wallet Issuer ID is a long number from the Google Pay & Wallet Console. */
@@ -106,12 +114,13 @@ export function googleSaveClaims(account: GoogleServiceAccount, input: GoogleWal
     barcode: { type: 'QR_CODE', value: content.message, ...(content.altText ? { alternateText: content.altText } : {}) },
     textModulesData: [...content.fields, ...content.backFields].map((field) => ({ id: safeId(field.key), header: field.label || ' ', body: field.value })),
   };
+  const origins: string[] = [];
   return {
     iss: account.serviceAccountEmail,
     aud: 'google',
     typ: 'savetowallet',
     iat: Math.floor((input.now ?? new Date()).getTime() / 1000),
-    origins: [] as string[],
+    origins,
     payload: { genericClasses: [{ id: classId }], genericObjects: [genericObject] },
   };
 }
