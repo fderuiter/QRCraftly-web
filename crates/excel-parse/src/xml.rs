@@ -196,14 +196,26 @@ pub fn parse_cell_ref(r_attr: &str) -> (usize, usize) {
 }
 
 fn get_attribute<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
-    let pattern = alloc::format!("{}=", attr);
-    if let Some(idx) = tag.find(&pattern) {
-        let val_part = &tag[idx + pattern.len()..];
-        let quote = val_part.chars().next()?;
-        if quote == '"' || quote == '\'' {
-            let end_quote = val_part[1..].find(quote)?;
-            return Some(&val_part[1..1 + end_quote]);
+    if attr.is_empty() {
+        return None;
+    }
+    let bytes = tag.as_bytes();
+    let mut pos = 0;
+    while let Some(rel_idx) = tag[pos..].find(attr) {
+        let idx = pos + rel_idx;
+        let after_attr = idx + attr.len();
+        let preceded_by_ws = idx > 0 && bytes[idx - 1].is_ascii_whitespace();
+        let followed_by_eq = bytes.get(after_attr) == Some(&b'=');
+        if preceded_by_ws && followed_by_eq {
+            let val_part = &tag[after_attr + 1..];
+            let quote = val_part.as_bytes().first().copied()?;
+            if quote == b'"' || quote == b'\'' {
+                let end_quote = val_part[1..].find(quote as char)?;
+                return Some(&val_part[1..1 + end_quote]);
+            }
+            return None;
         }
+        pos = idx + tag[idx..].chars().next().map_or(1, char::len_utf8);
     }
     None
 }
@@ -868,6 +880,48 @@ mod tests {
             try_parse_sheet_xml_to_csv(&just_over_xml, &[]),
             Err(SheetBudgetError::OutputTooLarge),
             "sheet at MAX_CSV_OUTPUT_BYTES + 1 must report OutputTooLarge"
+        );
+    }
+
+    #[test]
+    fn get_attribute_extracts_double_and_single_quoted_values() {
+        assert_eq!(get_attribute(r#"<row r="1">"#, "r"), Some("1"));
+        assert_eq!(get_attribute(r#"<c r="A1" t="s">"#, "t"), Some("s"));
+        assert_eq!(get_attribute("<c r='B2' t='inlineStr'>", "r"), Some("B2"));
+        assert_eq!(
+            get_attribute("<c r='B2' t='inlineStr'>", "t"),
+            Some("inlineStr")
+        );
+        assert_eq!(get_attribute(r#"<c r="">"#, "r"), Some(""));
+        assert_eq!(get_attribute("<c\tr=\"C3\"\nt='b'>", "r"), Some("C3"));
+        assert_eq!(get_attribute("<c\tr=\"C3\"\nt='b'>", "t"), Some("b"));
+    }
+
+    #[test]
+    fn get_attribute_handles_missing_malformed_and_non_quote_delimiters() {
+        assert_eq!(get_attribute(r#"<c r="A1">"#, "t"), None);
+        assert_eq!(get_attribute(r#"<c r="A1">"#, ""), None);
+        assert_eq!(get_attribute(r#"r="1""#, "r"), None);
+        // Unclosed quotes must return None without panicking.
+        assert_eq!(get_attribute(r#"<c r="A1>"#, "r"), None);
+        assert_eq!(get_attribute("<c r='A1>", "r"), None);
+        // Non-quote delimiters or end-of-tag immediately after '='.
+        assert_eq!(get_attribute("<c r=A1>", "r"), None);
+        assert_eq!(get_attribute("<c r=>", "r"), None);
+        assert_eq!(get_attribute("<c r=", "r"), None);
+        assert_eq!(get_attribute("<c r", "r"), None);
+    }
+
+    #[test]
+    fn get_attribute_ignores_suffix_collisions_and_scans_ahead() {
+        assert_eq!(get_attribute(r#"<row customr="9" r="2">"#, "r"), Some("2"));
+        assert_eq!(get_attribute(r#"<c format="1" t="s">"#, "t"), Some("s"));
+        assert_eq!(get_attribute(r#"<row customr="9">"#, "r"), None);
+        assert_eq!(get_attribute(r#"<c format="1">"#, "t"), None);
+        // Multi-byte UTF-8 before the target attribute must not break slicing.
+        assert_eq!(
+            get_attribute(r#"<c label="café" customr="9" r="D4">"#, "r"),
+            Some("D4")
         );
     }
 }
