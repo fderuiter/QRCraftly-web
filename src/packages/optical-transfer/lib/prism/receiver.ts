@@ -303,7 +303,10 @@ export class PrismReceiver {
     if (!this.session || this.symbolsReceived === 0) {
       this.adopt(session);
     } else {
-      if (this.candidates.size >= MAX_CANDIDATES) this.candidates.delete(this.candidates.keys().next().value as string);
+      if (this.candidates.size >= MAX_CANDIDATES) {
+        const oldest = this.candidates.keys().next().value;
+        if (oldest !== undefined) this.candidates.delete(oldest);
+      }
       this.candidates.set(session.id, session);
     }
     return null;

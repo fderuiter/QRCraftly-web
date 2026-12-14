@@ -79,6 +79,10 @@ function extractPixels(imageBitmap: ImageBitmap, width: number, height: number):
   return { data: extracted.data, width, height };
 }
 
+function isImageBitmapLike(value: unknown): value is ImageBitmap {
+  return typeof value === 'object' && value !== null;
+}
+
 /**
  * Handles incoming messages to process QR code scannability off the main UI thread.
  *
@@ -97,12 +101,18 @@ self.onmessage = async (e: MessageEvent<unknown>) => {
 
   try {
     if (e.data && typeof e.data === 'object') {
-      const d = e.data as Record<string, unknown>;
-      configId = typeof d.configId === 'string' ? d.configId : undefined;
-      imageBitmap =
-        d.imageBitmap && typeof d.imageBitmap === 'object' ? (d.imageBitmap as ImageBitmap) : undefined;
-      sequenceId = typeof d.sequenceId === 'number' ? d.sequenceId : undefined;
-      reqBuffer = d.buffer instanceof ArrayBuffer ? d.buffer : undefined;
+      if ('configId' in e.data && typeof e.data.configId === 'string') {
+        configId = e.data.configId;
+      }
+      if ('imageBitmap' in e.data && isImageBitmapLike(e.data.imageBitmap)) {
+        imageBitmap = e.data.imageBitmap;
+      }
+      if ('sequenceId' in e.data && typeof e.data.sequenceId === 'number') {
+        sequenceId = e.data.sequenceId;
+      }
+      if ('buffer' in e.data && e.data.buffer instanceof ArrayBuffer) {
+        reqBuffer = e.data.buffer;
+      }
     }
 
     if (configId !== undefined) {

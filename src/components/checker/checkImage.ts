@@ -22,7 +22,6 @@ import type { PixelFrame, ScannabilityStatus } from '@/packages/scannability';
 import { createScannabilityEvaluator } from '@/packages/scannability';
 import { describeScan, type ScanDescription } from '@/components/scanner/describeScan';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import type { QRConfig } from '@/packages/core/types';
 
 /** Side of the square the code is redrawn into for the print simulation, in pixels. */
 const CHECK_SIZE = 512;
@@ -103,7 +102,7 @@ export async function checkQrImage(file: Blob): Promise<CheckOutcome> {
     bitmap.close();
     if (frame) {
       const evaluator = createScannabilityEvaluator({
-        config: DEFAULT_CONFIG as QRConfig,
+        config: { ...DEFAULT_CONFIG },
       });
       try {
         const assessment = await evaluator.check({ imageData: frame });

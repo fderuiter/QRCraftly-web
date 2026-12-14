@@ -29,7 +29,7 @@ import type { TileLayout } from './layout';
 export function tileGroup(layout: TileLayout, tile: number): 0 | 1 {
   const row = Math.floor(tile / layout.columns);
   const column = tile % layout.columns;
-  return ((row + column) % 2) as 0 | 1;
+  return (row + column) % 2 === 0 ? 0 : 1;
 }
 
 /**

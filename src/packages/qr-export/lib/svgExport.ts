@@ -17,7 +17,7 @@
 */
 
 import { type QRConfig, type QRModules, TemplateStyle, SocialFormat } from '@/packages/core/types';
-import { SvgContext } from './svgContext';
+import { SvgContext, type SvgImageRef } from './svgContext';
 import { drawWithTemplate, SOCIAL_DIMENSIONS } from './templateRenderer';
 import { getQrTypeLabel } from '@/packages/qr-payload/core';
 
@@ -107,7 +107,7 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
 
     const result = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
       reader.onerror = () => reject(new Error('FileReader error'));
       reader.readAsDataURL(blob);
     });
@@ -235,12 +235,12 @@ export async function preflightLogoCheck(
 }
 
 /**
- * Creates a mock HTMLImageElement-like object with an `src` property.
+ * Creates a structural image reference with an `src` property.
  * This is what SvgContext.drawImage() reads from.
  */
-function makeImgProxy(src: string | null): HTMLImageElement | null {
+function makeImgProxy(src: string | null): SvgImageRef | null {
   if (!src) return null;
-  return { src } as unknown as HTMLImageElement;
+  return { src };
 }
 
 /** Thrown by {@link generateQRSvg} when the payload fails validation; `violations` holds the codes. */

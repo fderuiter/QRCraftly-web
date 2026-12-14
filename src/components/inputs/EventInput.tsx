@@ -63,7 +63,8 @@ export const EventInput: React.FC<EventInputProps> = ({ data, onChange }) => {
         label="Target Calendar"
         value={currentProvider}
         onChange={(e) => {
-          const nextProvider = e.target.value as CalendarProvider;
+          const nextProvider = Object.values(CalendarProvider).find((p) => p === e.target.value);
+          if (!nextProvider) return;
           const isSupported =
             nextProvider === CalendarProvider.ICAL || nextProvider === CalendarProvider.GOOGLE;
           onChange({

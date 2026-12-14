@@ -464,8 +464,8 @@ export class SvgContext {
   }
 
   /** Measures text width for layout calculations. */
-  measureText(text: string): TextMetrics {
-    return { width: this._textWidth(text) } as TextMetrics;
+  measureText(text: string): Pick<TextMetrics, 'width'> {
+    return { width: this._textWidth(text) };
   }
 
   /** Renders text as an SVG <text> element. */

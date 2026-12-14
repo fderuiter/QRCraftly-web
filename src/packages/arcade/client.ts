@@ -71,11 +71,16 @@ interface BarcodeDetectorConstructor {
   new (options: { formats: string[] }): DetectorLike;
 }
 
+function isBarcodeDetectorConstructor(value: unknown): value is BarcodeDetectorConstructor {
+  return typeof value === 'function';
+}
+
 function createNativeDetector(): DetectorLike | null {
   if (typeof window === 'undefined' || !('BarcodeDetector' in window)) return null;
+  const ctor: unknown = window.BarcodeDetector;
+  if (!isBarcodeDetectorConstructor(ctor)) return null;
   try {
-    const Ctor = (window as unknown as { BarcodeDetector: BarcodeDetectorConstructor }).BarcodeDetector;
-    return new Ctor({ formats: ['qr_code'] });
+    return new ctor({ formats: ['qr_code'] });
   } catch {
     return null;
   }

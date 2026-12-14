@@ -17,7 +17,7 @@
 */
 
 import { usePageContext } from 'vike-react/usePageContext';
-import type { PageContextServer } from 'vike/types';
+import type { PageContext } from 'vike/types';
 import { JsonLdScript } from '@/components/ui/JsonLdScript';
 import { resolveDomainForPath, resolvePublicUrl, resolveImageUrl, compileBreadcrumbSchema, getSanitizedPath, type JsonLdObject } from '@/utils/metadataEngine';
 import { getLegacyRedirect, getMetadataForPath } from '@/data/contentRegistry';
@@ -45,14 +45,14 @@ const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-i
  */
 export default function HeadDefault() {
   // vike-react loads the Head setting only on the server (`env: { server: true }`).
-  const pageContext = usePageContext() as PageContextServer;
+  const pageContext = usePageContext();
   // Vike-react exposes the resolved config in pageContext.config
   const { config, is404 } = pageContext;
   // Developer tools that a build may still serve stay out of search results.
   const noindex = is404 || pageContext.urlPathname.startsWith('/dev-sandbox');
 
   // Helper to resolve potentially functional config values
-  const getString = (val: string | ((pageContext: PageContextServer) => string | null | undefined) | undefined | null, context: PageContextServer, fallback: string): string => {
+  const getString = (val: string | ((pageContext: PageContext) => string | null | undefined) | undefined | null, context: PageContext, fallback: string): string => {
     if (!val) return fallback;
     const result = typeof val === 'function' ? val(context) : val;
     return result || fallback;

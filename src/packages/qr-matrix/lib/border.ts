@@ -17,7 +17,7 @@
 */
 
 import type { QRConfig } from '@/packages/core/types';
-import type { RenderSurface } from './surface';
+import type { RenderImage, RenderSurface } from './surface';
 
 /**
  * Draws the background and pattern (such as dashed or dotted) of the outer border.
@@ -61,7 +61,7 @@ export const renderBorderDecoration = (
   config: QRConfig,
   displaySize: number,
   borderPx: number,
-  borderLogoImg: HTMLImageElement | null
+  borderLogoImg: RenderImage | null
 ) => {
   if (config.borderText) {
     ctx.fillStyle = config.borderTextColor;

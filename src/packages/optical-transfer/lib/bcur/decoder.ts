@@ -162,8 +162,10 @@ export class BcUrDecoder {
     if (!this.chooser && this.overLimits(part)) return { status: 'rejected', reason: 'too-large' };
     if (!this.accepts(part)) return { status: 'rejected' };
     if (!this.chooser) this.begin(parsed.type, part);
+    const chooser = this.chooser;
+    if (!chooser) return { status: 'rejected' };
 
-    const indexes = (this.chooser as FragmentChooser).indexesFor(part.seqNum, part.checksum);
+    const indexes = chooser.indexesFor(part.seqNum, part.checksum);
     this.absorb({ indexes, data: part.data.slice() });
     if (this.simple.size === this.seqLen) {
       const message = new Uint8Array(this.seqLen * this.fragmentLength);
@@ -297,8 +299,8 @@ export class BcUrDecoder {
       { indexes: new Set(first.indexes), data: first.data }
     ];
 
-    while (queue.length > 0) {
-      const part = queue.shift()!;
+    let part: PendingEquation | undefined;
+    while ((part = queue.shift()) !== undefined) {
       const reduced = this.reduce(part);
       if (reduced.indexes.size === 0) continue;
       if (reduced.indexes.size === 1) {
@@ -374,8 +376,9 @@ export class BcUrDecoder {
   }
 
   private processRippleQueue(): void {
-    while (this.rippleQueue.length > 0) {
-      const { index, data } = this.rippleQueue.shift()!;
+    let next: { index: number; data: Uint8Array } | undefined;
+    while ((next = this.rippleQueue.shift()) !== undefined) {
+      const { index, data } = next;
       if (this.simple.has(index)) continue;
       this.simple.set(index, data);
 

@@ -35,8 +35,9 @@ export class DoubleBufferPool {
    * Acquires a buffer from the pool, allocating a dynamic fallback if the pool is empty.
    */
   public acquire(): ArrayBuffer {
-    if (this.buffers.length > 0) {
-      return this.buffers.pop()!;
+    const recycled = this.buffers.pop();
+    if (recycled) {
+      return recycled;
     }
     const targetSize = this.width > 0 && this.height > 0 ? this.width * this.height * 4 : 0;
     return new ArrayBuffer(targetSize);

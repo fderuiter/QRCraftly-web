@@ -54,7 +54,7 @@ export const isLowTierDevice = (): boolean => {
 
   // Rule 2: Check deviceMemory (< 4 GB is low-tier)
   // `navigator.deviceMemory` (Chromium only) is not in TypeScript's DOM lib.
-  const { deviceMemory } = navigator as Navigator & { deviceMemory?: unknown };
+  const deviceMemory = 'deviceMemory' in navigator ? navigator.deviceMemory : undefined;
   if (typeof deviceMemory === 'number' && deviceMemory < 4) {
     return true;
   }

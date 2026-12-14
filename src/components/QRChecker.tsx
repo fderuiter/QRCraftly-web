@@ -172,7 +172,9 @@ export const QRChecker: React.FC<QRCheckerProps> = ({ onEdit, editLabel = 'Open 
         setDragging(true);
       }}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+          setDragging(false);
+        }
       }}
       onDrop={(event) => {
         event.preventDefault();

@@ -50,6 +50,9 @@ const FORMAT_HINTS: Record<DownloadFormat, string> = {
 const SIZE_PRESETS = { screen: 512, print: 2048, poster: 4096 } as const;
 type SizePreset = keyof typeof SIZE_PRESETS | 'custom';
 
+const DOWNLOAD_FORMATS: readonly DownloadFormat[] = ['png', 'svg', 'eps', 'pdf', 'jpeg', 'webp'];
+const SIZE_PRESET_KEYS: readonly (keyof typeof SIZE_PRESETS)[] = ['screen', 'print', 'poster'];
+
 /** Smallest and largest custom width in pixels. */
 const MIN_SIZE = 128;
 const MAX_SIZE = 8192;
@@ -130,7 +133,7 @@ export function ExportOptions({
   hasTransparentBackground = false,
   jpegMatteColor = '#ffffff',
 }: ExportOptionsProps) {
-  const matchedPreset = (Object.keys(SIZE_PRESETS) as (keyof typeof SIZE_PRESETS)[]).find((key) => SIZE_PRESETS[key] === size);
+  const matchedPreset = SIZE_PRESET_KEYS.find((key) => SIZE_PRESETS[key] === size);
   // Custom stays chosen while the width is typed, even through 512 or 2048, so the field keeps focus.
   const [customChosen, setCustomChosen] = useState(matchedPreset === undefined);
   const preset: SizePreset = customChosen ? 'custom' : (matchedPreset ?? 'custom');
@@ -148,7 +151,7 @@ export function ExportOptions({
           labelledBy={`${id}-format`}
           value={format}
           onChange={onFormatChange}
-          options={(Object.keys(FORMAT_LABELS) as DownloadFormat[]).map((value) => ({ value, label: FORMAT_LABELS[value] }))}
+          options={DOWNLOAD_FORMATS.map((value) => ({ value, label: FORMAT_LABELS[value] }))}
         />
         <p className="mt-1.5 text-xs text-fg-muted">{FORMAT_HINTS[format]}</p>
         {format === 'jpeg' && hasTransparentBackground && (

@@ -8,6 +8,10 @@ interface InstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+function isInstallPromptEvent(event: Event): event is InstallPromptEvent {
+  return 'prompt' in event && typeof event.prompt === 'function' && 'userChoice' in event;
+}
+
 /**
  * Offers to install QRCraftly as an app where the browser allows it. The button appears only
  * after the browser fires `beforeinstallprompt`, so it never shows where installing is
@@ -20,7 +24,9 @@ export function InstallAppButton() {
   useEffect(() => {
     const onPrompt = (event: Event) => {
       event.preventDefault();
-      setPromptEvent(event as InstallPromptEvent);
+      if (isInstallPromptEvent(event)) {
+        setPromptEvent(event);
+      }
     };
     const onInstalled = () => setPromptEvent(null);
     window.addEventListener('beforeinstallprompt', onPrompt);

@@ -188,7 +188,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({
       setDragging(true);
     },
     onDragLeave: (e: React.DragEvent) => {
-      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
       setDragging(false);
     },
     onDrop: (e: React.DragEvent) => {

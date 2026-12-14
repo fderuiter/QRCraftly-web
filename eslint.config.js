@@ -140,6 +140,14 @@ export default tseslint.config(
     }
   },
   {
+    // No non-null assertions (`!`) in app code; use explicit guards or safe lookups.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: TEST_FILES,
+    rules: {
+      "@typescript-eslint/no-non-null-assertion": "error"
+    }
+  },
+  {
     // No loose type assertions in app code (AGENTS.md); `as const` stays allowed. Older files
     // are listed in eslint/legacy-type-assertions.js until they are cleaned up.
     files: ["src/**/*.{ts,tsx}"],

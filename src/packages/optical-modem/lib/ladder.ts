@@ -210,9 +210,9 @@ export class LinkTracker {
     const first = frames[0].timeMs;
     const last = frames[frames.length - 1].timeMs;
     const span = Math.max(1, last - first);
-    const readable = frames.filter((f) => f.profile !== null);
+    const readable = frames.filter((f): f is FrameObservation & { profile: number } => f.profile !== null);
     const perProfile = new Map<number, FrameObservation[]>();
-    for (const f of readable) perProfile.set(f.profile as number, [...(perProfile.get(f.profile as number) ?? []), f]);
+    for (const f of readable) perProfile.set(f.profile, [...(perProfile.get(f.profile) ?? []), f]);
     const share = (list: FrameObservation[]): number => {
       const blocks = list.reduce((s, f) => s + f.blocks, 0);
       return blocks === 0 ? 0 : list.reduce((s, f) => s + f.blocksOk, 0) / blocks;

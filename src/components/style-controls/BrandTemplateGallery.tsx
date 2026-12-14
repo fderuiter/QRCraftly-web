@@ -168,9 +168,8 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json,application/json';
-    input.onchange = (e: Event) => {
-      const target = e.target as HTMLInputElement;
-      const file = target.files?.[0];
+    input.onchange = () => {
+      const file = input.files?.[0];
       if (file) {
         processImportFile(file);
       }

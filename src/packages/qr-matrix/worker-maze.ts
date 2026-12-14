@@ -10,9 +10,8 @@ self.onmessage = async (e: MessageEvent<unknown>) => {
   let sequenceId: number | undefined;
   try {
     const data = e.data;
-    if (data && typeof data === 'object') {
-      const candidate = (data as Record<string, unknown>).sequenceId;
-      sequenceId = typeof candidate === 'number' ? candidate : undefined;
+    if (data && typeof data === 'object' && 'sequenceId' in data) {
+      sequenceId = typeof data.sequenceId === 'number' ? data.sequenceId : undefined;
     }
 
     if (typeof sequenceId === 'number' && sequenceId > latestSequenceId) {

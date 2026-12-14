@@ -68,10 +68,20 @@ function getCachedThumbnail(config: QRConfig, choice: StyleChoice): string | und
   return thumbnailCache.get(thumbnailFor(config, choice).cacheId);
 }
 
+function getSchedulerYield(): (() => Promise<void>) | null {
+  const root: object = globalThis;
+  if (!('scheduler' in root)) return null;
+  const scheduler: unknown = root.scheduler;
+  if (typeof scheduler !== 'object' || scheduler === null || !('yield' in scheduler)) return null;
+  const yieldFn: unknown = scheduler.yield;
+  if (typeof yieldFn !== 'function') return null;
+  return () => Promise.resolve(yieldFn.call(scheduler)).then(() => undefined);
+}
+
 const yieldToMain = (): Promise<void> => {
-  const scheduler = (globalThis as unknown as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
-  if (typeof scheduler?.yield === 'function') {
-    return scheduler.yield();
+  const yieldFn = getSchedulerYield();
+  if (yieldFn) {
+    return yieldFn();
   }
   return new Promise((resolve) => {
     setTimeout(resolve, 0);
