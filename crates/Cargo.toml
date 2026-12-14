@@ -19,3 +19,15 @@ panic = "abort"
 strip = true
 debug = false
 incremental = false
+
+[profile.release.package.excel-parse]
+opt-level = "z"
+strip = true
+
+[profile.release.package.fountain-bcur]
+opt-level = "z"
+strip = true
+
+[profile.release.package.qr-decode]
+opt-level = "z"
+strip = true
