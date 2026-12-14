@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded
 ---
 
 # CI Tiers for a Private Repository
@@ -47,6 +47,8 @@ Other things change with the switch:
 - If GitHub Pro is dropped, the ruleset stops being enforced and auto-merge stops waiting for checks. Revisit this ADR before downgrading.
 
 ## Update (2026-12-13)
+
+Superseded by [ADR 0055](./0055-public-repository-ci-tiers.md).
 
 The repository returned to public visibility under the GNU AGPL v3.0, so GitHub-hosted Actions minutes are free and unlimited again and branch rulesets no longer depend on GitHub Pro.
 

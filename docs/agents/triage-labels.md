@@ -48,9 +48,27 @@ When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the 
 
 The bug and feature issue templates apply `needs-triage` and their type label (`bug` or `enhancement`) to every new issue; triage adds the area.
 
+## External contributor labels
+
+These additive labels help external contributors discover issues they can pick up without blocking on internal decisions. Apply them alongside the required type label, area label and triage role.
+
+| Label              | Use for                                                                                                                                       |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `good first issue` | Self-contained, well-scoped task with clear acceptance criteria and no unresolved architectural decisions, suited to a first-time contributor |
+| `help wanted`      | Open issue where external pull requests are explicitly welcomed; may require more codebase context than a `good first issue`                  |
+
 ## Conventions
 
 - **`ready-for-human`** issues are assigned to the maintainer (`fderuiter`). They need something only a person can do, such as a decision, an account or a real device.
 - **Specs** link their work as native GitHub sub-issues. Once triaged a spec carries no triage role; each sub-issue carries its own. Record issues, such as a pause checkpoint, carry no triage role either.
 - **Order** between issues is recorded with GitHub's native "blocked by" dependencies (see [issue-tracker.md](./issue-tracker.md#wayfinding-operations)), not only in prose. An agent picks a `ready-for-agent` issue only when it has no open blocker.
 - **Dependabot** applies `dependencies` plus its ecosystem label (`github_actions`, `javascript` or `python`) to its own pull requests. Issues do not use them.
+- **Agent task template**: internal agent-scoped tasks use [agent-task-template.md](./agent-task-template.md) rather than a public GitHub issue chooser form.
+
+## Manual maintainer setup
+
+Repository settings and live issue labels are managed outside Git. After updating the community health docs and templates, a maintainer completes these steps on GitHub:
+
+1. **Enable GitHub Discussions** under **Settings -> General -> Features -> Discussions** so the Discussions link in `.github/ISSUE_TEMPLATE/config.yml` resolves.
+2. **Close `#1431`** once the public repository community-health and contributor-docs refresh is complete.
+3. **Label starter issues** by applying `good first issue` and `help wanted` to suitable open issues on GitHub Issues so new contributors see actionable starting points.
