@@ -53,6 +53,40 @@ export const REGEX_PRESERVE_FORMAT_CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\
 export const REGEX_BIDI_CONTROL_CHARS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 const REGEX_PHONE_STRIP = /[^0-9+*#\-().]/g;
 const REGEX_PHONE_STRIP_PRESERVE = /[^0-9+*#\-().;,]/g;
+const REGEX_CSV_FORMULA_START = /^[=+\-@\t\r]/;
+const REGEX_CSV_NEEDS_QUOTING = /[",\r\n]/;
+
+/**
+ * Strips control and bidirectional override characters, collapses whitespace into single spaces,
+ * trims, and truncates to `limit` characters for single-line display labels (wallet cards and passes).
+ *
+ * @param text The raw text to clean.
+ * @param limit Maximum number of characters to retain.
+ * @returns The cleaned single-line display string.
+ */
+export const sanitizeDisplayText = (text: string | undefined, limit: number): string => {
+  return (text ?? '')
+    .replace(REGEX_STRICT_CONTROL_CHARS, ' ')
+    .replace(REGEX_BIDI_CONTROL_CHARS, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, limit);
+};
+
+/**
+ * Escapes a single cell value for RFC 4180 CSV text.
+ * Neutralises leading formula characters (=, +, -, @, \t, \r) with a single quote to prevent
+ * formula injection in spreadsheets, then wraps fields in double quotes if they contain
+ * quotes, commas, or line breaks. Internal quotes are doubled.
+ *
+ * @param field Raw value to escape.
+ * @returns Escaped CSV field.
+ */
+export const escapeCsvCell = (field: string | number | undefined | null): string => {
+  const str = String(field ?? '');
+  const safe = REGEX_CSV_FORMULA_START.test(str) ? `'${str}` : str;
+  return REGEX_CSV_NEEDS_QUOTING.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+};
 
 /**
  * Checks whether the given URL contains dangerous schemes or matches suspicious patterns.

@@ -168,3 +168,54 @@ export const FormFieldContainer: React.FC<FormFieldContainerProps> = ({
   );
 };
 
+interface SplitFieldInputProps extends BaseFieldProps {
+  showCharCount?: boolean;
+  maxLength?: number;
+  value?: string | number | readonly string[];
+  "aria-describedby"?: string;
+}
+
+/**
+ * Splits wrapper/container props from native HTML control props so form field
+ * components (`TextField`, `TextAreaField`, `SelectField`, `CheckboxField`) do not
+ * duplicate `FormFieldContainer` prop forwarding.
+ */
+export function splitFieldProps<T extends SplitFieldInputProps>(props: T) {
+  const {
+    id,
+    label,
+    contextualLabel,
+    className,
+    inputClassName,
+    labelClassName,
+    error,
+    showCharCount,
+    maxLength,
+    value,
+    "aria-describedby": ariaDescribedby,
+    ...controlProps
+  } = props;
+
+  const containerProps: Omit<FormFieldContainerProps, "children" | "render"> = {
+    id,
+    label,
+    contextualLabel,
+    className,
+    labelClassName,
+    error,
+    showCharCount,
+    maxLength,
+    value,
+    ariaDescribedby,
+  };
+
+  return {
+    containerProps,
+    controlProps,
+    inputClassName,
+    error,
+    maxLength,
+    value,
+  };
+}
+

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Button } from './Button';
 import { Eye, EyeOff } from 'lucide-react';
-import { FormFieldContainer, type BaseFieldProps } from './FieldWrapper';
+import { FormFieldContainer, splitFieldProps, type BaseFieldProps } from './FieldWrapper';
 import { TEXT_FIELD_CLASSES, ERROR_INPUT_CLASSES, mergeClasses } from './styles';
 
 interface TextFieldProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size' | 'id'>, BaseFieldProps {
@@ -11,38 +11,18 @@ interface TextFieldProps extends Omit<React.InputHTMLAttributes<HTMLInputElement
 }
 
 export function TextField({
-  className = '',
-  inputClassName = '',
-  label,
-  contextualLabel,
-  labelClassName,
-  error,
   showPasswordToggle,
-  showCharCount,
   type = 'text',
-  id,
-  maxLength,
-  value,
-  'aria-describedby': ariaDescribedby,
   ref,
-  ...props
+  ...rest
 }: TextFieldProps) {
+  const { containerProps, controlProps, inputClassName = '', error, maxLength, value } =
+    splitFieldProps(rest);
   const [showPassword, setShowPassword] = useState(false);
   const effectiveType = showPasswordToggle ? (showPassword ? 'text' : 'password') : type;
 
   return (
-    <FormFieldContainer
-      id={id}
-      label={label}
-      contextualLabel={contextualLabel}
-      className={className}
-      labelClassName={labelClassName}
-      showCharCount={showCharCount}
-      maxLength={maxLength}
-      value={value}
-      error={error}
-      ariaDescribedby={ariaDescribedby}
-    >
+    <FormFieldContainer {...containerProps} className={containerProps.className ?? ''}>
       {({ inputId, describedBy }) => (
         <div className="relative">
           <input
@@ -58,7 +38,7 @@ export function TextField({
               inputClassName
             )}
             aria-invalid={!!error}
-            {...props}
+            {...controlProps}
             aria-describedby={describedBy}
           />
           {showPasswordToggle && (

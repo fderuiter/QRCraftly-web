@@ -17,13 +17,7 @@
 */
 
 import { WifiEncryption } from '@/packages/core/types';
-
-const REGEX_UNESCAPE_WIFI = /\\([\\;,":])/g;
-const REGEX_PROHIBITED_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200D\u2060\uFEFF]/;
-
-const WIFI_ENCRYPTIONS: ReadonlyMap<string, WifiEncryption> = new Map(
-  Object.values(WifiEncryption).map((value) => [value, value])
-);
+import { parseWifiEncryption, tokenizeWifiPayload } from './wifiTokens';
 
 export interface WifiSummary {
   ssid: string;
@@ -43,54 +37,13 @@ export function parseWifiSummary(raw: string): WifiSummary {
     encryption: WifiEncryption.WPA,
   };
 
-  if (!raw || typeof raw !== 'string') return result;
-  if (REGEX_PROHIBITED_CHARS.test(raw)) {
-    throw new Error('Payload contains prohibited control or zero-width characters');
-  }
-
-  const trimmed = raw.trim();
-  if (!trimmed.toUpperCase().startsWith('WIFI:')) return result;
-
-  let content = trimmed.substring(5);
-  if (content.endsWith(';;')) {
-    content = content.slice(0, -2);
-  } else if (content.endsWith(';')) {
-    content = content.slice(0, -1);
-  }
-
-  const parts: string[] = [];
-  let currentPart = '';
-  let escaped = false;
-
-  for (let i = 0; i < content.length; i++) {
-    const char = content[i];
-    if (escaped) {
-      currentPart += char;
-      escaped = false;
-    } else if (char === '\\') {
-      currentPart += char;
-      escaped = true;
-    } else if (char === ';') {
-      parts.push(currentPart);
-      currentPart = '';
-    } else {
-      currentPart += char;
-    }
-  }
-  parts.push(currentPart);
-
-  for (const part of parts) {
-    const splitIndex = part.indexOf(':');
-    if (splitIndex <= 0) continue;
-    const key = part.substring(0, splitIndex);
-    const value = part.substring(splitIndex + 1).replace(REGEX_UNESCAPE_WIFI, '$1');
-
+  for (const { key, value } of tokenizeWifiPayload(raw)) {
     if (key === 'S') {
       result.ssid = value;
     } else if (key === 'P') {
       result.password = value;
     } else if (key === 'T') {
-      const encryption = WIFI_ENCRYPTIONS.get(value);
+      const encryption = parseWifiEncryption(value);
       if (encryption) result.encryption = encryption;
     }
   }

@@ -33,7 +33,7 @@ import {
 } from '../fountain/session';
 import { MAX_FEC_SOURCE_SYMBOLS, MAX_FEC_SYMBOL_BYTES, MAX_RECEIVE_BYTES, formatLimit } from '../limits';
 import { tileFrameCapacity } from '../multicode/layout';
-import { base45Length } from './base45';
+import { base45ByteCapacity } from './base45';
 import { unpackBundle, packBundle, type BundleFile, type BundleSource } from './bundle';
 import {
   ENCRYPTION_AES_GCM,
@@ -77,11 +77,7 @@ export const MANIFEST_INTERVAL = 16;
  */
 export function prismFrameCapacity(errorCorrectionLevel: StreamErrorCorrection, maxVersion: number): number {
   const version = Math.min(MAX_QR_VERSION, Math.max(1, Math.floor(maxVersion)));
-  const characters = ALPHANUMERIC_CAPACITY[errorCorrectionLevel][version - 1];
-  let bytes = Math.floor((characters * 2) / 3);
-  while (base45Length(bytes) > characters) bytes -= 1;
-  while (base45Length(bytes + 1) <= characters) bytes += 1;
-  return bytes;
+  return base45ByteCapacity(ALPHANUMERIC_CAPACITY[errorCorrectionLevel][version - 1]);
 }
 
 /**

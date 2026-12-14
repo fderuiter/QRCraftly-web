@@ -1,6 +1,6 @@
 import React from "react";
 import { TEXT_AREA_CLASSES, SELECT_CLASSES, ERROR_INPUT_CLASSES, mergeClasses } from "./styles";
-import { FormFieldContainer, type BaseFieldProps } from "./FieldWrapper";
+import { FormFieldContainer, splitFieldProps, type BaseFieldProps } from "./FieldWrapper";
 export { TextField } from "./TextField";
 
 interface TextAreaFieldProps
@@ -10,33 +10,12 @@ interface TextAreaFieldProps
   showCharCount?: boolean;
 }
 
-export const TextAreaField: React.FC<TextAreaFieldProps> = ({
-  label,
-  contextualLabel,
-  id,
-  className,
-  inputClassName,
-  labelClassName,
-  showCharCount,
-  maxLength,
-  value,
-  error,
-  "aria-describedby": ariaDescribedby,
-  ...props
-}) => {
+export const TextAreaField: React.FC<TextAreaFieldProps> = (props) => {
+  const { containerProps, controlProps, inputClassName, error, maxLength, value } =
+    splitFieldProps(props);
+
   return (
-    <FormFieldContainer
-      id={id}
-      label={label}
-      contextualLabel={contextualLabel}
-      className={className}
-      labelClassName={labelClassName}
-      showCharCount={showCharCount}
-      maxLength={maxLength}
-      value={value}
-      error={error}
-      ariaDescribedby={ariaDescribedby}
-    >
+    <FormFieldContainer {...containerProps}>
       {({ inputId, describedBy }) => (
         <textarea
           id={inputId}
@@ -48,7 +27,7 @@ export const TextAreaField: React.FC<TextAreaFieldProps> = ({
           )}
           value={value}
           aria-invalid={!!error}
-          {...props}
+          {...controlProps}
           aria-describedby={describedBy}
         />
       )}
@@ -62,38 +41,22 @@ interface SelectFieldProps
     Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "size" | "id">,
     BaseFieldProps {}
 
-export const SelectField: React.FC<SelectFieldProps> = ({
-  label,
-  contextualLabel,
-  id,
-  className,
-  inputClassName,
-  labelClassName,
-  children,
-  error,
-  "aria-describedby": ariaDescribedby,
-  ...props
-}) => {
+export const SelectField: React.FC<SelectFieldProps> = (props) => {
+  const { containerProps, controlProps, inputClassName, error } = splitFieldProps(props);
+  const { children, ...selectProps } = controlProps;
+
   return (
-    <FormFieldContainer
-      id={id}
-      label={label}
-      contextualLabel={contextualLabel}
-      className={className}
-      labelClassName={labelClassName}
-      error={error}
-      ariaDescribedby={ariaDescribedby}
-    >
+    <FormFieldContainer {...containerProps}>
       {({ inputId, describedBy }) => (
-        <select 
-          id={inputId} 
+        <select
+          id={inputId}
           className={mergeClasses(
             SELECT_CLASSES,
             error && ERROR_INPUT_CLASSES,
             inputClassName
-          )} 
+          )}
           aria-invalid={!!error}
-          {...props}
+          {...selectProps}
           aria-describedby={describedBy}
         >
           {children}
@@ -108,34 +71,18 @@ interface CheckboxFieldProps
     Omit<React.InputHTMLAttributes<HTMLInputElement>, "id" | "type">,
     BaseFieldProps {}
 
-export const CheckboxField: React.FC<CheckboxFieldProps> = ({
-  label,
-  contextualLabel,
-  id,
-  className,
-  labelClassName,
-  error,
-  "aria-describedby": ariaDescribedby,
-  ...props
-}) => {
+export const CheckboxField: React.FC<CheckboxFieldProps> = (props) => {
+  const { containerProps, controlProps, error } = splitFieldProps(props);
+
   return (
-    <FormFieldContainer
-      id={id}
-      label={label}
-      contextualLabel={contextualLabel}
-      className={className}
-      labelClassName={labelClassName}
-      error={error}
-      isCheckbox
-      ariaDescribedby={ariaDescribedby}
-    >
+    <FormFieldContainer {...containerProps} isCheckbox>
       {({ inputId, describedBy }) => (
         <input
           id={inputId}
           type="checkbox"
           className="size-5 shrink-0 rounded border-line-strong bg-surface text-action"
           aria-invalid={!!error}
-          {...props}
+          {...controlProps}
           aria-describedby={describedBy}
         />
       )}

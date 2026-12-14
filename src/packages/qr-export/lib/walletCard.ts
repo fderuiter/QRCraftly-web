@@ -19,7 +19,7 @@
 import { type QRConfig, type QRModules, QRType } from '@/packages/core/types';
 import { validateConfigAsync } from '@/packages/qr-payload/contracts';
 import { buildMatrix, loadQrEncoder } from '@/packages/qr-matrix';
-import { REGEX_BIDI_CONTROL_CHARS, REGEX_STRICT_CONTROL_CHARS } from '@/packages/core/security';
+import { sanitizeDisplayText } from '@/packages/core/security';
 import { PayloadRejectedError } from './svgExport';
 
 /**
@@ -101,7 +101,7 @@ export type MeasureText = (text: string, font: string) => number;
 
 /** Removes control and hidden direction characters and trims to `limit` characters. */
 export function cleanCardText(text: string | undefined, limit: number): string {
-  return (text ?? '').replace(REGEX_STRICT_CONTROL_CHARS, ' ').replace(REGEX_BIDI_CONTROL_CHARS, '').replace(/\s+/g, ' ').trim().slice(0, limit);
+  return sanitizeDisplayText(text, limit);
 }
 
 /** Breaks `text` into at most two lines that fit `width`, ending the last with an ellipsis if it is cut. */

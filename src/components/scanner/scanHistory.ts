@@ -1,3 +1,4 @@
+import { escapeCsvCell } from '@/packages/core/security';
 import type { ScanDescription } from './describeScan';
 
 /** Results kept for this tab (#1101). */
@@ -14,19 +15,14 @@ export function clearScanHistory(): void {
   sessionHistory = [];
 }
 
-const FORMULA_START = /^[=+\-@\t\r]/;
-
 /**
  * Escapes a single string field for RFC 4180 CSV text.
- * Neutralises leading formula characters (=, +, -, @, \t, \r) with a single quote to prevent
- * formula injection in spreadsheets, then wraps fields in double quotes if they contain
- * quotes, commas, or line breaks. Internal quotes are doubled.
+ * Delegates to the shared formula-safe CSV cell escaper in `@/packages/core/security`.
  * @param field - Raw string value to escape.
  * @returns Escaped CSV field.
  */
 export function escapeCsvField(field: string): string {
-  const safe = FORMULA_START.test(field) ? `'${field}` : field;
-  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  return escapeCsvCell(field);
 }
 
 /**

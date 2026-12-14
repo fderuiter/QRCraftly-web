@@ -16,7 +16,7 @@ export const LEGACY_TYPE_ASSERTION_BUDGETS = Object.freeze({
   "src/context/QRContext.tsx": 3,
   "src/hooks/useDynamicFocus.ts": 3,
   "src/packages/qr-matrix/lib/mazeContract.ts": 3,
-  "src/packages/qr-payload/lib/generators/wifi.ts": 4,
+  "src/packages/qr-payload/lib/generators/wifi.ts": 2,
   "src/packages/scannability/lib/sharedContract.ts": 6,
   "src/packages/wallet-pass/lib/pkpass.ts": 3,
   "src/packages/wallet-pass/lib/signer.ts": 5,

@@ -43,6 +43,18 @@ export function base45Length(byteLength: number): number {
 }
 
 /**
+ * Maximum number of raw bytes whose Base45 encoding fits within `maxCharacters`.
+ * @param maxCharacters - Available alphanumeric character budget.
+ * @returns The byte capacity.
+ */
+export function base45ByteCapacity(maxCharacters: number): number {
+  let bytes = Math.floor((maxCharacters * 2) / 3);
+  while (base45Length(bytes) > maxCharacters) bytes -= 1;
+  while (base45Length(bytes + 1) <= maxCharacters) bytes += 1;
+  return bytes;
+}
+
+/**
  * Encodes bytes as Base45.
  * @param bytes - The binary data.
  * @returns Text in the Base45 alphabet.
