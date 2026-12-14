@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { getFilesToAudit, reportError, REMEDIATION_HINTS, slugify, checkPlaceholders, buildFileHeadings, verifyLinks, resetErrors, checkCodeSnippets, existsSyncCaseSensitive, checkPublishApproved, checkInlinePaths, auditGuidesData, checkIntegrationPackageCoverage, GUIDES_FILE } from '../scripts/audit_markdown.js';
+import { getFilesToAudit, reportError, REMEDIATION_HINTS, slugify, checkPlaceholders, buildFileHeadings, verifyLinks, resetErrors, checkCodeSnippets, existsSyncCaseSensitive, checkPublishApproved, checkInlinePaths, auditGuidesData, checkIntegrationPackageCoverage, checkRustCrateDocCoverage, GUIDES_FILE } from '../scripts/audit_markdown.js';
 
 describe('audit_markdown', () => {
   beforeEach(() => {
@@ -358,7 +358,7 @@ describe('audit_markdown', () => {
         const kinds: Array<keyof typeof REMEDIATION_HINTS> = [
           'missingFile', 'publishApproved', 'placeholder', 'outsideRoot',
           'brokenFile', 'brokenAnchor', 'snippet', 'unsupported', 'inlinePath',
-          'unmatchedBacktick', 'dangerousUrl', 'packageCoverage'
+          'unmatchedBacktick', 'dangerousUrl', 'packageCoverage', 'rustCrateCoverage'
         ];
         expect([...kinds].sort()).toEqual(Object.keys(REMEDIATION_HINTS).sort());
         for (const kind of kinds) {
@@ -461,6 +461,59 @@ describe('audit_markdown', () => {
         const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
         expect(messages).toContain(REMEDIATION_HINTS.packageCoverage);
         expect(messages).toContain("Package '@/packages/optical-modem' must be marked experimental.");
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('Rust crate documentation coverage', () => {
+    const sampleCrates = [
+      { name: 'qrcraftly-core', isModule: false },
+      { name: 'qr-encode', isModule: true },
+      { name: 'modem', isModule: true },
+    ];
+
+    it('passes checkRustCrateDocCoverage on repository files', () => {
+      expect(checkRustCrateDocCoverage()).toBe(false);
+    });
+
+    it('flags a missing workspace crate in docs/RUST.md with a remediation hint', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const hasCoverageErrors = checkRustCrateDocCoverage({
+          crates: sampleCrates,
+          rustMdContent: 'Lists `qr-encode` and `modem`, but omits the core library.',
+          securityMdContent: 'Modules: `qr-encode` and `modem`.',
+          foundryMdContent: 'Modules: `qr-encode` and `modem`.',
+          readmeContent: 'Modules: `qr-encode` and `modem`.',
+        });
+        expect(hasCoverageErrors).toBe(true);
+        const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
+        expect(messages).toContain("Error in docs/RUST.md: Missing Rust workspace crate 'qrcraftly-core' in docs/RUST.md.");
+        expect(messages).toContain(`Fix: ${REMEDIATION_HINTS.rustCrateCoverage}`);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('flags a missing cdylib WASM module in docs/SECURITY.md, docs/FOUNDRY.md, or README.md', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const hasCoverageErrors = checkRustCrateDocCoverage({
+          crates: sampleCrates,
+          rustMdContent: 'Crates: `qrcraftly-core`, `qr-encode`, `modem`.',
+          securityMdContent: 'Modules: `qr-encode` only.',
+          foundryMdContent: 'Modules: `modem` only.',
+          // optical-modem must not satisfy the standalone `modem` module check.
+          readmeContent: 'Packages: `optical-modem`. Modules: `qr-encode`.',
+        });
+        expect(hasCoverageErrors).toBe(true);
+        const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
+        expect(messages).toContain("Error in docs/SECURITY.md: Missing WebAssembly module 'modem' in docs/SECURITY.md.");
+        expect(messages).toContain("Error in docs/FOUNDRY.md: Missing WebAssembly module 'qr-encode' in docs/FOUNDRY.md.");
+        expect(messages).toContain("Error in README.md: Missing WebAssembly module 'modem' in README.md.");
+        expect(messages).toContain(`Fix: ${REMEDIATION_HINTS.rustCrateCoverage}`);
       } finally {
         errorSpy.mockRestore();
       }

@@ -11,7 +11,7 @@
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE.md)
 [![Live site](https://img.shields.io/badge/live-qrcraftly.com-0f766e)](https://qrcraftly.com)
 
-[Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Docs](#documentation-map) · [Contributing](#contributing)
+[Quick start](#quick-start) · [Engineering](#engineering-highlights-and-benchmarks) · [Features](#features) · [Architecture](#architecture) · [Docs](#documentation-map) · [Contributing](#contributing)
 
 </div>
 
@@ -26,6 +26,16 @@
 [qrcraftly.com](https://qrcraftly.com) makes styled QR codes for links, Wi-Fi, contacts, payments and eight other content types. It also reads codes before you trust them, and sends files from one screen to another camera as a stream of QR codes. All of it happens on your device. There's no account, no server API and no database, so there's nothing to send your content to.
 
 The codes are static. Each one holds its content directly, keeps working without us, and can't be tracked or switched off.
+
+## Engineering highlights and benchmarks
+
+| Area                       | Verified architecture and metrics                                                                                                                                                                                                                                  | Details                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Rust and WebAssembly       | 9 workspace crates in `crates/Cargo.toml` with zero third-party Rust crates: 1 shared `qrcraftly-core` library and 8 WebAssembly `cdylib` modules compiled reproducibly in CI.                                                                                     | [docs/RUST.md](docs/RUST.md)                                                                             |
+| Minimal runtime footprint  | 5 runtime npm dependencies in `package.json` (`react`, `react-dom`, `vike`, `vike-react`, `lucide-react`). Any new runtime dependency requires an ADR first ([ADR 0040](docs/adr/0040-in-house-first.md)).                                                         | [docs/FOUNDRY.md](docs/FOUNDRY.md)                                                                       |
+| Build-time AST gates       | Static AST audits enforce the storage allowlist (`scripts/storage_privacy_ast_auditor.js`), block unexpected network APIs in bundles (`scripts/bundle_ast_audit.js`), and verify same-origin emitted assets (`scripts/emitted_asset_audit.js`).                    | [docs/SECURITY.md](docs/SECURITY.md)                                                                     |
+| Optical transfer coding    | Rateless Luby Transform fountain codes and an LDPC outer code deliver `2.48x` payload per frame over `ur:bytes/` at reliable density and `1.001x` median outer-code overhead at `K=1000`. Real-device phone speeds are tracked separately on the device checklist. | [docs/TRANSFER_BENCHMARK.md](docs/TRANSFER_BENCHMARK.md), [checklist](docs/TRANSFER_DEVICE_CHECKLIST.md) |
+| Browser-signed wallet pass | Apple `.pkpass` archives and Google Wallet JWT passes are built and signed directly in the browser with WebCrypto using the user's own issuer keys held in volatile memory only ([ADR 0048](docs/adr/0048-wallet-passes-built-in-the-browser.md)).                 | [docs/SECURITY.md](docs/SECURITY.md#wallet-pass-keys)                                                    |
 
 ## The QRCraftly Pledge
 
@@ -199,11 +209,18 @@ flowchart LR
       Scan["scannability<br/>(worker)"]
       Camera["optical-scanner<br/>(worker)"]
       Transfer["optical-transfer"]
+      Bulk["bulk-csv"]
+      OpticalModem["optical-modem"]
     end
     subgraph Wasm["src/wasm (Rust)"]
       Encode["qr-encode"]
       Decode["qr-decode"]
       Fec["prism-fec"]
+      Fountain["fountain-bcur"]
+      Excel["excel-parse"]
+      OptSim["optical-sim"]
+      Modem["modem"]
+      SelfTest["selftest"]
     end
   end
   Host["Cloudflare Workers<br/>static files only"]
@@ -214,9 +231,14 @@ flowchart LR
   Pages --> Export --> Matrix
   Export --> Payload
   Pages --> Scan --> Decode
+  Scan --> OptSim
   Pages --> Camera --> Decode
   Pages --> Transfer --> Fec
+  Transfer --> Fountain
   Transfer --> Matrix
+  Pages --> Bulk --> Excel
+  Pages --> OpticalModem --> Modem
+  SelfTest -. "loader check" .-> Wasm
 ```
 
 Inside the tab, arrows show what calls what. The host only serves files, and nothing you make goes back to it.
