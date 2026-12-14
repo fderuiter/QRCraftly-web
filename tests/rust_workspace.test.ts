@@ -17,6 +17,7 @@ import {
   isModuleUpToDate,
   reproducibleRustFlags,
   resolveCargoEnv,
+  resolveEnsureTargets,
   resolveRustupTarget,
   rustupInitUrl,
   verifyBuiltAgainstSidecars,
@@ -368,6 +369,15 @@ describe('scripts/build_wasm.js', () => {
     expect(customCiEnv.PATH).toContain(path.join('/cache/cargo', 'bin'));
 
     expect(() => resolveCargoEnv({ PATH: '/usr/bin' }, { checkCargo: () => false })).toThrow('Rust toolchain (cargo) is not installed');
+  });
+
+  it('gates default --ensure modem builds on VITE_OPTICAL_MODEM=true, CI, WORKERS_CI, or explicit positional targets', () => {
+    expect(resolveEnsureTargets([], {})).toEqual([]);
+    expect(resolveEnsureTargets([], { VITE_OPTICAL_MODEM: 'false' })).toEqual([]);
+    expect(resolveEnsureTargets([], { VITE_OPTICAL_MODEM: 'true' })).toEqual(['modem']);
+    expect(resolveEnsureTargets([], { CI: 'true' })).toEqual(['modem']);
+    expect(resolveEnsureTargets([], { WORKERS_CI: '1' })).toEqual(['modem']);
+    expect(resolveEnsureTargets(['modem'], {})).toEqual(['modem']);
   });
 });
 

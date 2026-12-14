@@ -50,7 +50,15 @@ function testFiles(dir: string): string[] {
 }
 
 function projects(): Project[] {
-  const resolved = typeof viteConfig === 'function' ? viteConfig({ command: 'serve', mode: 'test' }) : viteConfig;
+  const previousCi = process.env.CI;
+  process.env.CI = 'true';
+  let resolved;
+  try {
+    resolved = typeof viteConfig === 'function' ? viteConfig({ command: 'serve', mode: 'test' }) : viteConfig;
+  } finally {
+    if (previousCi === undefined) delete process.env.CI;
+    else process.env.CI = previousCi;
+  }
   const unit = (resolved.test?.projects ?? []).map((project) => {
     const test = (project as { test: { name: string; include: string[]; exclude?: string[] } }).test;
     return { name: test.name, include: test.include, exclude: test.exclude ?? [] };

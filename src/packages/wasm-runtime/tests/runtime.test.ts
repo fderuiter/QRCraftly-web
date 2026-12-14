@@ -209,7 +209,11 @@ describe('module URLs (#1598)', () => {
   });
 
   it('every module file it names exists in src/wasm', () => {
-    for (const name of ['qr-encode', 'qr-decode', 'modem', 'fountain-bcur', 'prism-fec', 'excel-parse']) {
+    const modemRequired = Boolean(process.env.CI) || process.env.VITE_OPTICAL_MODEM === 'true';
+    const hasModem = fs.existsSync(wasmModuleUrl(built, 'modem.wasm'));
+    const modules = ['qr-encode', 'qr-decode', 'fountain-bcur', 'prism-fec', 'excel-parse'];
+    if (modemRequired || hasModem) modules.push('modem');
+    for (const name of modules) {
       expect(fs.existsSync(wasmModuleUrl(built, `${name}.wasm`))).toBe(true);
     }
   });

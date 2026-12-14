@@ -109,8 +109,13 @@ describe('Bundle Size Verification Script Tests', () => {
 
   it('keeps every committed Rust module within its budget', () => {
     const result = checkWasmModuleBudgets();
+    const modemRequired = Boolean(process.env.CI) || process.env.VITE_OPTICAL_MODEM === 'true';
+    const hasModem = fs.existsSync(path.resolve(import.meta.dirname, '../src/wasm/modem.wasm'));
+    const expectedModules = Object.keys(WASM_MODULE_BUDGETS_KB)
+      .filter((name) => name !== 'modem' || modemRequired || hasModem)
+      .sort();
     expect(result.unbudgeted).toEqual([]);
-    expect(result.modules.map((m) => m.name).sort()).toEqual(Object.keys(WASM_MODULE_BUDGETS_KB).sort());
+    expect(result.modules.map((m) => m.name).sort()).toEqual(expectedModules);
     expect(result.modules.filter((m) => m.exceeds)).toEqual([]);
   });
 
