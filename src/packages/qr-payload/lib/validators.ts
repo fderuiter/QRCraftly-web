@@ -17,16 +17,15 @@
 */
 
 import type { QRConfig } from '@/packages/core/types';
-import { validateConfigBase, sanitizeConfig } from './baseValidation';
+import { validateConfigBase } from './baseValidation';
 import { validatePayload } from './registry';
-
-export { sanitizeConfig };
 
 /**
  * Performs full-scale validation on a complete QR configuration profile.
  *
  * @param config - The QR code generation configuration profile.
  * @returns An array of security or structure violations.
+ * @publicApi
  */
 export function validateConfig(config: QRConfig): string[] {
   const violations = validateConfigBase(config);

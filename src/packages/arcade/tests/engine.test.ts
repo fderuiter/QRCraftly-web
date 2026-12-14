@@ -19,24 +19,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { isFinderPattern } from '@/packages/qr-matrix';
-import {
-  analyzeDamage,
-  applyBlast,
-  blankTargetMatrix,
-  buildTargetMatrix,
-  finderAt,
-  FALLBACK_PAYLOAD,
-  healthTone,
-  isDarkModule,
-  modulesInBlast,
-  planBarrage,
-  parseArcadeMode,
-  arcadeModeHref,
-  blasterWeaponForKey,
-  SIMULATOR_WEAPONS,
-  BLASTER_WEAPONS,
-  VIRTUAL_BLOCK_COUNT,
-} from '../index';
+import { analyzeDamage, applyBlast, blankTargetMatrix, buildTargetMatrix, finderAt, FALLBACK_PAYLOAD, healthTone, isDarkModule, planBarrage, parseArcadeMode, arcadeModeHref, blasterWeaponForKey, SIMULATOR_WEAPONS, BLASTER_WEAPONS } from '../index';
+import { modulesInBlast, VIRTUAL_BLOCK_COUNT } from '../lib/damage';
 import { clearStagedArcadeTarget, getStagedArcadeTarget, stageArcadeTarget } from '../handoff';
 
 afterEach(() => {

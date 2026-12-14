@@ -23,30 +23,19 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import {
-  constructPhoneString,
-  hydratePhoneData,
-  constructSmsString,
-  hydrateSmsData,
-  SmsContract,
-  constructEmailString,
-  hydrateEmailData,
-  EmailContract,
-  constructEventString,
-  hydrateEventData,
-  unescapeVCardEvent,
-  escapeVCardEvent,
-  constructVCardString,
-  hydrateVCardData,
-  constructUrlString,
-  constructPaymentString,
-  hydratePaymentData,
-  constructWifiString,
-  hydrateWifiData,
-  identifyProtocol,
-  QR_GENERATORS,
-} from '../index';
-import { CryptoNetwork, type EventData, type VCardData } from '../index';
+import { identifyProtocol } from '../index';
+import { constructPhoneString, hydratePhoneData } from '../lib/generators/phone';
+import { constructSmsString, hydrateSmsData, SmsContract } from '../lib/generators/sms';
+import { constructEmailString, hydrateEmailData, EmailContract } from '../lib/generators/email';
+import { constructEventString, hydrateEventData } from '../lib/generators/event';
+import { unescapeVCardEvent, escapeVCardEvent } from '../lib/rfcHelper';
+import { constructVCardString, hydrateVCardData } from '../lib/generators/vcard';
+import { constructUrlString } from '../lib/generators/url';
+import { constructPaymentString, hydratePaymentData } from '../lib/generators/payment';
+import { constructWifiString, hydrateWifiData } from '../lib/generators/wifi';
+import { QR_GENERATORS } from '../lib/registry';
+import { type EventData, type VCardData } from '../index';
+import { CryptoNetwork } from '../lib/types';
 import { QRType, type WifiData, WifiEapMethod, WifiEapPhase2, WifiEncryption } from '@/packages/core/types';
 import { normalizeUrl, shouldNormalizeUrl } from '@/packages/core/url';
 

@@ -17,7 +17,8 @@
 */
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { GPU_FALLBACK_MESSAGES, createGpuKernel, createVerifiedGpuKernel, selfTestGpuKernel, type GpuCanvas, type GpuKernel } from '../gpu';
+import { createGpuKernel, selfTestGpuKernel, type GpuCanvas, type GpuKernel } from '../gpu';
+import { GPU_FALLBACK_MESSAGES, createVerifiedGpuKernel } from '../lib/gpu';
 import { runReferenceKernel, type KernelUniforms , loadOpticalModem } from '../index';
 
 type Call = [string, unknown[]];

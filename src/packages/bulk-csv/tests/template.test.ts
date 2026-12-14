@@ -17,16 +17,8 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  BULK_CONTACT_FIELDS,
-  SAMPLE_CSV_TEMPLATE,
-  SAMPLE_TEXT_CSV_TEMPLATE,
-  SAMPLE_VCARD_CSV_TEMPLATE,
-  autoDetectContactMapping,
-  categorizeCsvRows,
-  getBulkCsvTemplate,
-  parseCsv,
-} from '../index';
+import { BULK_CONTACT_FIELDS, autoDetectContactMapping, categorizeCsvRows, getBulkCsvTemplate, parseCsv } from '../index';
+import { SAMPLE_CSV_TEMPLATE, SAMPLE_TEXT_CSV_TEMPLATE, SAMPLE_VCARD_CSV_TEMPLATE } from '../lib/template';
 
 describe('Bulk CSV starter templates', () => {
   it('contains valid headers url and filename in SAMPLE_CSV_TEMPLATE and parses cleanly', () => {

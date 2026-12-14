@@ -7,7 +7,7 @@ import { loadAllInputRuntimes } from "./inputRuntimes";
 import { PresetInputComponent, PresetSocialPlatform, useInputLogic } from "./useInputLogic";
 import { WifiInput } from "./WifiInput";
 import { acceptIncomingContent, clearRetainedInputStates, setRetainedInputStates } from "./retainedDrafts";
-import { CryptoNetwork, SocialPlatform, type EmailData } from "@/packages/qr-payload";
+import { CryptoNetwork, SocialPlatform, type EmailData } from "@/packages/qr-payload/core";
 import { type QRConfig, QRType, QRStyle, QRErrorCorrectionLevel, SocialFormat, TemplateStyle } from "@/packages/core/types";
 
 beforeAll(async () => {

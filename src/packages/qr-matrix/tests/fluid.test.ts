@@ -18,13 +18,8 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
-import {
-  isFinderPattern,
-  isFinderProtected,
-  extractFluidContours,
-  renderFluidModules,
-  clearFluidCache,
-} from '../index';
+import { isFinderPattern } from '../index';
+import { isFinderProtected, extractFluidContours, renderFluidModules, clearFluidCache } from '../lib/fluid';
 
 describe('fluid renderer', () => {
   const moduleCount = 21;

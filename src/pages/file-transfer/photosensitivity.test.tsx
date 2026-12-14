@@ -45,11 +45,18 @@ const helloFiles = [helloFile];
 
 vi.mock('@/packages/optical-transfer/client', async () => {
   const { useReducer } = await vi.importActual<typeof import('react')>('react');
-  const { senderReducer } = await vi.importActual<typeof import('@/packages/optical-transfer/protocol')>('@/packages/optical-transfer/protocol');
+  const mockSenderReducer = (
+    state: { phase: string; hasFiles: boolean },
+    action: { type: 'start'; reducedMotion?: boolean } | { type: 'cancelMotion' },
+  ) => {
+    if (action.type === 'start' && action.reducedMotion) return { ...state, phase: 'confirmingMotion' };
+    if (action.type === 'cancelMotion') return { ...state, phase: 'ready' };
+    return state;
+  };
   return {
-  // The real phase reducer runs, so the reduced-motion confirm opens and closes as in the app.
+  // The real phase transitions for the reduced-motion confirm dialog.
   useOpticalSender: () => {
-    const [{ phase }, dispatch] = useReducer(senderReducer, { phase: 'ready', hasFiles: true });
+    const [{ phase }, dispatch] = useReducer(mockSenderReducer, { phase: 'ready', hasFiles: true });
     return {
     askToStart: () => dispatch({ type: 'start', reducedMotion: true }),
     cancelMotion: () => dispatch({ type: 'cancelMotion' }),

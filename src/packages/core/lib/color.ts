@@ -82,6 +82,7 @@ for (let i = 0; i < 256; i++) {
  *
  * @param c - Linear-light channel value (0..1).
  * @returns Gamma-encoded channel value (0..1).
+ * @internal
  */
 export const linearToSrgb = (c: number): number =>
   c <= 0.03928 / 12.92 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;

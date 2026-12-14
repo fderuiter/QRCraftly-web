@@ -453,6 +453,7 @@ export const identifyProtocol = (raw: string): QRType | null => {
  * @param raw - The raw QR code payload string.
  * @param type - The target QR code type.
  * @returns True if the payload can be hydrated, false otherwise.
+ * @internal
  */
 export const canHydrate = (raw: string, type: QRType): boolean => {
   const identified = identifyProtocol(raw);

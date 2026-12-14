@@ -186,6 +186,7 @@ export function decodeCameraCode(
 /**
  * Text-only form of {@link decodeCameraCode}.
  * @returns The decoded text, or null.
+ * @internal
  */
 export function decodeCameraFrame(
   reader: QrReader,

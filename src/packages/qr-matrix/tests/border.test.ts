@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect, vi } from 'vitest';
-import { renderBorder, renderBorderDecoration } from '../index';
+import { renderBorder, renderBorderDecoration } from '../lib/border';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import type { QRConfig } from '@/packages/core/types';
 

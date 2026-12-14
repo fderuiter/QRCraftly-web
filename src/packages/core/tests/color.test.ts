@@ -17,7 +17,8 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { getContrastRatio, normalizeHex, hexToRgba, srgbToLinear, linearToSrgb, getLuminanceFromLinearRgb, getLuminanceFromRgb, rgbToCmyk, SRGB_TO_LINEAR_LUT } from '../encoding';
+import { getContrastRatio, normalizeHex, hexToRgba, getLuminanceFromLinearRgb, rgbToCmyk, SRGB_TO_LINEAR_LUT } from '../encoding';
+import { srgbToLinear, linearToSrgb, getLuminanceFromRgb } from '../lib/color';
 
 describe('colorUtils', () => {
   describe('getContrastRatio', () => {

@@ -75,7 +75,9 @@ if (typeof globalThis.DOMParser === 'undefined') {
 const { isCanvasScannable } = vi.hoisted(() => ({ isCanvasScannable: vi.fn<(canvas: HTMLCanvasElement) => Promise<boolean>>() }));
 vi.mock('@/packages/scannability/scan', () => ({ isCanvasScannable }));
 
-import { generateQRSvg, PayloadRejectedError, rasterizeSvgToCanvas, validateSvgScannability, preflightLogoCheck, clearAssetCache } from '../index';
+import { generateQRSvg, PayloadRejectedError, validateSvgScannability, preflightLogoCheck } from '../index';
+import { rasterizeSvgToCanvas } from '../lib/svgExport';
+import { clearAssetCache } from '../lib/assetCache';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { base64ToUtf8, utf8ToBase64 } from '@/packages/core/encoding';
 import { EyeShape, QRStyle, type QRConfig, SocialFormat, TemplateStyle, QRType } from '@/packages/core/types';

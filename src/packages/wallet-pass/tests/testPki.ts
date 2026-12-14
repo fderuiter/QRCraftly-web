@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { algorithm, contextTag, integer, oid, readChildren, readDerAll, sequence, setOf, time } from '../index';
+import { algorithm, contextTag, integer, oid, readChildren, readDerAll, sequence, setOf, time } from '../lib/der';
 
 function encodeDer(tag: number, ...contents: Uint8Array[]): Uint8Array {
   let length = 0;

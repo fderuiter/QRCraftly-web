@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseProtocol } from '../index';
+import { parseProtocol } from '../lib/protocol';
 
 describe('protocol parser', () => {
   it('returns null for falsy, empty, or whitespace-only input', () => {

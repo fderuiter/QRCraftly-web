@@ -19,7 +19,8 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { QRType } from '@/packages/core/types';
-import { buildGoogleSaveLink, describePassContent, googleSaveClaims, isIssuerId, passColorsFrom, readServiceAccount, WalletPassError, type GoogleServiceAccount } from '../index';
+import { buildGoogleSaveLink, describePassContent, isIssuerId, passColorsFrom, readServiceAccount, WalletPassError, type GoogleServiceAccount } from '../index';
+import { googleSaveClaims } from '../lib/google';
 import { makeTestPki, type TestPki } from './testPki';
 
 const ISSUER = '3388000000012345678';

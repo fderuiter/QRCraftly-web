@@ -5,20 +5,9 @@
  * worker and clock are all fakes injected through the engine's public configuration.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-  createCameraScannerEngine,
-  createStaleFrameGuard,
-  type CameraFrameGrabber,
-  type CameraFrameSource,
-  type CameraScannerEngine,
-  type CameraScannerEngineConfig,
-  type CameraScanResult,
-  type ScannerClock,
-  type ScannerRequest,
-  type ScannerResponse,
-  type ScannerWorkerFactory,
-  type ScannerWorkerHandlers,
-} from '../index';
+import { type CameraFrameGrabber, type CameraFrameSource, type CameraScannerEngine, type CameraScannerEngineConfig, type CameraScanResult, type ScannerClock, type ScannerRequest, type ScannerResponse, type ScannerWorkerFactory, type ScannerWorkerHandlers } from '../index';
+import { createCameraScannerEngine } from '../lib/cameraEngine';
+import { createStaleFrameGuard } from '../lib/frameGuard';
 
 /** Deterministic clock: timers and display frames fire only when the test advances time. */
 class FakeClock implements ScannerClock {

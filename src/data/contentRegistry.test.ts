@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { contentRegistry, auxiliaryRegistry, SchemaType, SchemaCategory, TargetPersona, StrategicValueCategory, getMetadataForPath, getMetadataForPageContext, legacyRouteRegistry, type ToolContent } from './contentRegistry';
-import { CONTAINMENT_PROFILES } from '@/packages/qr-payload';
+import { CONTAINMENT_PROFILES } from '@/packages/qr-payload/core';
 import { pageCopy } from '../../tests/utils/pageCopy';
 
 function hasValidOgImage<T extends { image?: string; imageAlt?: string; ogImage?: string; ogImageAlt?: string }>(

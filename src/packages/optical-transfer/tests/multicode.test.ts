@@ -17,8 +17,15 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { FRAME_OVERHEAD, prismFrameCapacity } from '../protocol';
-import { MIN_MODULE_CSS_PX, TILE_LAYOUTS, TILE_QUIET_MODULES, TileTracker, alphanumericCapacityL, createDecoderPool, createSymbolDedup, createVsyncPacer, decoderPoolSize, effectiveFps, holdForTargetFps, layoutFootprint, measureRefreshInterval, modulePxFor, planMultiCode, predictTileRects, qrModuleCount, refreshRateFromInterval, selectLayout, tileFrameCapacity, tileFrameIndex, tileGroup, tileSlot, tileSymbolPlan, tilesChangingAt, tilesIntactAcross, worstIntactFraction, type FrameClock, type PacerTick, type Rect, type TileLayoutId } from '../multicode';
+import { FRAME_OVERHEAD } from '../lib/prism/frame';
+import { prismFrameCapacity } from '../lib/prism/session';
+import { TILE_LAYOUTS, TILE_QUIET_MODULES, TileTracker, createSymbolDedup, layoutFootprint, qrModuleCount, tileFrameIndex, tileSlot, type FrameClock, type PacerTick, type Rect, type TileLayoutId } from '../multicode';
+import { MIN_MODULE_CSS_PX, alphanumericCapacityL, modulePxFor, selectLayout, tileFrameCapacity, tileSymbolPlan } from '../lib/multicode/layout';
+import { createDecoderPool, decoderPoolSize } from '../lib/multicode/pool';
+import { createVsyncPacer, effectiveFps, holdForTargetFps, measureRefreshInterval, refreshRateFromInterval } from '../lib/multicode/pacing';
+import { planMultiCode } from '../lib/multicode/plan';
+import { predictTileRects } from '../lib/multicode/tracker';
+import { tileGroup, tilesChangingAt, tilesIntactAcross, worstIntactFraction } from '../lib/multicode/stagger';
 import { createPrismSession } from '../index';
 
 describe('multi-code layouts (#1142)', () => {

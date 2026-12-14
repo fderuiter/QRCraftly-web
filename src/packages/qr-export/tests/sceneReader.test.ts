@@ -20,7 +20,8 @@
 // Imports only the reader entry, so this suite proves the reader runs without the PDF and EPS
 // writers (#1605).
 import { describe, it, expect } from 'vitest';
-import { parseColor, parseTransform, readSvgScene } from '../scene';
+import { parseColor, parseTransform } from '../lib/svgValues';
+import { readSvgScene } from '../lib/sceneReader';
 
 describe('SVG scene reader on its own (#1605)', () => {
   it('reads the page size from the viewBox when width and height are missing', () => {

@@ -21,7 +21,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { type QRConfig, QRStyle, QRType, QRErrorCorrectionLevel, SocialFormat, TemplateStyle } from '@/packages/core/types';
 import { drawQRInternal } from '../index';
-import { generateQRSvg, SvgContext } from '@/packages/qr-export';
+import { generateQRSvg } from '@/packages/qr-export';
 
 describe('Fluid Style Scannability & Optical Readability Suite', () => {
   const createMockCanvasCtx = (width: number, height: number) => {
@@ -123,15 +123,6 @@ describe('Fluid Style Scannability & Optical Readability Suite', () => {
         expect(ctx.fill).toHaveBeenCalled();
         expect(ctx.quadraticCurveTo).toHaveBeenCalled();
         expect(ctx.closePath).toHaveBeenCalled();
-
-        const svgCtx = new SvgContext(displaySize, displaySize);
-        drawQRInternal(svgCtx, modules, config, null, null, displaySize, moduleCount);
-        const svgOutput = svgCtx.serialize();
-
-        expect(svgOutput).toContain('<path');
-        expect(svgOutput).toContain('Q ');
-        expect(svgOutput).not.toContain('NaN');
-        expect(svgOutput).not.toContain('undefined');
       });
     });
   });

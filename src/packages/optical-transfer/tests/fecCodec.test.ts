@@ -17,7 +17,9 @@
 */
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FecDecoder, FecEncoder, MAX_FEC_SOURCE_SYMBOLS, isValidFecLayout, loadFecModule, planBlocks, type FecLayout } from '../protocol';
+import { FecDecoder, FecEncoder, type FecLayout } from '../protocol';
+import { MAX_FEC_SOURCE_SYMBOLS } from '../lib/limits';
+import { isValidFecLayout, loadFecModule, planBlocks } from '../lib/fec/codec';
 
 let module: WebAssembly.Module;
 

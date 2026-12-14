@@ -20,14 +20,5 @@
  * Canvas drawing primitives shared by the module renderers, the SVG context and the
  * social templates (rounded rects, polygons, stars and the module shape painters).
  */
-export {
-  clampCornerRadius,
-  drawRoundRect,
-  drawCornerRect,
-  drawPoly,
-  drawStar,
-  drawRoughRect,
-  drawScribble,
-} from './lib/canvasHelpers';
+export { drawRoundRect } from './lib/canvasHelpers';
 export type { RenderSurface } from './lib/surface';
-export { drawCircularModule, drawCircuitModule, drawStandardModule } from './lib/modulePainters';

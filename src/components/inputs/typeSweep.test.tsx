@@ -26,7 +26,7 @@ import { useCallback, useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type QRConfig, QRType } from '@/packages/core/types';
-import { SAMPLE_PAYLOADS } from '@/packages/qr-payload';
+import { SAMPLE_PAYLOADS } from '@/packages/qr-payload/core';
 import { QRProvider } from '@/context/QRContext';
 import { ToastProvider } from '../ui/Toast';
 import { INPUT_REGISTRY, constructInput, type InputDataMap } from './InputRegistry';

@@ -16,24 +16,5 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-export {
-  planMosaic,
-  getCachedMosaicPlan,
-  renderMosaic,
-  rasterizeMosaic,
-  sampleMosaicGrid,
-  resolveMosaicThresholds,
-  isMosaicFunctionModule,
-  DEFAULT_MOSAIC_OPTIONS,
-  type MosaicMode,
-  type MosaicOptions,
-  type MosaicSource,
-  type MosaicPlan,
-  type MosaicThresholds,
-} from './lib/mosaic';
-export {
-  loadMosaicSource,
-  getMosaicSource,
-  storeMosaicSource,
-  clearMosaicSourceCache,
-} from './lib/mosaicSource';
+export { planMosaic, rasterizeMosaic, DEFAULT_MOSAIC_OPTIONS, type MosaicMode, type MosaicOptions, type MosaicSource, type MosaicPlan, type MosaicThresholds } from './lib/mosaic';
+export { loadMosaicSource, getMosaicSource } from './lib/mosaicSource';

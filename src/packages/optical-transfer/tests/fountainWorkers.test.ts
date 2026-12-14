@@ -19,7 +19,12 @@
 import { sha256Hex } from '@/packages/core/encoding';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import type { QrSymbolEncoder } from '@/packages/qr-matrix/encoder';
-import { PrismStream, createPrng, crc32, decodeFrame, MAX_RECEIVE_BYTES, FLAG_BEACON, loadFecModule, type PrismManifest } from '../protocol';
+import { PrismStream, decodeFrame, type PrismManifest } from '../protocol';
+import { createPrng } from '../lib/fountain/soliton';
+import { crc32 } from '@/packages/core/checksum';
+import { MAX_RECEIVE_BYTES } from '../lib/limits';
+import { FLAG_BEACON } from '../lib/prism/frame';
+import { loadFecModule } from '../lib/fec/codec';
 import { TILE_LAYOUTS } from '../multicode';
 import { TRANSFER_DENSITY_PROFILES, type TransferDensity } from '../index';
 

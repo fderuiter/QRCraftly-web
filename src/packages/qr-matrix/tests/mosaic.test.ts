@@ -21,27 +21,13 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  planMosaic,
-  getCachedMosaicPlan,
-  renderMosaic,
-  rasterizeMosaic,
-  sampleMosaicGrid,
-  resolveMosaicThresholds,
-  isMosaicFunctionModule,
-  DEFAULT_MOSAIC_OPTIONS,
-  getMosaicSource,
-  storeMosaicSource,
-  clearMosaicSourceCache,
-  loadMosaicSource,
-  type MosaicPlan,
-  type MosaicMode,
-  type MosaicSource,
-} from '../mosaic';
+import { planMosaic, rasterizeMosaic, DEFAULT_MOSAIC_OPTIONS, getMosaicSource, loadMosaicSource, type MosaicPlan, type MosaicMode, type MosaicSource } from '../mosaic';
+import { getCachedMosaicPlan, renderMosaic, sampleMosaicGrid, resolveMosaicThresholds, isMosaicFunctionModule } from '../lib/mosaic';
+import { storeMosaicSource, clearMosaicSourceCache } from '../lib/mosaicSource';
 import { drawQRInternal } from '../index';
-import { getLuminanceFromRgb } from '@/packages/core/encoding';
+import { getLuminanceFromLinearRgb, SRGB_TO_LINEAR_LUT } from '@/packages/core/encoding';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import { SvgContext } from '@/packages/qr-export';
+import type { RenderSurface } from '../canvas';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import type { QRConfig, QRModules, QRErrorCorrectionLevel } from '@/packages/core/types';
@@ -138,7 +124,11 @@ function boxBlur(source: MosaicSource, radius: number): MosaicSource {
 const lumAt = (plan: MosaicPlan, gy: number, gx: number) => {
   const grid = plan.moduleCount * plan.subdivisions;
   const o = (gy * grid + gx) * 3;
-  return getLuminanceFromRgb(plan.colors[o] / 255, plan.colors[o + 1] / 255, plan.colors[o + 2] / 255);
+  return getLuminanceFromLinearRgb(
+    SRGB_TO_LINEAR_LUT[plan.colors[o]],
+    SRGB_TO_LINEAR_LUT[plan.colors[o + 1]],
+    SRGB_TO_LINEAR_LUT[plan.colors[o + 2]],
+  );
 };
 
 describe('resolveMosaicThresholds', () => {
@@ -401,20 +391,67 @@ describe('drawQRInternal with a mosaic', () => {
 
   beforeEach(() => clearMosaicSourceCache());
 
+  function makeRecordingSurface() {
+    const fills: string[] = [];
+    const ops: string[] = [];
+    let currentFill = '';
+    const surface = {
+      get fillStyle() {
+        return currentFill;
+      },
+      set fillStyle(v: string) {
+        currentFill = v;
+        if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) fills.push(v.toLowerCase());
+      },
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      globalAlpha: 1,
+      font: '',
+      textAlign: 'start',
+      textBaseline: 'alphabetic',
+      save() {},
+      restore() {},
+      beginPath() {},
+      closePath() {},
+      moveTo(x: number, y: number) { ops.push(`M${x.toFixed(2)},${y.toFixed(2)}`); },
+      lineTo(x: number, y: number) { ops.push(`L${x.toFixed(2)},${y.toFixed(2)}`); },
+      arc(x: number, y: number, r: number) { ops.push(`A${x.toFixed(2)},${y.toFixed(2)},${r.toFixed(2)}`); },
+      quadraticCurveTo() {},
+      bezierCurveTo() {},
+      rect(x: number, y: number, w: number, h: number) { ops.push(`R${currentFill}:${x.toFixed(2)},${y.toFixed(2)},${w.toFixed(2)},${h.toFixed(2)}`); },
+      fillRect(x: number, y: number, w: number, h: number) { ops.push(`FR${currentFill}:${x.toFixed(2)},${y.toFixed(2)},${w.toFixed(2)},${h.toFixed(2)}`); },
+      clearRect() {},
+      strokeRect() {},
+      fill() { ops.push(`F${currentFill}`); },
+      stroke() {},
+      clip() {},
+      translate() {},
+      scale() {},
+      rotate() {},
+      drawImage() {},
+      fillText() {},
+      measureText: () => ({ width: 0 }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+    } as unknown as RenderSurface;
+    return { surface, fills, snapshot: () => ops.join('|') };
+  }
+
   it('renders the mosaic instead of the pattern and eyes once the image is decoded', () => {
     storeMosaicSource(url, makeImage('stripes'));
-    const svg = new SvgContext(300, 300);
-    drawQRInternal(svg, modules, config, null, null, 300, modules.size, true);
-    const out = svg.serialize();
-    const fills = new Set(Array.from(out.matchAll(/fill="(#[0-9a-f]{6})"/g), (m) => m[1]));
+    const rec = makeRecordingSurface();
+    drawQRInternal(rec.surface, modules, config, null, null, 300, modules.size, true);
+    const fills = new Set(rec.fills);
     // Stripes produce several tinted colours rather than the plain two-colour pattern.
     expect(fills.size).toBeGreaterThan(3);
   });
 
   it('falls back to the normal pattern while the image is not decoded', () => {
-    const svg = new SvgContext(300, 300);
-    drawQRInternal(svg, modules, config, null, null, 300, modules.size, true);
-    const fills = new Set(Array.from(svg.serialize().matchAll(/fill="(#[0-9a-f]{6})"/g), (m) => m[1]));
+    const rec = makeRecordingSurface();
+    drawQRInternal(rec.surface, modules, config, null, null, 300, modules.size, true);
+    const fills = new Set(rec.fills);
     expect(fills.size).toBeLessThanOrEqual(3);
   });
 
@@ -422,21 +459,21 @@ describe('drawQRInternal with a mosaic', () => {
     const source = makeImage('stripes');
     storeMosaicSource(url, source);
 
-    const svg1 = new SvgContext(300, 300);
-    drawQRInternal(svg1, modules, config, null, null, 300, modules.size, false);
-    const firstOut = svg1.serialize();
+    const rec1 = makeRecordingSurface();
+    drawQRInternal(rec1.surface, modules, config, null, null, 300, modules.size, false);
+    const firstOut = rec1.snapshot();
 
     // Mutate source pixels in place without replacing the source object: a cache hit ignores the mutation.
     source.data.fill(0);
-    const svg2 = new SvgContext(300, 300);
-    drawQRInternal(svg2, modules, config, null, null, 300, modules.size, true);
-    expect(svg2.serialize()).toBe(firstOut);
+    const rec2 = makeRecordingSurface();
+    drawQRInternal(rec2.surface, modules, config, null, null, 300, modules.size, true);
+    expect(rec2.snapshot()).toBe(firstOut);
 
     // Replacing the source via storeMosaicSource invalidates the cache by object identity.
     storeMosaicSource(url, makeImage('black'));
-    const svg3 = new SvgContext(300, 300);
-    drawQRInternal(svg3, modules, config, null, null, 300, modules.size, false);
-    expect(svg3.serialize()).not.toBe(firstOut);
+    const rec3 = makeRecordingSurface();
+    drawQRInternal(rec3.surface, modules, config, null, null, 300, modules.size, false);
+    expect(rec3.snapshot()).not.toBe(firstOut);
   });
 });
 

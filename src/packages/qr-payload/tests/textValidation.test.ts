@@ -19,15 +19,12 @@
 import { describe, it, expect } from 'vitest';
 import { QRType } from '@/packages/core/types';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import {
-  validatePayload,
-  validateConfig,
-  sanitizeConfig,
-  constructEventString,
-  constructMeetingString,
-} from '../index';
+import { validatePayload, validateConfig } from '../index';
+import { sanitizeConfig } from '../lib/baseValidation';
+import { constructEventString } from '../lib/generators/event';
+import { constructMeetingString } from '../lib/generators/meeting';
 import { UNSUPPORTED_SCHEME_PREFIX } from '@/packages/core/security';
-import { parseMeetingUrl } from '../index';
+import { parseMeetingUrl } from '../lib/meetingParsers';
 
 const textViolations = (value: string) => validateConfig({ ...DEFAULT_CONFIG, type: QRType.TEXT, value });
 

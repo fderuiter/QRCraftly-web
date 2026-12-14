@@ -19,20 +19,12 @@
 import { X509Certificate, createPublicKey, verify } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { QRType } from '@/packages/core/types';
-import {
-  buildApplePass,
-  buildPassJson,
-  createPassSigner,
-  describePassContent,
-  messageEncodingFor,
-  parsePem,
-  passColorsFrom,
-  passRefusalReason,
-  readCertificate,
-  WalletPassError,
-  type PassSigner,
-} from '../index';
-import { childAt, readChildren, readDerAll, readOid } from '../index';
+import { buildApplePass, createPassSigner, describePassContent, passColorsFrom, WalletPassError, type PassSigner } from '../index';
+import { buildPassJson, messageEncodingFor } from '../lib/pkpass';
+import { parsePem } from '../lib/pem';
+import { passRefusalReason } from '../lib/content';
+import { readCertificate } from '../lib/certificate';
+import { childAt, readChildren, readDerAll, readOid } from '../lib/der';
 import { makeTestPki, readStoredZip, TEST_ORGANIZATION, TEST_PASS_TYPE, TEST_TEAM_ID, type TestPki } from './testPki';
 
 const utf8 = (text: string) => new TextEncoder().encode(text);

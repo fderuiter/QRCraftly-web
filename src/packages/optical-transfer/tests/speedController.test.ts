@@ -17,7 +17,8 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { MAX_RECEIVERS, RECEIVER_EXPIRY_MS, RISE_AFTER_MS, SETTLE_MS, SWITCHABLE_SYMBOL_SIZE, createSpeedController, switchableProfile } from '../feedback';
+import { createSpeedController, switchableProfile } from '../feedback';
+import { MAX_RECEIVERS, RECEIVER_EXPIRY_MS, RISE_AFTER_MS, SETTLE_MS, SWITCHABLE_SYMBOL_SIZE } from '../lib/feedback/controller';
 import { MULTI_RATE_PROFILES, type MultiRateProfileName } from '../multicode';
 import { type FeedbackLayer, type FeedbackReport } from '../protocol';
 

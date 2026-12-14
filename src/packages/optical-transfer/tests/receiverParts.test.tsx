@@ -22,7 +22,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { sha256Hex } from '@/packages/core/encoding';
-import { useReassemblyWorker, useReceiverTelemetry, useFrameSource, useDelivery, type ReassemblyWorkerEvents, type FrameSourceOptions, type DeliveryOptions } from '../client';
+import { type ReassemblyWorkerEvents, type FrameSourceOptions, type DeliveryOptions } from '../client';
+import { useReassemblyWorker } from '../lib/receiver/useReassemblyWorker';
+import { useReceiverTelemetry } from '../lib/receiver/useReceiverTelemetry';
+import { useFrameSource } from '../lib/receiver/useFrameSource';
+import { useDelivery } from '../lib/receiver/useDelivery';
 
 // The hash is real, but a test can hold one check open to act while it waits (#1702).
 vi.mock('@/packages/core/encoding', async (importOriginal) => {

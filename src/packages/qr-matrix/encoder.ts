@@ -20,18 +20,4 @@
  * The QR encoder on its own (#1177), for workers and scripts that need nothing
  * else from this package: `loadQrEncoder`, `createQrEncoder` and their types.
  */
-export {
-  loadQrEncoder,
-  createQrEncoder,
-  QrEncodeError,
-  QR_ENCODE_WASM_URL,
-  type QrSymbolEncoder,
-  type QrSymbol,
-  type QrModuleGrid,
-  type QrEncodeOptions,
-  type QrEncodeErrorKind,
-  type QrEncodedSegment,
-  type QrSegmentInput,
-  type QrSegmentMode,
-  type QrEccLetter,
-} from './lib/encoder';
+export { loadQrEncoder, createQrEncoder, QrEncodeError, type QrSymbolEncoder, type QrSymbol, type QrModuleGrid, type QrEncodeOptions, type QrEncodeErrorKind, type QrEncodedSegment, type QrSegmentInput, type QrSegmentMode, type QrEccLetter } from './lib/encoder';

@@ -128,7 +128,7 @@ describe('.githooks/pre-push', () => {
   it('gates on non-doc pushes and runs knip, duplication, typecheck, and the full unit suite', () => {
     expect(hook).toContain('node scripts/hooks/gate.js --pre-push');
     expect(hook).toContain('pnpm exec knip');
-    expect(hook).toContain('pnpm exec knip --production --include files');
+    expect(hook).toContain('pnpm exec knip --production');
     expect(hook).toContain('pnpm run validate:duplication');
     expect(hook).toContain('pnpm run typecheck');
     expect(hook).toContain('pnpm test --run');

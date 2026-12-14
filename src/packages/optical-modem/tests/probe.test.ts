@@ -1,17 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import {
-  ProbeRun,
-  constellationId,
-  drawProbeFrame,
-  getConstellation,
-  probeGeometries,
-  probeSequence,
-  simulateCapture,
-  type ChannelPreset,
-  type ProbePattern,
-  type RgbaImage,
-  loadOpticalModem,
-} from '../index';
+import { ProbeRun, constellationId, drawProbeFrame, getConstellation, probeSequence, simulateCapture, type ChannelPreset, type ProbePattern, type RgbaImage, loadOpticalModem } from '../index';
+import { probeGeometries } from '../lib/probe';
 
 const meta = { device: 'synthetic', mode: 'propped' as const, direction: 'test' };
 const SESSION = 4242;

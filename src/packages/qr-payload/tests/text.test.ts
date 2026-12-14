@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructTextString, hydrateTextData } from '../index';
+import { constructTextString, hydrateTextData } from '../lib/generators/text';
 
 describe('Text generator', () => {
   describe('constructTextString', () => {

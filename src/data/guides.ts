@@ -1484,7 +1484,7 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
               ['`optical-scanner`', '`@/packages/optical-scanner`, `client`, `scheduler`, `worker`', '`scan`, `createCameraScannerEngine`, `useQrScanner`, `AdaptiveFrameScheduler`.'],
               ['`optical-transfer`', '`@/packages/optical-transfer`, `protocol`, `multicode`, `feedback`, `colour`, `client`, `bcur`', '`createPrismSession`, `estimateTransferFrames`, `PrismReceiver`, `FountainEncoder`, `BcUrEncoder`.'],
               ['`qr-decode`', '`@/packages/qr-decode`', '`loadQrReader`, `createQrReader` Rust WebAssembly multi-code and tracked-tile QR reader.'],
-              ['`qr-export`', '`@/packages/qr-export`, `scene`', '`generateQRSvg`, `generateQREps`, `convertSvgToEps`, `generateQRPdf`, `convertSvgToPdf`, `VectorExportOptions`.'],
+              ['`qr-export`', '`@/packages/qr-export`', '`generateQRSvg`, `generateQREps`, `convertSvgToEps`, `generateQRPdf`, `convertSvgToPdf`, `VectorExportOptions`.'],
               ['`qr-matrix`', '`@/packages/qr-matrix`, `encoder`, `mosaic`, `maze`, `canvas`', '`buildMatrix`, `loadQrEncoder`, `resolveEncodedValue`, `createMatrixWorker`, `drawQR`, `planMosaic`.'],
               ['`qr-payload`', '`@/packages/qr-payload`, `vcardFile`, `youtube`', '`formatPayload`, `validatePayload`, `validateConfig`, `identifyProtocol`, `readVCardFile`.'],
               ['`scannability`', '`@/packages/scannability`, `client`, `checker`, `scan`, `worker`', '`createScannabilityEvaluator`, `createScannabilityWorker`, `auditModuleContrast`, `simulatePrint`.'],

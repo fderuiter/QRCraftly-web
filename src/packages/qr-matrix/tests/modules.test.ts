@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { renderModules } from '../index';
+import { renderModules } from '../lib/modules';
 import { QRStyle } from '@/packages/core/types';
 
 describe('renderModules', () => {

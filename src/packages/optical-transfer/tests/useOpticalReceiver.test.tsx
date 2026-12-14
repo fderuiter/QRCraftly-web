@@ -20,9 +20,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useOpticalReceiver } from '../client';
-import { PrismStream, crc32, crc32c, decodeBase45, encodeBase45, encodeDataFrame, createPrismBundleSession, createPrng, keyQrText, parseKeyCode } from '../protocol';
+import { PrismStream } from '../protocol';
+import { crc32, crc32c } from '@/packages/core/checksum';
+import { decodeBase45, encodeBase45 } from '../lib/prism/base45';
+import { encodeDataFrame } from '../lib/prism/frame';
+import { createPrismBundleSession } from '../lib/prism/session';
+import { createPrng } from '../lib/fountain/soliton';
+import { keyQrText, parseKeyCode } from '../lib/prism/words';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '../index';
-import { STALL_HINT, STALL_HINT_SECONDS } from '../multicode';
+import { STALL_HINT, STALL_HINT_SECONDS } from '../lib/multicode/layerHint';
 import { receiverOptions } from './fixtures';
 import { decodeFrame } from '../protocol';
 

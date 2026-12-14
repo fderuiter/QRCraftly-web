@@ -7,14 +7,14 @@ src/packages/<name>/
   index.ts       # Primary root entry point (public interface)
   client.ts      # Optional secondary entry points (e.g. client.ts, maze.ts)
   lib/           # Private implementation (forbidden to external importers)
-  tests/         # Co-located tests and fixtures (importing strictly through root entry points)
+  tests/         # Co-located tests and fixtures (may import own lib/, other packages only via entry points)
 ```
 
 ## The Four Boundary Rules
 
 1. **Entry-point boundary from app**: App code outside a package may import only that package's root entry points (`src/packages/<pkg>/<entrypoint>.ts`), never anything inside its `lib/` or any other subfolder.
 2. **Intra-package freedom**: Files within the same package import each other freely, but may reach other packages only through their root entry points, never their subfolder internals.
-3. **Tests through entry points**: Test suites under `tests/` import strictly through root entry points (`../index` or `@/packages/<pkg>`), asserting against public interface behaviour. Tests may never reach into private subfolders (not even their own `lib/`).
+3. **Tests through entry points**: Unit tests under `tests/` may import their own package's `lib/` internals and `tests/` fixtures directly (keeping internal helpers off public root barrels), while black-box integration tests import root entry points (`../index` or `@/packages/<pkg>`). Cross-package imports from `tests/` must still go strictly through the other package's root entry points, never its subfolders.
 4. **No circular dependencies**: Dependency cycles across modules and packages are forbidden.
 
 ## Barrels Discouraged

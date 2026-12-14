@@ -17,16 +17,12 @@
 */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  SOCIAL_DIMENSIONS,
-  drawWithTemplate,
-  SvgContext,
-} from '../index';
+import { SOCIAL_DIMENSIONS, drawWithTemplate } from '../index';
+import { SvgContext } from '../lib/svgContext';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { SocialFormat, TemplateStyle, type QRConfig, QRStyle, QRType } from '@/packages/core/types';
 import * as qrMatrix from '@/packages/qr-matrix';
 import * as qrMatrixCanvas from '@/packages/qr-matrix/canvas';
-import { calculateLayout } from '@/packages/qr-matrix';
 
 // ---------------------------------------------------------------------------
 // SOCIAL_DIMENSIONS
@@ -552,7 +548,8 @@ describe('drawWithTemplate - Standard SVG Export Precision', () => {
 
     drawWithTemplate(testCtx, modules, config, { width: 1080, height: 1080, moduleCount: size });
 
-    const { cellSize } = calculateLayout(config, 1080, size);
+    const quietZoneModules = config.quietZoneModules ?? 4;
+    const cellSize = 1080 / (size + quietZoneModules * 2);
     const ceilCellSize = Math.ceil(cellSize);
     for (const rect of rectCalls) {
       expect(rect.w).toBe(ceilCellSize);

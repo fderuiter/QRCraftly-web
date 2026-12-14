@@ -19,7 +19,15 @@
 
 import { describe, expect, it } from 'vitest';
 import { sha256Hex } from '@/packages/core/encoding';
-import { FountainReassembler, KEY_CODE_WORDS, KEY_SECRET_BYTES, MANIFEST_INTERVAL, MAX_BUNDLE_ENTRIES, bytesToWords, createPrismBundleSession, createPrng, decodeFrame, decryptBlock, deriveKeys, encodeDataFrame, encryptBlock, fingerprintWords, formatKeyCode, generateSecret, hkdfSha256, hmacSha256, keyQrText, packBundle, parseKeyCode, parseKeyQr, privateSessionId, sanitizeRelativePath, unpackBundle, wordsToBytes } from '../protocol';
+import { decodeFrame } from '../protocol';
+import { FountainReassembler } from '../lib/fountain/reassembler';
+import { KEY_CODE_WORDS, KEY_SECRET_BYTES, bytesToWords, fingerprintWords, formatKeyCode, keyQrText, parseKeyCode, parseKeyQr, wordsToBytes } from '../lib/prism/words';
+import { MANIFEST_INTERVAL, createPrismBundleSession } from '../lib/prism/session';
+import { MAX_BUNDLE_ENTRIES } from '../lib/limits';
+import { createPrng } from '../lib/fountain/soliton';
+import { decryptBlock, deriveKeys, encryptBlock, generateSecret, hkdfSha256, hmacSha256, privateSessionId } from '../lib/prism/crypto';
+import { encodeDataFrame } from '../lib/prism/frame';
+import { packBundle, sanitizeRelativePath, unpackBundle } from '../lib/prism/bundle';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '../index';
 
 const text = (value: string) => new TextEncoder().encode(value);

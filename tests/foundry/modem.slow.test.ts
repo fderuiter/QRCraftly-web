@@ -67,7 +67,8 @@ import {
   type ProbeReport,
   type RgbaImage,
 } from '@/packages/optical-modem';
-import { ColourCalibrator, fitCrossTalk, loadCrossTalkKernels, splitChannels, type CrossTalkModel, type Rgb } from '@/packages/optical-transfer/colour';
+import { loadCrossTalkKernels, type CrossTalkModel, type Rgb } from '@/packages/optical-transfer/colour';
+import { ColourCalibrator, fitCrossTalk, splitChannels } from '../../src/packages/optical-transfer/lib/colour/crosstalk';
 import type { WasmInstance } from '@/packages/wasm-runtime';
 import { committedModuleBytes, loadCommittedModule } from './differential';
 import { MODEM_BATTERY_SHA256, runModemBattery } from './modemBattery';

@@ -17,13 +17,7 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import {
-  IMAGE_TOO_LARGE_BYTES_MESSAGE,
-  IMAGE_TOO_LARGE_PIXELS_MESSAGE,
-  MAX_IMAGE_BYTES,
-  assertImageWithinLimits,
-  readImageSize,
-} from '../index';
+import { IMAGE_TOO_LARGE_BYTES_MESSAGE, IMAGE_TOO_LARGE_PIXELS_MESSAGE, MAX_IMAGE_BYTES, assertImageWithinLimits, readImageSize } from '../lib/imageLimits';
 
 const pad = (bytes: number[]) => Uint8Array.from([...bytes, ...new Array<number>(Math.max(0, 40 - bytes.length)).fill(0)]);
 const be32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];

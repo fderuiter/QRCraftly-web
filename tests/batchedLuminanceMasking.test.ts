@@ -4,7 +4,7 @@
 */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderModules, sampleCellLuminances, type ModuleRenderOptions } from '@/packages/qr-matrix';
+import { renderModules, sampleCellLuminances, type ModuleRenderOptions } from '../src/packages/qr-matrix/lib/modules';
 import { drawQRInternal } from '../src/packages/qr-matrix';
 import { auditModuleContrast } from '@/packages/scannability';
 import { generateQRSvg } from '@/packages/qr-export';

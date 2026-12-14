@@ -4,14 +4,9 @@
  * Worker spawning is private to the package; camera scanning goes through the Camera Scanner Engine.
  */
 
-export {
-  AdaptiveFrameScheduler,
-  type SchedulerOptions,
-} from './lib/scheduler';
+export type { SchedulerOptions } from './lib/scheduler';
 
-export {
-  DoubleBufferPool,
-  sharedBufferPool,
-} from './lib/bufferPool';
+export { DoubleBufferPool } from './lib/bufferPool';
 
+/** @internal */
 export { terminateScannerWorker } from './lib/workerRunner';

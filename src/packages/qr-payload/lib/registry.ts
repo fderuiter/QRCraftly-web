@@ -74,6 +74,7 @@ function getGenerator(type: QRType): QRGeneratorContract<unknown> | undefined {
  * @param type - The target QRType.
  * @param data - The type-specific payload data structure.
  * @returns The constructed QR payload string.
+ * @publicApi
  */
 export function formatPayload(type: QRType, data: unknown): string {
   const generator = getGenerator(type);

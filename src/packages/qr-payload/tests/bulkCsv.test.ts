@@ -17,17 +17,13 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  BULK_CONTACT_FIELDS,
-  BulkCsvContract,
-  constructBulkCsvString,
-  constructVCardString,
-  hydrateBulkCsvData,
-  autoDetectContactMapping,
-  synthesizeVCardPayload,
-} from '../index';
+import { BULK_CONTACT_FIELDS, autoDetectContactMapping, synthesizeVCardPayload } from '../lib/bulkCsv/contactMapping';
+import { BulkCsvContract, constructBulkCsvString, hydrateBulkCsvData } from '../lib/generators/bulkCsv';
+import { constructVCardString } from '../lib/generators/vcard';
 import { QRType } from '@/packages/core/types';
-import { encodeBulkCell, parseCsv, type BulkContentType, type BulkContactMapping } from '@/packages/bulk-csv';
+import { encodeBulkCell, type BulkContentType } from '../lib/bulkCsv/cell';
+import { parseCsv } from '../lib/bulkCsv/csv';
+import type { BulkContactMapping } from '../lib/types';
 
 describe('BulkCsvContract', () => {
   const data = (

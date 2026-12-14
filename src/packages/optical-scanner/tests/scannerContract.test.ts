@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  isValidScannerRequest,
-  isValidScannerResponse,
-  assertScannerResponse,
-} from '../index';
+import { isValidScannerRequest, isValidScannerResponse, assertScannerResponse } from '../lib/contracts';
 
 if (typeof (globalThis as any).ImageBitmap === 'undefined') {
   (globalThis as any).ImageBitmap = class ImageBitmap {

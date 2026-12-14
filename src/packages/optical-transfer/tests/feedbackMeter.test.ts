@@ -17,10 +17,11 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { FEEDBACK_WINDOW_FRAMES, createFeedbackMeter, switchableProfile } from '../feedback';
+import { switchableProfile } from '../feedback';
+import { FEEDBACK_WINDOW_FRAMES, createFeedbackMeter } from '../lib/feedback/meter';
 import { TILE_LAYOUTS, createMultiRateSender, type MultiRateProfileName } from '../multicode';
 import { createPrismSession } from '../index';
-import { createPrng } from '../protocol';
+import { createPrng } from '../lib/fountain/soliton';
 
 /** The dense tiles and a beacon of one profile, each with its QR version. */
 async function codesOf(name: MultiRateProfileName) {

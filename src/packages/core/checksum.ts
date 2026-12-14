@@ -20,4 +20,4 @@
  * CRC-32 (ZIP, PNG, bc-ur) and CRC-32C checksums shared by the ZIP writer and the optical
  * transfer codecs (ADR 0052, #1599).
  */
-export { crc32, crc32c, crc32Hex } from './lib/crc32';
+export { crc32, crc32c } from './lib/crc32';

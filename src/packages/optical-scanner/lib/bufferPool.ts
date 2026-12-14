@@ -76,5 +76,3 @@ export class DoubleBufferPool {
   }
 }
 
-export const sharedBufferPool = new DoubleBufferPool();
-

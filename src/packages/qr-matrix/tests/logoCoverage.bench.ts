@@ -21,7 +21,7 @@
  * benchmark, not a test: `pnpm run test:slow` prints the numbers and nothing here fails on time.
  */
 import { bench, describe } from 'vitest';
-import { getLogoMetrics, getIsCoveredByLogo } from '../index';
+import { getLogoMetrics, getIsCoveredByLogo } from '../lib/utils';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { type QRConfig, QRErrorCorrectionLevel } from '@/packages/core/types';
 

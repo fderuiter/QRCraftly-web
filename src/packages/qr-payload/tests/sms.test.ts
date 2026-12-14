@@ -17,7 +17,8 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { SmsContract, constructSmsString, hydrateSmsData, constructPhoneString } from '../index';
+import { SmsContract, constructSmsString, hydrateSmsData } from '../lib/generators/sms';
+import { constructPhoneString } from '../lib/generators/phone';
 
 describe('Sms generator', () => {
   it('constructs and hydrates successfully', () => {

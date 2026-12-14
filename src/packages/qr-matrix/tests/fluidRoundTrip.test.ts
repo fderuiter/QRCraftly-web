@@ -29,7 +29,9 @@ import { describe, it, expect } from 'vitest';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { type QRConfig, QRStyle, QRType, QRErrorCorrectionLevel, SocialFormat, TemplateStyle } from '@/packages/core/types';
-import { drawQRInternal, calculateLayout, clearFluidCache } from '../index';
+import { drawQRInternal } from '../index';
+import { calculateLayout } from '../lib/utils';
+import { clearFluidCache } from '../lib/fluid';
 import { RasterContext, toContext } from '../../../../tests/fixtures/rasterContext';
 
 function isFinderSeparatorZone(r: number, c: number, moduleCount: number): boolean {

@@ -5,15 +5,4 @@
  * the flag in `./flag`, and loaded only by code that has checked it.
  */
 
-export {
-  createGpuKernel,
-  createVerifiedGpuKernel,
-  selfTestGpuKernel,
-  GPU_FALLBACK_MESSAGES,
-  type GpuCanvas,
-  type GpuKernel,
-  type GpuKernelResult,
-  type GpuFallbackReason,
-  type GpuFrameSource,
-  type GpuSelfTest,
-} from './lib/gpu';
+export { createGpuKernel, selfTestGpuKernel, type GpuCanvas, type GpuKernel, type GpuKernelResult, type GpuFallbackReason, type GpuFrameSource, type GpuSelfTest } from './lib/gpu';

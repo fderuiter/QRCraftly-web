@@ -49,7 +49,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { FecDecoder, FecEncoder, FountainDecoder, FountainEncoder, loadFecModule } from '../src/packages/optical-transfer/index.ts';
+import { FecDecoder, FecEncoder, FountainDecoder, FountainEncoder } from '../src/packages/optical-transfer/protocol.ts';
+import { loadFecModule } from '../src/packages/optical-transfer/lib/fec/codec.ts';
 import { createRandom } from '../tests/utils/scannerCorpus.ts';
 import { ERASURE_CHANNELS, type ErasureChannel } from '../tests/utils/transferBench.ts';
 

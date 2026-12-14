@@ -34,7 +34,7 @@ const NODE_FILES = ["scripts/**/*.{js,ts}", "*.config.{js,ts}"];
 // not enabled: they generated hundreds of empty `/** */` and `@param x` stubs (#982, #992).
 const JSDOC_CORRECTNESS_RULES = {
   "jsdoc/check-param-names": ["error", { checkDestructured: false }],
-  "jsdoc/check-tag-names": ["error", { typed: true }],
+  "jsdoc/check-tag-names": ["error", { typed: true, definedTags: ["publicApi"] }],
   "jsdoc/check-alignment": "error",
   "jsdoc/escape-inline-tags": "error",
   "jsdoc/no-types": "error",

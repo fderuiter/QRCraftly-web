@@ -112,11 +112,11 @@ export const rules = [
   {
     name: 'tests-through-entrypoints',
     comment:
-      "A package's tests exercise it through its entry points like everyone else: they may import any package's entry points and their own tests/ fixtures, but never any package's internals, not even their own.",
-    fix: "test through the package's root entry points (`../index` or `@/packages/<name>`); move shared fixtures into the package's own tests/ folder.",
+      "A package's tests may import their own package's internals (lib/ and tests/ fixtures) and any package's root entry points, but never another package's subfolders.",
+    fix: "import other packages through their root entry points (`@/packages/<name>` or `@/packages/<name>/<entry>`); only your own package's internals may be imported directly from tests/.",
     forbids: (edge) => {
       const own = testsPackageOf(edge.from);
-      return own !== null && isInternal(edge.to) && testsPackageOf(edge.to) !== own;
+      return own !== null && isInternal(edge.to) && packageOf(edge.to) !== own;
     },
   },
   {

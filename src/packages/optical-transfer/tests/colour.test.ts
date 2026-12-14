@@ -1,10 +1,16 @@
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { beforeAll, describe, it, expect } from 'vitest';
-import { CALIBRATION_SWATCHES, COLOUR_FALLBACK_BEACONS, COLOUR_PROFILE, ColourCalibrator, EMIT_DARK, EMIT_LIGHT, beaconPatchRects, composeBeacon, composeColourTile, createColourSender, fitCrossTalk, meanColour, samplePatch, shouldFallBackToMono, splitChannels, tileRectsFromBeacon, type Matrix3, type Rgb, type RgbaImage, loadCrossTalkKernels } from '../colour';
-import { MULTI_RATE_PROFILES, TILE_LAYOUTS, isBeaconFrame, qrModuleCount } from '../multicode';
+import { COLOUR_PROFILE, composeBeacon, composeColourTile, createColourSender, tileRectsFromBeacon, type Matrix3, type Rgb, type RgbaImage, loadCrossTalkKernels } from '../colour';
+import { CALIBRATION_SWATCHES, ColourCalibrator, fitCrossTalk, splitChannels } from '../lib/colour/crosstalk';
+import { COLOUR_FALLBACK_BEACONS, shouldFallBackToMono } from '../lib/colour/profile';
+import { EMIT_DARK, EMIT_LIGHT } from '../lib/colour/compose';
+import { beaconPatchRects, meanColour, samplePatch } from '../lib/colour/geometry';
+import { MULTI_RATE_PROFILES, TILE_LAYOUTS, qrModuleCount } from '../multicode';
+import { isBeaconFrame } from '../lib/multicode/multirate';
 import { createPrismSession } from '../index';
-import { createPrng, decodeFrame } from '../protocol';
+import { decodeFrame } from '../protocol';
+import { createPrng } from '../lib/fountain/soliton';
 
 const MATRIX: Matrix3 = [
   [0.8, 0.14, 0.06],

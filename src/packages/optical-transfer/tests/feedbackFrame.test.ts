@@ -17,7 +17,10 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { PrismReceiver, crc32c, decodeBase45, decodeFrame, encodeBase45, encodeFeedbackFrame, looksLikePrismFrame, type FeedbackLayer } from '../protocol';
+import { PrismReceiver, decodeFrame, encodeFeedbackFrame, type FeedbackLayer } from '../protocol';
+import { crc32c } from '@/packages/core/checksum';
+import { decodeBase45, encodeBase45 } from '../lib/prism/base45';
+import { looksLikePrismFrame } from '../lib/prism/frame';
 import { createPrismSession } from '../index';
 
 const SESSION = Uint8Array.from([1, 2, 3, 4, 5, 6]);

@@ -20,7 +20,8 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { instantiateWasmSync } from '@/packages/wasm-runtime';
 import { QRErrorCorrectionLevel } from '@/packages/core/types';
-import { QR_ENCODE_WASM_URL, QrEncodeError, createQrEncoder, loadQrEncoder, type QrSymbol } from '../encoder';
+import { QrEncodeError, loadQrEncoder, type QrSymbol } from '../encoder';
+import { QR_ENCODE_WASM_URL, createQrEncoder } from '../lib/encoder';
 
 const wasm = fs.readFileSync(new URL('../../../wasm/qr-encode.wasm', import.meta.url));
 const instance = instantiateWasmSync(new WebAssembly.Module(wasm));

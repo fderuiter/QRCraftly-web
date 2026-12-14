@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 import { loadWorkerModule, type InThreadWorkerScope, type WorkerModuleUnderTest } from './utils/inThreadWorker';
 import { fakeQrRead } from './utils/fakeQrRead';
-import { getLuminanceFromRgb, getLuminanceFromLinearRgb } from '@/packages/core/encoding';
+import { getLuminanceFromLinearRgb } from '@/packages/core/encoding';
 
 const qrRead = vi.hoisted(() => vi.fn());
 vi.mock('@/packages/qr-decode', () => ({ loadQrReader: () => Promise.resolve({ read: qrRead }) }));
@@ -11,7 +11,6 @@ vi.mock('@/packages/core/encoding', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/packages/core/encoding')>();
   return {
     ...actual,
-    getLuminanceFromRgb: vi.fn(actual.getLuminanceFromRgb),
     getLuminanceFromLinearRgb: vi.fn(actual.getLuminanceFromLinearRgb),
   };
 });

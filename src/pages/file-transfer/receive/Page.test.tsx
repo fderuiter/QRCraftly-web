@@ -21,7 +21,7 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Page from './+Page';
 import { ToastProvider } from '@/components/ui/Toast';
-import { FountainReassembler } from '@/packages/optical-transfer/protocol';
+import { PrismReceiver } from '@/packages/optical-transfer/protocol';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '@/packages/optical-transfer';
 import { playChime, vibrate } from '@/utils/feedback';
 
@@ -180,9 +180,9 @@ describe('File Transfer Receive Page & Pipeline', () => {
   });
 
   describe('Rateless fountain reception', () => {
-    /** Routes reassembly-worker frames through a real FountainReassembler. */
+    /** Routes reassembly-worker frames through a real PrismReceiver. */
     function installFountainWorker() {
-      const reassembler = new FountainReassembler();
+      const reassembler = new PrismReceiver();
       globalThis.mockWorkerControl.setInterceptor(async (message: any, worker: any) => {
         if (!String(worker.url).includes('worker-reassembly')) return;
         if (message.type === 'CLEAR') {
@@ -191,7 +191,7 @@ describe('File Transfer Receive Page & Pipeline', () => {
         }
         if (message.type !== 'FOUNTAIN_DROPLET') return;
         const snap = reassembler.ingest(message.droplet);
-        const manifest = reassembler.takeManifest();
+        const manifest = reassembler.takeAnnouncement();
         if (manifest) worker.dispatchMessage({ type: 'MANIFEST', manifest });
         if (!snap) return;
         worker.dispatchMessage({ type: 'PROGRESS', progress: snap.progress, current: snap.resolved, total: snap.k, rank: snap.rank, dropletsReceived: snap.dropletsReceived });

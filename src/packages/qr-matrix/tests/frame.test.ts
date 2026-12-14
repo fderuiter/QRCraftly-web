@@ -17,7 +17,8 @@
 */
 
 import { describe, it, expect, vi } from 'vitest';
-import { calculateLayout, renderFrame, FRAME_FONT_STACKS } from '../index';
+import { calculateLayout } from '../lib/utils';
+import { renderFrame, FRAME_FONT_STACKS } from '../lib/frame';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import type { QRConfig } from '@/packages/core/types';
 

@@ -22,7 +22,8 @@
  */
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRErrorCorrectionLevel, QRStyle, QRType, type QRConfig } from '@/packages/core/types';
-import { constructVCardString } from '@/packages/qr-payload';
+import { VCardContract } from '@/packages/qr-payload/vcard';
+const constructVCardString = VCardContract.construct;
 
 const base: QRConfig = {
   ...(DEFAULT_CONFIG as QRConfig),

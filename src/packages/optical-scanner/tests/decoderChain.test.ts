@@ -3,7 +3,9 @@
  * worker; multi-frame confirmation; byte-exact results.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createNativeQrDetector, createResultGate, cameraStrategyFor, decodeCameraCode } from '../index';
+import { createNativeQrDetector } from '../lib/nativeDetector';
+import { createResultGate } from '../lib/resultGate';
+import { cameraStrategyFor, decodeCameraCode } from '../lib/decodeSync';
 import { renderCorpusFrame } from '../../../../tests/utils/scannerCorpus';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 

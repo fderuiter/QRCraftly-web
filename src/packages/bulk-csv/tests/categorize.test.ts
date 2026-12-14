@@ -17,15 +17,8 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  categorizeCsvRows,
-  escapeCsvCell,
-  formatPreflightReportCsv,
-  preflightReportFileName,
-  type CsvRow,
-  type PreflightRowDetail,
-  type PreflightReport,
-} from '../index';
+import { categorizeCsvRows, formatPreflightReportCsv, preflightReportFileName, type CsvRow, type PreflightRowDetail, type PreflightReport } from '../index';
+import { escapeCsvCell } from '../lib/csvEscape';
 
 describe('categorizeCsvRows Engine', () => {
   it('returns empty report when rows array or payload column is empty', () => {

@@ -35,6 +35,7 @@ const remember = (cache: Map<string, string>, key: string, value: string): void 
 /**
  * Current sizes of the memoization caches (for bound assertions).
  * @returns Entry counts per cache.
+ * @internal
  */
 export const getMetadataCacheSizes = (): { sanitizedPath: number; domainForPath: number; publicUrl: number } => ({
   sanitizedPath: sanitizedPathCache.size,

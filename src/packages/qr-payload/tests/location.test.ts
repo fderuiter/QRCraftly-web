@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructLocationString, hydrateLocationData } from '../index';
+import { constructLocationString, hydrateLocationData } from '../lib/generators/location';
 
 describe('Location generator', () => {
   it('constructs and hydrates successfully', () => {

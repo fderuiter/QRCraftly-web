@@ -17,7 +17,8 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { initialReceiverState, receiverReducer, type ReceiverEvent, type ReceiverMode, type ReceiverState } from '../protocol';
+import { type ReceiverEvent, type ReceiverMode, type ReceiverState } from '../protocol';
+import { initialReceiverState, receiverReducer } from '../lib/receiver/machine';
 import { type ReceiverPhase } from '../index';
 
 const FILE_RESULT = { kind: 'file', handshake: null, data: new Uint8Array([1]) } as const;

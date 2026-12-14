@@ -16,23 +16,5 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-export {
-  renderMaze,
-  generateMaze,
-  getMazeCacheKey,
-  getCachedMaze,
-  storeMaze,
-  clearMazeCache,
-  getStyleAdaptiveMazePathWidth,
-  isBridgeCell,
-  isFinderPatternWithMargin,
-  type MazeData,
-} from './lib/maze';
-export {
-  isMazeWorkerRequest,
-  assertMazeWorkerRequest,
-  isMazeWorkerResponse,
-  assertMazeWorkerResponse,
-  type MazeWorkerRequest,
-  type MazeWorkerResponse,
-} from './lib/mazeContract';
+export { generateMaze, getMazeCacheKey, getCachedMaze, storeMaze, getStyleAdaptiveMazePathWidth, type MazeData } from './lib/maze';
+export { isMazeWorkerRequest, assertMazeWorkerResponse, type MazeWorkerRequest, type MazeWorkerResponse } from './lib/mazeContract';

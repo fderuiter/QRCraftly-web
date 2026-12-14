@@ -20,16 +20,8 @@ import { describe, expect, it } from 'vitest';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
 import { loadQrReader } from '@/packages/qr-decode';
 import { QRType } from '@/packages/core/types';
-import {
-  cleanCardText,
-  paintWalletCard,
-  planWalletCard,
-  walletRefusalReason,
-  WALLET_CARD_SIZE,
-  type MeasureText,
-  type WalletCardContext,
-  type WalletCardPlan,
-} from '../index';
+import { walletRefusalReason, WALLET_CARD_SIZE, type MeasureText, type WalletCardContext, type WalletCardPlan } from '../index';
+import { cleanCardText, paintWalletCard, planWalletCard } from '../lib/walletCard';
 
 /** A monospace stand-in for the canvas: every character is half the font size wide. */
 const measure: MeasureText = (text, font) => text.length * (Number(/(\d+)px/.exec(font)?.[1]) / 2);

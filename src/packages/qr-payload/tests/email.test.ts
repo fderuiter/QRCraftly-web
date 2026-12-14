@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructEmailString, hydrateEmailData, EmailContract, emailListError } from '../index';
+import { constructEmailString, hydrateEmailData, EmailContract, emailListError } from '../lib/generators/email';
 import { QRType } from '@/packages/core/types';
 
 describe('Email generator', () => {

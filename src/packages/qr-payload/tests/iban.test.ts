@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { isValidIban } from '../index';
+import { isValidIban } from '../lib/iban';
 
 describe('IBAN mod-97 validation utility (isValidIban)', () => {
   it('validates correct IBANs across different countries', () => {

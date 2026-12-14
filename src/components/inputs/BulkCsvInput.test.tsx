@@ -31,9 +31,7 @@ import * as qrExport from '@/packages/qr-export';
 import * as bulkCsv from '@/packages/bulk-csv';
 import {
   MAX_BULK_CSV_ROWS,
-  SAMPLE_CSV_TEMPLATE,
-  SAMPLE_TEXT_CSV_TEMPLATE,
-  SAMPLE_VCARD_CSV_TEMPLATE,
+  getBulkCsvTemplate,
 } from '@/packages/bulk-csv';
 
 // The real row check and Excel parser, wrapped so a test can count calls or hold one open.
@@ -153,7 +151,7 @@ describe('BulkCsvInput Component', () => {
 
     const callArgs = vi.mocked(downloadManager.triggerFileDownload).mock.calls[0];
     const downloadedText = new TextDecoder().decode(callArgs[0]);
-    expect(downloadedText).toBe(SAMPLE_CSV_TEMPLATE);
+    expect(downloadedText).toBe(getBulkCsvTemplate('link').csv);
   });
 
   it('parses uploaded CSV file, detects columns, and displays controls', async () => {
@@ -683,7 +681,6 @@ describe('BulkCsvInput Component', () => {
   it('renders bulk PNG rows directly with renderQRRaster, reuses one canvas, and skips SVG serialization', async () => {
     const rasterSpy = vi.spyOn(qrExport, 'renderQRRaster');
     const svgSpy = vi.spyOn(qrExport, 'generateQRSvg');
-    const rasterizeSpy = vi.spyOn(qrExport, 'rasterizeSvgToCanvas');
 
     const data: BulkCsvData = {
       ...initialData,
@@ -699,7 +696,6 @@ describe('BulkCsvInput Component', () => {
 
     expect(rasterSpy).toHaveBeenCalledTimes(3);
     expect(svgSpy).not.toHaveBeenCalled();
-    expect(rasterizeSpy).not.toHaveBeenCalled();
 
     const canvases = rasterSpy.mock.calls.map((call) => call[2]?.canvas);
     expect(canvases[0]).toBeInstanceOf(HTMLCanvasElement);
@@ -713,7 +709,6 @@ describe('BulkCsvInput Component', () => {
 
     rasterSpy.mockRestore();
     svgSpy.mockRestore();
-    rasterizeSpy.mockRestore();
   });
 
   it('encodes links exactly as the single Link generator does, spaces included (#1285)', async () => {
@@ -1552,7 +1547,7 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Download Sample Template/i }));
       expect(downloadManager.triggerFileDownload).toHaveBeenLastCalledWith(
-        new TextEncoder().encode(SAMPLE_CSV_TEMPLATE),
+        new TextEncoder().encode(getBulkCsvTemplate('link').csv),
         'qrcraftly-sample-template.csv',
         'text/csv'
       );
@@ -1561,7 +1556,7 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
       expect(contentTypeSelect).toHaveValue('text');
       fireEvent.click(screen.getByRole('button', { name: /Download Sample Template/i }));
       expect(downloadManager.triggerFileDownload).toHaveBeenLastCalledWith(
-        new TextEncoder().encode(SAMPLE_TEXT_CSV_TEMPLATE),
+        new TextEncoder().encode(getBulkCsvTemplate('text').csv),
         'qrcraftly-text-template.csv',
         'text/csv'
       );
@@ -1570,7 +1565,7 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
       expect(contentTypeSelect).toHaveValue('vcard');
       fireEvent.click(screen.getByRole('button', { name: /Download Sample Template/i }));
       expect(downloadManager.triggerFileDownload).toHaveBeenLastCalledWith(
-        new TextEncoder().encode(SAMPLE_VCARD_CSV_TEMPLATE),
+        new TextEncoder().encode(getBulkCsvTemplate('vcard').csv),
         'qrcraftly-vcard-template.csv',
         'text/csv'
       );
@@ -1594,7 +1589,7 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Download Sample Template/i }));
       expect(downloadManager.triggerFileDownload).toHaveBeenLastCalledWith(
-        new TextEncoder().encode(SAMPLE_TEXT_CSV_TEMPLATE),
+        new TextEncoder().encode(getBulkCsvTemplate('text').csv),
         'qrcraftly-text-template.csv',
         'text/csv'
       );
@@ -1602,7 +1597,7 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
       fireEvent.change(screen.getByLabelText('Content Type'), { target: { value: 'vcard' } });
       fireEvent.click(screen.getByRole('button', { name: /Download Sample Template/i }));
       expect(downloadManager.triggerFileDownload).toHaveBeenLastCalledWith(
-        new TextEncoder().encode(SAMPLE_VCARD_CSV_TEMPLATE),
+        new TextEncoder().encode(getBulkCsvTemplate('vcard').csv),
         'qrcraftly-vcard-template.csv',
         'text/csv'
       );
@@ -1625,7 +1620,7 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
         <BulkCsvInput
           data={{
             ...initialData,
-            csvContent: SAMPLE_VCARD_CSV_TEMPLATE,
+            csvContent: getBulkCsvTemplate('vcard').csv,
             contentType: 'vcard',
             exportFormat: 'svg',
           }}

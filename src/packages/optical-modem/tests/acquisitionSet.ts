@@ -32,7 +32,8 @@
  * their fiducials painted over or a grid size the receiver does not know.
  */
 import { createMulberry32 } from '@/packages/core/math';
-import { HIGH_RATE_PROFILES, MODEM_PROFILES, capturedPoints, constellationId, encodeModemFrame, frameCapacity, simulateCapture, type ChannelPreset, type ModemProfile, type RgbaImage } from '../index';
+import { HIGH_RATE_PROFILES, MODEM_PROFILES, constellationId, encodeModemFrame, frameCapacity, simulateCapture, type ChannelPreset, type ModemProfile, type RgbaImage } from '../index';
+import { capturedPoints } from '../lib/channel';
 
 /** A point in camera pixels. */
 export interface Point {

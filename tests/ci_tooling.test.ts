@@ -613,7 +613,7 @@ describe('lint runs its checks in parallel groups (#1616)', () => {
     'pnpm run lint:boundaries',
     'eslint . --max-warnings 0',
     'knip',
-    'knip --production --include files',
+    'knip --production',
     'node scripts/contrast_check.js',
     'prettier --check .',
     'node scripts/check-duplication.js',

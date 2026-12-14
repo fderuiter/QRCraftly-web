@@ -30,7 +30,7 @@ export const LINT_GROUPS = [
     ['pnpm', 'run', 'docs:lint'],
     ['pnpm', 'run', 'lint:boundaries'],
     ['knip'],
-    ['knip', '--production', '--include', 'files'],
+    ['knip', '--production'],
     ['node', 'scripts/contrast_check.js'],
     ['prettier', '--check', '.'],
     ['node', 'scripts/check-duplication.js'],

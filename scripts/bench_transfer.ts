@@ -42,15 +42,11 @@ import path from 'node:path';
 import { qrEncoder as QRCode } from '../tests/fixtures/qrEncoder';
 import { qrReader } from '../tests/fixtures/qrReader';
 import { BcUrEncoder } from '../src/packages/optical-transfer/bcur.ts';
-import {
-  TILE_LAYOUTS,
-  loadFecModule,
-  TRANSFER_DENSITY_PROFILES,
-  modulePxFor,
-  prismSymbolSize,
-  type TileLayoutId,
-  type TransferDensity,
-} from '../src/packages/optical-transfer/index.ts';
+import { TRANSFER_DENSITY_PROFILES, type TransferDensity } from '../src/packages/optical-transfer/index.ts';
+import { TILE_LAYOUTS, type TileLayoutId } from '../src/packages/optical-transfer/multicode.ts';
+import { modulePxFor } from '../src/packages/optical-transfer/lib/multicode/layout.ts';
+import { loadFecModule } from '../src/packages/optical-transfer/lib/fec/codec.ts';
+import { prismSymbolSize } from '../src/packages/optical-transfer/lib/prism/session.ts';
 import { renderCorpusFrame } from '../tests/utils/scannerCorpus.ts';
 import {
   measureDecoderPool,

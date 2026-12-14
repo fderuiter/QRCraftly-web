@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { scan } from '@/packages/optical-scanner';
 import {
-  sharedBufferPool,
+  DoubleBufferPool,
   terminateScannerWorker,
 } from '@/packages/optical-scanner/scheduler';
 import { useQrScanner } from '@/packages/optical-scanner/client';
@@ -73,7 +73,6 @@ describe('Optical Detection Engine — Unified Package Integration Tests', () =>
     vi.useRealTimers();
     vi.restoreAllMocks();
     terminateScannerWorker();
-    sharedBufferPool.clear();
     if (globalThis.mockWorkerControl) {
       globalThis.mockWorkerControl.reset();
     }
@@ -81,17 +80,20 @@ describe('Optical Detection Engine — Unified Package Integration Tests', () =>
 
   // 1. DoubleBufferPool and Shared Memory Pools
   it('should draw from the preallocated double buffer pool and resize properly', () => {
-    expect(sharedBufferPool.getPoolSize()).toBe(0);
+    const pool = new DoubleBufferPool();
+    expect(pool.getPoolSize()).toBe(0);
 
-    sharedBufferPool.resize(640, 480);
-    expect(sharedBufferPool.getPoolSize()).toBe(2);
+    pool.resize(640, 480);
+    expect(pool.getPoolSize()).toBe(2);
 
-    const buf1 = sharedBufferPool.acquire();
+    const buf1 = pool.acquire();
     expect(buf1).toBeInstanceOf(ArrayBuffer);
-    expect(sharedBufferPool.getPoolSize()).toBe(1);
+    expect(pool.getPoolSize()).toBe(1);
 
-    sharedBufferPool.release(buf1);
-    expect(sharedBufferPool.getPoolSize()).toBe(2);
+    pool.release(buf1);
+    expect(pool.getPoolSize()).toBe(2);
+    pool.clear();
+    expect(pool.getPoolSize()).toBe(0);
   });
 
   // 4. Images only (#1098)

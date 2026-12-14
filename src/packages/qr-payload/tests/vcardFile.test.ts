@@ -17,7 +17,8 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { constructVCardString, type VCardData } from '../index';
+import { type VCardData } from '../index';
+import { constructVCardString } from '../lib/generators/vcard';
 import { readVCardFile, type VCardFileResult } from '../vcardFile';
 
 const fieldsOf = (result: VCardFileResult) => {

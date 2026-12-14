@@ -17,8 +17,8 @@
 */
 
 import { describe, it, expect, vi } from 'vitest';
-import { SvgContext } from '../index';
-import { drawCircularModule, drawRoundRect } from '@/packages/qr-matrix/canvas';
+import { SvgContext } from '../lib/svgContext';
+import { drawRoundRect } from '@/packages/qr-matrix/canvas';
 
 /** Draws a rounded rect the way production does: the shared helper, on the SVG context. */
 const roundRect = (ctx: SvgContext, x: number, y: number, w: number, h: number, r: number) =>
@@ -284,7 +284,9 @@ describe('SvgContext', () => {
             for (let i = 0; i < moduleCount; i++) {
               const cx = (i % 100) * 10 + 5;
               const cy = Math.floor(i / 100) * 10 + 5;
-              drawCircularModule(ctx, cx, cy, 10, 1.05);
+              const r = (10 / 2) * 1.05;
+              ctx.moveTo(cx + r, cy);
+              ctx.arc(cx, cy, r, 0, Math.PI * 2);
             }
             return performance.now() - t0;
           };

@@ -51,6 +51,7 @@ export function getQrCanvasRuntime(): QrCanvasRuntime {
 
 /**
  * Replaces parts of the runtime. Returns a function that restores the previous runtime.
+ * @internal
  */
 export function setQrCanvasRuntime(overrides: Partial<QrCanvasRuntime>): () => void {
   const previous = activeRuntime;

@@ -18,9 +18,12 @@
 
 
 import { describe, it, expect } from 'vitest';
-import { CryptoNetwork, type PaymentData } from '../index';
+import { type PaymentData } from '../index';
+import { CryptoNetwork } from '../lib/types';
 import { QRType } from '@/packages/core/types';
-import { constructPaymentString, hydratePaymentData, paymentAmountError, validatePayload } from '../index';
+import { validatePayload } from '../index';
+import { constructPaymentString, hydratePaymentData } from '../lib/generators/payment';
+import { paymentAmountError } from '../lib/paymentAmount';
 
 const BTC = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const ETH = '0xfb6916095ca1df60bb79Ce92ce3ea74c37c5d359';

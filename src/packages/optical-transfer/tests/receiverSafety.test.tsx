@@ -21,7 +21,11 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useOpticalReceiver } from '../client';
 import { sha256Hex } from '@/packages/core/encoding';
-import { PrismStream, KEY_SECRET_BYTES, cborEncode, createPrng, deriveKeys, encodeBytewordsMinimal, keyQrText, parseKeyCode } from '../protocol';
+import { PrismStream, cborEncode } from '../protocol';
+import { KEY_SECRET_BYTES, keyQrText, parseKeyCode } from '../lib/prism/words';
+import { createPrng } from '../lib/fountain/soliton';
+import { deriveKeys } from '../lib/prism/crypto';
+import { encodeBytewordsMinimal } from '../lib/fountain/bytewords';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '../index';
 import { receiverOptions } from './fixtures';
 

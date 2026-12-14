@@ -19,7 +19,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { LazyPaymentInput } from './LazyPaymentInput';
-import { CryptoNetwork, type PaymentData } from '@/packages/qr-payload';
+import { CryptoNetwork, type PaymentData } from '@/packages/qr-payload/core';
 
 describe('LazyPaymentInput', () => {
   it('renders the payment input once mounted', async () => {

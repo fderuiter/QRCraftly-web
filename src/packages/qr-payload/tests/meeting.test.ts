@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructMeetingString, hydrateMeetingData, MeetingContract } from '../index';
+import { constructMeetingString, hydrateMeetingData, MeetingContract } from '../lib/generators/meeting';
 import { QRType } from '@/packages/core/types';
 
 describe('Meeting generator', () => {

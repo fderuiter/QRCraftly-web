@@ -31,7 +31,8 @@ export {
   validateConfigWithRegistry,
   validateConfigAsync,
   getQrTypeDescriptionAsync,
-  unregisterGeneratorContractForTest,
   type ContractEntry,
   type RegistryValidationResult,
 } from './lib/contracts';
+/** @internal */
+export { unregisterGeneratorContractForTest } from './lib/contracts';

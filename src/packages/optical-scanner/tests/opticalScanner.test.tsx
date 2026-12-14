@@ -1,17 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-  scan,
-  getDownscaledDimensions,
-  isValidScannerRequest,
-  isValidScannerResponse,
-  assertScannerResponse,
-} from '../index';
-import {
-  DoubleBufferPool,
-  AdaptiveFrameScheduler,
-  terminateScannerWorker,
-} from '../scheduler';
+import { scan } from '../index';
+import { getDownscaledDimensions, isValidScannerRequest, isValidScannerResponse, assertScannerResponse } from '../lib/contracts';
+import { DoubleBufferPool, terminateScannerWorker } from '../scheduler';
+import { AdaptiveFrameScheduler } from '../lib/scheduler';
 
 describe('Optical Detection Engine — Deep Module Seam Tests', () => {
   beforeEach(() => {

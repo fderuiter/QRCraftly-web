@@ -5,8 +5,8 @@
  */
 
 export { getConstellation, constellationId, type Constellation, type ConstellationSpace } from './lib/constellation';
-export { simulateCapture, capturedPoints, type ChannelPreset, type CaptureOptions, type CameraImpairments } from './lib/channel';
-export { probeSequence, probeGeometries, drawProbeFrame, type ProbePattern } from './lib/probe';
+export { simulateCapture, type ChannelPreset, type CaptureOptions, type CameraImpairments } from './lib/channel';
+export { probeSequence, drawProbeFrame, type ProbePattern } from './lib/probe';
 export {
   ProbeRun,
   formatProbeReport,
@@ -30,16 +30,9 @@ export {
   type FrameCapacity,
 } from './lib/codec';
 export { HIGH_RATE_PROFILES, MODEM_PROFILES, type ModemProfile } from './lib/profile';
-export {
-  KERNEL_MAX_SYMBOLS,
-  runReferenceKernel,
-  compareGrids,
-  type KernelUniforms,
-  type GridDifference,
-} from './lib/kernel';
+export { runReferenceKernel, compareGrids, type KernelUniforms, type GridDifference } from './lib/kernel';
 export type { SampledGrid } from './lib/kernel';
 export { loadModemKernels as loadOpticalModem } from './lib/kernels';
-export { FRAGMENT_SHADER, VERTEX_SHADER } from './lib/shader';
 export { grantedSettings, watchFrames, FrameRateMeter, type StreamGrant, type FrameTick, type FrameWatcher } from './lib/frameSource';
 export {
   LADDER,

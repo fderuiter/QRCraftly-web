@@ -17,7 +17,8 @@
 */
 
 import { describe, expect, it, vi } from 'vitest';
-import { createFeedbackLink, type CameraPermission } from '../feedback';
+import { type CameraPermission } from '../feedback';
+import { createFeedbackLink } from '../lib/feedback/link';
 
 /** A camera request the test settles by hand, like a permission prompt. */
 function prompt() {

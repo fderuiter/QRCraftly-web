@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { MULTI_RATE_PROFILES, TILE_LAYOUTS, ROBUST_LAYER_HINT, STALL_HINT, frameLayer, createMultiRateSender, holdForTargetFps, isBeaconFrame, layerHint, type MultiRateProfileName } from '../multicode';
-import { PrismReceiver, createPrng } from '../protocol';
+import { MULTI_RATE_PROFILES, TILE_LAYOUTS, createMultiRateSender, type MultiRateProfileName } from '../multicode';
+import { ROBUST_LAYER_HINT, STALL_HINT, layerHint } from '../lib/multicode/layerHint';
+import { frameLayer, isBeaconFrame } from '../lib/multicode/multirate';
+import { holdForTargetFps } from '../lib/multicode/pacing';
+import { PrismReceiver } from '../protocol';
+import { createPrng } from '../lib/fountain/soliton';
 import { createPrismSession } from '../index';
 
 async function senderFor(name: MultiRateProfileName, size = 6000) {

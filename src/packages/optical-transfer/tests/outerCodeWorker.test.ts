@@ -17,7 +17,10 @@
 */
 
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { MANIFEST_INTERVAL, OUTER_CODE_UNAVAILABLE, createPrng, loadFecModule } from '../protocol';
+import { MANIFEST_INTERVAL } from '../lib/prism/session';
+import { OUTER_CODE_UNAVAILABLE } from '../lib/prism/receiver';
+import { createPrng } from '../lib/fountain/soliton';
+import { loadFecModule } from '../lib/fec/codec';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '../index';
 
 type Handler = (event: { data: unknown }) => Promise<void> | void;

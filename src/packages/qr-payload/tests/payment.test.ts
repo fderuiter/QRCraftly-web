@@ -17,15 +17,11 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  constructPaymentString,
-  describeViolation,
-  hydratePaymentData,
-  identifyProtocol,
-  PaymentContract,
-  paymentRefusal,
-} from '../index';
-import { CryptoNetwork, type PaymentData } from '../index';
+import { identifyProtocol } from '../index';
+import { constructPaymentString, hydratePaymentData, PaymentContract, paymentRefusal } from '../lib/generators/payment';
+import { describeViolation } from '../lib/violations';
+import { type PaymentData } from '../index';
+import { CryptoNetwork } from '../lib/types';
 import { QRType } from '@/packages/core/types';
 
 describe('Payment generator', () => {

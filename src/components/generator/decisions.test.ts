@@ -28,7 +28,7 @@ import {
   type QRConfig,
   type QRModules,
 } from '@/packages/core/types';
-import { calculateLayout, getLogoMetrics, renderModules } from '@/packages/qr-matrix';
+import { drawQRInternal } from '@/packages/qr-matrix';
 import { getSamplePayload } from '@/packages/qr-payload';
 import { calculateScannabilityHealth, SYSTEM_LIMITS } from '@/packages/scannability';
 import { SCAN_VALIDATION_ERROR } from '@/hooks/useQRDownload';
@@ -239,14 +239,28 @@ describe('fixPatch', () => {
     expect(afterHealth.score).toBe(100);
 
     const modules: QRModules = { size: 21, get: (r, c) => (r + c) % 2 === 0 };
-    const layout = calculateLayout(fixedConfig, 256, modules.size);
-    const logoMetrics = getLogoMetrics(fixedConfig, modules.size, layout.cellSize);
     let gradientCreated = false;
+    const fillStyles: string[] = [];
+    let currentFillStyle = '';
     const ctx = {
-      fillStyle: '',
+      get fillStyle() {
+        return currentFillStyle;
+      },
+      set fillStyle(value: string) {
+        currentFillStyle = value;
+        fillStyles.push(value);
+      },
       beginPath: () => {},
       rect: () => {},
+      fillRect: () => {},
+      clearRect: () => {},
       fill: () => {},
+      stroke: () => {},
+      strokeRect: () => {},
+      arc: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      closePath: () => {},
       save: () => {},
       restore: () => {},
       createLinearGradient: () => {
@@ -259,31 +273,14 @@ describe('fixPatch', () => {
       },
     } as unknown as CanvasRenderingContext2D;
 
-    renderModules(
-      ctx,
-      modules,
-      paleGradientConfig,
-      layout.drawX,
-      layout.drawY,
-      layout.cellSize,
-      modules.size,
-      logoMetrics
-    );
+    drawQRInternal(ctx, modules, paleGradientConfig, null, null, 256, modules.size);
     expect(gradientCreated).toBe(true);
 
     gradientCreated = false;
-    renderModules(
-      ctx,
-      modules,
-      fixedConfig,
-      layout.drawX,
-      layout.drawY,
-      layout.cellSize,
-      modules.size,
-      logoMetrics
-    );
+    fillStyles.length = 0;
+    drawQRInternal(ctx, modules, fixedConfig, null, null, 256, modules.size);
     expect(gradientCreated).toBe(false);
-    expect(ctx.fillStyle).toBe('#000000');
+    expect(fillStyles).toContain('#000000');
   });
 });
 

@@ -167,6 +167,7 @@ export async function loadInputRuntime<K extends QRType>(type: K): Promise<Input
 
 /**
  * Loads and registers all 13 input runtimes (used by test suites that exercise every type synchronously).
+ * @internal
  */
 export async function loadAllInputRuntimes(): Promise<void> {
   await Promise.all(Object.values(QRType).map((type) => loadInputRuntime(type)));

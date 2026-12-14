@@ -36,42 +36,9 @@ export {
   type EccLevel,
   type TargetMatrix,
 } from './lib/matrix';
-export {
-  analyzeDamage,
-  applyBlast,
-  modulesInBlast,
-  planBarrage,
-  healthTone,
-  ECC_RECOVERY,
-  VIRTUAL_BLOCK_COUNT,
-  type DamageAnalysis,
-  type FailureCause,
-  type HealthTone,
-} from './lib/damage';
-export { MicroGrid, MICRO_SUBDIVISION } from './lib/microGrid';
-export {
-  BLASTER_ARENA,
-  PROJECTILE_SPECS,
-  MAX_ROCKETS_IN_FLIGHT,
-  MAX_PARTICLES,
-  mapPointerToArena,
-  backingStoreSize,
-  aimAngle,
-  spawnProjectile,
-  stepProjectiles,
-  burnLaser,
-  burst,
-  addParticles,
-  stepParticles,
-  addShake,
-  decayShake,
-  type Impact,
-  type Particle,
-  type ParticleTone,
-  type Point,
-  type Projectile,
-  type ProjectileKind,
-} from './lib/physics';
+export { analyzeDamage, applyBlast, planBarrage, healthTone, ECC_RECOVERY, type DamageAnalysis, type FailureCause, type HealthTone } from './lib/damage';
+export { MicroGrid } from './lib/microGrid';
+export { BLASTER_ARENA, MAX_ROCKETS_IN_FLIGHT, mapPointerToArena, backingStoreSize, aimAngle, spawnProjectile, stepProjectiles, burnLaser, burst, addParticles, stepParticles, addShake, decayShake, type Impact, type Particle, type ParticleTone, type Point, type Projectile, type ProjectileKind } from './lib/physics';
 export {
   ARCADE_MODES,
   BLASTER_WEAPONS,
@@ -84,13 +51,4 @@ export {
   type BlasterWeaponId,
   type SimulatorWeaponId,
 } from './lib/modes';
-export {
-  EmpiricalScanPipeline,
-  paintScanFrame,
-  SCAN_FRAME_SIZE,
-  SCAN_WATCHDOG_MS,
-  MAX_WORKER_FAILURES,
-  type DetectorLike,
-  type ScanOutcome,
-  type WorkerLike,
-} from './lib/scanPipeline';
+export { paintScanFrame, SCAN_FRAME_SIZE, type DetectorLike, type ScanOutcome, type WorkerLike } from './lib/scanPipeline';

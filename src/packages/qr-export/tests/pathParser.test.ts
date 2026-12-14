@@ -17,7 +17,8 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { parseSvgPath, type PathCommandVisitor } from '../index';
+import { type PathCommandVisitor } from '../index';
+import { parseSvgPath } from '../lib/pathParser';
 
 describe('pathParser', () => {
   it('parses basic absolute and relative moveTo and lineTo commands', () => {

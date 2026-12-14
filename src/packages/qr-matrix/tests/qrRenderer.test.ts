@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { drawQR, calculateLayout, getLogoMetrics } from '../index';
+import { drawQR } from '../index';
+import { calculateLayout, getLogoMetrics } from '../lib/utils';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRStyle, type FramePosition, type QRConfig } from '@/packages/core/types';
 

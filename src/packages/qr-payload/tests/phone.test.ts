@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructPhoneString, hydratePhoneData } from '../index';
+import { constructPhoneString, hydratePhoneData } from '../lib/generators/phone';
 
 describe('Phone generator', () => {
   it('constructs and hydrates successfully', () => {

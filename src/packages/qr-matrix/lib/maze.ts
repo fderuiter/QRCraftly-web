@@ -48,6 +48,7 @@ export function storeMaze(cacheKey: string, mazeData: MazeData): void {
   mazeCache.set(cacheKey, mazeData);
 }
 
+/** @internal */
 export function clearMazeCache(): void {
   mazeCache.clear();
 }

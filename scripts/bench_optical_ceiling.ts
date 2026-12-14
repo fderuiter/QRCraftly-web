@@ -35,7 +35,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HIGH_RATE_PROFILES, decodeModemFrame, encodeModemFrame, frameCapacity, getConstellation, loadOpticalModem, simulateCapture, type CameraImpairments, type ChannelPreset, type ModemProfile, type RgbaImage, type TearCarry, type TrackHint } from '../src/packages/optical-modem/index.ts';
-import { FecDecoder, FecEncoder, loadFecModule } from '../src/packages/optical-transfer/index.ts';
+import { FecDecoder, FecEncoder } from '../src/packages/optical-transfer/protocol.ts';
+import { loadFecModule } from '../src/packages/optical-transfer/lib/fec/codec.ts';
 import { createRandom } from '../tests/utils/scannerCorpus.ts';
 
 const root = path.resolve(import.meta.dirname, '..');

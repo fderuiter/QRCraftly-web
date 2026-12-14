@@ -27,7 +27,8 @@ if (typeof globalThis.DOMParser === 'undefined') {
   globalThis.Node = dom.window.Node;
 }
 
-import { getCachedAsset, setCachedAsset, clearAssetCache, convertImageToBase64, generateQRSvg } from '../index';
+import { setCachedAsset, convertImageToBase64, generateQRSvg } from '../index';
+import { getCachedAsset, clearAssetCache } from '../lib/assetCache';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import type { QRConfig } from '@/packages/core/types';
 

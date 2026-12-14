@@ -211,7 +211,10 @@ export function compileWasmUrl(
   return pending;
 }
 
-/** Forgets every compiled module. For tests. */
+/**
+ * Forgets every compiled module. For tests.
+ * @internal
+ */
 export function clearWasmCache(): void {
   compiled.clear();
 }

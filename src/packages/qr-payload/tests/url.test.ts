@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { UrlContract, constructUrlString } from '../index';
+import { UrlContract, constructUrlString } from '../lib/generators/url';
 import { QRType } from '@/packages/core/types';
 
 describe('Url generator and contract', () => {

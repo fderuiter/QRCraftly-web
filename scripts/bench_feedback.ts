@@ -26,7 +26,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MultiRateProfileName } from '../src/packages/optical-transfer/index.ts';
+import type { MultiRateProfileName } from '../src/packages/optical-transfer/multicode.ts';
 import {
   BEACON_READ_CHANCE,
   DEFAULT_BACK_CHANNEL,

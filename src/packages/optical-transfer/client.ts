@@ -16,7 +16,6 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 /**
  * Optical Transfer Engine — React entry point.
  * Thin hooks over the slice and reassembly workers. App capabilities (frame rendering, camera,
@@ -25,12 +24,10 @@
 
 export { useOpticalSender } from './lib/sender/useOpticalSender';
 // The sender's parts (#1511), composed by `useOpticalSender`. Exported so each can be tested on its own.
-export { useSenderRefs, type SenderRefs } from './lib/sender/senderRefs';
-export { useFrameLoop } from './lib/sender/useFrameLoop';
-export { useSliceWorker, type SliceWorkerEvents } from './lib/sender/useSliceWorker';
-export { useSteering, type SteeringOptions } from './lib/sender/useSteering';
-export { useSenderSettings, planStream, PROFILE_FOR_DENSITY, type StreamPlan } from './lib/sender/useSenderSettings';
-export { tileScreenOf } from './lib/sender/tiles';
+export type { SenderRefs } from './lib/sender/senderRefs';
+export type { SliceWorkerEvents } from './lib/sender/useSliceWorker';
+export type { SteeringOptions } from './lib/sender/useSteering';
+export type { StreamPlan } from './lib/sender/useSenderSettings';
 export {
   type UseOpticalSenderOptions,
   type SenderFountainInfo,
@@ -42,8 +39,8 @@ export {
 export { useOpticalReceiver } from './lib/receiver/useOpticalReceiver';
 export type { UseOpticalReceiverOptions, ReceivedFileSaver, ReceiverToast } from './lib/receiver/receiverTypes';
 // The receiver's parts (#1514), composed by `useOpticalReceiver`. Exported so each can be tested on its own.
-export { useReassemblyWorker, type ReassemblyWorkerEvents } from './lib/receiver/useReassemblyWorker';
-export { useFrameSource, type FrameSourceOptions } from './lib/receiver/useFrameSource';
-export { useReceiverTelemetry, type ReceiverTelemetryInputs } from './lib/receiver/useReceiverTelemetry';
-export { useDelivery, type DeliveryOptions } from './lib/receiver/useDelivery';
+export type { ReassemblyWorkerEvents } from './lib/receiver/useReassemblyWorker';
+export type { FrameSourceOptions } from './lib/receiver/useFrameSource';
+export type { ReceiverTelemetryInputs } from './lib/receiver/useReceiverTelemetry';
+export type { DeliveryOptions } from './lib/receiver/useDelivery';
 export type { ReceivedBundleFile } from './lib/receiver/machine';

@@ -21,7 +21,15 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sha256Hex } from '@/packages/core/encoding';
-import { FLAG_OUTER_CODE, FountainReassembler, MANIFEST_INTERVAL, MANIFEST_VERSION_FEC, MAX_FEC_BLOCKS, OUTER_CODE_UNAVAILABLE, PrismReceiver, createPrismBundleSession, createPrng, decodeFrame, decodeManifest, encodeDataFrame, encodeManifest, loadFecModule, parseKeyCode, planBlocks, type PrismManifest, type PrismStream } from '../protocol';
+import { PrismReceiver, decodeFrame, type PrismManifest, type PrismStream } from '../protocol';
+import { FLAG_OUTER_CODE, encodeDataFrame } from '../lib/prism/frame';
+import { FountainReassembler } from '../lib/fountain/reassembler';
+import { MANIFEST_INTERVAL, createPrismBundleSession } from '../lib/prism/session';
+import { MANIFEST_VERSION_FEC, MAX_FEC_BLOCKS, decodeManifest, encodeManifest } from '../lib/prism/manifest';
+import { OUTER_CODE_UNAVAILABLE } from '../lib/prism/receiver';
+import { createPrng } from '../lib/fountain/soliton';
+import { loadFecModule, planBlocks } from '../lib/fec/codec';
+import { parseKeyCode } from '../lib/prism/words';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession, estimateTransferFrames, neededSymbols } from '../index';
 
 let module: WebAssembly.Module;

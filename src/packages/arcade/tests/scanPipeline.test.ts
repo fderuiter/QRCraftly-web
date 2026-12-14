@@ -17,7 +17,8 @@
 */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { EmpiricalScanPipeline, MAX_WORKER_FAILURES, paintScanFrame, SCAN_FRAME_SIZE, SCAN_WATCHDOG_MS, type ScanOutcome, type WorkerLike, type DetectorLike } from '../index';
+import { paintScanFrame, SCAN_FRAME_SIZE, type ScanOutcome, type WorkerLike, type DetectorLike } from '../index';
+import { EmpiricalScanPipeline, MAX_WORKER_FAILURES, SCAN_WATCHDOG_MS } from '../lib/scanPipeline';
 
 const frame = () => ({ data: new Uint8ClampedArray(SCAN_FRAME_SIZE * SCAN_FRAME_SIZE * 4), width: SCAN_FRAME_SIZE, height: SCAN_FRAME_SIZE }) as unknown as ImageData;
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
