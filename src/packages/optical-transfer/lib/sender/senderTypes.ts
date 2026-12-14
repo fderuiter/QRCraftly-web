@@ -29,7 +29,7 @@ export interface TransferFrame {
 }
 
 /**
- * Paints one frame onto the transfer canvas in the fixed transfer look (`TRANSFER_FRAME_CONFIG`):
+ * Paints one frame onto the transfer canvas in the fixed transfer look (`drawTransferFrame`):
  * a transfer frame carries no styling that could cost a read (#1307). Injected by the page so the
  * package does not depend on the app's canvas renderer.
  */

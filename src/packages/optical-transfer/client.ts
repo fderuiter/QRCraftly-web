@@ -23,6 +23,11 @@
  */
 
 export { useOpticalSender } from './lib/sender/useOpticalSender';
+export {
+  useSenderTelemetry,
+  type SenderTelemetrySnapshot,
+  type SenderTelemetryStore,
+} from './lib/sender/telemetryStore';
 // The sender's parts (#1511), composed by `useOpticalSender`. Exported so each can be tested on its own.
 export type { SenderRefs } from './lib/sender/senderRefs';
 export type { SliceWorkerEvents } from './lib/sender/useSliceWorker';

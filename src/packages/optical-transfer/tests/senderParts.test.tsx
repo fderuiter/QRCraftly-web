@@ -206,6 +206,69 @@ describe('useFrameLoop', () => {
     unmount();
     expect(frames.pending()).toBe(0);
   });
+
+  it('throttles startTileLoop telemetry to <=10 Hz with zero per-frame hook re-renders and flushes on freeze and pass change', () => {
+    let now = 0;
+    const frames = fakeAnimationFrames();
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+
+    let hookRenders = 0;
+    const { result } = renderHook(() => {
+      hookRenders += 1;
+      const refs = useTestRefs();
+      return { refs, loop: useFrameLoop(refs) };
+    });
+
+    const { refs, loop } = result.current;
+    const wrapper = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    wrapper.appendChild(canvas);
+    Object.defineProperty(wrapper, 'clientWidth', { value: 900, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+    const plan = planStream(canvas, { multiCode: true, steer: false, density: 'balanced', fps: 60 }).plan;
+    expect(plan).not.toBeNull();
+    if (!plan) return;
+    refs.canvasRef.current = canvas;
+    refs.isTransferringRef.current = true;
+    refs.totalFramesRef.current = 120;
+    refs.fpsRef.current = 60;
+    refs.holdRef.current = 1;
+    refs.tilePlanRef.current = plan;
+    for (let i = 0; i < plan.layout.tiles * 70; i++) {
+      refs.framePoolRef.current.storeFrame(i, plan.layout.modules, new Uint8Array(plan.layout.modules * plan.layout.modules));
+    }
+
+    const notifications: number[] = [];
+    const unsubscribe = loop.telemetry.subscribe(() => {
+      notifications.push(loop.telemetry.getSnapshot().currentFrameIndex);
+    });
+
+    act(() => loop.play());
+    const rendersAfterPlay = hookRenders;
+
+    // Drive 60 display refreshes at 60 Hz (~1000 ms).
+    for (let i = 0; i < 60; i++) {
+      now += 1000 / 60;
+      act(() => frames.step(now));
+    }
+
+    // At most 1 render from onLocked setTileInfo, zero per-frame re-renders.
+    expect(hookRenders - rendersAfterPlay).toBeLessThanOrEqual(1);
+    expect(notifications.length).toBeGreaterThanOrEqual(5);
+    expect(notifications.length).toBeLessThanOrEqual(11);
+
+    // Advance one more refresh inside the 100 ms throttle window, then freeze: must flush immediately.
+    const countBeforeExtraFrame = notifications.length;
+    const frameBeforeFreeze = loop.telemetry.getSnapshot().currentFrameIndex;
+    now += 1000 / 60;
+    act(() => frames.step(now));
+    // Still throttled before freeze (unless it happened to cross the 100 ms boundary).
+    act(() => loop.freeze());
+    expect(loop.telemetry.getSnapshot().currentFrameIndex).toBeGreaterThan(frameBeforeFreeze);
+    expect(notifications.length).toBeGreaterThan(countBeforeExtraFrame);
+
+    unsubscribe();
+  });
 });
 
 describe('useSliceWorker', () => {

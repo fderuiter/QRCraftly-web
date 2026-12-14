@@ -19,7 +19,7 @@
 import { bytesToHex, sha256Hex } from '@/packages/core/encoding';
 import { loadQrEncoder, type QrEccLetter, type QrSymbolEncoder } from '@/packages/qr-matrix/encoder';
 import { loadFecModule } from './lib/fec/codec';
-import { TRANSFER_DENSITY_PROFILES, resolveTransferDensity } from './lib/fountain/session';
+import { ALPHANUMERIC_CAPACITY, TRANSFER_DENSITY_PROFILES, resolveTransferDensity, type StreamErrorCorrection } from './lib/fountain/session';
 import { SWITCHABLE_SYMBOL_SIZE } from './lib/feedback/controller';
 import { TILE_LAYOUTS, tileFrameCapacity, type TileLayout, type TileLayoutId } from './lib/multicode/layout';
 import { FRAME_OVERHEAD } from './lib/prism/frame';
@@ -34,6 +34,22 @@ import type {
   SliceWorkerIncomingMessage,
   SliceWorkerOutgoingMessage,
 } from './lib/contracts';
+
+/**
+ * Characters a multipart UR adds around its fragment, at most: `UR:BYTES/` (9), a sequence
+ * `<seq>-<n>/` of up to 22, and the Bytewords of the CBOR part header (up to 24 bytes) and its
+ * CRC-32 (4 bytes), at two letters a byte.
+ */
+const UR_PART_OVERHEAD_CHARS = 9 + 22 + 2 * (24 + 4);
+
+/** Shown when a file needs more BC-UR fragments than a receiver accepts (#1302). */
+const WALLET_TOO_LARGE =
+  'This file is too large for wallet-compatible mode at this density. Choose a faster density, or turn wallet-compatible mode off.';
+
+/** Largest BC-UR fragment whose part still fits a QR code of this version and ECC in alphanumeric mode. */
+function walletFragmentLength(ecc: StreamErrorCorrection, version: number): number {
+  return Math.max(1, Math.floor((ALPHANUMERIC_CAPACITY[ecc][version - 1] - UR_PART_OVERHEAD_CHARS) / 2));
+}
 
 let file: Blob | null = null;
 let totalFrames = 0; // K: the first pass; the stream is rateless and runs past it
@@ -55,6 +71,8 @@ let activeGeneratingSessionId = 0;
 let fileSHA256 = '';
 let lookaheadLimit = 3;
 let stream: PrismStream | null = null;
+/** Active BC-UR encoder when streaming in wallet-compatible mode (#1149); null for Prism streams. */
+let walletEncoder: { nextPart(): string } | null = null;
 /** The version every frame of a single-code stream is drawn at, so the code never changes size (#1306). */
 let streamVersion = 0;
 /** Text of the key QR of the running private transfer; null for a plain one. */
@@ -95,15 +113,24 @@ function fileNameOf(blob: Blob): string {
  * Generates the QR module matrix for one frame and posts it (zero-copy).
  */
 function generateFrame(index: number, sessionId: number): void {
+  const activeWallet = walletEncoder;
   const active = stream;
-  if (sessionId !== currentSessionId || !active || !encoder) return;
+  if (sessionId !== currentSessionId || (!active && !activeWallet) || !encoder) return;
 
   try {
-    // Every frame shares one version, so a short manifest frame is the same size as a data frame.
-    const text = active.frameText(index);
-    const qr = tileLayout
-      ? encoder.create(text, { errorCorrectionLevel, version: tileLayout.version })
-      : encodeStreamFrame(encoder, text, errorCorrectionLevel, streamVersion);
+    let qr: { modules: { size: number; data: Uint8Array } };
+    if (activeWallet) {
+      const text = activeWallet.nextPart().toUpperCase();
+      qr = encoder.create(text, { errorCorrectionLevel, version: streamVersion });
+    } else if (active) {
+      // Every frame shares one version, so a short manifest frame is the same size as a data frame.
+      const text = active.frameText(index);
+      qr = tileLayout
+        ? encoder.create(text, { errorCorrectionLevel, version: tileLayout.version })
+        : encodeStreamFrame(encoder, text, errorCorrectionLevel, streamVersion);
+    } else {
+      return;
+    }
     const { size, data } = qr.modules;
     if (sessionId !== currentSessionId) return;
 
@@ -160,7 +187,7 @@ let currentFps = 15;
  * on its own; it runs until STOP.
  */
 async function processPipeline(sessionId: number): Promise<void> {
-  if (sessionId !== currentSessionId || !stream) return;
+  if (sessionId !== currentSessionId || (!stream && !walletEncoder)) return;
   if (activeGeneratingSessionId === sessionId) return;
 
   activeGeneratingSessionId = sessionId;
@@ -187,13 +214,15 @@ async function handleStart(payload: SliceStartPayload | undefined): Promise<void
   const source = sources[0] ?? null;
   file = source;
   stream = null;
+  walletEncoder = null;
   keyQr = null;
 
   const fps = payload?.fps || 15;
   currentFps = fps;
-  const requestedTiles = payload?.tiles;
+  const isWallet = payload?.wallet === true && payload?.private !== true;
+  const requestedTiles = isWallet ? undefined : payload?.tiles;
   tileLayout = requestedTiles && Object.hasOwn(TILE_LAYOUTS, requestedTiles) ? TILE_LAYOUTS[requestedTiles] : null;
-  const beaconPlan = validBeaconPlan(payload?.beacon, tileLayout);
+  const beaconPlan = validBeaconPlan(isWallet ? undefined : payload?.beacon, tileLayout);
   beacons = null;
   beaconsGenerated = 0;
   steered = null;
@@ -203,6 +232,48 @@ async function handleStart(payload: SliceStartPayload | undefined): Promise<void
 
   if (!source) {
     post({ type: 'ERROR', message: 'No file provided' });
+    return;
+  }
+
+  if (isWallet) {
+    try {
+      const density = resolveTransferDensity(payload?.density);
+      const profile = TRANSFER_DENSITY_PROFILES[density];
+      errorCorrectionLevel = profile.errorCorrectionLevel;
+      streamVersion = profile.maxVersion;
+      const [loadedEncoder, { BcUrEncoder, MAX_BCUR_FRAGMENTS }, buffer] = await Promise.all([
+        loadQrEncoder(),
+        import('./bcur'),
+        source.arrayBuffer(),
+      ]);
+      if (sessionId !== currentSessionId) return;
+      encoder = loadedEncoder;
+      const bytes = new Uint8Array(buffer);
+      const bcur = BcUrEncoder.forBytes(bytes, walletFragmentLength(errorCorrectionLevel, streamVersion));
+      if (bcur.fragmentCount > MAX_BCUR_FRAGMENTS) {
+        file = null;
+        post({ type: 'ERROR', message: WALLET_TOO_LARGE });
+        return;
+      }
+      walletEncoder = bcur;
+      totalFrames = bcur.fragmentCount;
+      fileSHA256 = '';
+      nextIndexToGenerate = 0;
+      lastAckedIndex = -1;
+      post({
+        type: 'PROGRESS',
+        index: 0,
+        total: totalFrames,
+        fileName: fileNameOf(source),
+        fileSize: bytes.length,
+      });
+    } catch (err: unknown) {
+      if (sessionId !== currentSessionId) return;
+      file = null;
+      post({ type: 'ERROR', message: `Encoding failed: ${errorMessage(err)}` });
+      return;
+    }
+    await processPipeline(sessionId);
     return;
   }
 
@@ -354,6 +425,7 @@ function handleStop(): void {
   currentSessionId++;
   file = null;
   stream = null;
+  walletEncoder = null;
   keyQr = null;
   tileLayout = null;
   beacons = null;

@@ -25,13 +25,12 @@ import { transferProgress } from '../progress';
 import { clearTile, paintBeacon, paintTile, prepareTileCanvas } from './tiles';
 import type { SenderRefs } from './senderRefs';
 import type { SenderTileInfo } from './senderTypes';
+import type { SenderTelemetrySnapshot } from './telemetryStore';
 
 /** The state the tile loop reports into, owned by `useFrameLoop`. */
 export interface TileLoopReport {
   setTileInfo: Dispatch<SetStateAction<SenderTileInfo | null>>;
-  setCurrentFrameIndex: Dispatch<SetStateAction<number>>;
-  setProgress: Dispatch<SetStateAction<number>>;
-  setPassCount: Dispatch<SetStateAction<number>>;
+  reportTelemetry: (snapshot: SenderTelemetrySnapshot, now: number) => void;
 }
 
 /**
@@ -44,7 +43,7 @@ export interface TileLoopReport {
  * @param plan - The running transfer's multi-code plan.
  * @param report - Where progress and pacing go.
  */
-export function startTileLoop(refs: SenderRefs, plan: MultiCodePlan, { setTileInfo, setCurrentFrameIndex, setProgress, setPassCount: setCurrentPass }: TileLoopReport): void {
+export function startTileLoop(refs: SenderRefs, plan: MultiCodePlan, { setTileInfo, reportTelemetry }: TileLoopReport): void {
   const {
     canvasRef, workerRef, framePoolRef, passCountRef, isTransferringRef, isPausedRef, fpsRef, totalFramesRef,
     lastRenderSuccessTimeRef, pacerRef, holdRef, tileShownRef, lastDenseRef, beaconPlanRef, beaconPoolRef,
@@ -145,13 +144,11 @@ export function startTileLoop(refs: SenderRefs, plan: MultiCodePlan, { setTileIn
         lastRenderSuccessTimeRef.current = now;
         worker?.postMessage({ type: 'ACK', payload: { index: newest } });
         const total = totalFramesRef.current || 1;
-        setCurrentFrameIndex(newest + 1);
-        const { percent, loop: passNumber } = transferProgress(newest + 1, total);
-        setProgress(percent);
-        if (passNumber !== passCountRef.current) {
-          passCountRef.current = passNumber;
-          setCurrentPass(passNumber);
+        const { percent, loop: currentPass } = transferProgress(newest + 1, total);
+        if (currentPass !== passCountRef.current) {
+          passCountRef.current = currentPass;
         }
+        reportTelemetry({ currentFrameIndex: newest + 1, progress: percent, currentPass }, now);
       } else if (missing && now - lastRenderSuccessTimeRef.current >= 100) {
         lastRenderSuccessTimeRef.current = now;
         worker?.postMessage({ type: 'HEAL', payload: { lastAckedIndex: Math.max(-1, ...lastDenseRef.current) } });

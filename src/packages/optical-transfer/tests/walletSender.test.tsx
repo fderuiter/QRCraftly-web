@@ -2,26 +2,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useOpticalSender } from '../client';
-import { BcUrDecoder, type BcUrIngest } from '../bcur';
-import { TRANSFER_DENSITY_PROFILES } from '../index';
 import { senderOptions } from './fixtures';
-
-const encoded = vi.hoisted(() => ({ calls: [] as Array<{ text: string; options: unknown }> }));
-
-vi.mock('@/packages/qr-matrix/encoder', () => ({
-  loadQrEncoder: async () => ({
-    create: (text: string, options: unknown) => {
-      encoded.calls.push({ text, options });
-      return { version: 9, modules: { size: 53, data: new Uint8Array(53 * 53) } };
-    },
-  }),
-}));
 
 describe('wallet-compatible sending (#1149)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    encoded.calls = [];
     globalThis.mockWorkerControl.reset();
   });
 
@@ -42,11 +28,20 @@ describe('wallet-compatible sending (#1149)', () => {
     };
   }
 
-  it('streams real BC-UR parts a BC-UR decoder reassembles, without the transfer worker', async () => {
+  it('routes wallet-compatible playback through worker-slice with wallet: true, handshake gate, and runAnimationLoop', async () => {
     const file = Uint8Array.from({ length: 700 }, (_, i) => (i * 37 + 11) & 0xff);
-    const posted: unknown[] = [];
-    globalThis.mockWorkerControl.setInterceptor((message: unknown) => posted.push(message));
-    const run = driveFrames(40);
+    const posted: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    globalThis.mockWorkerControl.setInterceptor((message: { type: string; payload?: Record<string, unknown> }, worker: { dispatchMessage: (m: unknown) => void }) => {
+      posted.push(message);
+      if (message.type === 'START') {
+        worker.dispatchMessage({ type: 'PROGRESS', index: 0, total: 5 });
+        for (let index = 0; index < 12; index++) {
+          worker.dispatchMessage({ type: 'FRAME', index, total: 5, size: 53, data: new Uint8Array(53 * 53) });
+        }
+      }
+    });
+
+    const run = driveFrames(10);
     const options = senderOptions();
     const { result } = renderHook(() => useOpticalSender(options));
     act(() => {
@@ -58,27 +53,17 @@ describe('wallet-compatible sending (#1149)', () => {
     act(() => result.current.startTransfer());
     await waitFor(() => expect(result.current.isTransferring).toBe(true));
     expect(options.verifyFrame).toHaveBeenCalledTimes(1);
+    expect(result.current.fountainInfo).toBeNull();
+
+    const start = posted.find((m) => m.type === 'START');
+    expect(start?.payload).toMatchObject({ wallet: true, density: 'balanced', private: false });
+
     await run();
 
-    const { errorCorrectionLevel, maxVersion } = TRANSFER_DENSITY_PROFILES.balanced;
-    expect(encoded.calls.length).toBeGreaterThan(20);
-    for (const call of encoded.calls) {
-      expect(call.text).toMatch(/^UR:BYTES\/\d+-\d+\/[A-Z]+$/);
-      expect(call.options).toEqual({ errorCorrectionLevel, version: maxVersion });
-    }
-    expect(options.renderFrame).toHaveBeenCalledTimes(encoded.calls.length);
-    expect(result.current.totalFrames).toBeGreaterThan(1);
+    expect(options.renderFrame).toHaveBeenCalledTimes(10);
+    expect(result.current.totalFrames).toBe(5);
     expect(result.current.currentPass).toBeGreaterThan(1);
-    expect(posted).toEqual([]);
-
-    // Pure parts first, then mixed ones: a receiver that missed every other part still finishes.
-    const decoder = new BcUrDecoder();
-    let outcome: BcUrIngest = { status: 'rejected' };
-    for (const [index, call] of encoded.calls.entries()) {
-      if (index % 2 === 0 || outcome.status === 'complete') continue;
-      outcome = decoder.ingest(call.text);
-    }
-    expect(outcome).toMatchObject({ status: 'complete', result: { type: 'bytes', content: { kind: 'file', bytes: file } } });
+    await waitFor(() => expect(posted.filter((m) => m.type === 'ACK').length).toBeGreaterThanOrEqual(10));
   });
 
   it('sends one file at a time', async () => {
@@ -94,9 +79,9 @@ describe('wallet-compatible sending (#1149)', () => {
   });
 
   it('never sends a private transfer as BC-UR', async () => {
-    let start: { type: string } | null = null;
-    globalThis.mockWorkerControl.setInterceptor((message: { type: string }) => {
-      if (message.type === 'START') start = message;
+    const starts: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    globalThis.mockWorkerControl.setInterceptor((message: { type: string; payload?: Record<string, unknown> }) => {
+      if (message.type === 'START') starts.push(message);
     });
     const { result } = renderHook(() => useOpticalSender(senderOptions()));
     act(() => {
@@ -105,17 +90,24 @@ describe('wallet-compatible sending (#1149)', () => {
       result.current.setWalletCompat(true);
     });
     act(() => result.current.startTransfer());
-    await waitFor(() => expect(start).not.toBeNull());
-    expect(encoded.calls).toEqual([]);
+    await waitFor(() => expect(starts).toHaveLength(1));
+    expect(starts[0]?.payload?.wallet).toBeUndefined();
+    expect(starts[0]?.payload?.private).toBe(true);
   });
 
-  it('refuses a file that needs more fragments than a receiver accepts (#1302)', async () => {
-    // Reliable frames carry 19-byte fragments, so 2 MB is about 110,000 of them, over the 65,536 a receiver takes.
-    const size = 2_000_000;
+  it('surfaces worker MAX_BCUR_FRAGMENTS error without painting (#1302)', async () => {
+    globalThis.mockWorkerControl.setInterceptor((message: { type: string }, worker: { dispatchMessage: (m: unknown) => void }) => {
+      if (message.type === 'START') {
+        worker.dispatchMessage({
+          type: 'ERROR',
+          message: 'This file is too large for wallet-compatible mode at this density. Choose a faster density, or turn wallet-compatible mode off.',
+        });
+      }
+    });
     const options = senderOptions();
     const { result } = renderHook(() => useOpticalSender(options));
     act(() => {
-      result.current.setSelectedFile(new File([new Uint8Array(size)], 'big.bin', { type: 'application/octet-stream' }));
+      result.current.setSelectedFile(new File([new Uint8Array(1024)], 'big.bin', { type: 'application/octet-stream' }));
       result.current.setDensity('reliable');
       result.current.setWalletCompat(true);
     });
@@ -123,10 +115,15 @@ describe('wallet-compatible sending (#1149)', () => {
     await waitFor(() => expect(result.current.handshakeError).toMatch(/too large for wallet-compatible mode/));
     expect(result.current.isTransferring).toBe(false);
     expect(options.renderFrame).not.toHaveBeenCalled();
-    expect(encoded.calls).toEqual([]);
-  }, 20_000);
+  });
 
   it('refuses to start when the first frame would not scan', async () => {
+    globalThis.mockWorkerControl.setInterceptor((message: { type: string }, worker: { dispatchMessage: (m: unknown) => void }) => {
+      if (message.type === 'START') {
+        worker.dispatchMessage({ type: 'PROGRESS', index: 0, total: 3 });
+        worker.dispatchMessage({ type: 'FRAME', index: 0, total: 3, size: 53, data: new Uint8Array(53 * 53) });
+      }
+    });
     const { result } = renderHook(() => useOpticalSender(senderOptions({ verifyFrame: vi.fn(async () => false) })));
     act(() => {
       result.current.setSelectedFile(new File(['x'.repeat(300)], 'x.txt'));

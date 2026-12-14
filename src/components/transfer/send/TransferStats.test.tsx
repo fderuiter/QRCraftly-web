@@ -19,17 +19,23 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { SenderTelemetrySnapshot, SenderTelemetryStore } from '@/packages/optical-transfer/client';
 import { axe } from '../../../../tests/utils/axe';
 import { SenderKeyPanel } from './SenderKeyPanel';
 import { TransferStats, type TransferStatsProps } from './TransferStats';
 
+function staticTelemetry(snapshot: SenderTelemetrySnapshot): SenderTelemetryStore {
+  return {
+    subscribe: () => () => {},
+    getSnapshot: () => snapshot,
+  };
+}
+
 const fountain: TransferStatsProps = {
-  percent: 40,
+  telemetry: staticTelemetry({ progress: 40, currentFrameIndex: 12, currentPass: 1 }),
   fountain: true,
-  currentFrameIndex: 12,
   framesNeeded: 30,
   totalFrames: 0,
-  currentPass: 1,
   frameBufferMemory: '1.00 MB',
   fingerprint: 'bafe lomu kiza tose',
   steerStatus: null,
@@ -46,7 +52,16 @@ describe('TransferStats', () => {
   });
 
   it('counts a plain stream by pass, and says what steering does', () => {
-    render(<TransferStats {...fountain} fountain={false} fingerprint={null} totalFrames={8} currentPass={2} steerStatus="Listening" />);
+    render(
+      <TransferStats
+        {...fountain}
+        telemetry={staticTelemetry({ progress: 40, currentFrameIndex: 12, currentPass: 2 })}
+        fountain={false}
+        fingerprint={null}
+        totalFrames={8}
+        steerStatus="Listening"
+      />
+    );
     expect(screen.getByTestId('sender-frames')).toHaveTextContent('12 / 8(Shuffled)');
     expect(screen.queryByTestId('sender-fingerprint')).toBeNull();
     expect(screen.getByTestId('steer-status')).toHaveTextContent('Listening');

@@ -21,6 +21,7 @@
  * plain dark-on-light code with its own quiet zone, so every tile reads on its own.
  */
 import { TILE_QUIET_MODULES, layoutFootprint, type TileLayout } from '../multicode/layout';
+import { fillModules, type ModuleMatrix } from './fillModules';
 
 /** Light and dark of a tile. Fixed: a transfer frame carries no styling that could cost a read. */
 const TILE_LIGHT = '#ffffff';
@@ -44,10 +45,7 @@ function rootFontSizePx(): number {
 }
 
 /** One QR module matrix, row by row, 1 for dark. */
-export interface TileMatrix {
-  size: number;
-  data: Uint8Array;
-}
+export type TileMatrix = ModuleMatrix;
 
 /**
  * Sizes the canvas for a layout and paints it light, ready for the tiles.
@@ -83,23 +81,6 @@ export function paintTile(ctx: CanvasRenderingContext2D, layout: TileLayout, mod
   ctx.fillStyle = TILE_DARK;
   const origin = TILE_QUIET_MODULES * modulePx;
   fillModules(ctx, matrix, left + origin, top + origin, modulePx);
-}
-
-/** Fills the dark modules of a matrix whose top-left module is at (left, top). */
-function fillModules(ctx: CanvasRenderingContext2D, matrix: TileMatrix, left: number, top: number, modulePx: number): void {
-  for (let row = 0; row < matrix.size; row++) {
-    const y = top + row * modulePx;
-    let run = -1;
-    // One rectangle per run of dark modules keeps a v25 tile to a few thousand fills.
-    for (let column = 0; column <= matrix.size; column++) {
-      const dark = column < matrix.size && matrix.data[row * matrix.size + column] === 1;
-      if (dark && run < 0) run = column;
-      if (!dark && run >= 0) {
-        ctx.fillRect(left + run * modulePx, y, (column - run) * modulePx, modulePx);
-        run = -1;
-      }
-    }
-  }
 }
 
 /**

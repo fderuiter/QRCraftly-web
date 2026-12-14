@@ -43,7 +43,8 @@ const sender = vi.hoisted(() => ({
 const helloFile = new File(['hello'], 'hello.txt', { type: 'text/plain' });
 const helloFiles = [helloFile];
 
-vi.mock('@/packages/optical-transfer/client', async () => {
+vi.mock('@/packages/optical-transfer/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/packages/optical-transfer/client')>();
   const { useReducer } = await vi.importActual<typeof import('react')>('react');
   const mockSenderReducer = (
     state: { phase: string; hasFiles: boolean },
@@ -53,7 +54,13 @@ vi.mock('@/packages/optical-transfer/client', async () => {
     if (action.type === 'cancelMotion') return { ...state, phase: 'ready' };
     return state;
   };
+  const staticSnapshot = { progress: 0, currentFrameIndex: 0, currentPass: 1 };
+  const staticTelemetry = {
+    subscribe: () => () => {},
+    getSnapshot: () => staticSnapshot,
+  };
   return {
+  ...actual,
   // The real phase transitions for the reduced-motion confirm dialog.
   useOpticalSender: () => {
     const [{ phase }, dispatch] = useReducer(mockSenderReducer, { phase: 'ready', hasFiles: true });
@@ -74,6 +81,7 @@ vi.mock('@/packages/optical-transfer/client', async () => {
     isPaused: false,
     isVerifyingHandshake: false,
     handshakeError: null,
+    telemetry: staticTelemetry,
     progress: 0,
     currentFrameIndex: 0,
     totalFrames: 0,

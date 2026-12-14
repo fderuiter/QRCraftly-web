@@ -109,7 +109,7 @@ function FileTransferToolInner() {
   };
   const showNotice = !noticeSeen && selectedFile !== null && !isTransferring;
 
-  const { selectedSize, selectedLabel, estimate, framesNeeded, senderPercent, estimatedSeconds } = useSendSummary(sender);
+  const { selectedSize, selectedLabel, estimate, framesNeeded, estimatedSeconds } = useSendSummary(sender);
   const hasFile = selectedFile !== null || isTransferring;
 
   const { isDragging: isDraggingFile, inputRef: fileInputRef, dropProps, browseProps } = useFileDrop({
@@ -248,12 +248,10 @@ function FileTransferToolInner() {
               {/* Active Transfer Stats and Private key controls sit below the QR canvas so they never clip it. */}
               {isTransferring && (
                 <TransferStats
-                  percent={senderPercent}
+                  telemetry={sender.telemetry}
                   fountain={fountainInfo !== null}
-                  currentFrameIndex={sender.currentFrameIndex}
                   framesNeeded={framesNeeded}
                   totalFrames={sender.totalFrames}
-                  currentPass={sender.currentPass}
                   frameBufferMemory={sender.transferStats.frameBufferMemory}
                   keyPanel={fountainInfo?.keyCode && (
                     <SenderKeyPanel keyCode={fountainInfo.keyCode} showingKeyQr={sender.keyFrame !== null} keyCanvasRef={sender.keyCanvasRef} onShowKeyQr={sender.showKeyQr} onHideKeyQr={sender.hideKeyQr} />
