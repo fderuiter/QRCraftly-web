@@ -22,18 +22,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useRef } from 'react';
-import {
-  useSenderRefs,
-  useFrameLoop,
-  useSliceWorker,
-  useSteering,
-  useSenderSettings,
-  planStream,
-  PROFILE_FOR_DENSITY,
-  tileScreenOf,
-  type SenderRefs,
-  type SliceWorkerEvents,
-} from '../client';
+import { type SenderRefs, type SliceWorkerEvents } from '../client';
+import { useSenderRefs } from '../lib/sender/senderRefs';
+import { useFrameLoop } from '../lib/sender/useFrameLoop';
+import { useSliceWorker } from '../lib/sender/useSliceWorker';
+import { useSteering } from '../lib/sender/useSteering';
+import { useSenderSettings, planStream, PROFILE_FOR_DENSITY } from '../lib/sender/useSenderSettings';
+import { tileScreenOf } from '../lib/sender/tiles';
 import { TILE_CANVAS_CHROME_REM } from '../index';
 
 /** Shared refs with a spy renderer and a gate that always passes. */

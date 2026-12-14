@@ -222,6 +222,7 @@ export const ALIGNMENT_PATTERN_COORDINATES: Record<number, number[]> = {
   40: [6, 30, 58, 86, 114, 142, 170],
 };
 
+/** @internal */
 export function getAlignmentPatternCenters(version: number): { r: number; c: number }[] {
   if (version < 2 || version > 40) return [];
   const coords = ALIGNMENT_PATTERN_COORDINATES[version] || [];

@@ -17,16 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  parseCsv,
-  CsvParseError,
-  MAX_BULK_CSV_ROWS,
-  MAX_BULK_CSV_CHARS,
-  detectDelimiter,
-  decodeCsvBytes,
-  formatErrorLogCsv,
-  errorLogFileName,
-} from '../index';
+import { parseCsv, CsvParseError, MAX_BULK_CSV_ROWS, MAX_BULK_CSV_CHARS, decodeCsvBytes, formatErrorLogCsv, errorLogFileName } from '../index';
 
 describe('parseCsv', () => {
   it('maps data rows to the header row', () => {
@@ -146,10 +137,10 @@ describe('delimiter detection (#1287)', () => {
   });
 
   it('counts only delimiters outside quotes in the header, and prefers a comma on a tie', () => {
-    expect(detectDelimiter('"a;b;c",d\n1;2;3;4;5,6')).toBe(',');
-    expect(detectDelimiter('a\nb')).toBe(',');
-    expect(detectDelimiter('\n\nurl;name\n')).toBe(';');
-    expect(detectDelimiter('a,b;c\n')).toBe(',');
+    expect(parseCsv('"a;b;c",d\n1;2;3;4;5,6').delimiter).toBe(',');
+    expect(parseCsv('a\nb').delimiter).toBe(',');
+    expect(parseCsv('\n\nurl;name\n1;2').delimiter).toBe(';');
+    expect(parseCsv('a,b;c\n1,2').delimiter).toBe(',');
   });
 
   it('keeps an explicit delimiter', () => {

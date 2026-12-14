@@ -17,18 +17,9 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  constructEventString,
-  hydrateEventData,
-  EventContract,
-  identifyProtocol,
-  parseRecurrenceRule,
-  hasChronologicalViolation,
-  buildGoogleCalendarUrl,
-  buildOutlookCalendarUrl,
-  buildYahooCalendarUrl,
-} from '../index';
-import { CalendarProvider } from '../index';
+import { identifyProtocol } from '../index';
+import { constructEventString, hydrateEventData, EventContract, parseRecurrenceRule, hasChronologicalViolation, buildGoogleCalendarUrl, buildOutlookCalendarUrl, buildYahooCalendarUrl } from '../lib/generators/event';
+import { CalendarProvider } from '../lib/types';
 import { QRType } from '@/packages/core/types';
 
 describe('Event generator', () => {

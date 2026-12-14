@@ -18,7 +18,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { QRType } from '@/packages/core/types';
-import { validatePayload, validateConfig, sanitizeConfig, describeViolation } from '../index';
+import { validatePayload, validateConfig } from '../index';
+import { sanitizeConfig } from '../lib/baseValidation';
+import { describeViolation } from '../lib/violations';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { UNSUPPORTED_SCHEME_PREFIX } from '@/packages/core/security';
 

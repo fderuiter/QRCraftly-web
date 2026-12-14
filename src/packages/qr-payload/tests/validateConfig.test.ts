@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateConfig } from '../index';
-import { validateConfigBase } from '../core';
+import { validateConfigBase } from '../lib/baseValidation';
 import {
   loadGeneratorContract,
   unregisterGeneratorContractForTest,

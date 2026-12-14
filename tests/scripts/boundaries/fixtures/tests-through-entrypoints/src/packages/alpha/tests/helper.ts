@@ -1,4 +1,4 @@
-// Breaks the rule: a package's tests import its own lib/ instead of the entry point.
-import { impl } from '../lib/impl';
+// Breaks the rule: a package's tests import another package's lib/ instead of its entry point.
+import { impl } from '@/packages/beta/lib/impl';
 
 export const helper = impl;

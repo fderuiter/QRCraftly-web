@@ -18,7 +18,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { describeCameraError, formatDuration, steerMessage } from '../index';
-import { fountainStatsFrom, permissionOf, transferProgress, validateReceivedFile, type DurationStyle } from '../protocol';
+import { type DurationStyle } from '../protocol';
+import { fountainStatsFrom, transferProgress } from '../lib/progress';
+import { permissionOf } from '../lib/camera';
+import { validateReceivedFile } from '../lib/receiver/videoFile';
 
 /** The receiver's upload limit, 500 MB. */
 const MAX_VIDEO_UPLOAD_BYTES = 500 * 1024 * 1024;

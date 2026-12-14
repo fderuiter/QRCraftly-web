@@ -89,6 +89,7 @@ export function getRegisteredContract<K extends QRType>(
  * Removes a registered contract in tests so dynamic contract loading can be verified.
  *
  * @param type - The QR type to unregister (URL and TEXT remain eager defaults).
+ * @internal
  */
 export function unregisterGeneratorContractForTest(type: QRType): void {
   if (type === QRType.URL || type === QRType.TEXT) return;

@@ -18,28 +18,18 @@
 
 
 import { describe, it, expect } from 'vitest';
-import { CalendarProvider, SocialPlatform } from '../index';
+import { CalendarProvider, SocialPlatform } from '../lib/types';
 import { QRType } from '@/packages/core/types';
-import {
-  constructEmailString,
-  constructEventString,
-  constructLocationString,
-  constructPhoneString,
-  constructVCardString,
-  coordinateError,
-  describeViolation,
-  droppedPhoneCharacters,
-  formatEventDateTime,
-  hydrateEmailData,
-  hydrateEventData,
-  hydrateLocationData,
-  hydratePhoneData,
-  hydrateSmsData,
-  hydrateSocialData,
-  hydrateVCardData,
-  identifyProtocol,
-  validatePayload,
-} from '../index';
+import { identifyProtocol, validatePayload } from '../index';
+import { constructEmailString, hydrateEmailData } from '../lib/generators/email';
+import { constructEventString, hydrateEventData } from '../lib/generators/event';
+import { constructLocationString, coordinateError, hydrateLocationData } from '../lib/generators/location';
+import { constructPhoneString, droppedPhoneCharacters, hydratePhoneData } from '../lib/generators/phone';
+import { constructVCardString, hydrateVCardData } from '../lib/generators/vcard';
+import { describeViolation } from '../lib/violations';
+import { formatEventDateTime } from '../lib/rfcHelper';
+import { hydrateSmsData } from '../lib/generators/sms';
+import { hydrateSocialData } from '../lib/generators/social';
 
 const roundTrip = <T>(hydrate: (raw: string) => T, construct: (data: T) => string, raw: string): string =>
   construct(hydrate(raw));

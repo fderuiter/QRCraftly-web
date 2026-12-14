@@ -18,20 +18,19 @@
 
 import { describe, it, expect } from 'vitest';
 import { FIXTURES } from '../../../../tests/fixtures/data';
-import {
-  constructWifiString,
-  constructEmailString,
-  constructVCardString,
-  constructPhoneString,
-  constructSmsString,
-  constructPaymentString,
-  constructEventString,
-  constructLocationString,
-  constructMeetingString,
-  constructSocialString,
-  constructUrlString,
-} from '../index';
-import { type EmailData, type VCardData, type PhoneData, type SmsData, type PaymentData, type EventData, CryptoNetwork, SocialPlatform } from '../index';
+import { constructWifiString } from '../lib/generators/wifi';
+import { constructEmailString } from '../lib/generators/email';
+import { constructVCardString } from '../lib/generators/vcard';
+import { constructPhoneString } from '../lib/generators/phone';
+import { constructSmsString } from '../lib/generators/sms';
+import { constructPaymentString } from '../lib/generators/payment';
+import { constructEventString } from '../lib/generators/event';
+import { constructLocationString } from '../lib/generators/location';
+import { constructMeetingString } from '../lib/generators/meeting';
+import { constructSocialString } from '../lib/generators/social';
+import { constructUrlString } from '../lib/generators/url';
+import { type EmailData, type VCardData, type PhoneData, type SmsData, type PaymentData, type EventData } from '../index';
+import { CryptoNetwork, SocialPlatform } from '../lib/types';
 import { type WifiData, WifiEncryption } from '@/packages/core/types';
 
 describe('QR Helpers', () => {

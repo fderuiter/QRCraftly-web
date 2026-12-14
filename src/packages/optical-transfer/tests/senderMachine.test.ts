@@ -17,7 +17,8 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { INITIAL_SENDER_STATE, senderReducer, type SenderEvent, type SenderState } from '../protocol';
+import { type SenderEvent, type SenderState } from '../protocol';
+import { INITIAL_SENDER_STATE, senderReducer } from '../lib/sender/machine';
 import { type SenderPhase } from '../index';
 
 const EVENTS: Record<string, SenderEvent> = {

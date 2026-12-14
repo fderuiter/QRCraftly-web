@@ -5,6 +5,9 @@
     "src/packages/*/worker*.ts!",
     "src/utils/imageResizeWorker.ts!",
     "scripts/**/*.{js,ts}!",
+    "tests/fixtures/qrEncoder.ts!",
+    "tests/utils/*Bench.ts!",
+    "src/packages/optical-modem/tests/acquisitionSet.ts!",
     "tests/fixtures/echoWorker.ts"
   ],
   "project": [
@@ -19,15 +22,11 @@
   "paths": {
     "@/*": ["./src/*"]
   },
+  "tags": ["-publicApi", "-internal"],
   "ignoreExportsUsedInFile": true,
-  "ignoreFiles": [
-    "src/packages/*/index.ts",
-    "tests/semgrep/**",
-    "tests/scripts/boundaries/fixtures/**"
-  ],
+  "ignoreFiles": ["tests/semgrep/**", "tests/scripts/boundaries/fixtures/**"],
   "ignoreIssues": {
-    "src/packages/*/*.ts": ["types"],
-    "src/packages/qr-payload/index.ts": ["exports", "types"]
+    "src/packages/*/*.ts": ["types"]
   },
   "ignoreBinaries": ["shellcheck", "semgrep"],
   "ignoreDependencies": ["wrangler", "@ngraveio/bc-ur", "marked", "estree"],

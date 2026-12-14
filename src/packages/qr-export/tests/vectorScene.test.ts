@@ -18,18 +18,11 @@
 
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import {
-  alphaToMask,
-  decodeSceneImages,
-  formatNum,
-  parseColor,
-  parseTransform,
-  readSvgScene,
-  shadingDictionary,
-  splitAlpha,
-  textWidth,
-  toLatin1Codes,
-} from '../index';
+import { alphaToMask, decodeSceneImages, splitAlpha } from '../lib/vectorImages';
+import { formatNum, shadingDictionary, textWidth } from '../lib/vectorScene';
+import { toLatin1Codes } from '../lib/winAnsi';
+import { parseColor, parseTransform } from '../lib/svgValues';
+import { readSvgScene } from '../lib/sceneReader';
 
 describe('vector scene reader (#1359)', () => {
   it('reads colours the SVG builder writes', () => {

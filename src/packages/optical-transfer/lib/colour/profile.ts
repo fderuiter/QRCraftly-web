@@ -136,6 +136,7 @@ export const COLOUR_FALLBACK_HINT = 'Colour is not reading on this camera. Only 
  * @param report - The reads so far.
  * @param beacons - Beacons that must have been read with no colour read (default {@link COLOUR_FALLBACK_BEACONS}).
  * @returns True when beacons read and colour never did.
+ * @internal
  */
 export function shouldFallBackToMono(report: ColourLinkReport, beacons = COLOUR_FALLBACK_BEACONS): boolean {
   return report.beaconReads >= beacons && report.colourReads === 0;

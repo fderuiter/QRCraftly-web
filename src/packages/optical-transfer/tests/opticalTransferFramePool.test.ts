@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { PreallocatedFramePool } from '@/packages/optical-transfer/protocol';
+import { PreallocatedFramePool } from '../lib/framePool';
 
 describe('PreallocatedFramePool', () => {
   it('pre-allocates contiguous memory and stores/retrieves frames accurately', () => {

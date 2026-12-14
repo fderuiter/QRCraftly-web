@@ -5,13 +5,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import type { QrRead, QrReader } from '@/packages/qr-decode';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { renderCorpusFrame } from '../../../../tests/utils/scannerCorpus';
-import {
-  FRAME_PASS_MAX_DIMENSION,
-  cameraStrategyFor,
-  decodeCameraCode,
-  decodeCameraFrame as decodeWith,
-  type CameraDecodeStrategy,
-} from '../index';
+import { type CameraDecodeStrategy } from '../index';
+import { FRAME_PASS_MAX_DIMENSION, cameraStrategyFor, decodeCameraCode, decodeCameraFrame as decodeWith } from '../lib/decodeSync';
 
 const readerCalls = { count: 0 };
 

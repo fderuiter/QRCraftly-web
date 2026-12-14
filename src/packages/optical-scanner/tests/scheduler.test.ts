@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { DoubleBufferPool, AdaptiveFrameScheduler } from '../scheduler';
+import { DoubleBufferPool } from '../scheduler';
+import { AdaptiveFrameScheduler } from '../lib/scheduler';
 
 describe('DoubleBufferPool', () => {
   it('should initialize and resize pool correctly', () => {

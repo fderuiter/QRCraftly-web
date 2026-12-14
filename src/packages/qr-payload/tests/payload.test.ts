@@ -17,16 +17,11 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  formatPayload,
-  validatePayload,
-  validateConfig,
-  sanitizeConfig,
-  identifyProtocol,
-  canHydrate,
-  QR_GENERATORS,
-} from '../index';
-import { CryptoNetwork, SocialPlatform } from '../index';
+import { formatPayload, validatePayload, validateConfig, identifyProtocol } from '../index';
+import { sanitizeConfig } from '../lib/baseValidation';
+import { canHydrate } from '../lib/protocol';
+import { QR_GENERATORS } from '../lib/registry';
+import { CryptoNetwork, SocialPlatform } from '../lib/types';
 import { QRType, type QRConfig, QRErrorCorrectionLevel, QRStyle, SocialFormat, TemplateStyle, WifiEncryption } from '@/packages/core/types';
 
 const getBaseConfig = (): QRConfig => ({

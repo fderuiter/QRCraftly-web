@@ -2,14 +2,8 @@
  * Camera Session (#1097): one owner for the camera stream, safe under repeated start/stop.
  */
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import {
-  cameraConstraints,
-  classifyCameraError,
-  createCameraSession,
-  type CameraSessionState,
-  type CameraVideoElement,
-  type CameraVisibilitySource,
-} from '../index';
+import { classifyCameraError, type CameraSessionState, type CameraVideoElement, type CameraVisibilitySource } from '../index';
+import { cameraConstraints, createCameraSession } from '../lib/cameraSession';
 
 interface FakeTrack {
   live: boolean;

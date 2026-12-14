@@ -18,53 +18,9 @@
 
 export { drawQR, drawQRInternal } from './lib/renderer';
 export { buildMatrix, resolveEncodedValue, type QrEncoder, type MatrixSource } from './lib/buildMatrix';
-export {
-  loadQrEncoder,
-  createQrEncoder,
-  QrEncodeError,
-  QR_ENCODE_WASM_URL,
-  type QrSymbolEncoder,
-  type QrSymbol,
-  type QrModuleGrid,
-  type QrEncodeOptions,
-  type QrEncodeErrorKind,
-  type QrEncodedSegment,
-  type QrSegmentInput,
-  type QrSegmentMode,
-  type QrEccLetter,
-} from './lib/encoder';
+export { loadQrEncoder, QrEncodeError, type QrSymbolEncoder, type QrSymbol, type QrModuleGrid, type QrEncodeOptions, type QrEncodeErrorKind, type QrEncodedSegment, type QrSegmentInput, type QrSegmentMode, type QrEccLetter } from './lib/encoder';
 export { createMatrixWorker, createMazeWorker } from './lib/workerFactory';
-export {
-  calculateLayout,
-  getLogoMetrics,
-  getIsCoveredByLogo,
-  iterateMatrix,
-  isAlignmentPatternZone,
-  getAlignmentPatternCenters,
-  ALIGNMENT_PATTERN_COORDINATES,
-  MIN_LOGO_BACKING_PADDING,
-  type LogoMetrics,
-  type LayoutMetrics,
-} from './lib/utils';
-export { renderBorder, renderBorderDecoration } from './lib/border';
-export { renderFrame, FRAME_FONT_STACKS } from './lib/frame';
-export { renderEyes } from './lib/eyes';
-export { renderModules, sampleCellLuminances, type ModuleRenderOptions } from './lib/modules';
-export {
-  renderFluidModules,
-  clearFluidCache,
-  extractFluidContours,
-  isFinderPattern,
-  isFinderProtected,
-  type Contour,
-} from './lib/fluid';
-export { renderLogo } from './lib/logo';
-export {
-  renderMaze,
-  generateMaze,
-  getMazeCacheKey,
-  getCachedMaze,
-  clearMazeCache,
-  getStyleAdaptiveMazePathWidth,
-  type MazeData,
-} from './lib/maze';
+export { MIN_LOGO_BACKING_PADDING, type LogoMetrics, type LayoutMetrics } from './lib/utils';
+export type { ModuleRenderOptions } from './lib/modules';
+export { isFinderPattern, type Contour } from './lib/fluid';
+export type { MazeData } from './lib/maze';

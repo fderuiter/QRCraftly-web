@@ -23,7 +23,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createQrEncoder, type QrSymbolEncoder } from '../../src/packages/qr-matrix';
+import { createQrEncoder, type QrSymbolEncoder } from '../../src/packages/qr-matrix/encoder';
 import { instantiateWasmSync } from '../../src/packages/wasm-runtime';
 
 const WASM_PATH = path.resolve(import.meta.dirname, '../../src/wasm/qr-encode.wasm');

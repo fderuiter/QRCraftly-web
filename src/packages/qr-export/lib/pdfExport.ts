@@ -237,6 +237,7 @@ export async function convertSvgToPdf(svgString: string, options: VectorExportOp
 
 /**
  * Generates a vector PDF for a QR configuration.
+ * @publicApi
  */
 export async function generateQRPdf(
   config: QRConfig,

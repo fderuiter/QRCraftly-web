@@ -19,19 +19,20 @@
 import { describe, expect, it } from 'vitest';
 import { QRType } from '@/packages/core/types';
 import {
-  CARD_FIELDS,
   CalendarProvider,
   CryptoNetwork,
   SocialPlatform,
-  VCARD_SOCIAL_FIELDS,
-  cardFieldsFor,
-  constructSocialString,
-  constructVCardString,
-  constructWifiString,
   describeViolation,
-  hasChronologicalViolation,
-  paymentRefusal,
-} from '@/packages/qr-payload';
+} from '@/packages/qr-payload/core';
+import { hasChronologicalViolation } from '@/packages/qr-payload/event';
+import { paymentRefusal } from '@/packages/qr-payload/payment';
+import { SocialContract } from '@/packages/qr-payload/social';
+import { VCARD_SOCIAL_FIELDS, VCardContract, cardFieldsFor } from '@/packages/qr-payload/vcard';
+import { WifiContract } from '@/packages/qr-payload/wifi';
+const CARD_FIELDS = Array.from(cardFieldsFor('4.0'));
+const constructSocialString = SocialContract.construct;
+const constructVCardString = VCardContract.construct;
+const constructWifiString = WifiContract.construct;
 import { buildPageContent, getPageSchema } from './pageContent';
 import { contentRegistry, getMetadataForPath } from './contentRegistry';
 import { guides } from './guides';

@@ -17,24 +17,9 @@
 */
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import {
-  FRAGMENT_SHADER,
-  FrameRateMeter,
-  KERNEL_MAX_SYMBOLS,
-  MODEM_PROFILES,
-  VERTEX_SHADER,
-  compareGrids,
-  decodeModemFrame,
-  encodeModemFrame,
-  frameCapacity,
-  grantedSettings,
-  runReferenceKernel,
-  simulateCapture,
-  watchFrames,
-  type KernelUniforms,
-  type SampledGrid,
-  loadOpticalModem,
-} from '../index';
+import { FrameRateMeter, MODEM_PROFILES, compareGrids, decodeModemFrame, encodeModemFrame, frameCapacity, grantedSettings, runReferenceKernel, simulateCapture, watchFrames, type KernelUniforms, type SampledGrid, loadOpticalModem } from '../index';
+import { FRAGMENT_SHADER, VERTEX_SHADER } from '../lib/shader';
+import { KERNEL_MAX_SYMBOLS } from '../lib/kernel';
 
 const PROFILE = MODEM_PROFILES[0];
 

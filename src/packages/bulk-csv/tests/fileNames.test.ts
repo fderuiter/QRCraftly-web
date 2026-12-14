@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { sanitizeFileStem } from '../index';
+import { sanitizeFileStem } from '../lib/fileNames';
 
 // Built from code points so no bidirectional character appears in this source file.
 const u = (...codes: number[]): string => String.fromCharCode(...codes);

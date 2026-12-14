@@ -21,7 +21,9 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useOpticalReceiver, type UseOpticalReceiverOptions } from '../client';
-import { PrismStream, createPrismBundleSession, crc32 } from '../protocol';
+import { PrismStream } from '../protocol';
+import { createPrismBundleSession } from '../lib/prism/session';
+import { crc32 } from '@/packages/core/checksum';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession, type ReceiverPhase } from '../index';
 import { receiverOptions } from './fixtures';
 import reference from './fixtures/bcur/reference-streams.json';

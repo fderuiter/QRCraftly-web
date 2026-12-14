@@ -18,28 +18,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
-import {
-  addParticles,
-  addShake,
-  aimAngle,
-  backingStoreSize,
-  BLASTER_ARENA,
-  burnLaser,
-  burst,
-  buildTargetMatrix,
-  decayShake,
-  mapPointerToArena,
-  MAX_PARTICLES,
-  MicroGrid,
-  MICRO_SUBDIVISION,
-  PROJECTILE_SPECS,
-  spawnProjectile,
-  stepParticles,
-  stepProjectiles,
-  type TargetMatrix,
-  type Projectile,
-  type Particle,
-} from '../index';
+import { addParticles, addShake, aimAngle, backingStoreSize, BLASTER_ARENA, burnLaser, burst, buildTargetMatrix, decayShake, mapPointerToArena, MicroGrid, spawnProjectile, stepParticles, stepProjectiles, type TargetMatrix, type Projectile, type Particle } from '../index';
+import { MAX_PARTICLES, PROJECTILE_SPECS } from '../lib/physics';
+import { MICRO_SUBDIVISION } from '../lib/microGrid';
 
 /** A 2x2 checkerboard: dark modules at (0,0) and (1,1). */
 const checker: TargetMatrix = { size: 2, modules: Uint8Array.from([1, 0, 0, 1]), payload: 'x', ecc: 'L', usedFallback: false };

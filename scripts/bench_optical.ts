@@ -47,7 +47,7 @@ import {
   type ModemProfile,
   type ProbePattern,
 } from '../src/packages/optical-modem/index.ts';
-import { FountainDecoder, FountainEncoder } from '../src/packages/optical-transfer/index.ts';
+import { FountainDecoder, FountainEncoder } from '../src/packages/optical-transfer/protocol.ts';
 import { createFrameTimer } from './utils/frameTimer.ts';
 
 const root = path.resolve(import.meta.dirname, '..');

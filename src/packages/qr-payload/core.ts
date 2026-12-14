@@ -21,7 +21,7 @@
  * Never imports `./lib/registry` or any of the 13 generator contracts so startup
  * chunks stay small on single-type and non-generator routes.
  */
-export { sanitizeConfig, validateConfigBase } from './lib/baseValidation';
+export { sanitizeConfig } from './lib/baseValidation';
 export { getQrTypeLabel } from './lib/typeLabels';
 export { getSamplePayload, SAMPLE_PAYLOADS } from './lib/samplePayloads';
 export { parseWifiSummary, type WifiSummary } from './lib/wifiBasic';

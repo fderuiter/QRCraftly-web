@@ -26,43 +26,12 @@
  * - The batch loop that draws each checked row into a ZIP entry, with the drawing supplied by the caller.
  */
 
-export {
-  parseCsv,
-  detectDelimiter,
-  decodeCsvBytes,
-  CsvParseError,
-  MAX_BULK_CSV_ROWS,
-  MAX_BULK_CSV_CHARS,
-  type CsvRow,
-  type CsvTable,
-  type ParseCsvOptions,
-  previewRow,
-  pickColumn,
-  hasPayload,
-  PAYLOAD_COLUMN_WORDS,
-  FILENAME_COLUMN_WORDS,
-  type BulkCsvPreview,
-  encodeBulkCell,
-  type BulkContentType,
-  BULK_CONTACT_FIELDS,
-  autoDetectContactMapping,
-  isContactContentType,
-  type BulkContactFieldDescriptor,
-  type BulkContactFieldGroup,
-  type BulkContactMapping,
-} from '@/packages/qr-payload/bulkCsv';
+export { parseCsv, decodeCsvBytes, CsvParseError, MAX_BULK_CSV_ROWS, MAX_BULK_CSV_CHARS, type CsvRow, type CsvTable, type ParseCsvOptions, previewRow, pickColumn, PAYLOAD_COLUMN_WORDS, FILENAME_COLUMN_WORDS, type BulkCsvPreview, type BulkContentType, BULK_CONTACT_FIELDS, autoDetectContactMapping, isContactContentType, type BulkContactFieldDescriptor, type BulkContactFieldGroup, type BulkContactMapping } from '@/packages/qr-payload/bulkCsv';
 export { formatErrorLogCsv, type ErrorLogItem } from './lib/errorLog';
 export { createZip, type ZipEntry, type CreateZipOptions } from '@/packages/core/zip';
-export { sanitizeFileStem, allocateFileName, errorLogFileName } from './lib/fileNames';
+export { errorLogFileName } from './lib/fileNames';
 export { parseExcelToCsv } from './lib/excel';
-export {
-  SAMPLE_CSV_TEMPLATE,
-  SAMPLE_TEXT_CSV_TEMPLATE,
-  SAMPLE_VCARD_CSV_TEMPLATE,
-  getBulkCsvTemplate,
-  type BulkCsvTemplateSpec,
-} from './lib/template';
-export { escapeCsvCell } from './lib/csvEscape';
+export { getBulkCsvTemplate, type BulkCsvTemplateSpec } from './lib/template';
 export {
   categorizeCsvRows,
   formatPreflightReportCsv,

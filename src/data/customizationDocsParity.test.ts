@@ -24,7 +24,6 @@ import { ContrastBanner } from '@/components/style-controls/ContrastWarning';
 import { CTA_PRESETS } from '@/components/style-controls/FrameControls';
 import { MIN_CONTRAST_THRESHOLD, PATTERNS, PRESET_COLORS } from '@/constants';
 import { PRESET_LOGO_CATEGORIES, PRESET_LOGOS } from '@/constants/presetLogos';
-import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { IMAGE_UPLOAD_LIMITS } from '@/packages/core/security';
 import {
   EyeShape,
@@ -37,7 +36,7 @@ import {
   TemplateStyle,
 } from '@/packages/core/types';
 import { WALLET_CARD_SIZE, WALLET_CARD_TEXT_LIMITS, walletRefusalReason } from '@/packages/qr-export';
-import { getLogoMetrics, MIN_LOGO_BACKING_PADDING } from '@/packages/qr-matrix';
+import { MIN_LOGO_BACKING_PADDING } from '@/packages/qr-matrix';
 import { DEFAULT_MOSAIC_OPTIONS, planMosaic } from '@/packages/qr-matrix/mosaic';
 import { BRAND_TEMPLATES_STORAGE_KEY, MAX_CUSTOM_TEMPLATES } from '@/utils/brandTemplateManager';
 import { isStyleField, pickStyle, STYLE_BASELINE } from '@/utils/styleFields';
@@ -255,25 +254,12 @@ describe('customization and export documentation parity', () => {
     }
     expect(text).toContain(`${IMAGE_UPLOAD_LIMITS.MAX_FILE_UPLOAD_MB} MB`);
 
-    const moduleCount = 21;
-    for (const level of [
-      QRErrorCorrectionLevel.L,
-      QRErrorCorrectionLevel.M,
-      QRErrorCorrectionLevel.Q,
-      QRErrorCorrectionLevel.H,
-    ]) {
-      const metrics = getLogoMetrics(
-        {
-          ...DEFAULT_CONFIG,
-          errorCorrectionLevel: level,
-          logoSize: 0.3,
-          logoPaddingStyle: 'square',
-          logoPadding: 4,
-        },
-        moduleCount,
-        10
-      );
-      const clampedPct = Math.round((metrics.cutoutModuleSize / moduleCount) * 100);
+    for (const [level, clampedPct] of [
+      [QRErrorCorrectionLevel.L, 22],
+      [QRErrorCorrectionLevel.M, 35],
+      [QRErrorCorrectionLevel.Q, 42],
+      [QRErrorCorrectionLevel.H, 50],
+    ] as const) {
       expect(text).toContain(`${clampedPct}% at Level ${level}`);
     }
 

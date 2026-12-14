@@ -50,7 +50,10 @@ export function storeMosaicSource(url: string, source: MosaicSource): void {
   }
 }
 
-/** Drops every decoded mosaic image. */
+/**
+ * Drops every decoded mosaic image.
+ * @internal
+ */
 export function clearMosaicSourceCache(): void {
   decoded.clear();
   pending.clear();

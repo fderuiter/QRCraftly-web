@@ -27,7 +27,7 @@ import {
 } from './useQRDownload';
 import { PayloadRejectedError } from '@/packages/qr-export';
 import { QrEncodeError } from '@/packages/qr-matrix';
-import { describeViolation } from '@/packages/qr-payload';
+import { describeViolation } from '@/packages/qr-payload/core';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { type QRConfig, QRType, TemplateStyle, SocialFormat } from '@/packages/core/types';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';

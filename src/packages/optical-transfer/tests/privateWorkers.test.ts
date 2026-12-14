@@ -20,7 +20,8 @@
 import { sha256Hex } from '@/packages/core/encoding';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import type { QrSymbolEncoder } from '@/packages/qr-matrix/encoder';
-import { createPrng, parseKeyCode } from '../protocol';
+import { createPrng } from '../lib/fountain/soliton';
+import { parseKeyCode } from '../lib/prism/words';
 
 type Handler = (event: { data: unknown }) => Promise<void> | void;
 type Posted = { type: string; [key: string]: unknown };

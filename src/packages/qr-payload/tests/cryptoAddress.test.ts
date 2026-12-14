@@ -17,7 +17,7 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { checkCryptoAddress } from '../index';
+import { checkCryptoAddress } from '../lib/cryptoAddress';
 
 describe('checkCryptoAddress', () => {
   it.each([

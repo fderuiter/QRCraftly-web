@@ -42,6 +42,7 @@ export function setRetainedInputStates(states: InputStates): void {
 
 /**
  * Forgets input states retained from earlier generator routes.
+ * @internal
  */
 export function clearRetainedInputStates(): void {
   retainedInputStates = {};

@@ -16,27 +16,16 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-export {
-  generateQRSvg,
-  PayloadRejectedError,
-  rasterizeSvgToCanvas,
-  validateSvgScannability,
-  preflightLogoCheck,
-  type LogoPreflightResult,
-} from './lib/svgExport';
-export { generateQREps, convertSvgToEps } from './lib/epsExport';
-export { generateQRPdf, convertSvgToPdf } from './lib/pdfExport';
-export { parseColor, parseTransform, readSvgScene } from './scene';
-export { formatNum, shadingDictionary, textWidth, toLatin1Codes } from './lib/vectorScene';
-export {
-  alphaToMask,
-  decodeSceneImages,
-  MissingImageError,
-  splitAlpha,
-  type ImageDecoder,
-  type VectorExportOptions,
-} from './lib/vectorImages';
-export { SvgContext } from './lib/svgContext';
+export { generateQRSvg, validateSvgScannability, preflightLogoCheck, type LogoPreflightResult } from './lib/svgExport';
+/** @publicApi */
+export { PayloadRejectedError } from './lib/svgExport';
+/** @publicApi */
+export { generateQREps } from './lib/epsExport';
+export { convertSvgToEps } from './lib/epsExport';
+/** @publicApi */
+export { generateQRPdf } from './lib/pdfExport';
+export { convertSvgToPdf } from './lib/pdfExport';
+export { MissingImageError, type ImageDecoder, type VectorExportOptions } from './lib/vectorImages';
 export { drawWithTemplate, SOCIAL_DIMENSIONS } from './lib/templateRenderer';
 export {
   renderQRRaster,
@@ -44,21 +33,8 @@ export {
   type RenderQRRasterOptions,
   type PreloadedRasterAssets,
 } from './lib/rasterExport';
-export { parseSvgPath, type PathCommandVisitor } from './lib/pathParser';
-export {
-  cleanCardText,
-  paintWalletCard,
-  planWalletCard,
-  renderWalletCard,
-  walletRefusalReason,
-  WALLET_CARD_SIZE,
-  WALLET_CARD_TEXT_LIMITS,
-  type MeasureText,
-  type WalletCardContext,
-  type WalletCardLine,
-  type WalletCardPlan,
-  type WalletCardText,
-} from './lib/walletCard';
+export type { PathCommandVisitor } from './lib/pathParser';
+export { renderWalletCard, walletRefusalReason, WALLET_CARD_SIZE, WALLET_CARD_TEXT_LIMITS, type MeasureText, type WalletCardContext, type WalletCardLine, type WalletCardPlan, type WalletCardText } from './lib/walletCard';
 
 // In-memory cache of logo images as data URLs, shared by the preview and SVG export
-export { getCachedAsset, setCachedAsset, clearAssetCache, convertImageToBase64 } from './lib/assetCache';
+export { setCachedAsset, convertImageToBase64 } from './lib/assetCache';

@@ -143,6 +143,7 @@ function pickAppearance(config: QRConfig): Partial<QRConfig> {
 
 /**
  * Forgets appearance and undo/redo history retained from earlier generator routes.
+ * @internal
  */
 export function clearRetainedAppearance(): void {
   retainedAppearance = null;

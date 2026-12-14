@@ -33,7 +33,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { qrEncoder as QRCode } from '../tests/fixtures/qrEncoder';
 import { execBinary } from './utils/execHelper.js';
-import { composeBeacon, composeColourTile, fitCrossTalk, loadCrossTalkKernels, qrModuleCount, samplePatch, splitChannels } from '../src/packages/optical-transfer/index.ts';
+import { composeBeacon, composeColourTile, loadCrossTalkKernels } from '../src/packages/optical-transfer/colour.ts';
+import { fitCrossTalk, splitChannels } from '../src/packages/optical-transfer/lib/colour/crosstalk.ts';
+import { samplePatch } from '../src/packages/optical-transfer/lib/colour/geometry.ts';
+import { qrModuleCount } from '../src/packages/optical-transfer/multicode.ts';
 import { CLEAN_CHANNEL, COLOUR_BLIND_CHANNEL, REFERENCE_CHANNEL, capture, qrDecoders, runColourTransfer, type CameraChannel, type ColourRunMode, type ColourRunResult, type ReadPath } from '../tests/utils/colourBench.ts';
 import { createRandom } from '../tests/utils/scannerCorpus.ts';
 

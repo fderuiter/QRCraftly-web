@@ -37,7 +37,8 @@ import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { type QRConfig, QRStyle } from '@/packages/core/types';
-import { drawQRInternal, clearFluidCache } from '../index';
+import { drawQRInternal } from '../index';
+import { clearFluidCache } from '../lib/fluid';
 import { RasterContext, toContext } from '../../../../tests/fixtures/rasterContext';
 
 const HIGH = 0.999999;

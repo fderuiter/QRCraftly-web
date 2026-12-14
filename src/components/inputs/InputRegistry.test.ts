@@ -20,7 +20,7 @@ import { createElement, type ComponentType } from 'react';
 import { renderToString } from 'react-dom/server';
 import { beforeAll, describe, it, expect } from 'vitest';
 import { QRType } from '@/packages/core/types';
-import { CryptoNetwork, SocialPlatform, getSamplePayload } from '@/packages/qr-payload';
+import { CryptoNetwork, SocialPlatform, getSamplePayload } from '@/packages/qr-payload/core';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { ToastProvider } from '@/components/ui/Toast';
 import TextQRPage from '@/pages/text-qr-code/+Page';

@@ -26,7 +26,7 @@ import type { QrEccLetter } from '@/packages/qr-matrix/encoder';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { performScannabilityCheck, type PixelFrame } from '../checker';
-import { PRINT_PX_PER_MODULE, PRINT_QUIET_ZONE_MODULES, simulatePrint } from '../index';
+import { PRINT_PX_PER_MODULE, PRINT_QUIET_ZONE_MODULES, simulatePrint } from '../lib/opticalSimulation';
 
 interface Design {
   /** Dark module colour (grey level). */

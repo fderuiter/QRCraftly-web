@@ -11,7 +11,7 @@ if [ "$decision" = "skip" ]; then
 fi
 
 pnpm exec knip
-pnpm exec knip --production --include files
+pnpm exec knip --production
 pnpm run validate:duplication
 pnpm run typecheck
 pnpm test --run

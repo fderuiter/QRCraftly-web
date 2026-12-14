@@ -24,7 +24,10 @@ import { FRAGMENT_SHADER, VERTEX_SHADER } from './shader';
 /** Why the GPU kernel is not in use. The receiver shows this and stays on the QR profiles. */
 export type GpuFallbackReason = 'no-webgl2' | 'shader-failed' | 'context-lost' | 'not-bit-exact';
 
-/** What the person is told when the receiver has no GPU path. */
+/**
+ * What the person is told when the receiver has no GPU path.
+ * @internal
+ */
 export const GPU_FALLBACK_MESSAGES: Readonly<Record<GpuFallbackReason, string>> = {
   'no-webgl2': 'This browser has no WebGL 2, so the colour modem is off. QR profiles still work.',
   'shader-failed': 'The graphics driver could not compile the colour decoder, so the colour modem is off. QR profiles still work.',
@@ -242,6 +245,7 @@ export function selfTestGpuKernel(kernel: GpuKernel): GpuSelfTest {
  * Builds the GPU kernel and only returns it when the self-test is exact.
  * @param canvas - Optional canvas to take the context from.
  * @returns A trusted kernel, or why the receiver stays on the CPU.
+ * @internal
  */
 export function createVerifiedGpuKernel(canvas?: GpuCanvas): GpuKernelResult {
   const made = createGpuKernel(canvas);

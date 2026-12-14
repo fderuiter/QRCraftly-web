@@ -18,7 +18,9 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { QRType } from '@/packages/core/types';
-import { getSamplePayload, SAMPLE_PAYLOADS, validatePayload, QR_GENERATORS } from '../index';
+import { getSamplePayload, validatePayload } from '../index';
+import { SAMPLE_PAYLOADS } from '../lib/samplePayloads';
+import { QR_GENERATORS } from '../lib/registry';
 
 describe('Type-Aware Fallback Sample Payloads', () => {
   const allTypes = Object.values(QRType) as QRType[];

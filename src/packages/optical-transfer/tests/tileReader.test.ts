@@ -19,7 +19,8 @@
 import { describe, expect, it } from 'vitest';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
-import { TILE_LAYOUTS, TILE_QUIET_MODULES, TileReadSession, createTileReader, layoutForCodes, tileFrameIndex, type TileCode, type TileLayout, type TileReadRequest, type TileReadResponse, type TileWorker } from '../multicode';
+import { TILE_LAYOUTS, TILE_QUIET_MODULES, tileFrameIndex, type TileCode, type TileLayout, type TileReadRequest, type TileReadResponse, type TileWorker } from '../multicode';
+import { TileReadSession, createTileReader, layoutForCodes } from '../lib/receiver/tileReader';
 import { createPrismSession } from '../index';
 import { type PrismStream } from '../protocol';
 

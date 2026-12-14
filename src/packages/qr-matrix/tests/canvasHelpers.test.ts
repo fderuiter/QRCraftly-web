@@ -17,7 +17,9 @@
 */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { clampCornerRadius, drawRoundRect, drawCornerRect, drawPoly, drawStar, drawRoughRect, drawScribble, drawCircularModule, drawCircuitModule, drawStandardModule } from '../canvas';
+import { drawRoundRect } from '../canvas';
+import { clampCornerRadius, drawCornerRect, drawPoly, drawStar, drawRoughRect, drawScribble } from '../lib/canvasHelpers';
+import { drawCircularModule, drawCircuitModule, drawStandardModule } from '../lib/modulePainters';
 
 describe('canvasHelpers', () => {
   let ctx: any;

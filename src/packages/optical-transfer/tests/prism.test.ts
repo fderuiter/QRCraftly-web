@@ -19,7 +19,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { sha256Hex } from '@/packages/core/encoding';
-import { FLAG_ENCRYPTED, FRAME_OVERHEAD, FountainDecoder, FountainReassembler, MANIFEST_INTERVAL, MAX_MANIFEST_NAME_BYTES, MAX_RECEIVE_BYTES, PRISM_VERSION, PrismReceiver, base45Length, createPrng, crc32c, decodeBase45, decodeFrame, decodeManifest, encodeBase45, encodeDataFrame, encodeManifest, encodeManifestFrame, fitFileName, looksLikePrismFrame, prismFrameCapacity, prismSymbolSize, sessionIdOf, type PrismManifest } from '../protocol';
+import { FountainDecoder, PrismReceiver, decodeFrame, type PrismManifest } from '../protocol';
+import { FLAG_ENCRYPTED, FRAME_OVERHEAD, PRISM_VERSION, encodeDataFrame, encodeManifestFrame, looksLikePrismFrame } from '../lib/prism/frame';
+import { FountainReassembler } from '../lib/fountain/reassembler';
+import { MANIFEST_INTERVAL, prismFrameCapacity, prismSymbolSize } from '../lib/prism/session';
+import { MAX_MANIFEST_NAME_BYTES, decodeManifest, encodeManifest, fitFileName, sessionIdOf } from '../lib/prism/manifest';
+import { MAX_RECEIVE_BYTES } from '../lib/limits';
+import { base45Length, decodeBase45, encodeBase45 } from '../lib/prism/base45';
+import { createPrng } from '../lib/fountain/soliton';
+import { crc32c } from '@/packages/core/checksum';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession, estimateTransferFrames, type TransferDensity } from '../index';
 import { BcUrEncoder } from '../bcur';
 

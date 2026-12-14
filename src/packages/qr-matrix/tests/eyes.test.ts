@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect, vi } from 'vitest';
-import { renderEyes } from '../index';
+import { renderEyes } from '../lib/eyes';
 import { QRStyle } from '@/packages/core/types';
 
 describe('renderEyes', () => {

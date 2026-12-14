@@ -17,8 +17,9 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructSocialString, hydrateSocialData, identifyProtocol, socialInputError, validatePayload } from '../index';
-import { SocialPlatform } from '../index';
+import { identifyProtocol, validatePayload } from '../index';
+import { constructSocialString, hydrateSocialData, socialInputError } from '../lib/generators/social';
+import { SocialPlatform } from '../lib/types';
 import { QRType } from '@/packages/core/types';
 
 describe('Social generator', () => {

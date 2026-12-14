@@ -28,7 +28,9 @@ import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { EyeShape, type QRConfig, QRStyle, QRErrorCorrectionLevel } from '@/packages/core/types';
-import { drawQRInternal, calculateLayout, clearFluidCache } from '../index';
+import { drawQRInternal } from '../index';
+import { calculateLayout } from '../lib/utils';
+import { clearFluidCache } from '../lib/fluid';
 import { RasterContext, toContext } from '../../../../tests/fixtures/rasterContext';
 
 const VALUE = 'https://example.com';

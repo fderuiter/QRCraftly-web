@@ -17,7 +17,8 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { crc32, crc32c, crc32Hex } from '../checksum';
+import { crc32, crc32c } from '../checksum';
+import { crc32Hex } from '../lib/crc32';
 import { createZip } from '../zip';
 
 const CHECK = new TextEncoder().encode('123456789');

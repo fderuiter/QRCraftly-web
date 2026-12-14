@@ -142,13 +142,15 @@ describe('boundary rules', () => {
     expect(forbids('src/packages/arcade/lib/matrix.ts')).toBe(false);
   });
 
-  it('lets package tests import their own fixtures but no internals', () => {
+  it("lets package tests import their own internals and fixtures, but never another package's subfolders", () => {
     const from = 'src/packages/arcade/tests/damage.test.ts';
     const forbids = (to: string) => forbidden('tests-through-entrypoints', edge(from, to));
     expect(forbids('src/packages/arcade/tests/fixtures.ts')).toBe(false);
     expect(forbids('src/packages/arcade/index.ts')).toBe(false);
-    expect(forbids('src/packages/arcade/lib/matrix.ts')).toBe(true);
+    expect(forbids('src/packages/arcade/lib/matrix.ts')).toBe(false);
+    expect(forbids('src/packages/qr-matrix/index.ts')).toBe(false);
     expect(forbids('src/packages/qr-matrix/lib/encoder.ts')).toBe(true);
+    expect(forbids('src/packages/qr-matrix/tests/fixtures.ts')).toBe(true);
   });
 
   it('allows type-only imports of page content from browser code, but not value imports', () => {

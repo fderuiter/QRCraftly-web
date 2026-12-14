@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructWifiString, hydrateWifiData, WifiContract, wifiPassphraseProblem } from '../index';
+import { constructWifiString, hydrateWifiData, WifiContract, wifiPassphraseProblem } from '../lib/generators/wifi';
 import { WifiEncryption, WifiEapMethod, WifiEapPhase2, QRType } from '@/packages/core/types';
 
 describe('Wifi generator', () => {

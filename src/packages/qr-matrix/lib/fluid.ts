@@ -51,6 +51,7 @@ const MAX_CACHE_ENTRIES = 50;
 
 /**
  * Clears the fluid contour cache.
+ * @internal
  */
 export function clearFluidCache(): void {
   fluidPathCache.clear();

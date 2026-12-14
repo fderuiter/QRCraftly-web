@@ -20,7 +20,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useOpticalSender, useOpticalReceiver } from '../client';
-import { FountainReassembler, PrismStream, crc32 } from '../protocol';
+import { PrismStream } from '../protocol';
+import { FountainReassembler } from '../lib/fountain/reassembler';
+import { crc32 } from '@/packages/core/checksum';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '../index';
 import { receiverOptions, senderOptions } from './fixtures';
 

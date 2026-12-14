@@ -18,16 +18,9 @@
 */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  MAX_TILE_SLOT_FAILURES,
-  TILE_JOB_DEADLINE_MS,
-  createDecoderPool,
-  createTileReader,
-  type TileCode,
-  type TileReadRequest,
-  type TileReadResponse,
-  type TileWorker,
-} from '../multicode';
+import { type TileCode, type TileReadRequest, type TileReadResponse, type TileWorker } from '../multicode';
+import { MAX_TILE_SLOT_FAILURES, TILE_JOB_DEADLINE_MS, createTileReader } from '../lib/receiver/tileReader';
+import { createDecoderPool } from '../lib/multicode/pool';
 
 /** A worker the test answers by hand. It records every request it was posted. */
 class FakeTileWorker implements TileWorker {

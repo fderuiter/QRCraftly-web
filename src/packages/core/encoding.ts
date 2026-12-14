@@ -24,16 +24,4 @@ export { concatBytes } from './lib/bytes';
 export { sha256Digest, sha256Hex } from './lib/digest';
 export { bytesToHex, hexToBytes } from './lib/hex';
 export { sha256 } from './lib/sha256';
-export {
-  getContrastRatio,
-  getLuminance,
-  getLuminanceFromLinearRgb,
-  getLuminanceFromRgb,
-  hexToRgba,
-  linearToSrgb,
-  normalizeHex,
-  rgbToCmyk,
-  srgbToLinear,
-  SRGB_TO_LINEAR_LUT,
-  type CmykColor,
-} from './lib/color';
+export { getContrastRatio, getLuminance, getLuminanceFromLinearRgb, hexToRgba, normalizeHex, rgbToCmyk, SRGB_TO_LINEAR_LUT, type CmykColor } from './lib/color';

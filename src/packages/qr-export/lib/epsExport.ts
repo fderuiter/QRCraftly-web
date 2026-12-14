@@ -199,6 +199,7 @@ export async function convertSvgToEps(svgString: string, options: VectorExportOp
 
 /**
  * Generates an Encapsulated PostScript (.eps) file for a QR configuration.
+ * @publicApi
  */
 export async function generateQREps(
   config: QRConfig,

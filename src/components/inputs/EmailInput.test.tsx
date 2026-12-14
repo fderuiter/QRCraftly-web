@@ -20,8 +20,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
 import { EmailInput } from './EmailInput';
-import type { EmailData } from '@/packages/qr-payload';
-import { hydrateEmailData } from '@/packages/qr-payload';
+import type { EmailData } from '@/packages/qr-payload/core';
+import { EmailContract } from '@/packages/qr-payload/email';
+const hydrateEmailData = EmailContract.hydrate;
 
 describe('EmailInput', () => {
   const mockOnChange = vi.fn();

@@ -18,7 +18,16 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { sha256Hex } from '@/packages/core/encoding';
-import { FountainEncoder, FountainDecoder, FountainRateTracker, MAX_PENDING_EQUATIONS, maxReceivedSeqNumbers, buildRobustSolitonCdf, sampleDegreeFromCdf, getNeighborsForSeq, createPrng, cborEncode, cborDecode, encodeBytewordsMinimal, decodeBytewordsMinimal, crc32, crc32Hex, solveGF2, compressForTransfer, decompressTransferPayload, DEFAULT_TRANSFER_DENSITY, resolveTransferDensity, MANIFEST_INTERVAL, type FountainDroplet } from '../protocol';
+import { FountainEncoder, FountainDecoder, cborEncode, type FountainDroplet } from '../protocol';
+import { FountainRateTracker } from '../lib/fountain/reassembler';
+import { MAX_PENDING_EQUATIONS, maxReceivedSeqNumbers } from '../lib/fountain/decoder';
+import { buildRobustSolitonCdf, sampleDegreeFromCdf, getNeighborsForSeq, createPrng } from '../lib/fountain/soliton';
+import { cborDecode } from '../lib/fountain/cbor';
+import { encodeBytewordsMinimal, decodeBytewordsMinimal } from '../lib/fountain/bytewords';
+import { crc32 } from '@/packages/core/checksum';
+import { solveGF2 } from '../lib/fountain/gf2';
+import { compressForTransfer, decompressTransferPayload, DEFAULT_TRANSFER_DENSITY, resolveTransferDensity } from '../lib/fountain/session';
+import { MANIFEST_INTERVAL } from '../lib/prism/session';
 import { estimateTransferFrames } from '../index';
 
 /** Deterministic pseudo-random bytes (incompressible). */
@@ -42,8 +51,8 @@ function shuffled<T>(items: T[], seed: number): T[] {
 
 describe('CRC-32', () => {
   it('matches the BC-UR reference vectors', () => {
-    expect(crc32Hex(new TextEncoder().encode('Hello, world!'))).toBe('ebe6c6e6');
-    expect(crc32Hex(new TextEncoder().encode('Wolf'))).toBe('598c84dc');
+    expect(crc32(new TextEncoder().encode('Hello, world!')).toString(16).padStart(8, '0')).toBe('ebe6c6e6');
+    expect(crc32(new TextEncoder().encode('Wolf')).toString(16).padStart(8, '0')).toBe('598c84dc');
     expect(crc32(new Uint8Array(0))).toBe(0);
   });
 });

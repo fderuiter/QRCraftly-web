@@ -28,7 +28,8 @@ import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { EyeShape, type QRConfig, QRErrorCorrectionLevel, QRStyle } from '@/packages/core/types';
 import { calculateScannabilityHealth } from '@/packages/scannability';
 import { performScannabilityCheck } from '@/packages/scannability/checker';
-import { drawQRInternal, clearFluidCache } from '../index';
+import { drawQRInternal } from '../index';
+import { clearFluidCache } from '../lib/fluid';
 import { RasterContext, toContext } from '../../../../tests/fixtures/rasterContext';
 
 const SHORT = 'https://example.com';

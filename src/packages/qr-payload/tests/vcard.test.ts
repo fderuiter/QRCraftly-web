@@ -17,7 +17,9 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { constructVCardString, hydrateVCardData, VCardContract, vCardFieldError, CARD_FIELDS, cardFieldsFor, VCARD_SOCIAL_FIELDS, socialProfileUrl, type VCardSocialField } from '../index';
+import { VCardContract, type VCardSocialField } from '../index';
+import { constructVCardString, hydrateVCardData, vCardFieldError, CARD_FIELDS, cardFieldsFor } from '../lib/generators/vcard';
+import { VCARD_SOCIAL_FIELDS, socialProfileUrl } from '../lib/vcardSocial';
 import type { VCardData } from '../index';
 import { QRType } from '@/packages/core/types';
 

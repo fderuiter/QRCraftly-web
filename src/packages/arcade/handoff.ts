@@ -73,7 +73,10 @@ export function getStagedArcadeTarget(): ArcadeTarget | null {
   return staged ? { ...staged } : null;
 }
 
-/** Forgets the staged design. */
+/**
+ * Forgets the staged design.
+ * @internal
+ */
 export function clearStagedArcadeTarget(): void {
   staged = null;
 }

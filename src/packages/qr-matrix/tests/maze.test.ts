@@ -2,19 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { describe, it, expect, vi } from 'vitest';
-import {
-  generateMaze,
-  renderMaze,
-  isFinderPatternWithMargin,
-  isBridgeCell,
-  getStyleAdaptiveMazePathWidth,
-  getMazeCacheKey,
-  getCachedMaze,
-  storeMaze,
-  clearMazeCache,
-  type MazeData,
-} from '../maze';
-import { createQrEncoder } from '../encoder';
+import { generateMaze, getStyleAdaptiveMazePathWidth, getMazeCacheKey, getCachedMaze, storeMaze, type MazeData } from '../maze';
+import { renderMaze, isFinderPatternWithMargin, isBridgeCell, clearMazeCache } from '../lib/maze';
+import { createQrEncoder } from '../lib/encoder';
 import { instantiateWasmSync } from '@/packages/wasm-runtime';
 import {
   QRStyle,

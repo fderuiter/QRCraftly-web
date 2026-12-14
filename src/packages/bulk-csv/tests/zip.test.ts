@@ -18,7 +18,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { crc32 as nodeCrc32 } from 'node:zlib';
-import { createZip, allocateFileName, sanitizeFileStem } from '../index';
+import { createZip } from '../index';
+import { allocateFileName, sanitizeFileStem } from '../lib/fileNames';
 
 interface ParsedEntry {
   name: string;

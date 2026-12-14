@@ -33,6 +33,5 @@ export type {
 } from './sceneTypes';
 export { matrixScale } from './svgValues';
 export { readSvgScene } from './sceneReader';
-export { toLatin1Codes } from './winAnsi';
 export { literalString, textWidth, winAnsiExtraPuts } from './pdfFont';
 export { formatCmyk, formatMatrix, formatNum, formatRgb, pathOperators, shadingDictionary } from './pdfOperators';

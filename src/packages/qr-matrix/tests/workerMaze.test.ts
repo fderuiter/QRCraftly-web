@@ -1,11 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 import { loadWorkerModule, type InThreadWorkerScope, type WorkerModuleUnderTest } from '../../../../tests/utils/inThreadWorker';
-import {
-  isMazeWorkerRequest,
-  assertMazeWorkerRequest,
-  isMazeWorkerResponse,
-  assertMazeWorkerResponse,
-} from '../maze';
+import { isMazeWorkerRequest, assertMazeWorkerResponse } from '../maze';
+import { assertMazeWorkerRequest, isMazeWorkerResponse } from '../lib/mazeContract';
 import { QRStyle, QRType, QRErrorCorrectionLevel } from '@/packages/core/types';
 
 describe('Maze Worker & Contract Validation', () => {

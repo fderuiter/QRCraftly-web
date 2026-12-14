@@ -54,6 +54,7 @@ function disposeSharedWorker(): void {
 /**
  * Terminates the shared scanner worker, releasing its memory, and clears the crash counter.
  * The next scan lazily provisions a fresh worker.
+ * @internal
  */
 export function terminateScannerWorker(): void {
   disposeSharedWorker();

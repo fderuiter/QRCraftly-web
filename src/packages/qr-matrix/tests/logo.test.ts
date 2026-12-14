@@ -17,15 +17,9 @@
 */
 
 import { describe, it, expect, vi } from 'vitest';
-import {
-  renderLogo,
-  calculateLayout,
-  getLogoMetrics,
-  getIsCoveredByLogo,
-  MIN_LOGO_BACKING_PADDING,
-  type LayoutMetrics,
-  type LogoMetrics,
-} from '../index';
+import { MIN_LOGO_BACKING_PADDING, type LayoutMetrics, type LogoMetrics } from '../index';
+import { renderLogo } from '../lib/logo';
+import { calculateLayout, getLogoMetrics, getIsCoveredByLogo } from '../lib/utils';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import type { FramePosition, QRConfig } from '@/packages/core/types';
 

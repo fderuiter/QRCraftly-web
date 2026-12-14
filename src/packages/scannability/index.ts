@@ -16,7 +16,6 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 export type { ScannabilityStatus, ExportRisk, ExportRiskPolicyInput, ExportOptions } from './lib/exportRiskPolicy';
 export type { HealthScore } from './lib/scoring';
 export type { ScannabilityResult } from './lib/checker';
@@ -27,22 +26,12 @@ export { LOW_RELIABILITY_PATTERNS, SYSTEM_LIMITS } from './lib/constants';
 export { getExportRiskPolicy } from './lib/exportRiskPolicy';
 export { getScanVerdict, getScanAdvice, getScanChecks } from './lib/verdict';
 export type { ScanVerdict, ScanFix, ScanAdvice } from './lib/verdict';
+/** @publicApi */
 export { auditModuleContrast } from './lib/contrastAudit';
-export {
-  simulatePrint,
-  PRINT_PX_PER_MODULE,
-  PRINT_QUIET_ZONE_MODULES,
-  type GreyFrame,
-  type PrintPlacement,
-} from './lib/opticalSimulation';
-export {
-  isWorkerRequest,
-  assertWorkerRequest,
-  isWorkerResponse,
-  assertWorkerResponse,
-  type WorkerRequest,
-  type WorkerResponse,
-} from './lib/sharedContract';
+export type { GreyFrame, PrintPlacement } from './lib/opticalSimulation';
+export { isWorkerResponse, type WorkerRequest, type WorkerResponse } from './lib/sharedContract';
+/** @publicApi */
+export { assertWorkerRequest, assertWorkerResponse } from './lib/sharedContract';
 export {
   createScannabilityWorker,
   type ScannabilityWorkerFactory,

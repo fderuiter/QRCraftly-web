@@ -17,7 +17,8 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { TILE_LAYOUTS, modulePxFor } from '../src/packages/optical-transfer/multicode';
+import { TILE_LAYOUTS } from '../src/packages/optical-transfer/multicode';
+import { modulePxFor } from '../src/packages/optical-transfer/lib/multicode/layout';
 import { runTearScenario, runTileTransfer } from './utils/tileBench';
 
 const FRAME = { width: 1920, height: 1080 };

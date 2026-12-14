@@ -17,7 +17,8 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { previewRow, pickColumn, hasPayload, PAYLOAD_COLUMN_WORDS, FILENAME_COLUMN_WORDS } from '../index';
+import { previewRow, pickColumn, PAYLOAD_COLUMN_WORDS, FILENAME_COLUMN_WORDS } from '../index';
+import { hasPayload } from '@/packages/qr-payload/bulkCsv';
 
 describe('previewRow', () => {
   it('returns the first row that has a payload, with its position', () => {

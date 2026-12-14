@@ -68,6 +68,7 @@ export function crc32c(bytes: Uint8Array): number {
  * Computes the CRC-32 of a byte array as an 8-character lowercase hex string.
  * @param bytes Input bytes.
  * @returns The zero-padded hex checksum.
+ * @internal
  */
 export function crc32Hex(bytes: Uint8Array): string {
   return crc32(bytes).toString(16).padStart(8, '0');

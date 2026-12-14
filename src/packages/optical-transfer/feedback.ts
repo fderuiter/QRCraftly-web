@@ -16,36 +16,11 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 /**
  * Webcam back channel (#1146). Experimental and off unless both pages opt in: the sender's "Let
  * the receiver steer" and the receiver's "Help the sender pick its speed" preview switches.
  */
 
-export {
-  SPEED_LADDER,
-  SWITCHABLE_SYMBOL_SIZE,
-  MAX_RECEIVERS,
-  RECEIVER_EXPIRY_MS,
-  SETTLE_MS,
-  RISE_AFTER_MS,
-  switchableProfile,
-  createSpeedController,
-  type ControllerDecision,
-  type SpeedController,
-  type SpeedControllerOptions,
-} from './lib/feedback/controller';
-export {
-  createFeedbackLink,
-  type CameraPermission,
-  type FeedbackLink,
-  type FeedbackLinkOptions,
-  type FeedbackLinkState,
-} from './lib/feedback/link';
-export {
-  FEEDBACK_WINDOW_FRAMES,
-  createFeedbackMeter,
-  type FeedbackMeter,
-  type ReadCode,
-  type ReadingMeasure,
-} from './lib/feedback/meter';
+export { SPEED_LADDER, switchableProfile, createSpeedController, type ControllerDecision, type SpeedController, type SpeedControllerOptions } from './lib/feedback/controller';
+export type { CameraPermission, FeedbackLink, FeedbackLinkOptions, FeedbackLinkState } from './lib/feedback/link';
+export type { FeedbackMeter, ReadCode, ReadingMeasure } from './lib/feedback/meter';

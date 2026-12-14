@@ -18,7 +18,12 @@
 
 import { describe, it, expect } from 'vitest';
 import { QRType } from '@/packages/core/types';
-import { getQrTypeLabel, getQrTypeDescription, QR_GENERATORS } from '../index';
+import { getQrTypeLabel } from '../lib/typeLabels';
+import {
+  getQrTypeDescriptionAsync,
+  loadGeneratorContract,
+  registerGeneratorContract,
+} from '../lib/contracts';
 
 describe('QR type labels', () => {
   describe('getQrTypeLabel', () => {
@@ -42,128 +47,121 @@ describe('QR type labels', () => {
     });
   });
 
-  describe('getQrTypeDescription', () => {
-    it('returns empty string if value is falsy', () => {
-      expect(getQrTypeDescription(QRType.URL, '')).toBe('');
+  describe('getQrTypeDescriptionAsync', () => {
+    it('returns empty string if value is falsy', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.URL, '')).toBe('');
     });
 
-    it('returns input value if generator for type does not exist', () => {
-      expect(getQrTypeDescription('UNKNOWN_TYPE' as any, 'some_val')).toBe('some_val');
+    it('returns input value if generator for type does not exist', async () => {
+      expect(await getQrTypeDescriptionAsync('UNKNOWN_TYPE' as any, 'some_val')).toBe('some_val');
     });
 
-    it('returns SSID for WIFI', () => {
+    it('returns SSID for WIFI', async () => {
       const wifiVal = 'WIFI:T:WPA;S:MyHomeWiFi;P:secretpassword;;';
-      expect(getQrTypeDescription(QRType.WIFI, wifiVal)).toBe('MyHomeWiFi');
+      expect(await getQrTypeDescriptionAsync(QRType.WIFI, wifiVal)).toBe('MyHomeWiFi');
     });
 
-    it('returns URL for URL type', () => {
-      expect(getQrTypeDescription(QRType.URL, 'https://example.com')).toBe('https://example.com');
+    it('returns URL for URL type', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.URL, 'https://example.com')).toBe('https://example.com');
     });
 
-    it('returns text content for TEXT type', () => {
-      expect(getQrTypeDescription(QRType.TEXT, 'Hello World')).toBe('Hello World');
+    it('returns text content for TEXT type', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.TEXT, 'Hello World')).toBe('Hello World');
     });
 
-    it('returns title for EVENT', () => {
+    it('returns title for EVENT', async () => {
       // Event generates a format like BEGIN:VEVENT\nSUMMARY:My Event\n...
       const eventVal = 'BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nSUMMARY:Birthday Party\nDTSTART:20260731T130000\nDTEND:20260731T150000\nEND:VEVENT\nEND:VCALENDAR';
-      expect(getQrTypeDescription(QRType.EVENT, eventVal)).toBe('Birthday Party');
+      expect(await getQrTypeDescriptionAsync(QRType.EVENT, eventVal)).toBe('Birthday Party');
     });
 
-    it('returns joined first and last name for VCARD', () => {
+    it('returns joined first and last name for VCARD', async () => {
       const vcardVal = 'BEGIN:VCARD\nVERSION:3.0\nN:Doe;John;;;\nFN:John Doe\nORG:ACME\nEND:VCARD';
-      expect(getQrTypeDescription(QRType.VCARD, vcardVal)).toBe('John Doe');
+      expect(await getQrTypeDescriptionAsync(QRType.VCARD, vcardVal)).toBe('John Doe');
     });
 
-    it('returns organization for VCARD if name is empty', () => {
+    it('returns organization for VCARD if name is empty', async () => {
       const vcardVal = 'BEGIN:VCARD\nVERSION:3.0\nORG:ACME Corp\nEND:VCARD';
-      expect(getQrTypeDescription(QRType.VCARD, vcardVal)).toBe('ACME Corp');
+      expect(await getQrTypeDescriptionAsync(QRType.VCARD, vcardVal)).toBe('ACME Corp');
     });
 
-    it('returns empty string or value for VCARD if both name and organization are empty', () => {
+    it('returns empty string or value for VCARD if both name and organization are empty', async () => {
       const vcardVal = 'BEGIN:VCARD\nVERSION:3.0\nEND:VCARD';
-      expect(getQrTypeDescription(QRType.VCARD, vcardVal)).toBe('');
+      expect(await getQrTypeDescriptionAsync(QRType.VCARD, vcardVal)).toBe('');
     });
 
-    it('returns email address for EMAIL type', () => {
-      expect(getQrTypeDescription(QRType.EMAIL, 'mailto:test@example.com')).toBe('test@example.com');
+    it('returns email address for EMAIL type', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.EMAIL, 'mailto:test@example.com')).toBe('test@example.com');
     });
 
-    it('returns phone number for PHONE type', () => {
-      expect(getQrTypeDescription(QRType.PHONE, 'tel:+123456789')).toBe('+123456789');
+    it('returns phone number for PHONE type', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.PHONE, 'tel:+123456789')).toBe('+123456789');
     });
 
-    it('returns SMS number for SMS type', () => {
-      expect(getQrTypeDescription(QRType.SMS, 'SMSTO:+123456789:Hello')).toBe('+123456789');
+    it('returns SMS number for SMS type', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.SMS, 'SMSTO:+123456789:Hello')).toBe('+123456789');
     });
 
-    it('returns address for PAYMENT', () => {
+    it('returns address for PAYMENT', async () => {
       const paymentVal = 'ethereum:0x1234567890123456789012345678901234567890?value=1.5';
-      expect(getQrTypeDescription(QRType.PAYMENT, paymentVal)).toBe('0x1234567890123456789012345678901234567890');
+      expect(await getQrTypeDescriptionAsync(QRType.PAYMENT, paymentVal)).toBe('0x1234567890123456789012345678901234567890');
     });
 
-    it('returns latitude and longitude for LOCATION', () => {
-      expect(getQrTypeDescription(QRType.LOCATION, 'geo:37.7749,-122.4194')).toBe('37.7749, -122.4194');
+    it('returns latitude and longitude for LOCATION', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.LOCATION, 'geo:37.7749,-122.4194')).toBe('37.7749, -122.4194');
     });
 
-    it('returns empty string for LOCATION if coords are missing', () => {
-      expect(getQrTypeDescription(QRType.LOCATION, 'geo:')).toBe('');
+    it('returns empty string for LOCATION if coords are missing', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.LOCATION, 'geo:')).toBe('');
     });
 
-    it('returns meeting URL for MEETING', () => {
-      expect(getQrTypeDescription(QRType.MEETING, 'https://zoom.us/j/12345')).toBe('https://zoom.us/j/12345');
+    it('returns meeting URL for MEETING', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.MEETING, 'https://zoom.us/j/12345')).toBe('https://zoom.us/j/12345');
     });
 
-    it('returns social handle for SOCIAL', () => {
-      expect(getQrTypeDescription(QRType.SOCIAL, 'https://twitter.com/myhandle')).toBe('@myhandle');
+    it('returns social handle for SOCIAL', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.SOCIAL, 'https://twitter.com/myhandle')).toBe('@myhandle');
     });
 
-    it('returns empty string if social handle is missing', () => {
-      expect(getQrTypeDescription(QRType.SOCIAL, 'https://twitter.com/')).toBe('');
+    it('returns empty string if social handle is missing', async () => {
+      expect(await getQrTypeDescriptionAsync(QRType.SOCIAL, 'https://twitter.com/')).toBe('');
     });
 
-    it('returns the raw value when generator.hydrate returns null or falsy', () => {
+    it('returns the raw value when generator.hydrate returns null or falsy', async () => {
       // Mocking/passing an unrecognized format for URL which might return empty/null hydrate object
       const invalidWifi = 'WIFI:';
-      expect(getQrTypeDescription(QRType.WIFI, invalidWifi)).toBe('');
+      expect(await getQrTypeDescriptionAsync(QRType.WIFI, invalidWifi)).toBe('');
     });
 
-    it('recovers and returns the input value when parsing/hydration throws an error', () => {
-      const originalHydrate = QR_GENERATORS[QRType.URL].hydrate;
-      QR_GENERATORS[QRType.URL].hydrate = () => {
-        throw new Error('Test throw');
-      };
+    it('recovers and returns the input value when parsing/hydration throws an error', async () => {
+      const original = (await loadGeneratorContract(QRType.URL))!;
+      registerGeneratorContract(QRType.URL, {
+        ...original,
+        hydrate: () => {
+          throw new Error('Test throw');
+        },
+      });
       try {
-        expect(getQrTypeDescription(QRType.URL, 'http://test.com')).toBe('http://test.com');
+        expect(await getQrTypeDescriptionAsync(QRType.URL, 'http://test.com')).toBe('http://test.com');
       } finally {
-        QR_GENERATORS[QRType.URL].hydrate = originalHydrate;
+        registerGeneratorContract(QRType.URL, original);
       }
     });
 
-    it('covers switch default fallback when type is not handled but generator exists', () => {
-      const generators = QR_GENERATORS as unknown as Record<string, any>;
-      generators['CUSTOM_TYPE'] = {
-        generate: () => '',
-        hydrate: () => ({ someProperty: 'hello' }),
-      };
+    it('covers falsy hydrated data fallback', async () => {
+      const original = (await loadGeneratorContract(QRType.URL))!;
+      registerGeneratorContract(QRType.URL, {
+        ...original,
+        hydrate: () => null as any,
+      });
       try {
-        expect(getQrTypeDescription('CUSTOM_TYPE' as any, 'some_val')).toBe('some_val');
+        expect(await getQrTypeDescriptionAsync(QRType.URL, 'http://test.com')).toBe('http://test.com');
       } finally {
-        delete generators['CUSTOM_TYPE'];
+        registerGeneratorContract(QRType.URL, original);
       }
     });
 
-    it('covers falsy hydrated data fallback', () => {
-      const originalHydrate = QR_GENERATORS[QRType.URL].hydrate;
-      QR_GENERATORS[QRType.URL].hydrate = () => null as any;
-      try {
-        expect(getQrTypeDescription(QRType.URL, 'http://test.com')).toBe('http://test.com');
-      } finally {
-        QR_GENERATORS[QRType.URL].hydrate = originalHydrate;
-      }
-    });
-
-    it('covers falsy properties for all types fallback to empty string', () => {
+    it('covers falsy properties for all types fallback to empty string', async () => {
       const types = [
         QRType.WIFI,
         QRType.URL,
@@ -173,15 +171,18 @@ describe('QR type labels', () => {
         QRType.PHONE,
         QRType.SMS,
         QRType.PAYMENT,
-        QRType.MEETING
+        QRType.MEETING,
       ];
       for (const type of types) {
-        const originalHydrate = QR_GENERATORS[type].hydrate;
-        QR_GENERATORS[type].hydrate = () => ({}) as any; // return empty object so property is undefined
+        const original = (await loadGeneratorContract(type))!;
+        registerGeneratorContract(type, {
+          ...original,
+          hydrate: () => ({}) as any, // return empty object so property is undefined
+        });
         try {
-          expect(getQrTypeDescription(type, 'some_val')).toBe('');
+          expect(await getQrTypeDescriptionAsync(type, 'some_val')).toBe('');
         } finally {
-          QR_GENERATORS[type].hydrate = originalHydrate;
+          registerGeneratorContract(type, original);
         }
       }
     });

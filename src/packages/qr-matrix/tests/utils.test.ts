@@ -17,15 +17,8 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  calculateLayout,
-  getLogoMetrics,
-  MIN_LOGO_BACKING_PADDING,
-  getIsCoveredByLogo,
-  getAlignmentPatternCenters,
-  isAlignmentPatternZone,
-  ALIGNMENT_PATTERN_COORDINATES,
-} from '../index';
+import { MIN_LOGO_BACKING_PADDING } from '../index';
+import { calculateLayout, getLogoMetrics, getIsCoveredByLogo, getAlignmentPatternCenters, isAlignmentPatternZone, ALIGNMENT_PATTERN_COORDINATES } from '../lib/utils';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { type QRConfig, QRErrorCorrectionLevel } from '@/packages/core/types';
 

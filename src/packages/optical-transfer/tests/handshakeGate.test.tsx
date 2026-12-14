@@ -18,7 +18,8 @@
 
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { verifyHandshakeFrame, HANDSHAKE_WATCHDOG_MS, type HandshakeVerifierDeps } from '../protocol';
+import { type HandshakeVerifierDeps } from '../protocol';
+import { verifyHandshakeFrame, HANDSHAKE_WATCHDOG_MS } from '../lib/handshake';
 
 /** A Scannability Worker stand-in the test answers by hand. */
 class FakeWorker {

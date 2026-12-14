@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  isWorkerRequest,
   assertWorkerRequest,
   isWorkerResponse,
   assertWorkerResponse,
-} from '@/packages/scannability';
+} from '../index';
+import { isWorkerRequest } from '../lib/sharedContract';
 
 describe('sharedContract runtime assertion logic', () => {
   describe('isWorkerRequest & assertWorkerRequest', () => {

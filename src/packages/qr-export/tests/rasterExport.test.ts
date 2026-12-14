@@ -26,8 +26,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { RasterContext, toContext } from '../../../../tests/fixtures/rasterContext';
 import { QRErrorCorrectionLevel, SocialFormat, TemplateStyle, type QRConfig } from '@/packages/core/types';
-import { clearMosaicSourceCache, storeMosaicSource } from '@/packages/qr-matrix/mosaic';
-import { clearAssetCache, preloadRasterAssets, renderQRRaster, setCachedAsset, SOCIAL_DIMENSIONS } from '../index';
+import { preloadRasterAssets, renderQRRaster, setCachedAsset, SOCIAL_DIMENSIONS } from '../index';
+import { clearAssetCache } from '../lib/assetCache';
 import { EXPORT_CASES } from './exportCases';
 
 /** The sizes in the download menu (ExportOptions: screen, print, poster). */
@@ -56,7 +56,6 @@ beforeEach(() => {
   rasters = new Map();
   loadedImageSrcs = [];
   clearAssetCache();
-  clearMosaicSourceCache();
   vi.stubGlobal('Image', LoadedImage);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
     const existing = rasters.get(this);
@@ -71,7 +70,6 @@ beforeEach(() => {
 
 afterEach(() => {
   clearAssetCache();
-  clearMosaicSourceCache();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -141,16 +139,6 @@ describe('PNG export decodes back to its payload (#1610)', () => {
 
   it('decodes Mosaic styled QR codes', async () => {
     const mosaicUrl = 'data:image/png;base64,MOSAIC';
-    const width = 4;
-    const height = 4;
-    const pixels = new Uint8ClampedArray(width * height * 4);
-    for (let i = 0; i < pixels.length; i += 4) {
-      pixels[i] = 32;
-      pixels[i + 1] = 64;
-      pixels[i + 2] = 96;
-      pixels[i + 3] = 255;
-    }
-    storeMosaicSource(mosaicUrl, { width, height, data: pixels });
 
     const config: QRConfig = {
       ...EXPORT_CASES[0].config,

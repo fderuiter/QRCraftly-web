@@ -27,7 +27,7 @@ import { clearRetainedAppearance } from '@/context/QRContext';
 import { getMetadataForPath } from '@/data/contentRegistry';
 import { LANDING_PRESETS } from '@/data/landingPages';
 import { QRErrorCorrectionLevel, QRType } from '@/packages/core/types';
-import { SocialPlatform } from '@/packages/qr-payload';
+import { SocialPlatform } from '@/packages/qr-payload/core';
 import { withPageContent } from '../../tests/utils/pageContent';
 
 function renderLanding(id: string) {

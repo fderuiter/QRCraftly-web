@@ -17,15 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import {
-  foldString,
-  unfoldString,
-  splitCompoundField,
-  formatEventDateTime,
-  parseEventDateTime,
-  escapeVCardEvent,
-  unescapeVCardEvent,
-} from '../index';
+import { foldString, unfoldString, splitCompoundField, formatEventDateTime, parseEventDateTime, escapeVCardEvent, unescapeVCardEvent } from '../lib/rfcHelper';
 
 describe('RFC Helper utilities', () => {
   describe('Line folding and unfolding', () => {

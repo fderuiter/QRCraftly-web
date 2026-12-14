@@ -16,46 +16,15 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 /**
  * Colour layer (#1147). Experimental and off: `createColourSender` returns null unless a caller
  * passes `enabled: true`, and nothing in the app imports it.
  */
 
-export {
-  CALIBRATION_SWATCHES,
-  ColourCalibrator,
-  fitCrossTalk,
-  loadCrossTalkKernels,
-  splitChannels,
-  type CalibrationEvent,
-  type CrossTalkModel,
-  type GreyPlane,
-  type Matrix3,
-  type Rgb,
-  type RgbaImage,
-} from './lib/colour/crosstalk';
-export { beaconPatchRects, meanColour, samplePatch, tileRectsFromBeacon } from './lib/colour/geometry';
-export {
-  EMIT_DARK,
-  EMIT_LIGHT,
-  composeBeacon,
-  composeColourTile,
-  type ComposeOptions,
-  type ModuleGrid,
-} from './lib/colour/compose';
-export {
-  COLOUR_FALLBACK_BEACONS,
-  COLOUR_FALLBACK_HINT,
-  COLOUR_PROFILE,
-  createColourSender,
-  shouldFallBackToMono,
-  type ColourFrame,
-  type ColourLinkReport,
-  type ColourProfile,
-  type ColourSender,
-  type ColourSenderOptions,
-} from './lib/colour/profile';
+export { loadCrossTalkKernels, type CalibrationEvent, type CrossTalkModel, type GreyPlane, type Matrix3, type Rgb, type RgbaImage } from './lib/colour/crosstalk';
+export { tileRectsFromBeacon } from './lib/colour/geometry';
+export { composeBeacon, composeColourTile, type ComposeOptions, type ModuleGrid } from './lib/colour/compose';
+export { COLOUR_PROFILE, createColourSender, type ColourFrame, type ColourLinkReport, type ColourProfile, type ColourSender, type ColourSenderOptions } from './lib/colour/profile';
 export {
   ColourReceiver,
   type ColourFallbackReason,

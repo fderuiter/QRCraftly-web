@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { parseMeetingUrl } from '../index';
+import { parseMeetingUrl } from '../lib/meetingParsers';
 
 describe('meetingParsers', () => {
   describe('parseMeetingUrl', () => {

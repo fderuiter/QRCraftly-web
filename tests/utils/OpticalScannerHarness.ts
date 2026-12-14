@@ -1,5 +1,5 @@
-import { AdaptiveFrameScheduler } from '@/packages/optical-scanner/scheduler';
-import { simulatePrint } from '@/packages/scannability';
+import { AdaptiveFrameScheduler } from '../../src/packages/optical-scanner/lib/scheduler';
+import { simulatePrint } from '../../src/packages/scannability/lib/opticalSimulation';
 import type { QrReader } from '@/packages/qr-decode';
 import { qrReader } from '../fixtures/qrReader';
 
