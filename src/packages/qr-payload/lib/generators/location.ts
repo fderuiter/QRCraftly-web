@@ -18,7 +18,7 @@
 
 import type { LocationData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { identifyProtocol, PLAIN_GEO_URI } from '../protocol';
+import { PLAIN_GEO_URI } from '../uriParser';
 
 /** Which coordinate a value is: latitude takes N/S, longitude takes E/W. */
 export type CoordinateAxis = 'latitude' | 'longitude';
@@ -120,7 +120,7 @@ export const LocationContract: QRGeneratorContract<LocationData> = {
   type: QRType.LOCATION,
   construct: constructLocationString,
   hydrate: hydrateLocationData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.LOCATION,
+  matches: (raw: string) => Boolean(raw && typeof raw === 'string' && PLAIN_GEO_URI.test(raw.trim())),
   validate: (raw: string) => {
     const violations: string[] = [];
     const { latitude, longitude } = hydrateLocationData(raw);

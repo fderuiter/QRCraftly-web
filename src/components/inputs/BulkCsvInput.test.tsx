@@ -1674,7 +1674,7 @@ describe('Excel Spreadsheet Parsing (.xlsx)', () => {
       fireEvent.change(fileInput, { target: { files: [file] } });
 
       const changeButton = await screen.findByRole('button', { name: 'Change File' });
-      expect(changeButton).toHaveFocus();
+      await waitFor(() => expect(changeButton).toHaveFocus());
 
       // When cleared while focus was on Change File (dropped to body on unmount), focus returns to Choose File.
       changeButton.blur();

@@ -27,7 +27,7 @@ import type { ExportFlow } from '@/hooks/useExportFlow';
 import type { HealthScore } from '@/hooks/useScannability';
 import { getExportRiskPolicy } from '@/utils/exportRiskPolicy';
 import { exportsOffNoteId } from './exportsOffNote';
-import { getScanVerdict, type ScannabilityStatus, type ScanVerdict } from '@/packages/scannability';
+import { getScanVerdict, type ScannabilityStatus, type ScanVerdict } from '@/packages/scannability/policy';
 
 /** Scan-safety dot shown in the mobile action bar, in the same tone as the verdict pill. */
 const STATUS_DOT_CLASSES: Record<ScanVerdict, string> = {

@@ -19,7 +19,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { QRConfig } from '@/packages/core/types';
 import { getSamplePayload } from '@/packages/qr-payload/core';
-import { calculateScannabilityHealth, type ScannabilityStatus } from '@/packages/scannability';
+import { BASELINE_DEFAULT_HEALTH, type ScannabilityStatus } from '@/packages/scannability/policy';
 import { useQRStore, useQRStoreSelector } from '@/context/QRContext';
 import {
   deriveVerdict,
@@ -94,13 +94,14 @@ export function useGeneratorPreview(canvasRef: React.RefObject<HTMLCanvasElement
     [effectiveConfig, isEmpty, refused],
   );
   const deferScanCheck = isEmpty || refused || isDefaultBaseline;
-  const baselineHealth = useMemo(
-    () => (isDefaultBaseline ? calculateScannabilityHealth(effectiveConfig) : undefined),
-    [effectiveConfig, isDefaultBaseline],
-  );
+  const baselineHealth = isDefaultBaseline ? BASELINE_DEFAULT_HEALTH : undefined;
 
   // The scan check reads the undebounced config; the canvas below gets the debounced one.
-  const { status: rawStatus, checkScannability, health: rawHealth, workerRecoveryActive } = useScannability(canvasRef, effectiveConfig);
+  const { status: rawStatus, checkScannability, health: rawHealth, workerRecoveryActive } = useScannability(
+    canvasRef,
+    effectiveConfig,
+    { defer: deferScanCheck },
+  );
 
   const [previewFailure, setPreviewFailure] = useState<PreviewFailure | null>(null);
   const useBaselineVerdict = isDefaultBaseline && rawStatus === 'idle';

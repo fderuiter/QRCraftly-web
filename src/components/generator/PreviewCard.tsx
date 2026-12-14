@@ -27,7 +27,7 @@ import { ScannabilityIndicator } from '@/components/ScannabilityIndicator';
 import { StressTestButton } from '@/components/arcade/StressTestButton';
 import { PREVIEW_VIEWS, type PreviewView } from '@/components/mockups/previewViews';
 import { type QRErrorCorrectionLevel, SocialFormat } from '@/packages/core/types';
-import type { ScanFix } from '@/packages/scannability';
+import type { ScanFix } from '@/packages/scannability/policy';
 import type { GeneratorPreview } from '@/hooks/useGeneratorPreview';
 import { EMPTY_STATE_ID, REFUSED_STATE_ID, exportsOffNoteId } from './exportsOffNote';
 

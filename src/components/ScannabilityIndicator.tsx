@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { ShieldCheck, Loader2, ShieldAlert, ShieldX, Check, X } from 'lucide-react';
 import type { ScannabilityStatus, HealthScore } from '../hooks/useScannability';
-import { getScanVerdict, getScanAdvice, getScanChecks, type ScanVerdict, type ScanFix } from '@/packages/scannability';
+import { getScanVerdict, getScanAdvice, getScanChecks, type ScanVerdict, type ScanFix } from '@/packages/scannability/policy';
 import { Button } from './ui/Button';
 
 interface Props {

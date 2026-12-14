@@ -78,7 +78,7 @@ describe('useScannability (app wiring)', () => {
     expect(result.current.checkScannability).toBe(first);
   });
 
-  it('emits a scannability-fail store signal tagged with engine and style', () => {
+  it('emits a scannability-fail store signal tagged with engine and style', async () => {
     const config: QRConfig = { ...defaultConfig, style: QRStyle.CIRCUIT };
     const { result } = renderHook(
       () => ({ scan: useScannability(makeCanvasRef(), config), store: useQRStore() }),
@@ -90,6 +90,7 @@ describe('useScannability (app wiring)', () => {
     });
 
     act(() => result.current.scan.checkScannability());
+    await waitFor(() => expect(getActiveWorker()).not.toBeNull());
     act(() => {
       getActiveWorker()!.dispatchMessage({
         success: false,
@@ -109,7 +110,7 @@ describe('useScannability (app wiring)', () => {
     });
   });
 
-  it('falls back to "default" as styleId and stays silent on success', () => {
+  it('falls back to "default" as styleId and stays silent on success', async () => {
     const config: QRConfig = { ...defaultConfig, style: '' as QRStyle };
     const { result } = renderHook(
       () => ({ scan: useScannability(makeCanvasRef(), config), store: useQRStore() }),
@@ -121,6 +122,7 @@ describe('useScannability (app wiring)', () => {
     });
 
     act(() => result.current.scan.checkScannability());
+    await waitFor(() => expect(getActiveWorker()).not.toBeNull());
     act(() => {
       getActiveWorker()!.dispatchMessage({ success: true, physicalReady: true, configId: '1' });
     });
@@ -134,7 +136,7 @@ describe('useScannability (app wiring)', () => {
     expect(signal.mock.calls[0][0].styleId).toBe('default');
   });
 
-  it('sends incrementing request ids and the store module count to the worker', () => {
+  it('sends incrementing request ids and the store module count to the worker', async () => {
     const { result } = renderHook(
       () => ({ scan: useScannability(makeCanvasRef(), defaultConfig), store: useQRStore() }),
       { wrapper }
@@ -143,9 +145,11 @@ describe('useScannability (app wiring)', () => {
 
     const imageData = { data: new Uint8ClampedArray(100), width: 5, height: 5 } as ImageData;
     act(() => result.current.scan.checkScannability(imageData));
-    expect(getActiveWorker()!.postMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ configId: '1', moduleCount: 29 }),
-      expect.any(Array)
+    await waitFor(() =>
+      expect(getActiveWorker()?.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ configId: '1', moduleCount: 29 }),
+        expect.any(Array)
+      )
     );
 
     act(() => result.current.scan.checkScannability(imageData, undefined, 21));
@@ -155,7 +159,7 @@ describe('useScannability (app wiring)', () => {
     );
   });
 
-  it('recomputes health when the config changes', () => {
+  it('recomputes health when the config changes', async () => {
     const { result, rerender } = renderHook(
       ({ config }: { config: QRConfig }) => useScannability(makeCanvasRef(), config),
       { wrapper, initialProps: { config: defaultConfig } }
@@ -164,15 +168,18 @@ describe('useScannability (app wiring)', () => {
 
     rerender({ config: { ...defaultConfig, fgColor: '#eeeeee', eyeColor: '#eeeeee', bgColor: '#ffffff' } });
 
-    expect(result.current.health.criticalWarnings).toContain('critical-contrast');
-    expect(result.current.exportRisk).toBe('unsafe');
+    await waitFor(() => {
+      expect(result.current.health.criticalWarnings).toContain('critical-contrast');
+      expect(result.current.exportRisk).toBe('unsafe');
+    });
   });
 
-  it('reports worker crashes as recovery and heals on the next check', () => {
+  it('reports worker crashes as recovery and heals on the next check', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useScannability(makeCanvasRef(), defaultConfig), { wrapper });
 
     act(() => result.current.checkScannability());
+    await waitFor(() => expect(getActiveWorker()).not.toBeNull());
     const crashed = getActiveWorker()!;
     act(() => crashed.dispatchError(new Error('Worker runtime exception')));
 
@@ -226,9 +233,10 @@ describe('useScannability (app wiring)', () => {
     }
   });
 
-  it('terminates the worker on unmount once its in-flight check answers', () => {
+  it('terminates the worker on unmount once its in-flight check answers', async () => {
     const { result, unmount } = renderHook(() => useScannability(makeCanvasRef(), defaultConfig), { wrapper });
     act(() => result.current.checkScannability());
+    await waitFor(() => expect(getActiveWorker()).not.toBeNull());
     const worker = getActiveWorker()!;
     unmount();
     expect(worker.terminate).not.toHaveBeenCalled();

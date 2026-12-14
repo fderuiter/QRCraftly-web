@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QRConfig } from '@/packages/core/types';
-import { getScanAdvice, type ScanAdvice, type ScannabilityStatus } from '@/packages/scannability';
+import { getScanAdvice, type ScanAdvice, type ScannabilityStatus } from '@/packages/scannability/policy';
 import { parseWifiSummary } from '@/packages/qr-payload/core';
 import { QRType } from '@/packages/core/types';
 import { exportBlockReason, exportDecision, type ExportAction, type ExportBlockReason } from '@/components/generator/decisions';
@@ -248,7 +248,9 @@ export function useExportFlow({
   };
 
   // The safety gate names the top problem and offers its one-tap fix, the same advice as the badge.
-  const advice: ScanAdvice | null = gateOpen ? getScanAdvice({ status: verdict, health, errorCorrectionLevel: config.errorCorrectionLevel }) : null;
+  const advice: ScanAdvice | null = gateOpen
+    ? getScanAdvice({ status: verdict, health, errorCorrectionLevel: config.errorCorrectionLevel })
+    : null;
 
   return {
     run,

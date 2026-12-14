@@ -16,11 +16,20 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { QRTypePage } from '@/components/QRTypePage';
-import { socialInputRuntime } from '@/components/inputs/SocialInput';
-import { QRType } from '@/packages/core/types';
+import { QRTypePage, type AnyInputComponent } from '@/components/QRTypePage';
+import type { AnyInputRuntime } from '@/components/inputs/inputRuntimes';
+import type { QRType } from '@/packages/core/types';
 import { LANDING_PRESETS } from '@/data/landingPages';
 import { usePageContent } from '@/data/PageContentContext';
+
+interface LandingPageProps {
+  /** Registry id and route of the page (a key of `LANDING_PRESETS`). */
+  id: string;
+  /** Eagerly imported input form for this landing page's own type, prerendered in static HTML. */
+  inputComponent?: AnyInputComponent;
+  /** Eagerly imported payload contract and form validator registered before first render. */
+  inputRuntime?: AnyInputRuntime;
+}
 
 /**
  * A landing page that opens the generator with presets for one job (#1035, #1037), such as the
@@ -28,16 +37,19 @@ import { usePageContent } from '@/data/PageContentContext';
  * and Head renders its share image and schema.
  * @param props - The component props.
  * @param props.id - Registry id and route of the page (a key of `LANDING_PRESETS`).
+ * @param props.inputComponent - Optional eager input form component for SSR prerendering.
+ * @param props.inputRuntime - Optional eager payload contract and validator runtime.
  * @returns The generator page.
  */
-export function LandingPage({ id }: { id: string }) {
+export function LandingPage({ id, inputComponent, inputRuntime }: LandingPageProps) {
   const preset = LANDING_PRESETS[id];
   const copy = usePageContent()?.landing;
 
   return (
-    <QRTypePage
+    <QRTypePage<QRType>
       type={preset.type}
-      inputRuntime={preset.type === QRType.SOCIAL ? socialInputRuntime : undefined}
+      inputComponent={inputComponent}
+      inputRuntime={inputRuntime}
       socialPlatform={preset.socialPlatform}
       title={preset.title}
       toolId={id}

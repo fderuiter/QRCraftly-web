@@ -21,7 +21,7 @@ import type { BulkContentType } from './cell';
 import type { BulkContactMapping, VCardData } from '../types';
 import { constructVCardString } from '../generators/vcard';
 import { isDangerousUrl } from '@/packages/core/security';
-import { CONTAINMENT_PROFILES } from '../protocol';
+import { CONTAINMENT_PROFILES } from '../containment';
 
 const REGEX_STRICT_CONTROL_NO_G = /[\x00-\x1F\x7F-\x9F]/;
 

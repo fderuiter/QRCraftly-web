@@ -20,7 +20,7 @@ import type { UrlData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
 import { validateUrlAndInject } from '@/packages/core/security';
 import { normalizeUrl } from '@/packages/core/url';
-import { identifyProtocol, parseProtocol, CONTAINMENT_PROFILES } from '../protocol';
+import { CONTAINMENT_PROFILES } from '../containment';
 
 /**
  * Constructs the URL QR code string.
@@ -45,12 +45,7 @@ export const UrlContract: QRGeneratorContract<UrlData> = {
   type: QRType.URL,
   construct: constructUrlString,
   hydrate: hydrateUrlData,
-  matches: (raw: string) => {
-    const identified = identifyProtocol(raw);
-    if (identified === QRType.URL) return true;
-    const parsed = parseProtocol(raw);
-    return parsed !== null && (parsed.scheme === 'http' || parsed.scheme === 'https');
-  },
+  matches: (raw: string) => Boolean(raw && typeof raw === 'string' && /^https?:/i.test(raw.trim())),
   validate: (raw: string) => {
     return validateUrlAndInject(raw, CONTAINMENT_PROFILES.URL);
   },

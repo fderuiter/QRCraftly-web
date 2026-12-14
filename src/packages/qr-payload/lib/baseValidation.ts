@@ -23,7 +23,19 @@ import {
   REGEX_PRESERVE_FORMAT_CONTROL_CHARS,
   REGEX_BIDI_CONTROL_CHARS,
 } from '@/packages/core/security';
-import { CONTAINMENT_PROFILES, identifyProtocol } from './protocol';
+import { CONTAINMENT_PROFILES } from './containment';
+
+/**
+ * Lightweight prefix classifier for protocols with stricter containment rules (`wifi:`, `tel:`,
+ * `sms:`, `smsto:`). Keeps universal validation decoupled from the full scanner protocol parser.
+ */
+export function detectStrictContainmentType(raw: string): QRType | null {
+  const lower = raw.trim().toLowerCase();
+  if (lower.startsWith('wifi:')) return QRType.WIFI;
+  if (lower.startsWith('tel:')) return QRType.PHONE;
+  if (lower.startsWith('sms:') || lower.startsWith('smsto:')) return QRType.SMS;
+  return null;
+}
 
 /**
  * Runs universal containment checks on a raw QR payload string (control characters,
@@ -37,7 +49,7 @@ import { CONTAINMENT_PROFILES, identifyProtocol } from './protocol';
 export function validatePayloadBase(raw: string, type?: QRType): string[] {
   if (!raw || typeof raw !== 'string') return [];
   const violations: string[] = [];
-  const effectiveType = type || identifyProtocol(raw) || QRType.TEXT;
+  const effectiveType = type || detectStrictContainmentType(raw) || QRType.TEXT;
 
   // Use stateless non-global regex to prevent lastIndex state leakage across validation calls
   const hiddenChars =
@@ -111,7 +123,7 @@ export function sanitizeConfig(config: QRConfig): QRConfig {
   if (clean.templateSubtext) clean.templateSubtext = stripText(clean.templateSubtext);
   if (clean.frameText) clean.frameText = stripText(clean.frameText);
   if (clean.value) {
-    const type = clean.type || identifyProtocol(clean.value);
+    const type = clean.type || detectStrictContainmentType(clean.value);
     // Tabs and line breaks are content for every type (a multi-line Text code, #1269), matching
     // what validatePayload accepts; every other C0 and C1 control is removed.
     clean.value = clean.value.replace(REGEX_PRESERVE_FORMAT_CONTROL_CHARS, '');

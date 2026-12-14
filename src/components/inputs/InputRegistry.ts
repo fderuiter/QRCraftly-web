@@ -25,7 +25,6 @@ import { getInputRuntime } from "./inputRuntimes";
 import { UrlInput } from "./UrlInput";
 import { LazyPaymentInput } from "./LazyPaymentInput";
 import { LazyEventInput } from "./LazyEventInput";
-import { SocialInput } from "./SocialInput";
 import { LazyBulkCsvInput } from "./LazyBulkCsvInput";
 import { createLazyInput, createSkeletonPlaceholder } from "./createLazyInput";
 
@@ -62,8 +61,12 @@ const LOCATION_PLACEHOLDER = createSkeletonPlaceholder([
   "h-10 w-full rounded-lg",
   "h-10 w-full rounded-lg",
 ]);
+const SOCIAL_PLACEHOLDER = createSkeletonPlaceholder([
+  "h-10 w-full rounded-lg",
+  "h-10 w-full rounded-lg",
+]);
 
-// Each of these eight forms is imported eagerly on its own landing page (via QRTypePage's
+// Each of these nine forms is imported eagerly on its own landing page (via QRTypePage's
 // `inputComponent` prop) so that page prerenders the real form in static HTML without a hydration
 // skeleton swap, while every other route keeps the form code-split behind `createLazyInput`.
 const LazyTextInput = createLazyInput<InputProps<typeof QRType.TEXT>>(
@@ -105,6 +108,11 @@ const LazyMeetingInput = createLazyInput<InputProps<typeof QRType.MEETING>>(
   () => import("./MeetingInput").then((module) => ({ default: module.MeetingInput })),
   SINGLE_FIELD_PLACEHOLDER,
   "LazyMeetingInput"
+);
+const LazySocialInput = createLazyInput<InputProps<typeof QRType.SOCIAL>>(
+  () => import("./SocialInput").then((module) => ({ default: module.SocialInput })),
+  SOCIAL_PLACEHOLDER,
+  "LazySocialInput"
 );
 
 export type InputDataMap = {
@@ -245,9 +253,7 @@ export const INPUT_REGISTRY: Registry = {
   [QRType.MEETING]: createDeferredEntry(QRType.MEETING, LazyMeetingInput, {
     url: "",
   }),
-  // SocialInput stays eager for SSR prerendering of /social-qr-code, /instagram-qr-code, and
-  // /whatsapp-qr-code; its payload contract and validator register via QRTypePage / inputRuntimes.
-  [QRType.SOCIAL]: createDeferredEntry(QRType.SOCIAL, SocialInput, {
+  [QRType.SOCIAL]: createDeferredEntry(QRType.SOCIAL, LazySocialInput, {
     platform: SocialPlatform.INSTAGRAM,
     handle: "",
   }),

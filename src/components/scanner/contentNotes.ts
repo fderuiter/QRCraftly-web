@@ -17,7 +17,8 @@
 */
 
 import { QRType, WifiEncryption } from '@/packages/core/types';
-import { parseProtocol, type CryptoNetwork } from '@/packages/qr-payload/core';
+import type { CryptoNetwork } from '@/packages/qr-payload/core';
+import { parseProtocol } from '@/packages/qr-payload/protocol';
 import { getRegisteredContract, loadGeneratorContract } from '@/packages/qr-payload/contracts';
 import { hasInvisibleCharacters, revealInvisibleCharacters } from '@/packages/core/files';
 

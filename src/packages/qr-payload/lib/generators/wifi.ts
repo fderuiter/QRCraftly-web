@@ -18,7 +18,6 @@
 
 import type { QRGeneratorContract } from '../types';
 import { type WifiData, WifiEncryption, WifiEapMethod, WifiEapPhase2, QRType } from '@/packages/core/types';
-import { identifyProtocol } from '../protocol';
 import { parseWifiEncryption, tokenizeWifiPayload } from '../wifiTokens';
 
 const REGEX_ESCAPE_WIFI = /([\\;,":])/g;
@@ -158,6 +157,6 @@ export const WifiContract: QRGeneratorContract<WifiData> = {
   type: QRType.WIFI,
   construct: constructWifiString,
   hydrate: hydrateWifiData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.WIFI,
+  matches: (raw: string) => Boolean(raw && typeof raw === 'string' && /^wifi:/i.test(raw.trim())),
   validate: () => [],
 };

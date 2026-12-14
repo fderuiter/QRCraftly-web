@@ -17,7 +17,7 @@
 */
 
 import { QRType } from '@/packages/core/types';
-import { identifyProtocol } from '@/packages/qr-payload/core';
+import { identifyProtocol } from '@/packages/qr-payload/protocol';
 import { getQRTypeLabel } from '@/data/qrTypeLabels';
 import { isDangerousUrl } from '@/packages/core/security';
 import { analyseLink, hasMixedScripts, toUnicodeHostname, type LinkFinding } from '@/packages/link-safety';

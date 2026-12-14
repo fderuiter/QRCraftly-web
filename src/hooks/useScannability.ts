@@ -41,7 +41,8 @@ export type {
  */
 export function useScannability(
   canvasRef: React.RefObject<HTMLCanvasElement | null>,
-  config: QRConfig
+  config: QRConfig,
+  options: { defer?: boolean } = {}
 ): UseScannabilityReturn {
   const store = useQRStore();
   const { engine } = useCapabilities();
@@ -53,5 +54,5 @@ export function useScannability(
   );
   const getModuleCount = useCallback(() => store.getState().moduleCount, [store]);
 
-  return useScannabilityHealth(canvasRef, config, { onFail, getModuleCount });
+  return useScannabilityHealth(canvasRef, config, { onFail, getModuleCount, defer: options.defer });
 }

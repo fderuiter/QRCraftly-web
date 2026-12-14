@@ -18,7 +18,7 @@
 
 import type { SmsData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { parseProtocol, identifyProtocol, encodeDialString, safeDecodeURIComponent } from '../protocol';
+import { parseProtocol, encodeDialString, safeDecodeURIComponent } from '../uriParser';
 import { cleanPhoneNumber } from '@/packages/core/security';
 
 /**
@@ -55,7 +55,7 @@ export const SmsContract: QRGeneratorContract<SmsData> = {
   type: QRType.SMS,
   construct: constructSmsString,
   hydrate: hydrateSmsData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.SMS,
+  matches: (raw: string) => Boolean(raw && typeof raw === 'string' && /^smsto?:/i.test(raw.trim())),
   validate: (raw: string) => {
     const violations: string[] = [];
     const parsed = parseProtocol(raw);

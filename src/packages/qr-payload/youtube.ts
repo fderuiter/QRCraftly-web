@@ -16,12 +16,8 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import {
-  parseHttpsProfilePath,
-  parseProtocol,
-  type ParsedProtocol,
-  type SocialProfile,
-} from './lib/protocol';
+import { parseHttpsProfilePath, parseProtocol, type ParsedProtocol } from './lib/uriParser';
+import type { SocialProfile } from './lib/socialProfile';
 import { SocialPlatform } from './lib/types';
 
 const YT_RESERVED = /^(watch|shorts|playlist|channel|c|user|feed|results|premium|gaming|music|upload|tv|about|help|terms|privacy|live|embed)$/i;

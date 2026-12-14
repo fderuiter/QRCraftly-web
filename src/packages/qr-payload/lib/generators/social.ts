@@ -18,7 +18,9 @@
 
 import { type SocialData, SocialPlatform, type QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { parseProtocol, parseSocialProfile, identifyProtocol, CONTAINMENT_PROFILES } from '../protocol';
+import { CONTAINMENT_PROFILES } from '../containment';
+import { parseProtocol } from '../uriParser';
+import { parseSocialProfile } from '../socialProfile';
 import { validateUrlAndInject } from '@/packages/core/security';
 import { resolveSocialProfileUrl, socialPlatformForHost } from '../vcardSocial';
 
@@ -80,7 +82,11 @@ export const SocialContract: QRGeneratorContract<SocialData> = {
   type: QRType.SOCIAL,
   construct: constructSocialString,
   hydrate: hydrateSocialData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.SOCIAL,
+  matches: (raw: string) => {
+    if (!raw || typeof raw !== 'string') return false;
+    const parsed = parseProtocol(raw.trim());
+    return parsed !== null && parseSocialProfile(parsed) !== null;
+  },
   validate: (raw: string) => {
     if (!raw) return [];
     const urlViolations = validateUrlAndInject(raw, CONTAINMENT_PROFILES.URL);

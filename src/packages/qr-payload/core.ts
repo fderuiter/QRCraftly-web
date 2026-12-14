@@ -27,7 +27,7 @@ export { getSamplePayload, SAMPLE_PAYLOADS } from './lib/samplePayloads';
 export { parseWifiSummary, type WifiSummary } from './lib/wifiBasic';
 export { MAX_BULK_CSV_ROWS } from './lib/bulkCsv/limits';
 export { describeViolation } from './lib/violations';
-export { identifyProtocol, parseProtocol, CONTAINMENT_PROFILES } from './lib/protocol';
+export { CONTAINMENT_PROFILES } from './lib/containment';
 export {
   CalendarProvider,
   CryptoNetwork,

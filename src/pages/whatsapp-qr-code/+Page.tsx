@@ -17,11 +17,18 @@
 */
 
 import { LandingPage } from '@/components/LandingPage';
+import { SocialInput, socialInputRuntime } from '@/components/inputs/SocialInput';
 
 /**
  * Landing page that opens the generator with presets (whatsapp-qr-code).
  * @returns The page.
  */
 export default function Page() {
-  return <LandingPage id="whatsapp-qr-code" />;
+  return (
+    <LandingPage
+      id="whatsapp-qr-code"
+      inputComponent={SocialInput}
+      inputRuntime={socialInputRuntime}
+    />
+  );
 }

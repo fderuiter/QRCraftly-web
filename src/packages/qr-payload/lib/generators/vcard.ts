@@ -20,7 +20,7 @@ import type { VCardData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
 import { normalizeUrl } from '@/packages/core/url';
 import { isDangerousUrl } from '@/packages/core/security';
-import { identifyProtocol, CONTAINMENT_PROFILES } from '../protocol';
+import { CONTAINMENT_PROFILES } from '../containment';
 import {
   escapeVCardEvent,
   unescapeVCardEvent,
@@ -372,7 +372,11 @@ export const VCardContract: QRGeneratorContract<VCardData> = {
   type: QRType.VCARD,
   construct: constructVCardString,
   hydrate: hydrateVCardData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.VCARD,
+  matches: (raw: string) => {
+    if (!raw || typeof raw !== 'string') return false;
+    const trimmed = raw.trim();
+    return !/^(?:geo|wifi):/i.test(trimmed) && (/begin:vcard/i.test(trimmed) || /^mecard:/i.test(trimmed));
+  },
   validate: (raw: string) => {
     const violations: string[] = [];
     if (!raw) return violations;
