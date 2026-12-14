@@ -21,13 +21,13 @@ import { FountainReassembler } from './lib/fountain/reassembler';
 import { parseKeyCode, parseKeyQr } from './lib/prism/words';
 
 export interface FountainWorkerMessage {
-  type: 'FOUNTAIN_DROPLET' | 'DROPLET';
-  /** Decoded QR text: a Prism frame, a key QR, or a legacy `ur:bytes/` droplet. */
+  type: 'FOUNTAIN_DROPLET';
+  /** Decoded QR text: a Prism frame or a key QR. */
   droplet: string;
 }
 
 export interface ClearWorkerMessage {
-  type: 'CLEAR' | 'RESET';
+  type: 'CLEAR';
 }
 
 /** Ignore a session that already finished (from `COMPLETE.session`), e.g. after "Receive another". */
@@ -99,14 +99,13 @@ function postProgress(snapshot: NonNullable<ReturnType<FountainReassembler['snap
     total: snapshot.k,
     rank: snapshot.rank,
     dropletsReceived: snapshot.dropletsReceived,
-    isFountain: true,
   });
 }
 
 /** Posts what the reassembler wants the person to see: a message, a manifest, an offer. */
 function postNotices(active: FountainReassembler): void {
   const rejection = active.takeRejection();
-  if (rejection) post({ type: 'ERROR', error: rejection, isFountain: true });
+  if (rejection) post({ type: 'ERROR', error: rejection });
   const manifest = active.takeManifest();
   if (manifest) post({ type: 'MANIFEST', manifest, needsKey: active.needsKey });
   const offer = active.takeSwitchOffer();
@@ -134,13 +133,13 @@ async function finishIfComplete(active: FountainReassembler): Promise<void> {
     const [first] = copies;
     post(
       files.length === 1
-        ? { type: 'COMPLETE', ...first, isFountain: true, session: active.finishedSessionKey }
-        : { type: 'COMPLETE', files: copies, isFountain: true, session: active.finishedSessionKey },
+        ? { type: 'COMPLETE', ...first, session: active.finishedSessionKey }
+        : { type: 'COMPLETE', files: copies, session: active.finishedSessionKey },
       transfer
     );
   } catch (err: unknown) {
     failed = true;
-    post({ type: 'ERROR', error: err instanceof Error ? err.message : 'Reassembly failed', isFountain: true });
+    post({ type: 'ERROR', error: err instanceof Error ? err.message : 'Reassembly failed' });
   } finally {
     // After a failed finalize the key stays, so the honest stream can still open (#1303).
     resetWorkerState(failed);
@@ -186,7 +185,7 @@ self.onmessage = async (e: MessageEvent<FileReassemblyIncomingMessage>) => {
   if (!data || typeof data !== 'object') return;
 
   try {
-    if (data.type === 'CLEAR' || data.type === 'RESET') {
+    if (data.type === 'CLEAR') {
       resetWorkerState();
       return;
     }
@@ -205,7 +204,7 @@ self.onmessage = async (e: MessageEvent<FileReassemblyIncomingMessage>) => {
       postNotices(active);
       return;
     }
-    if (data.type === 'FOUNTAIN_DROPLET' || data.type === 'DROPLET') {
+    if (data.type === 'FOUNTAIN_DROPLET') {
       await handleFrame(data.droplet);
     }
   } catch (err: unknown) {

@@ -218,7 +218,6 @@ describe('the receiver keeps a transfer in progress', () => {
         buffer: first.slice().buffer,
         handshake: { fileName: 'first.txt', fileSize: first.length, mimeType: 'text/plain', sha256: firstHash },
         session: 'aa'.repeat(16),
-        isFountain: true,
       });
     });
     let release: () => void = () => undefined;

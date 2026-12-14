@@ -26,6 +26,7 @@ import { axe } from '../../tests/utils/axe';
 import { QRProvider, useQRStore, useQRStoreSelector } from '../context/QRContext';
 import { ToastProvider } from './ui/Toast';
 import { isStyleAtBaseline } from '../utils/styleFields';
+import * as imageResizeHelper from '../utils/imageResizeHelper';
 import userEvent from '@testing-library/user-event';
 
 describe('StyleControls Component', () => {
@@ -172,24 +173,22 @@ describe('StyleControls Component', () => {
       const file = new File(['(⌐□_□)'], 'chucknorris.png', { type: 'image/png' });
       const fileInput = container.querySelector('input[type="file"]');
 
-      const originalFileReader = global.FileReader;
-      const mockFileReader = class {
-          onload: any;
-          readAsDataURL() {
-             this.onload({ target: { result: 'data:image/png;base64,mocklogo' } });
-          }
-      } as any;
-      global.FileReader = mockFileReader;
+      const offThreadSpy = vi.spyOn(imageResizeHelper, 'isOffThreadSupported').mockReturnValue(false);
+      const mainThreadSpy = vi.spyOn(imageResizeHelper, 'processImageOnMainThread').mockResolvedValue('data:image/png;base64,mocklogo');
 
-      if (fileInput) {
-          await user.upload(fileInput as HTMLElement, file);
-          await waitFor(() => {
-              expect(mockOnChange).toHaveBeenCalledWith({ logoUrl: 'data:image/png;base64,mocklogo', errorCorrectionLevel: 'H' });
-          });
-      } else {
-        throw new Error('File input not found');
+      try {
+        if (fileInput) {
+            await user.upload(fileInput as HTMLElement, file);
+            await waitFor(() => {
+                expect(mockOnChange).toHaveBeenCalledWith({ logoUrl: 'data:image/png;base64,mocklogo', errorCorrectionLevel: 'H' });
+            });
+        } else {
+          throw new Error('File input not found');
+        }
+      } finally {
+        offThreadSpy.mockRestore();
+        mainThreadSpy.mockRestore();
       }
-      global.FileReader = originalFileReader;
   });
 
   it('renders logo settings when logo is present', async () => {
@@ -338,59 +337,26 @@ describe('StyleControls Component', () => {
       const { container } = render(<StyleControls config={borderConfig} onChange={mockOnChange} />);
       expandAppearanceSections();
 
-      // Mock FileReader
-      const originalFileReader = global.FileReader;
-      const mockFileReader = class {
-          onload: any;
-          readAsDataURL() {
-             this.onload({ target: { result: 'data:image/png;base64,borderlogo' } });
-          }
-      } as any;
-      global.FileReader = mockFileReader;
+      const offThreadSpy = vi.spyOn(imageResizeHelper, 'isOffThreadSupported').mockReturnValue(false);
+      const mainThreadSpy = vi.spyOn(imageResizeHelper, 'processImageOnMainThread').mockResolvedValue('data:image/png;base64,borderlogo');
 
-      // Click "Add Logo" or "Change" - trigger file input interaction
-      // The button clicks the hidden input ref. We can just interact with the input directly for testing.
-      // There are two file inputs now. The border one is the second one.
-      const fileInputs = container.querySelectorAll('input[type="file"]');
-      // The first file input is the main logo, the second is the border logo
-      // Wait, let's verify if that's guaranteed.
-      // Yes, in StyleControls, Logo section is rendered after Border section in DOM order?
-      // Wait, no. Border section is at the TOP.
-      // <div className="space-y-8">
-      //    {/* Border Controls */}
-      //    ...
-      //    {/* Pattern Style */}
-      //    ...
-      //    {/* Colors */}
-      //    ...
-      //    {/* Logo */}
+      try {
+        // Click "Add Logo" or "Change" - trigger file input interaction
+        // The button clicks the hidden input ref. We can just interact with the input directly for testing.
+        // There are two file inputs now: border logo input (first) and main logo input (second).
+        const fileInputs = container.querySelectorAll('input[type="file"]');
+        const borderLogoInput = fileInputs[0];
 
-      // So Border section comes first.
-      // However, the main logo input `fileInputRef` is rendered at the end of the Logo section.
-      // The border logo input `borderLogoInputRef` is rendered inside the Border section.
-      // So Border logo input should be the FIRST file input in the DOM if Border is enabled.
+        const file = new File(['foo'], 'border.png', { type: 'image/png' });
+        await user.upload(borderLogoInput as HTMLElement, file);
 
-      // But wait, the previous test might have assumed Main Logo is first?
-      // Let's check `handles logo upload` test. It does:
-      // const fileInput = container.querySelector('input[type="file"]');
-      // If border is disabled (default config), then there is only one file input (Main Logo).
-
-      // In THIS test, `isBorderEnabled: true`.
-      // So there are two inputs.
-      // 1. Border Logo Input (inside Border section)
-      // 2. Main Logo Input (inside Logo section)
-
-      // So fileInputs[0] should be border logo input.
-      const borderLogoInput = fileInputs[0];
-
-      const file = new File(['foo'], 'border.png', { type: 'image/png' });
-      await user.upload(borderLogoInput as HTMLElement, file);
-
-      await waitFor(() => {
-          expect(mockOnChange).toHaveBeenCalledWith({ borderLogoUrl: 'data:image/png;base64,borderlogo' });
-      });
-
-      global.FileReader = originalFileReader;
+        await waitFor(() => {
+            expect(mockOnChange).toHaveBeenCalledWith({ borderLogoUrl: 'data:image/png;base64,borderlogo' });
+        });
+      } finally {
+        offThreadSpy.mockRestore();
+        mainThreadSpy.mockRestore();
+      }
   });
 
   it('updates border logo position and removes it', async () => {

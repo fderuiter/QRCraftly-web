@@ -26,8 +26,8 @@ const DOT_PITCH = 10;
 interface ChunkConstellationProps {
   /** Number of chunks (or blocks) in the transfer. */
   total: number;
-  /** How many have arrived, or which ones (legacy transfers know each index). */
-  received: number | ReadonlySet<number>;
+  /** How many chunks have arrived. */
+  received: number;
   /** Estimated seconds left, or null/undefined while unknown. */
   etaSeconds: number | null;
   /** Formats the ETA for display. */
@@ -42,7 +42,7 @@ interface ChunkConstellationProps {
  * progress bar and a status line that changes only at 25% steps, so they are not flooded.
  * @param props - Component properties.
  * @param props.total - Number of chunks.
- * @param props.received - Count received, or the set of received indices.
+ * @param props.received - Count received.
  * @param props.etaSeconds - Estimated seconds left.
  * @param props.formatEta - ETA formatter.
  * @param props.label - Accessible name of the progress.
@@ -50,23 +50,15 @@ interface ChunkConstellationProps {
  */
 export function ChunkConstellation({ total, received, etaSeconds, formatEta, label }: ChunkConstellationProps) {
   const labelId = useId();
-  const count = typeof received === 'number' ? received : received.size;
   const safeTotal = Math.max(1, total);
-  const percent = Math.min(100, Math.floor((count / safeTotal) * 100));
+  const percent = Math.min(100, Math.floor((received / safeTotal) * 100));
   const dots = Math.min(safeTotal, MAX_DOTS);
   const perDot = safeTotal / dots;
   const columns = Math.max(1, Math.ceil(Math.sqrt(dots * 2)));
   const rows = Math.ceil(dots / columns);
   const announced = Math.min(100, Math.floor(percent / 25) * 25);
 
-  const lit = (dot: number): boolean => {
-    if (typeof received === 'number') return dot < Math.round(received / perDot);
-    // Legacy transfers know which parts arrived: a dot lights once every part it stands for is in.
-    const first = Math.floor(dot * perDot);
-    const last = Math.max(first, Math.ceil((dot + 1) * perDot) - 1);
-    for (let index = first; index <= last; index++) if (!received.has(index)) return false;
-    return true;
-  };
+  const lit = (dot: number): boolean => dot < Math.round(received / perDot);
 
   return (
     <div className="space-y-3" data-testid="chunk-constellation">
@@ -98,7 +90,7 @@ export function ChunkConstellation({ total, received, etaSeconds, formatEta, lab
           />
         ))}
       </svg>
-      <Progress size="sm" labelledBy={labelId} value={count} max={safeTotal} />
+      <Progress size="sm" labelledBy={labelId} value={received} max={safeTotal} />
       <p role="status" className="sr-only">
         {announced > 0 ? `${label}: ${announced}%` : ''}
       </p>

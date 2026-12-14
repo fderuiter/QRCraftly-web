@@ -51,7 +51,6 @@ export interface ReassemblyWorkerMessage {
   buffer?: ArrayBuffer;
   error?: string;
   handshake?: HandshakeInfo | null;
-  isFountain?: boolean;
   /** Key of the session that just completed. */
   session?: string | null;
   rank?: number;

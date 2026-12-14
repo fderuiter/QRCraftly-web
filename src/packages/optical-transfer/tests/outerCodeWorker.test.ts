@@ -75,7 +75,7 @@ describe('Reassembly worker without the outer code', () => {
     }
 
     const errors = posted.filter((message) => message.type === 'ERROR');
-    expect(errors).toEqual([{ type: 'ERROR', error: OUTER_CODE_UNAVAILABLE, isFountain: true }]);
+    expect(errors).toEqual([{ type: 'ERROR', error: OUTER_CODE_UNAVAILABLE }]);
     expect(posted.some((message) => message.type === 'MANIFEST' || message.type === 'COMPLETE')).toBe(false);
   });
 });

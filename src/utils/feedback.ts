@@ -40,7 +40,7 @@ export function vibrate(pattern: number | number[]): void {
 type AudioContextClass = typeof AudioContext;
 
 const audioContextClass = (): AudioContextClass | undefined =>
-  typeof window !== 'undefined' ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioContextClass }).webkitAudioContext) : undefined;
+  typeof window !== 'undefined' ? window.AudioContext : undefined;
 
 /** One context for every chime, so a scan never builds audio from the camera callback. */
 let chimeContext: AudioContext | null = null;
