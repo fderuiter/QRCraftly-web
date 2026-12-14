@@ -45,3 +45,9 @@ Other things change with the switch:
 - Drafts are cheap, so work stays in draft until it is ready, and many small pushes to a ready PR are expensive.
 - Every merge makes the other open PRs out of date, and updating them reruns CI. Merging one PR at a time and updating only the next one keeps that cost down.
 - If GitHub Pro is dropped, the ruleset stops being enforced and auto-merge stops waiting for checks. Revisit this ADR before downgrading.
+
+## Update (2026-12-13)
+
+The repository returned to public visibility under the GNU AGPL v3.0, so GitHub-hosted Actions minutes are free and unlimited again and branch rulesets no longer depend on GitHub Pro.
+
+The CI tiers (`scripts/ci/ci_plan.js` and `.github/workflows/main.yml`) remain in place anyway to keep PR turnaround fast and avoid running full cross-browser E2E and full-site Lighthouse on every draft or ready PR push (`full-e2e`, `release/` branches, and the scheduled full run continue to cover all browsers and pages). The `main` ruleset also keeps Semgrep, the in-repo secret scanner, `pnpm audit`, and Dependabot rather than re-enabling CodeQL, Code Quality, or Scorecard unless a future decision opts back in.
