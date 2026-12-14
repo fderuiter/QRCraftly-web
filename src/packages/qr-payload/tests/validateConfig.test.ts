@@ -115,6 +115,18 @@ describe('validateConfig', () => {
         expect(violations).toBeDefined();
       }).not.toThrow();
     });
+
+    it.each([
+      ['WIFI:S:Home\u200DNet;T:WPA;P:secret;;', 'Payload contains invalid control or zero-width characters'],
+      ['WIFI:S:Home\u202ENet;T:WPA;P:secret;;', 'Payload contains hidden text-direction characters'],
+      ['tel:+1555\u202E1234', 'Payload contains hidden text-direction characters'],
+      ['sms:+1555\u202E1234', 'Payload contains hidden text-direction characters'],
+      ['SMSTO:+1555\u202E1234:hi', 'Payload contains hidden text-direction characters'],
+    ])('detects strict containment for %s when config.type is omitted', (value, expectedViolation) => {
+      const config = { ...getBaseConfig(), value } as QRConfig;
+      delete (config as Partial<QRConfig>).type;
+      expect(validateConfigBase(config)).toContain(expectedViolation);
+    });
   });
 
   describe('on-demand contract validation', () => {

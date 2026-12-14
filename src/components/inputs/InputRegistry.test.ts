@@ -31,6 +31,9 @@ import PhoneQRPage from '@/pages/phone-qr-code/+Page';
 import SmsQRPage from '@/pages/sms-qr-code/+Page';
 import LocationQRPage from '@/pages/location-qr-code/+Page';
 import MeetingQRPage from '@/pages/meeting-qr-code/+Page';
+import SocialQRPage from '@/pages/social-qr-code/+Page';
+import InstagramQRPage from '@/pages/instagram-qr-code/+Page';
+import WhatsappQRPage from '@/pages/whatsapp-qr-code/+Page';
 import { INPUT_REGISTRY, constructInput, hydrateInput, validateInput } from './InputRegistry';
 import { loadAllInputRuntimes } from './inputRuntimes';
 
@@ -215,15 +218,22 @@ describe('validate', () => {
 });
 
 describe('social form on prerendered pages', () => {
-  // A code-split form left a Suspense boundary that hydration swapped for a skeleton and back,
-  // shifting /whatsapp-qr-code twice (CLS 0.26) and failing its Lighthouse performance minimum.
-  it('renders the whole WhatsApp form on the server without a Suspense boundary', () => {
-    const html = renderToString(
-      createElement(INPUT_REGISTRY[QRType.SOCIAL].Component, {
-        data: { platform: SocialPlatform.WHATSAPP, handle: '', message: '' },
-        onChange: () => {},
-      })
-    );
+  // Each social landing page passes SocialInput eagerly via LandingPage's `inputComponent` prop
+  // so its prerendered HTML contains the real form (no skeleton swap or CLS), while non-social
+  // routes keep SocialInput code-split behind `createLazyInput` in INPUT_REGISTRY.
+  it.each([
+    ['/social-qr-code', SocialQRPage],
+    ['/instagram-qr-code', InstagramQRPage],
+    ['/whatsapp-qr-code', WhatsappQRPage],
+  ] as const)('renders the whole social form on %s on the server without a skeleton or Suspense boundary', (_route, Page) => {
+    const html = renderLandingFormOnServer(Page);
+    expect(html).toContain('id="social-handle"');
+    expect(html).not.toContain('animate-pulse');
+    expect(html).not.toContain('<!--$');
+  });
+
+  it('renders the whole WhatsApp form on /whatsapp-qr-code on the server without a Suspense boundary', () => {
+    const html = renderLandingFormOnServer(WhatsappQRPage);
     expect(html).toContain('id="social-handle"');
     expect(html).toContain('id="social-message"');
     expect(html).not.toContain('<!--$');
@@ -293,7 +303,7 @@ describe('forms on prerendered landing pages', () => {
     expect(html).toContain('Drop a .vcf file here');
   });
 
-  it.each(EAGER_LANDING_PAGES.map(([type]) => type))(
+  it.each([...EAGER_LANDING_PAGES.map(([type]) => type), QRType.SOCIAL])(
     'keeps %s code-split behind a non-suspending skeleton in INPUT_REGISTRY for other routes',
     (type) => {
       const html = renderRegistryOnServer(type);

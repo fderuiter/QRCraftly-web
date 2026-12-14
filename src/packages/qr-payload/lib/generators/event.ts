@@ -20,7 +20,8 @@ import { type EventData, type QRGeneratorContract, CalendarProvider } from '../t
 import { QRType } from '@/packages/core/types';
 import { isDangerousUrl } from '@/packages/core/security';
 import { SafeUrlPipeline } from '@/packages/core/url';
-import { calendarLinkProvider, identifyProtocol, parseProtocol } from '../protocol';
+import { calendarLinkProvider } from '../calendarLink';
+import { parseProtocol } from '../uriParser';
 import {
   type FormattedDateTime,
   escapeVCardEvent,
@@ -561,7 +562,14 @@ export const EventContract: QRGeneratorContract<EventData> = {
   type: QRType.EVENT,
   construct: constructEventString,
   hydrate: hydrateEventData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.EVENT,
+  matches: (raw: string) => {
+    if (!raw || typeof raw !== 'string') return false;
+    const trimmed = raw.trim();
+    if (/^(?:geo|wifi):/i.test(trimmed) || /begin:vcard/i.test(trimmed) || /^mecard:/i.test(trimmed)) return false;
+    if (/begin:v(event|calendar)/i.test(trimmed)) return true;
+    const parsed = parseProtocol(trimmed);
+    return parsed !== null && calendarLinkProvider(parsed) !== null;
+  },
   validate: (raw: string) => {
     const violations: string[] = [];
     const data = hydrateEventData(raw);

@@ -8,7 +8,7 @@ import { RangeInput } from '../ui/RangeInput';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { useImageUpload } from '../../hooks/useImageUpload';
 import { IMAGE_UPLOAD_LIMITS } from '@/packages/core/security';
-import { SYSTEM_LIMITS } from '@/packages/scannability';
+import { SYSTEM_LIMITS } from '@/packages/scannability/policy';
 import { MIN_LOGO_BACKING_PADDING } from '@/packages/qr-matrix';
 import { PRESET_LOGOS, PRESET_LOGO_CATEGORIES, type PresetCategory } from '../../constants/presetLogos';
 import { SegmentedControl } from '../ui/SegmentedControl';

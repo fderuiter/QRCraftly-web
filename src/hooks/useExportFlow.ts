@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QRConfig } from '@/packages/core/types';
-import { getScanAdvice, type ScanAdvice, type ScannabilityStatus } from '@/packages/scannability';
+import type { ScanAdvice, ScannabilityStatus } from '@/packages/scannability/policy';
 import { parseWifiSummary } from '@/packages/qr-payload/core';
 import { QRType } from '@/packages/core/types';
 import { exportBlockReason, exportDecision, type ExportAction, type ExportBlockReason } from '@/components/generator/decisions';
@@ -116,6 +116,20 @@ export function useExportFlow({
 
   const [gateOpen, setGateOpen] = useState(false);
   const [gateAction, setGateAction] = useState<(() => void | Promise<void>) | null>(null);
+  const [getScanAdviceFn, setGetScanAdviceFn] = useState<
+    (typeof import('@/packages/scannability/advice'))['getScanAdvice'] | null
+  >(null);
+
+  useEffect(() => {
+    if (!gateOpen || getScanAdviceFn) return;
+    let active = true;
+    void import('@/packages/scannability/advice').then((mod) => {
+      if (active) setGetScanAdviceFn(() => mod.getScanAdvice);
+    });
+    return () => {
+      active = false;
+    };
+  }, [gateOpen, getScanAdviceFn]);
 
   // Which exports are encoding right now; each button shows a loading state until its own export
   // finishes, so an overlapping export cannot clear another one's state (#1587).
@@ -248,7 +262,10 @@ export function useExportFlow({
   };
 
   // The safety gate names the top problem and offers its one-tap fix, the same advice as the badge.
-  const advice: ScanAdvice | null = gateOpen ? getScanAdvice({ status: verdict, health, errorCorrectionLevel: config.errorCorrectionLevel }) : null;
+  const advice: ScanAdvice | null =
+    gateOpen && getScanAdviceFn
+      ? getScanAdviceFn({ status: verdict, health, errorCorrectionLevel: config.errorCorrectionLevel })
+      : null;
 
   return {
     run,

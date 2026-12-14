@@ -47,7 +47,7 @@ describe('ScannabilityIndicator Component', () => {
     }
   });
 
-  it('explains the top issue in plain words and offers a fix in the details panel', () => {
+  it('explains the top issue in plain words and offers a fix in the details panel', async () => {
     const onFix = vi.fn();
     render(
       <ScannabilityIndicator
@@ -60,7 +60,10 @@ describe('ScannabilityIndicator Component', () => {
 
     const pill = screen.getByTestId('scannability-pill');
     expect(pill).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(pill);
+    await act(async () => {
+      fireEvent.click(pill);
+      await vi.dynamicImportSettled();
+    });
     expect(pill).toHaveAttribute('aria-expanded', 'true');
 
     const details = screen.getByTestId('scannability-details');
@@ -73,7 +76,7 @@ describe('ScannabilityIndicator Component', () => {
     expect(screen.queryByTestId('scannability-details')).not.toBeInTheDocument();
   });
 
-  it('suggests a bolder pattern when error correction is already high', () => {
+  it('suggests a bolder pattern when error correction is already high', async () => {
     render(
       <ScannabilityIndicator
         status="physical-pass"
@@ -82,14 +85,20 @@ describe('ScannabilityIndicator Component', () => {
         onFix={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByTestId('scannability-pill'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('scannability-pill'));
+      await vi.dynamicImportSettled();
+    });
     expect(screen.getByRole('button', { name: 'Use the standard pattern' })).toBeInTheDocument();
   });
 
-  it('closes the details panel on Escape and returns focus to the pill', () => {
+  it('closes the details panel on Escape and returns focus to the pill', async () => {
     render(<ScannabilityIndicator status="digital-pass" health={{ score: 85, warnings: [] }} />);
     const pill = screen.getByTestId('scannability-pill');
-    fireEvent.click(pill);
+    await act(async () => {
+      fireEvent.click(pill);
+      await vi.dynamicImportSettled();
+    });
     expect(screen.getByTestId('scannability-details')).toHaveTextContent('test with a phone camera before printing');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('scannability-details')).not.toBeInTheDocument();
@@ -138,9 +147,12 @@ describe('ScannabilityIndicator Component', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('');
   });
 
-  it('does not re-announce a failure while a re-check of a still-failing design runs', () => {
+  it('does not re-announce a failure while a re-check of a still-failing design runs', async () => {
     const failing = { score: 40, warnings: ['Contrast ratio is low'] };
     const { rerender } = render(<ScannabilityIndicator status="fail" health={failing} />);
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
     const alert = screen.getByRole('alert');
     const message = alert.textContent;
     expect(message).toMatch(/Won't scan reliably/);
@@ -157,9 +169,12 @@ describe('ScannabilityIndicator Component', () => {
     expect(alert.textContent).toBe('');
   });
 
-  it('announces a failure once through a single alert, not through the polite region', () => {
+  it('announces a failure once through a single alert, not through the polite region', async () => {
     const { rerender } = render(<ScannabilityIndicator status="checking" />);
-    rerender(<ScannabilityIndicator status="fail" health={{ score: 40, warnings: ['Contrast ratio is low'] }} />);
+    await act(async () => {
+      rerender(<ScannabilityIndicator status="fail" health={{ score: 40, warnings: ['Contrast ratio is low'] }} />);
+      await vi.dynamicImportSettled();
+    });
 
     const alerts = screen.getAllByRole('alert');
     expect(alerts).toHaveLength(1);
@@ -173,8 +188,11 @@ describe('ScannabilityIndicator Component', () => {
     expect(screen.getByTestId('scannability-pill')).not.toHaveAttribute('role');
   });
 
-  it('still raises an alert for a failure without warnings', () => {
+  it('still raises an alert for a failure without warnings', async () => {
     render(<ScannabilityIndicator status="fail" />);
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
     expect(screen.getByRole('alert')).toHaveTextContent(/camera could not read this design/i);
   });
 

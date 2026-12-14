@@ -17,37 +17,7 @@
 */
 
 import type { ExportRiskPolicyInput, ScannabilityStatus } from './exportRiskPolicy';
-
-/** One verdict for the scannability badge, combining the scan result and the health score (#1053). */
-export type ScanVerdict = 'checking' | 'reliable' | 'fragile' | 'unreliable';
-
-/** A one-tap change that addresses the top scannability issue. */
-export type ScanFix = 'raise-error-correction' | 'increase-contrast' | 'standard-pattern' | 'smaller-logo';
-
-/** Plain-language explanation of the top issue, with a fix when one is known. */
-export interface ScanAdvice {
-  message: string;
-  fix?: ScanFix;
-}
-
-/** Score at or above which a passing design reads as reliable. */
-export const RELIABLE_SCORE = 90;
-
-/**
- * Derives the single verdict shown to people. "Reliable" needs a print-simulation pass, a
- * score of 90 or more and no warnings; any other pass is "fragile", and a failed scan or a
- * critical warning is "unreliable". Returns null while there is nothing to judge.
- * @param input - Scan status and optional health score.
- * @returns The verdict, or null when idle.
- */
-export function getScanVerdict({ status, health }: ExportRiskPolicyInput): ScanVerdict | null {
-  if (status === 'idle') return null;
-  if (status === 'checking') return 'checking';
-  if (status === 'fail' || health?.criticalWarnings?.length) return 'unreliable';
-  if (status === 'digital-pass') return 'fragile';
-  if (health && (health.score < RELIABLE_SCORE || (health.warnings?.length ?? 0) > 0)) return 'fragile';
-  return 'reliable';
-}
+import { getScanVerdict, type ScanAdvice } from './verdictCore';
 
 /**
  * Explains the top issue in plain words and picks the fix that addresses it.

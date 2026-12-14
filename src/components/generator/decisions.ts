@@ -24,7 +24,7 @@
 import { DEFAULT_CONFIG, hasCustomEyeColor } from '@/packages/core/config';
 import { type QRConfig, QRErrorCorrectionLevel, QRStyle } from '@/packages/core/types';
 import { isDangerousUrl } from '@/packages/core/security';
-import { getExportRiskPolicy, SYSTEM_LIMITS, type ExportRiskPolicyInput, type ScanFix, type ScannabilityStatus } from '@/packages/scannability';
+import { getExportRiskPolicy, SYSTEM_LIMITS, type ExportRiskPolicyInput, type ScanFix, type ScannabilityStatus } from '@/packages/scannability/policy';
 import { SCAN_VALIDATION_ERROR, type ExportStatus } from '@/hooks/useQRDownload';
 import type { PreviewFailure } from '@/utils/previewFailure';
 

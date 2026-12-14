@@ -20,7 +20,7 @@ import type { MeetingData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
 import { validateUrlAndInject } from '@/packages/core/security';
 import { normalizeUrl, shouldNormalizeUrl } from '@/packages/core/url';
-import { identifyProtocol, CONTAINMENT_PROFILES } from '../protocol';
+import { CONTAINMENT_PROFILES } from '../containment';
 
 /**
  * Constructs the QR code string for a virtual meeting link.
@@ -51,7 +51,13 @@ export const MeetingContract: QRGeneratorContract<MeetingData> = {
   type: QRType.MEETING,
   construct: constructMeetingString,
   hydrate: hydrateMeetingData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.MEETING,
+  matches: (raw: string) => {
+    if (!raw || typeof raw !== 'string') return false;
+    const trimmed = raw.trim();
+    if (!/^https?:\/\//i.test(trimmed)) return false;
+    const domain = trimmed.replace(/^https?:\/\//i, '').split(/[/?#]/)[0].toLowerCase().replace(/^www\./, '');
+    return ['zoom.us', 'teams.microsoft.com', 'meet.google.com'].some((d) => domain === d || domain.endsWith(`.${d}`));
+  },
   validate: (raw: string) => {
     return validateUrlAndInject(raw, CONTAINMENT_PROFILES.URL);
   },

@@ -33,11 +33,14 @@ import type { LandingPrimaryAction } from '@/data/landingPages';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import type { ToolCopy } from '@/data/copy/types';
 
+/** Union of all valid QR input form components, used when forwarding from a dynamic `QRType`. */
+export type AnyInputComponent = { [K in QRType]: ComponentType<InputProps<K>> }[QRType];
+
 interface QRTypePageProps<K extends QRType = QRType> {
   /** The QR code type to pre-select. */
   type: K;
   /** Eagerly imported input form for this landing page's own type, prerendered in static HTML. */
-  inputComponent?: ComponentType<InputProps<K>>;
+  inputComponent?: [QRType] extends [K] ? AnyInputComponent : ComponentType<InputProps<K>>;
   /** Eagerly imported payload contract and form validator registered before first render. */
   inputRuntime?: AnyInputRuntime;
   /** Social platform to pre-select when opening the Social generator. */

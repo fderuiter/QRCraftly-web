@@ -1,8 +1,23 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { ShieldCheck, Loader2, ShieldAlert, ShieldX, Check, X } from 'lucide-react';
 import type { ScannabilityStatus, HealthScore } from '../hooks/useScannability';
-import { getScanVerdict, getScanAdvice, getScanChecks, type ScanVerdict, type ScanFix } from '@/packages/scannability';
+import { getScanVerdict, type ScanVerdict, type ScanFix } from '@/packages/scannability/policy';
 import { Button } from './ui/Button';
+
+type ScannabilityAdviceModule = typeof import('@/packages/scannability/advice');
+let cachedAdviceModule: ScannabilityAdviceModule | null = null;
+let adviceModulePromise: Promise<ScannabilityAdviceModule> | null = null;
+
+function loadAdviceModule(): Promise<ScannabilityAdviceModule> {
+  if (cachedAdviceModule) return Promise.resolve(cachedAdviceModule);
+  if (!adviceModulePromise) {
+    adviceModulePromise = import('@/packages/scannability/advice').then((mod) => {
+      cachedAdviceModule = mod;
+      return mod;
+    });
+  }
+  return adviceModulePromise;
+}
 
 interface Props {
   status: ScannabilityStatus;
@@ -112,13 +127,33 @@ export const ScannabilityIndicator: React.FC<Props> = ({
   const [announcement, setAnnouncement] = useState('');
   const [failureMessage, setFailureMessage] = useState('');
   const [open, setOpen] = useState(false);
+  const [adviceModule, setAdviceModule] = useState<ScannabilityAdviceModule | null>(() => cachedAdviceModule);
+  const [adviceLoadFailed, setAdviceLoadFailed] = useState(false);
   const panelId = useId();
   const descriptionId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const verdict = getScanVerdict({ status, health });
-  const advice = getScanAdvice({ status, health, errorCorrectionLevel });
+  const needsAdvice = open || verdict === 'fragile' || verdict === 'unreliable';
+
+  useEffect(() => {
+    if (!needsAdvice || adviceModule) return;
+    let active = true;
+    void loadAdviceModule().then(
+      (mod) => {
+        if (active) setAdviceModule(mod);
+      },
+      () => {
+        if (active) setAdviceLoadFailed(true);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [needsAdvice, adviceModule]);
+
+  const advice = adviceModule ? adviceModule.getScanAdvice({ status, health, errorCorrectionLevel }) : null;
   const fix = advice?.fix;
   // Any "won't scan" verdict is a failure, whether the camera check failed or a critical warning was raised.
   const isFailure = verdict === 'unreliable';
@@ -135,13 +170,18 @@ export const ScannabilityIndicator: React.FC<Props> = ({
 
   // The failure alert keeps its text while a re-check runs, so a design that still fails is not
   // announced again on every edit; it changes only when a check settles on a different result.
-  const failureText = isFailure
-    ? `${VERDICT_LABELS.unreliable}. ${advice?.message ?? 'Adjust colors, pattern, or margin before exporting.'}`
-    : '';
+  const failureText = !isFailure
+    ? ''
+    : advice
+      ? `${VERDICT_LABELS.unreliable}. ${advice.message}`
+      : adviceLoadFailed
+        ? `${VERDICT_LABELS.unreliable}. Adjust colors, pattern, or margin before exporting.`
+        : '';
   useEffect(() => {
     if (verdict === 'checking') return;
+    if (isFailure && !failureText) return;
     setFailureMessage(failureText);
-  }, [verdict, failureText]);
+  }, [verdict, isFailure, failureText]);
 
   // Close the details panel on Escape (returning focus to the pill) or a press outside it.
   useEffect(() => {
@@ -250,7 +290,7 @@ export const ScannabilityIndicator: React.FC<Props> = ({
           <p className="font-semibold text-fg">{VERDICT_LABELS[verdict]}</p>
           {health && <p className="text-xs text-fg-muted">Health score {health.score} of 100</p>}
           <ul className="mt-3 space-y-1 text-xs">
-            {getScanChecks(status).map((check) => (
+            {(adviceModule ? adviceModule.getScanChecks(status) : []).map((check) => (
               <li key={check.label} className="flex items-center gap-1.5">
                 {check.passed ? (
                   <Check className="size-3.5 text-success" aria-hidden="true" />

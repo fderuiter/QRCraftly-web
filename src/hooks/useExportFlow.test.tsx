@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import React from 'react';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRType, type QRConfig } from '@/packages/core/types';
@@ -109,11 +109,11 @@ describe('useExportFlow', () => {
     expect(exportAsset).not.toHaveBeenCalled();
   });
 
-  it('asks first when the code may not scan; cancel exports nothing', () => {
+  it('asks first when the code may not scan; cancel exports nothing', async () => {
     const { result } = renderFlow(failing);
     act(() => result.current.run('copy'));
     expect(result.current.gate.open).toBe(true);
-    expect(result.current.gate.advice).not.toBeNull();
+    await waitFor(() => expect(result.current.gate.advice).not.toBeNull());
     act(() => result.current.gate.cancel());
     expect(result.current.gate.open).toBe(false);
     expect(exportAsset).not.toHaveBeenCalled();

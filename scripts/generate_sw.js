@@ -124,6 +124,17 @@ function selectShell(files, readText) {
   }
   for (const extra of SHELL_EXTRAS) if (available.has(extra)) core.add(extra);
 
+  // The scannability evaluator is lazy-loaded from the core shell, so its worker is no longer
+  // statically referenced by core chunks. Keep the scannability worker (identified by its
+  // optical-sim WASM reference) in the generator warm tier for offline scan checks.
+  for (const file of available) {
+    if (!/^assets\/worker-[^/]+\.js$/.test(file) || core.has(file) || warm.has(file)) continue;
+    const source = readText(file);
+    if (readWorkerReferences(file, source).some((ref) => ref.includes('optical-sim'))) {
+      warmQueue.push(file);
+    }
+  }
+
   while (warmQueue.length > 0) {
     const next = warmQueue.pop();
     if (!available.has(next) || core.has(next) || warm.has(next)) continue;

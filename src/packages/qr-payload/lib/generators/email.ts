@@ -18,14 +18,13 @@
 
 import type { EmailData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
+import { CONTAINMENT_PROFILES } from '../containment';
 import {
-  CONTAINMENT_PROFILES,
-  identifyProtocol,
   MATMSG_KNOWN_KEYS,
   parseProtocol,
   safeDecodeURIComponent,
   splitMatmsgSegments,
-} from '../protocol';
+} from '../uriParser';
 
 export interface EmailListErrorOptions {
   required?: boolean;
@@ -156,7 +155,7 @@ export const EmailContract: QRGeneratorContract<EmailData> = {
   type: QRType.EMAIL,
   construct: constructEmailString,
   hydrate: hydrateEmailData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.EMAIL,
+  matches: (raw: string) => Boolean(raw && typeof raw === 'string' && /^(?:mailto|matmsg):/i.test(raw.trim())),
   validate: (raw: string) => {
     const violations: string[] = [];
     const trimmed = raw.trim();

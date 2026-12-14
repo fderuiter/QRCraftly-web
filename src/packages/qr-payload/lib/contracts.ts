@@ -18,8 +18,7 @@
 
 import { type QRConfig, QRType } from '@/packages/core/types';
 import type { QRGeneratorContract, QRPayloadDataMap } from './types';
-import { identifyProtocol } from './protocol';
-import { validateConfigBase } from './baseValidation';
+import { detectStrictContainmentType, validateConfigBase } from './baseValidation';
 import { PAYLOAD_DESCRIBERS } from './typeLabels';
 import { UrlContract } from './generators/url';
 import { TextContract } from './generators/text';
@@ -217,7 +216,7 @@ export function validateConfigWithRegistry(config: QRConfig): RegistryValidation
     return { violations, pendingType: null };
   }
 
-  const effectiveType = config.type || identifyProtocol(config.value) || QRType.TEXT;
+  const effectiveType = config.type || detectStrictContainmentType(config.value) || QRType.TEXT;
   if (!isKnownQRType(effectiveType)) {
     return { violations, pendingType: null };
   }

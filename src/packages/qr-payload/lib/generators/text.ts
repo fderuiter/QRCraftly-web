@@ -18,7 +18,6 @@
 
 import type { TextData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { identifyProtocol } from '../protocol';
 
 /**
  * Constructs the plain text QR code string.
@@ -39,6 +38,6 @@ export const TextContract: QRGeneratorContract<TextData> = {
   type: QRType.TEXT,
   construct: constructTextString,
   hydrate: hydrateTextData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.TEXT,
+  matches: (raw: string) => Boolean(raw && typeof raw === 'string' && raw.trim()),
   validate: () => [],
 };

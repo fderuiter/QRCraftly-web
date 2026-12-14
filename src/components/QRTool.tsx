@@ -31,7 +31,7 @@ import { sidebarControls } from '@/registry';
 import { ToolWorkspaceLayout, ToolWorkspaceHeader } from './ToolWorkspaceLayout';
 import { usePageContent } from '@/data/PageContentContext';
 import { MiniPreview } from './MiniPreview';
-import type { ScanFix } from '@/packages/scannability';
+import type { ScanFix } from '@/packages/scannability/policy';
 import { fixPatch, resetPatch } from './generator/decisions';
 import { SafetyGateModal } from './generator/SafetyGateModal';
 import { PreviewCard } from './generator/PreviewCard';

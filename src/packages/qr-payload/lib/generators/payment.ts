@@ -19,9 +19,9 @@
 import { type PaymentData, CryptoNetwork, type QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
 import { isDangerousUrl, sanitizeInput, REGEX_STRICT_CONTROL_CHARS } from '@/packages/core/security';
-import { identifyProtocol, safeDecodeURIComponent } from '../protocol';
+import { safeDecodeURIComponent } from '../uriParser';
 import { paymentAmountError, WEI_DECIMALS } from '../paymentAmount';
-import { buildUpiPayload, parseUpiPayload, upiRefusal } from '../upi';
+import { buildUpiPayload, isRebuildableUpiPayload, parseUpiPayload, upiRefusal } from '../upi';
 
 
 /**
@@ -430,7 +430,17 @@ export const PaymentContract: QRGeneratorContract<PaymentData> = {
   type: QRType.PAYMENT,
   construct: constructPaymentString,
   hydrate: hydratePaymentData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.PAYMENT,
+  matches: (raw: string) => {
+    if (!raw || typeof raw !== 'string') return false;
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    return (
+      /^(bitcoin|ethereum|litecoin|solana):/i.test(trimmed) ||
+      /^BCD\r?\n/i.test(trimmed) ||
+      isRebuildableUpiPayload(trimmed) ||
+      /^(https?:\/\/)?(www\.)?(paypal\.me|cash\.app|venmo\.com)\//i.test(trimmed)
+    );
+  },
   validate: (raw: string) => {
     const violations: string[] = [];
     if (raw && isDangerousUrl(raw)) {

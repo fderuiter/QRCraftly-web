@@ -19,4 +19,4 @@
 export {
   getExportRiskPolicy,
   type ExportOptions,
-} from '@/packages/scannability';
+} from '@/packages/scannability/policy';

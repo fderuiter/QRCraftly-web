@@ -20,7 +20,7 @@ import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { FIX_LABELS } from '@/components/ScannabilityIndicator';
-import type { ScanAdvice, ScanFix } from '@/packages/scannability';
+import type { ScanAdvice, ScanFix } from '@/packages/scannability/policy';
 
 export interface SafetyGateModalProps {
   open: boolean;

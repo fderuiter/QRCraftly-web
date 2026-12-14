@@ -18,7 +18,7 @@
 
 import type { PhoneData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { parseProtocol, identifyProtocol, encodeDialString, safeDecodeURIComponent } from '../protocol';
+import { parseProtocol, encodeDialString, safeDecodeURIComponent } from '../uriParser';
 import { cleanPhoneNumber } from '@/packages/core/security';
 
 // An extension at the end of the number: `x89`, `ext 89`, `ext. 89`, `extension 89` or `;ext=89`.
@@ -85,6 +85,6 @@ export const PhoneContract: QRGeneratorContract<PhoneData> = {
   type: QRType.PHONE,
   construct: constructPhoneString,
   hydrate: hydratePhoneData,
-  matches: (raw: string) => identifyProtocol(raw) === QRType.PHONE,
+  matches: (raw: string) => Boolean(raw && typeof raw === 'string' && /^tel:/i.test(raw.trim())),
   validate: () => [],
 };

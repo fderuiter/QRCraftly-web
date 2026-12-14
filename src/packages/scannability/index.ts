@@ -21,11 +21,18 @@ export type { HealthScore } from './lib/scoring';
 export type { ScannabilityResult } from './lib/checker';
 export type { ModuleContrastAuditResult, LowContrastCell } from './lib/contrastAudit';
 
+/** @publicApi */
 export { calculateScannabilityHealth } from './lib/scoring';
-export { LOW_RELIABILITY_PATTERNS, SYSTEM_LIMITS } from './lib/constants';
+/** @publicApi */
+export { LOW_RELIABILITY_PATTERNS } from './lib/constants';
+export { SYSTEM_LIMITS } from './lib/constants';
+/** @publicApi */
 export { getExportRiskPolicy } from './lib/exportRiskPolicy';
-export { getScanVerdict, getScanAdvice, getScanChecks } from './lib/verdict';
-export type { ScanVerdict, ScanFix, ScanAdvice } from './lib/verdict';
+/** @publicApi */
+export { getScanVerdict } from './lib/verdictCore';
+/** @publicApi */
+export { getScanAdvice, getScanChecks } from './lib/verdict';
+export type { ScanVerdict, ScanFix, ScanAdvice } from './lib/verdictCore';
 /** @publicApi */
 export { auditModuleContrast } from './lib/contrastAudit';
 export type { GreyFrame, PrintPlacement } from './lib/opticalSimulation';
