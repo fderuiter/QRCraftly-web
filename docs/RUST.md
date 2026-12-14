@@ -30,6 +30,8 @@ crates/
   Cargo.lock            committed; lists workspace crates only
   rust-toolchain.toml   the pinned Rust version
   core/                 qrcraftly-core: GF(256), Reed-Solomon, CRC-32, the QR tables, the ABI and the module allocator
+  excel-parse/          in-house Excel (XLSX, XLS) parser, loaded by src/packages/bulk-csv/lib/excelWasm.ts (30 KB gzip budget)
+  fountain-bcur/        unified LT fountain matrix solver and BC-UR frame codec, loaded by src/packages/optical-transfer/lib/fountain/wasmKernel.ts (40 KB gzip budget)
   modem/                QRCraftly Optical's kernels (#1198), loaded by src/packages/optical-modem/lib/kernels.ts
   optical-sim/          the print simulation of the scannability check (#1556), loaded by src/packages/scannability/lib/opticalSimKernel.ts
   prism-fec/            Prism's outer code (#1176), loaded by src/packages/optical-transfer/lib/fec

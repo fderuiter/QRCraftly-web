@@ -4,6 +4,7 @@ import { createRequire } from 'module';
 import { parseFrontmatter, isQuarantined } from './compile_docs_manifest.js';
 
 import { tokenize, walk, slugify, MarkdownSyntaxError } from './utils/markdown/index.js';
+import { readCrates } from './utils/rustWorkspace.js';
 
 const require = createRequire(import.meta.url);
 // typescript ships as CJS; use createRequire so pnpm hoisting works.
@@ -95,7 +96,8 @@ export const REMEDIATION_HINTS = {
   unsupported: 'Rewrite the construct with the Markdown subset scripts/utils/markdown supports (ATX headings, lists, tables, fenced code, links), or extend that parser with tests.',
   unmatchedBacktick: 'Balance single-backtick spans (`code`) in src/data/guides.ts; use a { type: "code" } block for multi-line snippets.',
   dangerousUrl: 'Use safe https:// or site-relative /... links; dangerous schemes (javascript:, data:, vbscript:, file:) are forbidden.',
-  packageCoverage: 'Document every directory in src/packages/ (marking optical-modem experimental) and every subpath in src/packages/core/ in both docs/public/INTEGRATION.md and developer-integration-guide in src/data/guides.ts.'
+  packageCoverage: 'Document every directory in src/packages/ (marking optical-modem experimental) and every subpath in src/packages/core/ in both docs/public/INTEGRATION.md and developer-integration-guide in src/data/guides.ts.',
+  rustCrateCoverage: 'Document every Rust workspace crate from crates/Cargo.toml in docs/RUST.md, and document every cdylib WebAssembly module in docs/SECURITY.md, docs/FOUNDRY.md, and README.md.'
 };
 
 /**
@@ -911,6 +913,107 @@ export function checkIntegrationPackageCoverage(options = {}) {
   return localHasErrors;
 }
 
+/**
+ * Checks whether a character is part of a crate or identifier token (`[A-Za-z0-9_-]`).
+ * @param {string} ch
+ * @returns {boolean}
+ */
+function isCrateTokenChar(ch) {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 45 ||
+    code === 95
+  );
+}
+
+/**
+ * Returns true when `token` appears in `text` as a standalone identifier (not as a substring of
+ * a longer hyphenated or underscored name such as `optical-modem` matching `modem`).
+ * @param {string} text
+ * @param {string} token
+ * @returns {boolean}
+ */
+function containsCrateToken(text, token) {
+  let index = text.indexOf(token);
+  while (index !== -1) {
+    const before = index > 0 ? text[index - 1] : '';
+    const after = index + token.length < text.length ? text[index + token.length] : '';
+    if (!isCrateTokenChar(before) && !isCrateTokenChar(after)) {
+      return true;
+    }
+    index = text.indexOf(token, index + 1);
+  }
+  return false;
+}
+
+/**
+ * Verifies that every Rust workspace crate in `crates/Cargo.toml` appears in `docs/RUST.md` and
+ * every `cdylib` WebAssembly module appears in `docs/SECURITY.md`, `docs/FOUNDRY.md`, and `README.md`.
+ * Reads `crates/Cargo.toml` through `scripts/utils/rustWorkspace.js` without requiring Rust.
+ * @param {{
+ *   crates?: Array<{ name: string, isModule: boolean }> | null,
+ *   rustMdContent?: string | null,
+ *   securityMdContent?: string | null,
+ *   foundryMdContent?: string | null,
+ *   readmeContent?: string | null
+ * }} [options] Optional overrides for tests.
+ * @returns {boolean} True when any coverage error was reported.
+ */
+export function checkRustCrateDocCoverage(options = {}) {
+  const {
+    crates = null,
+    rustMdContent = null,
+    securityMdContent = null,
+    foundryMdContent = null,
+    readmeContent = null,
+  } = options;
+
+  const workspaceCrates = crates !== null ? crates : readCrates();
+  if (!workspaceCrates || workspaceCrates.length === 0) {
+    return false;
+  }
+
+  const rustFile = 'docs/RUST.md';
+  const securityFile = 'docs/SECURITY.md';
+  const foundryFile = 'docs/FOUNDRY.md';
+  const readmeFile = 'README.md';
+
+  const rustText = rustMdContent !== null ? rustMdContent : getParsedFile(rustFile).content;
+  const securityText = securityMdContent !== null ? securityMdContent : getParsedFile(securityFile).content;
+  const foundryText = foundryMdContent !== null ? foundryMdContent : getParsedFile(foundryFile).content;
+  const readmeText = readmeContent !== null ? readmeContent : getParsedFile(readmeFile).content;
+
+  const wasmDocTargets = [
+    [securityFile, securityText],
+    [foundryFile, foundryText],
+    [readmeFile, readmeText],
+  ];
+
+  let localHasErrors = false;
+
+  for (const crate of workspaceCrates) {
+    if (!containsCrateToken(rustText, crate.name)) {
+      reportError(rustFile, `Missing Rust workspace crate '${crate.name}' in ${rustFile}.`, 'rustCrateCoverage');
+      localHasErrors = true;
+    }
+
+    if (crate.isModule) {
+      for (const [docFile, docText] of wasmDocTargets) {
+        if (!containsCrateToken(docText, crate.name)) {
+          reportError(docFile, `Missing WebAssembly module '${crate.name}' in ${docFile}.`, 'rustCrateCoverage');
+          localHasErrors = true;
+        }
+      }
+    }
+  }
+
+  return localHasErrors;
+}
+
 export function checkCodeSnippets(filesList, options = {}) {
   let localHasErrors = false;
   const virtualFiles = new Map();
@@ -1104,9 +1207,10 @@ export function runAudit() {
     verifyLinks(file, content, fileHeadings);
   }
 
-  // 3. Audit src/data/guides.ts prose, backticks, links, sources, and package coverage
+  // 3. Audit src/data/guides.ts prose, backticks, links, sources, and package/crate coverage
   auditGuidesData();
   checkIntegrationPackageCoverage();
+  checkRustCrateDocCoverage();
   
   // 4. Extract and verify TypeScript/TSX code blocks in Markdown files and src/data/guides.ts
   checkCodeSnippets([...files, GUIDES_FILE]);

@@ -34,5 +34,7 @@
     <text class="pill-text" x="611" y="247" text-anchor="middle">File transfer</text>
     <rect class="pill" x="698" y="222" width="104" height="38" rx="19" stroke-width="1.5"/>
     <text class="pill-text" x="750" y="247" text-anchor="middle">Arcade</text>
+    <rect class="pill" x="814" y="222" width="248" height="38" rx="19" stroke-width="1.5"/>
+    <text class="pill-text" x="938" y="247" text-anchor="middle">9 Rust/WASM crates</text>
   </g>
 </svg>
