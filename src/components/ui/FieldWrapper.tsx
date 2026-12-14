@@ -190,8 +190,6 @@ export function splitFieldProps<T extends SplitFieldInputProps>(props: T) {
     labelClassName,
     error,
     showCharCount,
-    maxLength,
-    value,
     "aria-describedby": ariaDescribedby,
     ...controlProps
   } = props;
@@ -204,8 +202,8 @@ export function splitFieldProps<T extends SplitFieldInputProps>(props: T) {
     labelClassName,
     error,
     showCharCount,
-    maxLength,
-    value,
+    maxLength: props.maxLength,
+    value: props.value,
     ariaDescribedby,
   };
 
@@ -214,8 +212,6 @@ export function splitFieldProps<T extends SplitFieldInputProps>(props: T) {
     controlProps,
     inputClassName,
     error,
-    maxLength,
-    value,
   };
 }
 

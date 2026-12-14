@@ -11,7 +11,7 @@ interface TextAreaFieldProps
 }
 
 export const TextAreaField: React.FC<TextAreaFieldProps> = (props) => {
-  const { containerProps, controlProps, inputClassName, error, maxLength, value } =
+  const { containerProps, controlProps, inputClassName, error } =
     splitFieldProps(props);
 
   return (
@@ -19,13 +19,11 @@ export const TextAreaField: React.FC<TextAreaFieldProps> = (props) => {
       {({ inputId, describedBy }) => (
         <textarea
           id={inputId}
-          maxLength={maxLength}
           className={mergeClasses(
             TEXT_AREA_CLASSES,
             error && ERROR_INPUT_CLASSES,
             inputClassName
           )}
-          value={value}
           aria-invalid={!!error}
           {...controlProps}
           aria-describedby={describedBy}

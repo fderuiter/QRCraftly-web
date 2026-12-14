@@ -16,7 +16,7 @@ export function TextField({
   ref,
   ...rest
 }: TextFieldProps) {
-  const { containerProps, controlProps, inputClassName = '', error, maxLength, value } =
+  const { containerProps, controlProps, inputClassName = '', error } =
     splitFieldProps(rest);
   const [showPassword, setShowPassword] = useState(false);
   const effectiveType = showPasswordToggle ? (showPassword ? 'text' : 'password') : type;
@@ -29,8 +29,6 @@ export function TextField({
             id={inputId}
             ref={ref}
             type={effectiveType}
-            maxLength={maxLength}
-            value={value}
             className={mergeClasses(
               TEXT_FIELD_CLASSES,
               error && ERROR_INPUT_CLASSES,
