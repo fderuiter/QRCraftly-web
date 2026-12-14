@@ -267,7 +267,7 @@ describe('Fountain sender and receiver workers', () => {
 
     const progress = posted.filter(m => m.type === 'PROGRESS');
     expect(progress.length).toBeGreaterThan(0);
-    expect(progress[0]).toMatchObject({ isFountain: true, total: k, dropletsReceived: 1 });
+    expect(progress[0]).toMatchObject({ total: k, dropletsReceived: 1 });
     expect(typeof progress[0].rank).toBe('number');
 
     const complete = posted.find(m => m.type === 'COMPLETE') as
@@ -300,7 +300,7 @@ describe('Fountain sender and receiver workers', () => {
       if (posted.some(m => m.type === 'COMPLETE' || m.type === 'ERROR')) break;
     }
     const progress = posted.filter(m => m.type === 'PROGRESS');
-    expect(progress.at(-1)).toMatchObject({ isFountain: true, total: k, rank: k, progress: 100 });
+    expect(progress.at(-1)).toMatchObject({ total: k, rank: k, progress: 100 });
     const complete = posted.find(m => m.type === 'COMPLETE') as { buffer: ArrayBuffer } | undefined;
     expect(complete).toBeDefined();
     expect(new Uint8Array(complete!.buffer)).toEqual(bytes);
@@ -416,7 +416,7 @@ describe('Fountain sender and receiver workers', () => {
     const stream = handmadeStream(new TextEncoder().encode('forged'), { size: 6, sha256: 'ff'.repeat(32) });
     await feedUntilDone(stream);
     expect(posted.some(m => m.type === 'COMPLETE')).toBe(false);
-    expect(posted.find(m => m.type === 'ERROR')).toMatchObject({ isFountain: true, error: expect.stringMatching(/SHA-256/) });
+    expect(posted.find(m => m.type === 'ERROR')).toMatchObject({ error: expect.stringMatching(/SHA-256/) });
   });
 
   it('announces the manifest to the page before any data is decoded', async () => {
@@ -428,7 +428,7 @@ describe('Fountain sender and receiver workers', () => {
 
   it('ignores junk and duplicate droplets without stalling', async () => {
     await reassemblyHandler({ data: { type: 'FOUNTAIN_DROPLET', droplet: 'UR:BYTES/1-1/NOTBYTEWORDS' } });
-    await reassemblyHandler({ data: { type: 'DROPLET', droplet: 'hello' } });
+    await reassemblyHandler({ data: { type: 'FOUNTAIN_DROPLET', droplet: 'hello' } });
     expect(posted).toHaveLength(0);
   });
 

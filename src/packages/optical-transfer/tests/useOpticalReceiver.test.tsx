@@ -162,8 +162,8 @@ describe('useOpticalReceiver', () => {
       if (message.type !== 'FOUNTAIN_DROPLET') return;
       worker.dispatchMessage(
         first
-          ? { type: 'ERROR', error: 'Something went wrong', isFountain: true }
-          : { type: 'PROGRESS', progress: 10, current: 1, total: 10, rank: 1, dropletsReceived: 1, isFountain: true }
+          ? { type: 'ERROR', error: 'Something went wrong' }
+          : { type: 'PROGRESS', progress: 10, current: 1, total: 10, rank: 1, dropletsReceived: 1 }
       );
       first = false;
     });

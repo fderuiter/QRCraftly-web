@@ -33,20 +33,20 @@ describe('ChunkConstellation', () => {
     expect(screen.getByTestId('constellation-eta')).toHaveTextContent('9 s');
   });
 
-  it('lights the exact parts of a legacy transfer, in any order', () => {
-    render(<ChunkConstellation total={10} received={new Set([0, 7, 9])} etaSeconds={null} formatEta={eta} label="Parts received" />);
+  it('shows placeholder ETA when unknown and lights dots proportionally for numeric counts', () => {
+    render(<ChunkConstellation total={10} received={3} etaSeconds={null} formatEta={eta} label="Blocks decoded" />);
     const lit = Array.from(screen.getByTestId('constellation-dots').querySelectorAll('circle')).map((dot) => dot.hasAttribute('data-lit'));
-    expect(lit).toEqual([true, false, false, false, false, false, false, true, false, true]);
+    expect(lit).toEqual([true, true, true, false, false, false, false, false, false, false]);
+    expect(screen.getByTestId('constellation-percent')).toHaveTextContent('30%');
     expect(screen.getByTestId('constellation-eta')).toHaveTextContent('--');
   });
 
-  it('groups a big transfer into a bounded number of dots and lights a group only when all its parts are in', () => {
-    const received = new Set(Array.from({ length: 500 }, (_, index) => index));
-    render(<ChunkConstellation total={1000} received={received} etaSeconds={null} formatEta={eta} label="Parts received" />);
-    expect(screen.getByTestId('constellation-dots').querySelectorAll('circle').length).toBeLessThanOrEqual(360);
+  it('groups a big transfer into a bounded number of dots and lights them proportionally', () => {
+    render(<ChunkConstellation total={1000} received={500} etaSeconds={null} formatEta={eta} label="Blocks decoded" />);
+    const dots = screen.getByTestId('constellation-dots').querySelectorAll('circle').length;
+    expect(dots).toBeLessThanOrEqual(360);
     const lit = screen.getByTestId('constellation-dots').querySelectorAll('[data-lit]').length;
-    expect(lit).toBeGreaterThan(150);
-    expect(lit).toBeLessThanOrEqual(180);
+    expect(lit).toBe(Math.round(dots / 2));
   });
 
   it('exposes a named progress bar and announces only at 25% steps', () => {

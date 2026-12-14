@@ -16,9 +16,20 @@ export interface ShortcutHandlers {
 
 const TEXT_ENTRY = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
+function getPlatformHint(): string {
+  if (typeof navigator === 'undefined') return '';
+  if ('userAgentData' in navigator) {
+    const uad = navigator.userAgentData;
+    if (typeof uad === 'object' && uad !== null && 'platform' in uad && typeof uad.platform === 'string' && uad.platform.length > 0) {
+      return uad.platform;
+    }
+  }
+  return navigator.userAgent;
+}
+
 /** Whether the shortcut modifier is the Command key (Apple platforms) rather than Ctrl. */
 export function usesCommandKey(): boolean {
-  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  return /Mac|iPhone|iPad/i.test(getPlatformHint());
 }
 
 /**

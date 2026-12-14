@@ -32,19 +32,6 @@ interface UseImageUploadReturn {
   setError: (error: string | null) => void;
 }
 
-/**
- * Checks whether the FileReader constructor has been mocked/overridden (e.g. in tests).
- * Test mocks usually lack standard FileReader prototype methods like readAsArrayBuffer or readAsText.
- */
-const isFileReaderMocked = (): boolean => {
-  if (typeof FileReader === 'undefined') return false;
-  const proto = FileReader.prototype;
-  if (!proto || typeof proto.readAsArrayBuffer !== 'function' || typeof proto.readAsText !== 'function') {
-    return true;
-  }
-  return false;
-};
-
 /** Shown when an uploaded SVG cannot be drawn as an image. */
 export const UNDRAWABLE_SVG_MESSAGE = "This SVG can't be drawn. Check that it is a complete SVG file with an xmlns attribute, or upload a PNG instead.";
 
@@ -113,7 +100,11 @@ export function useImageUpload(): UseImageUploadReturn {
       if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
         const reader = new FileReader();
         reader.onload = (event) => {
-          const rawSvg = event.target?.result as string;
+          const rawSvg = event.target?.result;
+          if (typeof rawSvg !== 'string') {
+            fail(UNDRAWABLE_SVG_MESSAGE);
+            return;
+          }
           const sanitizedSvg = sanitizeSvg(rawSvg);
           if (parseValidSvgRoot(rawSvg) === null || !isDrawableSvg(sanitizedSvg)) {
             // Keep the current logo rather than cutting a hole for an image that never draws.
@@ -125,13 +116,6 @@ export function useImageUpload(): UseImageUploadReturn {
           succeed(dataUrl);
         };
         reader.readAsText(file);
-      } else if (isFileReaderMocked()) {
-        // Fallback for tests that explicitly mock FileReader to return a controlled result
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          succeed(event.target?.result as string);
-        };
-        reader.readAsDataURL(file);
       } else {
         const isLow = isLowTierDevice();
         const maxDim = isLow ? 600 : 1200;

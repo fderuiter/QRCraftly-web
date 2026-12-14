@@ -194,12 +194,12 @@ describe('File Transfer Receive Page & Pipeline', () => {
         const manifest = reassembler.takeManifest();
         if (manifest) worker.dispatchMessage({ type: 'MANIFEST', manifest });
         if (!snap) return;
-        worker.dispatchMessage({ type: 'PROGRESS', progress: snap.progress, current: snap.resolved, total: snap.k, rank: snap.rank, dropletsReceived: snap.dropletsReceived, isFountain: true });
+        worker.dispatchMessage({ type: 'PROGRESS', progress: snap.progress, current: snap.resolved, total: snap.k, rank: snap.rank, dropletsReceived: snap.dropletsReceived });
         if (!reassembler.isComplete) return;
         const {
           files: [{ data, header }],
         } = await reassembler.finalize();
-        worker.dispatchMessage({ type: 'COMPLETE', buffer: data.slice().buffer, handshake: { fileName: header.fileName, fileSize: header.fileSize, mimeType: header.mimeType, sha256: header.sha256 }, isFountain: true });
+        worker.dispatchMessage({ type: 'COMPLETE', buffer: data.slice().buffer, handshake: { fileName: header.fileName, fileSize: header.fileSize, mimeType: header.mimeType, sha256: header.sha256 } });
       });
     }
 

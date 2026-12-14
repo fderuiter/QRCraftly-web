@@ -52,7 +52,7 @@ describe('useGeneratorShortcuts', () => {
   });
 
   it('uses Meta+/ on Apple platforms and ignores Ctrl+/', async () => {
-    const platformSpy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const uaSpy = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
     try {
       const h = setup();
       await userEvent.keyboard('{Control>}/{/Control}');
@@ -60,7 +60,7 @@ describe('useGeneratorShortcuts', () => {
       await userEvent.keyboard('{Meta>}/{/Meta}');
       expect(h.showHelp).toHaveBeenCalledTimes(1);
     } finally {
-      platformSpy.mockRestore();
+      uaSpy.mockRestore();
     }
   });
 

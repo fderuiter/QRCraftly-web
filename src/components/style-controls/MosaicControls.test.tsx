@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
 import { MosaicControls } from './MosaicControls';
+import * as imageResizeHelper from '../../utils/imageResizeHelper';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { type QRConfig, QRErrorCorrectionLevel } from '@/packages/core/types';
 
@@ -11,11 +12,10 @@ describe('MosaicControls', () => {
   const onChange = vi.fn();
   const base = DEFAULT_CONFIG as QRConfig;
   const withImage: QRConfig = { ...base, mosaicImageUrl: 'data:image/png;base64,mosaic' };
-  const originalFileReader = global.FileReader;
 
   beforeEach(() => onChange.mockClear());
   afterEach(() => {
-    global.FileReader = originalFileReader;
+    vi.restoreAllMocks();
   });
 
   it('offers an upload button that says the image stays on the device', () => {
@@ -26,12 +26,8 @@ describe('MosaicControls', () => {
 
   it('sets the image and high error correction on upload', async () => {
     const user = userEvent.setup();
-    global.FileReader = class {
-      onload: ((e: { target: { result: string } }) => void) | null = null;
-      readAsDataURL() {
-        this.onload?.({ target: { result: 'data:image/png;base64,uploaded' } });
-      }
-    } as unknown as typeof FileReader;
+    vi.spyOn(imageResizeHelper, 'isOffThreadSupported').mockReturnValue(false);
+    vi.spyOn(imageResizeHelper, 'processImageOnMainThread').mockResolvedValue('data:image/png;base64,uploaded');
 
     render(<MosaicControls config={base} onChange={onChange} />);
     const file = new File(['img'], 'design.png', { type: 'image/png' });
@@ -89,12 +85,8 @@ describe('MosaicControls', () => {
 
   it('moves focus to Remove on upload and back to Upload mosaic design on remove', async () => {
     const user = userEvent.setup();
-    global.FileReader = class {
-      onload: ((e: { target: { result: string } }) => void) | null = null;
-      readAsDataURL() {
-        this.onload?.({ target: { result: 'data:image/png;base64,uploaded' } });
-      }
-    } as unknown as typeof FileReader;
+    vi.spyOn(imageResizeHelper, 'isOffThreadSupported').mockReturnValue(false);
+    vi.spyOn(imageResizeHelper, 'processImageOnMainThread').mockResolvedValue('data:image/png;base64,uploaded');
 
     function StatefulMosaic() {
       const [cfg, setCfg] = useState<QRConfig>(base);
