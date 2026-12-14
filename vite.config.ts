@@ -24,7 +24,7 @@ import type { Plugin } from 'vite';
 import type { Connect } from 'vite';
 import { shippedPackages } from './scripts/vite/thirdPartyLicenses';
 import { docsManifest } from './scripts/vite/docsManifest';
-import { foundryDefines } from './scripts/utils/rustWorkspace.js';
+import { foundryDefines, isModemRequired } from './scripts/utils/rustWorkspace.js';
 import coverageThresholds from './scripts/ci/coverage_thresholds.json';
 
 /**
@@ -90,6 +90,8 @@ const redirectsFile = (): Plugin => ({
  * Configures the development server, plugins, environment variables, and path aliases.
  */
 export default defineConfig(({ command }) => {
+    const hasModemWasm = fs.existsSync(path.resolve(__dirname, 'src/wasm/modem.wasm'));
+    const excludeModemUnitTests = !hasModemWasm && !isModemRequired();
     const licenses = shippedPackages();
     const { version } = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string };
     return {
@@ -180,6 +182,14 @@ export default defineConfig(({ command }) => {
                 '**/*.slow.test.ts',
                 // Agent worktrees are copies of the repository, not part of it.
                 '.claude/**',
+                // Modem kernels are built on demand only when VITE_OPTICAL_MODEM=true or in CI.
+                ...(excludeModemUnitTests
+                  ? [
+                      'src/packages/optical-modem/tests/!(flag).test.ts',
+                      'src/packages/optical-transfer/tests/colour.test.ts',
+                      'tests/colourReceiver.test.ts',
+                    ]
+                  : []),
               ],
             },
           },
@@ -200,6 +210,8 @@ export default defineConfig(({ command }) => {
                 'e2e/**',
                 // Agent worktrees are copies of the repository, not part of it.
                 '.claude/**',
+                // Optical probe sender loads modem.wasm when started.
+                ...(excludeModemUnitTests ? ['src/pages/dev-sandbox/optical-probe/Page.test.tsx'] : []),
               ],
             },
           },

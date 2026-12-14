@@ -24,6 +24,15 @@ describe('Interactive DX Wizards', () => {
     expect(stagesSection).not.toMatch(/TURNSTILE/);
   });
 
+  it('setup-local-dev.sh uses local setup copy, corepack enable, and non-watching vitest run', () => {
+    const content = fs.readFileSync(path.join(wizardsDir, 'setup-local-dev.sh'), 'utf8');
+    expect(content).not.toContain('You drive the browser');
+    expect(content).not.toContain('npm i -g pnpm');
+    expect(content).toContain('corepack enable');
+    expect(content).toContain('pnpm exec vitest run');
+    expect(content).not.toMatch(/\bpnpm test\b/);
+  });
+
   const wizardFiles = ['setup-cloudflare.sh', 'setup-github-ci.sh', 'setup-local-dev.sh'];
 
   wizardFiles.forEach(file => {
