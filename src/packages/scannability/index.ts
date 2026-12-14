@@ -29,10 +29,8 @@ export { SYSTEM_LIMITS } from './lib/constants';
 /** @publicApi */
 export { getExportRiskPolicy } from './lib/exportRiskPolicy';
 /** @publicApi */
-export { getScanVerdict } from './lib/verdictCore';
-/** @publicApi */
-export { getScanAdvice, getScanChecks } from './lib/verdict';
-export type { ScanVerdict, ScanFix, ScanAdvice } from './lib/verdictCore';
+export { getScanVerdict, getScanAdvice, getScanChecks } from './lib/verdict';
+export type { ScanVerdict, ScanFix, ScanAdvice } from './lib/verdict';
 /** @publicApi */
 export { auditModuleContrast } from './lib/contrastAudit';
 export type { GreyFrame, PrintPlacement } from './lib/opticalSimulation';

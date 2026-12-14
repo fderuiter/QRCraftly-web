@@ -32,7 +32,14 @@ export {
   type ExportRiskPolicyInput,
   type ExportOptions,
 } from './lib/exportRiskPolicy';
-export { getScanVerdict, type ScanVerdict, type ScanFix, type ScanAdvice } from './lib/verdictCore';
+export {
+  getScanVerdict,
+  getScanAdvice,
+  getScanChecks,
+  type ScanVerdict,
+  type ScanFix,
+  type ScanAdvice,
+} from './lib/verdict';
 export type { HealthScore, ScannabilityAssessment };
 
 /** Heuristic health score for the untouched deterministic `DEFAULT_CONFIG` baseline. */
