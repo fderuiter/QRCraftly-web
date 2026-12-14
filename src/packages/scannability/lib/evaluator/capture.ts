@@ -21,26 +21,29 @@
  * canvas as a bitmap, falling back to its pixels.
  */
 import { releaseImageHandle } from '../imageHandle';
-import type { ScannabilityWorkerHandle } from '../workerFactory';
 import { conclude, isCurrent } from './answer';
 import { IDLE_TIMEOUT_MS } from './defaults';
 import { convertBitmap, readCanvasPixels, sizedCanvas } from './pixels';
 import type { EvaluatorState, Flight } from './state';
 import { postOrFail } from './worker';
 
-function sendCanvasPixels(s: EvaluatorState, owner: ScannabilityWorkerHandle, current: Flight): void {
+function isOwnerCurrent(s: EvaluatorState, ownerGeneration: number): boolean {
+  return s.worker.client !== null && s.worker.client.generation === ownerGeneration;
+}
+
+function sendCanvasPixels(s: EvaluatorState, ownerGeneration: number, current: Flight): void {
   if (!isCurrent(s, current.seq)) return;
   const pixels = readCanvasPixels(s);
   if (!pixels) {
     conclude(s, current.seq, 'fail');
     return;
   }
-  postOrFail(s, owner, current, pixels, pixels);
+  postOrFail(s, ownerGeneration, current, pixels, pixels);
 }
 
-function captureAndSend(s: EvaluatorState, owner: ScannabilityWorkerHandle, current: Flight): void {
+function captureAndSend(s: EvaluatorState, ownerGeneration: number, current: Flight): void {
   const { seq } = current;
-  if (!isCurrent(s, seq) || owner !== s.worker.handle) return;
+  if (!isCurrent(s, seq) || !isOwnerCurrent(s, ownerGeneration)) return;
 
   const canvas = sizedCanvas(s);
   if (!canvas) {
@@ -57,23 +60,23 @@ function captureAndSend(s: EvaluatorState, owner: ScannabilityWorkerHandle, curr
     }
   }
   if (!capture) {
-    sendCanvasPixels(s, owner, current);
+    sendCanvasPixels(s, ownerGeneration, current);
     return;
   }
 
   const size = { width: canvas.width, height: canvas.height };
   Promise.resolve(capture).then(
     (bitmap) => {
-      if (!isCurrent(s, seq) || owner !== s.worker.handle) {
+      if (!isCurrent(s, seq) || !isOwnerCurrent(s, ownerGeneration)) {
         releaseImageHandle(bitmap);
         return;
       }
-      postOrFail(s, owner, current, bitmap, size, bitmap);
+      postOrFail(s, ownerGeneration, current, bitmap, size, bitmap);
     },
     (err: unknown) => {
-      if (!isCurrent(s, seq) || owner !== s.worker.handle) return;
+      if (!isCurrent(s, seq) || !isOwnerCurrent(s, ownerGeneration)) return;
       console.error('createImageBitmap failed, falling back to synchronous read:', err);
-      sendCanvasPixels(s, owner, current);
+      sendCanvasPixels(s, ownerGeneration, current);
     }
   );
 }
@@ -82,7 +85,7 @@ function captureAndSend(s: EvaluatorState, owner: ScannabilityWorkerHandle, curr
  * Sends a started request to the worker: the caller's bitmap or pixels as they are, a bitmap
  * converted here for a worker that cannot draw bitmaps, or else a capture of the canvas.
  */
-export function sendToWorker(s: EvaluatorState, owner: ScannabilityWorkerHandle, current: Flight): void {
+export function sendToWorker(s: EvaluatorState, ownerGeneration: number, current: Flight): void {
   const { imageData, imageBitmap } = current.request;
   if (imageBitmap && s.worker.offscreenDegraded) {
     // This worker cannot draw bitmaps: convert the caller's frame here and post it once.
@@ -91,16 +94,16 @@ export function sendToWorker(s: EvaluatorState, owner: ScannabilityWorkerHandle,
       conclude(s, current.seq, 'fail');
       return;
     }
-    postOrFail(s, owner, current, pixels, pixels);
+    postOrFail(s, ownerGeneration, current, pixels, pixels);
     return;
   }
   if (imageBitmap) {
-    postOrFail(s, owner, current, imageBitmap, imageBitmap, imageBitmap);
+    postOrFail(s, ownerGeneration, current, imageBitmap, imageBitmap, imageBitmap);
     return;
   }
   if (imageData) {
-    postOrFail(s, owner, current, imageData, imageData);
+    postOrFail(s, ownerGeneration, current, imageData, imageData);
     return;
   }
-  s.clock.scheduleIdle(() => captureAndSend(s, owner, current), IDLE_TIMEOUT_MS);
+  s.clock.scheduleIdle(() => captureAndSend(s, ownerGeneration, current), IDLE_TIMEOUT_MS);
 }

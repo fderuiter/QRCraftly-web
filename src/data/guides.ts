@@ -1478,7 +1478,7 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
             rows: [
               ['`arcade`', '`@/packages/arcade`, `client`, `handoff`', '`buildTargetMatrix`, `analyzeDamage`, `applyBlast`, `planBarrage`, `EmpiricalScanPipeline`.'],
               ['`bulk-csv`', '`@/packages/bulk-csv`', '`parseCsv`, `categorizeCsvRows`, `batchRows`, `runBatch`, `formatErrorLogCsv`, `createZip`.'],
-              ['`core`', '`@/packages/core/<subpath>`', 'Barrel-free leaf package shared across modules; import its 11 subpaths below directly.'],
+              ['`core`', '`@/packages/core/<subpath>`', 'Barrel-free leaf package shared across modules; import its 12 subpaths below directly.'],
               ['`link-safety`', '`@/packages/link-safety`', '`analyseLink` offline inspection for UTS #39 lookalikes, IP hosts, non-default ports and redirectors.'],
               ['`optical-modem`', '`@/packages/optical-modem`, `crosstalk`, `gpu`, `flag`', 'Experimental (`VITE_OPTICAL_MODEM=true`): color-grid modem codec, channel simulator and `ProbeRun`.'],
               ['`optical-scanner`', '`@/packages/optical-scanner`, `client`, `scheduler`, `worker`', '`scan`, `createCameraScannerEngine`, `useQrScanner`, `AdaptiveFrameScheduler`.'],
@@ -1511,6 +1511,7 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
               ['`@/packages/core/site`', '`getPublicDomain` canonical site origin.'],
               ['`@/packages/core/types`', '`QRConfig`, `QRType`, `QRStyle`, `QRErrorCorrectionLevel`, `QRModules` and Wi-Fi types.'],
               ['`@/packages/core/url`', 'URL normalization utilities.'],
+              ['`@/packages/core/worker`', '`attachWorkerListeners`, `createSupervisedWorker` and `runOneShotWorker` Web Worker lifecycle supervision.'],
               ['`@/packages/core/zip`', '`createZip`, `ZipEntry` and `CreateZipOptions` stored archive writer.'],
             ],
           },

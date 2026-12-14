@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { QRConfig, QRModules } from '@/packages/core/types';
+import { createSupervisedWorker, type SupervisedWorker } from '@/packages/core/worker';
 import {
   generateMaze,
   getMazeCacheKey,
@@ -41,6 +42,9 @@ export interface MazeDataState {
 /** Worker crashes in a row before the maze is computed on the main thread instead (#1709). */
 export const MAX_MAZE_WORKER_RESTARTS = 2;
 
+/** Maximum time the maze worker may stay silent before it is restarted or bypassed. */
+export const MAZE_WATCHDOG_MS = 5000;
+
 /** The newest maze calculation, kept so a crashed worker's replacement can redo it. */
 interface MazeRequest {
   sequenceId: number;
@@ -55,18 +59,18 @@ interface MazeRequest {
  * Computes maze paths for the preview off the main thread, in the maze worker, falling back to
  * idle-time work on the main thread without one. Only the reply to the latest request is kept.
  *
- * The hook owns its calculation revision (#1709). A worker crash replays the newest request on a
- * replacement worker, up to {@link MAX_MAZE_WORKER_RESTARTS} crashes in a row; after that the maze
- * is computed on the main thread. Turning the maze off and unmounting retire the revision, so a
- * late answer or queued main-thread run never fills the maze, and unmounting starts no new worker.
+ * The hook owns its calculation revision (#1709). A worker crash, deserialization failure, or
+ * watchdog timeout replays the newest request on a replacement worker, up to
+ * {@link MAX_MAZE_WORKER_RESTARTS} failures in a row; after that the maze is computed on the main
+ * thread. Turning the maze off and unmounting retire the revision, so a late answer or queued
+ * main-thread run never fills the maze, and unmounting starts no new worker.
  * @param configRef - The current config; read when a maze is requested, so `requestMaze` stays stable.
  */
 export function useMazeData(configRef: RefObject<QRConfig>): MazeDataState {
-  const workerRef = useRef<Worker | null>(null);
+  const supervisorRef = useRef<SupervisedWorker | null>(null);
   const sequenceIdRef = useRef(0);
   const isFallbackRef = useRef(false);
   const pendingRef = useRef<MazeRequest | null>(null);
-  const crashesRef = useRef(0);
   const disposedRef = useRef(false);
   const idleRef = useRef<{ cancel: () => void } | null>(null);
   const [mazeData, setMazeData] = useState<MazeData | null>(null);
@@ -100,71 +104,9 @@ export function useMazeData(configRef: RefObject<QRConfig>): MazeDataState {
 
   const dispatchRef = useRef<(request: MazeRequest) => void>(() => undefined);
 
-  const initWorker = useCallback(() => {
-    if (isFallbackRef.current || disposedRef.current) return;
-
-    if (workerRef.current) {
-      workerRef.current.terminate();
-      workerRef.current = null;
-    }
-
-    try {
-      const worker = getQrCanvasRuntime().createMazeWorker();
-      if (!worker) {
-        isFallbackRef.current = true;
-        return;
-      }
-
-      worker.onmessage = (e) => {
-        if (workerRef.current !== worker) return;
-        // Strictly validate message format at runtime
-        assertMazeWorkerResponse(e.data);
-
-        const { status, sequenceId, mazeData: result, error } = e.data;
-        const request = pendingRef.current;
-        if (disposedRef.current || sequenceId !== sequenceIdRef.current || !request || request.sequenceId !== sequenceId) {
-          return;
-        }
-        pendingRef.current = null;
-        crashesRef.current = 0;
-
-        if (status === 'success' && result) {
-          setMazeData(result);
-          storeMaze(request.cacheKey, result);
-        } else {
-          console.warn("Background maze calculation failed:", error);
-        }
-      };
-
-      worker.onerror = (e) => {
-        // A crash of a worker already replaced, or after unmount, changes nothing.
-        if (workerRef.current !== worker || disposedRef.current) return;
-        e.preventDefault?.();
-        crashesRef.current += 1;
-        if (crashesRef.current > MAX_MAZE_WORKER_RESTARTS) {
-          console.warn("Maze background worker keeps failing, computing the maze on the main thread.");
-          worker.terminate();
-          workerRef.current = null;
-          isFallbackRef.current = true;
-        } else {
-          console.error("Maze background worker error, restarting:", e);
-          initWorker();
-        }
-        // Redo the calculation the crash interrupted, on the replacement or the main thread.
-        const request = pendingRef.current;
-        if (request && request.sequenceId === sequenceIdRef.current) dispatchRef.current(request);
-      };
-
-      workerRef.current = worker;
-    } catch (err) {
-      console.warn("Failed to initialize background maze worker, falling back:", err);
-      isFallbackRef.current = true;
-    }
-  }, []);
-
   const dispatch = useCallback((request: MazeRequest) => {
-    const worker = workerRef.current;
-    if (!worker || isFallbackRef.current) {
+    const supervisor = supervisorRef.current;
+    if (!supervisor || isFallbackRef.current || supervisor.exhausted) {
       runOnMainThread(request);
       return;
     }
@@ -175,7 +117,10 @@ export function useMazeData(configRef: RefObject<QRConfig>): MazeDataState {
       throw new Error('Invalid MazeWorkerRequest payload built on main thread');
     }
 
-    worker.postMessage(requestPayload);
+    const posted = supervisor.post(requestPayload, undefined, { sequence: request.sequenceId });
+    if (posted === null && (isFallbackRef.current || supervisor.exhausted)) {
+      runOnMainThread(request);
+    }
   }, [runOnMainThread]);
 
   useLayoutEffect(() => {
@@ -184,7 +129,69 @@ export function useMazeData(configRef: RefObject<QRConfig>): MazeDataState {
 
   useEffect(() => {
     disposedRef.current = false;
-    initWorker();
+    isFallbackRef.current = false;
+
+    const supervisor = createSupervisedWorker({
+      spawn: () => {
+        if (isFallbackRef.current || disposedRef.current) return null;
+        try {
+          const worker = getQrCanvasRuntime().createMazeWorker();
+          if (!worker) {
+            isFallbackRef.current = true;
+            return null;
+          }
+          return worker;
+        } catch (err) {
+          console.warn("Failed to initialize background maze worker, falling back:", err);
+          isFallbackRef.current = true;
+          return null;
+        }
+      },
+      timeoutMs: MAZE_WATCHDOG_MS,
+      maxRestarts: MAX_MAZE_WORKER_RESTARTS,
+      onMessage: ({ data }) => {
+        if (disposedRef.current) return;
+        // Strictly validate message format at runtime
+        assertMazeWorkerResponse(data);
+
+        const { status, sequenceId, mazeData: result, error } = data;
+        const request = pendingRef.current;
+        if (disposedRef.current || sequenceId !== sequenceIdRef.current || !request || request.sequenceId !== sequenceId) {
+          return;
+        }
+        pendingRef.current = null;
+        supervisor.markHealthy(sequenceId);
+
+        if (status === 'success' && result) {
+          setMazeData(result);
+          storeMaze(request.cacheKey, result);
+        } else {
+          console.warn("Background maze calculation failed:", error);
+        }
+      },
+      onFailure: (failure) => {
+        if (disposedRef.current) return;
+        if (failure.reason instanceof Event) {
+          failure.reason.preventDefault?.();
+        }
+        if (failure.exhausted) {
+          console.warn("Maze background worker keeps failing, computing the maze on the main thread.");
+          isFallbackRef.current = true;
+        } else {
+          console.error("Maze background worker error, restarting:", failure.reason);
+          supervisor.ensureWorker();
+        }
+        // Redo the calculation the failure interrupted, on the replacement or the main thread.
+        const request = pendingRef.current;
+        if (request && request.sequenceId === sequenceIdRef.current) {
+          dispatchRef.current(request);
+        }
+      },
+    });
+
+    supervisorRef.current = supervisor;
+    supervisor.ensureWorker();
+
     return () => {
       // Unmount retires the revision: no late answer applies and no replacement worker starts.
       disposedRef.current = true;
@@ -192,12 +199,10 @@ export function useMazeData(configRef: RefObject<QRConfig>): MazeDataState {
       pendingRef.current = null;
       idleRef.current?.cancel();
       idleRef.current = null;
-      if (workerRef.current) {
-        workerRef.current.terminate();
-        workerRef.current = null;
-      }
+      supervisor.dispose();
+      supervisorRef.current = null;
     };
-  }, [initWorker]);
+  }, []);
 
   const requestMaze = useCallback((modules: QRModules) => {
     const config = configRef.current;
@@ -206,6 +211,7 @@ export function useMazeData(configRef: RefObject<QRConfig>): MazeDataState {
     const currentSeqId = sequenceIdRef.current;
     if (!config.isMazeEnabled) {
       pendingRef.current = null;
+      supervisorRef.current?.clearWatchdog();
       idleRef.current?.cancel();
       idleRef.current = null;
       setMazeData(null);

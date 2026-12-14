@@ -49,6 +49,14 @@ export {
   type ScannabilityWorkerHandle,
   type ScannabilityWorkerHandlers,
 } from './lib/workerFactory';
+export {
+  createScannabilityClient,
+  runScannabilityOneShot,
+  type ScannabilityClient,
+  type ScannabilityClientOptions,
+  type ScannabilityOneShotOptions,
+  type ScannabilityVerdictResponse,
+} from './lib/workerClient';
 export type { PixelFrame } from './lib/checker';
 export {
   createScannabilityEvaluator,

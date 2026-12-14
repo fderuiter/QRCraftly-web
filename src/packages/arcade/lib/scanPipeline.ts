@@ -16,9 +16,12 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { assertWorkerRequest, isWorkerResponse } from '@/packages/scannability';
+import { createScannabilityClient, isWorkerResponse, type ScannabilityClient, type WorkerResponse } from '@/packages/scannability';
 import { DoubleBufferPool } from '@/packages/optical-scanner/scheduler';
 import { isDangerousUrl } from '@/packages/core/security';
+import type { SupervisedWorkerFailure, WorkerLike } from '@/packages/core/worker';
+
+export type { WorkerLike };
 
 /** Side of the square frame handed to the scanners. */
 export const SCAN_FRAME_SIZE = 256;
@@ -39,18 +42,6 @@ export const MAX_WORKER_FAILURES = 3;
 export interface DetectorLike {
   /** Decodes barcodes in an image. */
   detect: (source: ImageData) => Promise<ReadonlyArray<{ rawValue: string }>>;
-}
-
-/** Minimal `Worker` surface. */
-export interface WorkerLike {
-  /** Posts a message with transferables. */
-  postMessage: (message: unknown, transfer: Transferable[]) => void;
-  /** Adds a message listener. */
-  addEventListener: (type: 'message', listener: (event: MessageEvent<unknown>) => void) => void;
-  /** Removes a message listener. */
-  removeEventListener: (type: 'message', listener: (event: MessageEvent<unknown>) => void) => void;
-  /** Stops the worker. */
-  terminate: () => void;
 }
 
 /** Layer 2 (empirical) verdict. */
@@ -114,9 +105,7 @@ interface Attempt {
 export class EmpiricalScanPipeline {
   private readonly options: EmpiricalScanOptions;
   private readonly pool = new DoubleBufferPool(SCAN_FRAME_SIZE, SCAN_FRAME_SIZE);
-  private worker: WorkerLike | null = null;
-  private workerUnavailable = false;
-  private workerFailures = 0;
+  private readonly client: ScannabilityClient;
   private nativeFailed = false;
   private busy = false;
   private blocked = false;
@@ -131,6 +120,25 @@ export class EmpiricalScanPipeline {
    */
   constructor(options: EmpiricalScanOptions) {
     this.options = options;
+    this.client = createScannabilityClient({
+      spawn: () => {
+        try {
+          return this.options.createWorker?.() ?? null;
+        } catch (err) {
+          console.warn('The Scannability Worker could not start:', err);
+          return null;
+        }
+      },
+      timeoutMs: 0,
+      maxRestarts: MAX_WORKER_FAILURES - 1,
+      onResponse: (response) => this.handleWorkerResponse(response),
+      onRetiredResponse: (data) => {
+        if (isWorkerResponse(data) && 'buffer' in data && data.buffer instanceof ArrayBuffer) {
+          this.pool.release(data.buffer);
+        }
+      },
+      onFailure: (failure) => this.handleWorkerFailure(failure),
+    });
   }
 
   /** @returns Whether a scan is in flight. */
@@ -165,7 +173,7 @@ export class EmpiricalScanPipeline {
     this.clearWatchdog();
     this.attempt = null;
     this.blocked = false;
-    this.dropWorker();
+    this.client.dispose();
     this.pool.clear();
   }
 
@@ -198,8 +206,7 @@ export class EmpiricalScanPipeline {
     }
 
     attempt.engine = 'worker';
-    const worker = this.getWorker();
-    if (!worker) {
+    if (!this.client.ensureWorker()) {
       this.finish(token, { status: 'unavailable', decoded: null, engine: 'none' });
       return;
     }
@@ -216,43 +223,11 @@ export class EmpiricalScanPipeline {
       configId: String(token),
       mode: 'digital' as const,
     };
-    assertWorkerRequest(request);
-    try {
-      worker.postMessage(request, [buffer]);
-    } catch (err) {
-      console.warn('The Scannability Worker could not take the frame:', err);
-      this.failWorker(token);
-    }
+    this.client.post(request, [buffer], { sequence: token, timeoutMs: 0 });
   }
 
   private isCurrent(token: number): boolean {
     return !this.disposed && this.attempt?.token === token;
-  }
-
-  private getWorker(): WorkerLike | null {
-    if (this.worker || this.workerUnavailable) return this.worker;
-    let worker: WorkerLike | null = null;
-    try {
-      worker = this.options.createWorker?.() ?? null;
-    } catch (err) {
-      console.warn('The Scannability Worker could not start:', err);
-      worker = null;
-    }
-    if (!worker) {
-      this.workerUnavailable = true;
-      return null;
-    }
-    worker.addEventListener('message', this.handleMessage);
-    this.worker = worker;
-    return worker;
-  }
-
-  /** Detaches and stops the worker, if any. */
-  private dropWorker(): void {
-    if (!this.worker) return;
-    this.worker.removeEventListener('message', this.handleMessage);
-    this.worker.terminate();
-    this.worker = null;
   }
 
   /**
@@ -260,13 +235,16 @@ export class EmpiricalScanPipeline {
    * is replaced for the next scan, up to {@link MAX_WORKER_FAILURES} in a row; after that the
    * pipeline reports `unavailable` instead of retrying.
    */
-  private failWorker(token: number): void {
-    if (!this.isCurrent(token)) return;
-    this.dropWorker();
-    this.workerFailures += 1;
-    if (this.workerFailures >= MAX_WORKER_FAILURES) {
-      this.workerUnavailable = true;
-      this.finish(token, { status: 'unavailable', decoded: null, engine: 'none' });
+  private handleWorkerFailure(failure: SupervisedWorkerFailure): void {
+    if (failure.kind === 'post-error') {
+      console.warn('The Scannability Worker could not take the frame:', failure.reason);
+    } else if (failure.kind === 'error' || failure.kind === 'messageerror') {
+      console.warn('The Scannability Worker failed:', failure.reason);
+    }
+    const attempt = this.attempt;
+    if (this.disposed || !attempt || attempt.engine !== 'worker') return;
+    if (failure.exhausted) {
+      this.finish(attempt.token, { status: 'unavailable', decoded: null, engine: 'none' });
       return;
     }
     this.retry();
@@ -281,9 +259,7 @@ export class EmpiricalScanPipeline {
     this.settle();
   }
 
-  private readonly handleMessage = (event: MessageEvent<unknown>): void => {
-    const response = event.data;
-    if (!isWorkerResponse(response)) return;
+  private handleWorkerResponse(response: WorkerResponse): void {
     if ('buffer' in response && response.buffer instanceof ArrayBuffer) this.pool.release(response.buffer);
     const attempt = this.attempt;
     if (this.disposed || !attempt || response.configId !== String(attempt.token)) {
@@ -294,13 +270,13 @@ export class EmpiricalScanPipeline {
       this.retry();
       return;
     }
-    this.workerFailures = 0;
+    this.client.markHealthy(attempt.token);
     this.finish(attempt.token, {
       status: response.success ? 'scannable' : 'corrupted',
       decoded: response.success ? attempt.payload : null,
       engine: 'worker',
     });
-  };
+  }
 
   private finish(token: number, outcome: ScanOutcome): void {
     if (!this.isCurrent(token)) return;
@@ -325,7 +301,7 @@ export class EmpiricalScanPipeline {
         this.retry();
         return;
       }
-      this.failWorker(attempt.token);
+      this.client.reportFailure('timeout', undefined, attempt.token);
     }, this.options.deadlineMs ?? SCAN_WATCHDOG_MS);
   }
 

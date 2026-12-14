@@ -18,7 +18,7 @@
 
 import { type QRConfig, QRErrorCorrectionLevel, QRStyle, QRType, SocialFormat, TemplateStyle } from '@/packages/core/types';
 import { drawQRInternal } from '@/packages/qr-matrix';
-import { createScannabilityWorker, isWorkerResponse } from '@/packages/scannability';
+import { createScannabilityWorker, runScannabilityOneShot } from '@/packages/scannability';
 import { isFrameScannable } from '@/packages/scannability/scan';
 
 /** Side length, in CSS pixels, of the canvas the handshake frame is rendered onto for checking. */
@@ -158,54 +158,20 @@ export async function verifyHandshakeFrame(
     }
   };
 
-  let worker: Worker | null;
-  try {
-    worker = deps.createWorker();
-  } catch {
-    worker = null;
-  }
-  if (!worker) return fallback();
-  const activeWorker = worker;
-
-  return new Promise<boolean>((resolve) => {
-    let settled = false;
-    const settle = (decide: () => boolean | Promise<boolean>) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(watchdog);
-      activeWorker.onmessage = null;
-      activeWorker.onerror = null;
-      try {
-        activeWorker.terminate();
-      } catch {
-        // Already gone.
-      }
-      resolve(decide());
-    };
-
-    const watchdog = setTimeout(() => settle(fallback), deps.watchdogMs);
-
-    activeWorker.onmessage = (event: MessageEvent) => {
-      const response: unknown = event.data;
-      if (isWorkerResponse(response) && 'success' in response) {
-        settle(() => response.success);
-      } else {
-        settle(fallback);
-      }
-    };
-    activeWorker.onerror = () => settle(fallback);
-
-    try {
-      activeWorker.postMessage({
-        imageData: request.imageData,
-        width: request.width,
-        height: request.height,
-        moduleCount: request.moduleCount,
-        configId: 'handshake-gate',
-        mode: 'digital',
-      });
-    } catch {
-      settle(fallback);
+  const outcome = await runScannabilityOneShot(
+    {
+      imageData: request.imageData,
+      width: request.width,
+      height: request.height,
+      moduleCount: request.moduleCount,
+      configId: 'handshake-gate',
+      mode: 'digital',
+    },
+    {
+      spawn: deps.createWorker,
+      timeoutMs: deps.watchdogMs,
     }
-  });
+  );
+  if (outcome.ok) return outcome.value.success;
+  return fallback();
 }
