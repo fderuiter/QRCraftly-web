@@ -143,7 +143,7 @@ export default function Page() {
             your browser as WebAssembly. There is no server code, no database and no account system.
           </p>
           <p>
-            QRCraftly is open source under the GNU AGPL v3.0. You can read the full source code in the{' '}
+            QRCraftly is open source under the GNU AGPL v3.0. You can read the source code in the{' '}
             {!isDangerousUrl(REPOSITORY_URL) && (
               <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASSES}>
                 QRCraftly-web repository on GitHub
