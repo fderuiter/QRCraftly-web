@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { isModemRequired } from '../../../../scripts/utils/rustWorkspace.js';
 import {
   ABI_VERSION,
   WASM_STATUS,
@@ -209,7 +210,7 @@ describe('module URLs (#1598)', () => {
   });
 
   it('every module file it names exists in src/wasm', () => {
-    const modemRequired = Boolean(process.env.CI) || process.env.VITE_OPTICAL_MODEM === 'true';
+    const modemRequired = isModemRequired();
     const hasModem = fs.existsSync(wasmModuleUrl(built, 'modem.wasm'));
     const modules = ['qr-encode', 'qr-decode', 'fountain-bcur', 'prism-fec', 'excel-parse'];
     if (modemRequired || hasModem) modules.push('modem');

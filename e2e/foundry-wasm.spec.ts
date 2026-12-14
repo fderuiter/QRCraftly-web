@@ -23,6 +23,7 @@
  * returns.
  */
 import { createHash } from 'node:crypto';
+import { isModemRequired } from '../scripts/utils/rustWorkspace.js';
 import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
@@ -74,7 +75,7 @@ onmessage = async (event) => {
 
   test(`the ${name} module gives the same output in a worker as in Node`, async ({ page }) => {
     test.skip(
-      name === 'modem' && !process.env.CI && process.env.VITE_OPTICAL_MODEM !== 'true' && !fs.existsSync(moduleUrl),
+      name === 'modem' && !isModemRequired() && !fs.existsSync(moduleUrl),
       'src/wasm/modem.wasm is not built locally unless VITE_OPTICAL_MODEM=true or CI is set',
     );
     // Both files are served from the page's own origin, as the site serves its modules. A blob:

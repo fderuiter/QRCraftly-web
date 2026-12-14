@@ -24,7 +24,7 @@ import type { Plugin } from 'vite';
 import type { Connect } from 'vite';
 import { shippedPackages } from './scripts/vite/thirdPartyLicenses';
 import { docsManifest } from './scripts/vite/docsManifest';
-import { foundryDefines } from './scripts/utils/rustWorkspace.js';
+import { foundryDefines, isModemRequired } from './scripts/utils/rustWorkspace.js';
 import coverageThresholds from './scripts/ci/coverage_thresholds.json';
 
 /**
@@ -91,7 +91,7 @@ const redirectsFile = (): Plugin => ({
  */
 export default defineConfig(({ command }) => {
     const hasModemWasm = fs.existsSync(path.resolve(__dirname, 'src/wasm/modem.wasm'));
-    const excludeModemUnitTests = !hasModemWasm && !process.env.CI && process.env.VITE_OPTICAL_MODEM !== 'true';
+    const excludeModemUnitTests = !hasModemWasm && !isModemRequired();
     const licenses = shippedPackages();
     const { version } = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string };
     return {

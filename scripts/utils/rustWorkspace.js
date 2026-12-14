@@ -20,6 +20,27 @@ export const WASM_TARGET = 'wasm32-unknown-unknown';
 export const UNCOMMITTED_MODULES = new Set(['modem']);
 
 /**
+ * Tells whether an environment flag is enabled (anything other than empty, `0`, or `false`),
+ * matching `scripts/hooks/install.js`.
+ * @param {string | undefined} raw
+ * @returns {boolean}
+ */
+function isEnvFlagSet(raw) {
+  const value = (raw ?? '').trim().toLowerCase();
+  return value !== '' && value !== '0' && value !== 'false';
+}
+
+/**
+ * Tells whether the environment requires the uncommitted `modem.wasm` module to be built
+ * (`VITE_OPTICAL_MODEM=true`, or `CI` / `WORKERS_CI` set to anything other than `0` or `false`).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {boolean}
+ */
+export function isModemRequired(env = process.env) {
+  return env.VITE_OPTICAL_MODEM === 'true' || isEnvFlagSet(env.CI) || isEnvFlagSet(env.WORKERS_CI);
+}
+
+/**
  * The `members = [...]` list of a workspace manifest.
  * @param {string} manifest
  * @returns {string[]}

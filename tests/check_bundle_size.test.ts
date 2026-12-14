@@ -4,6 +4,7 @@ import path from 'path';
 import { randomBytes } from 'node:crypto';
 import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, measureSwPrecache, runCheck, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
 import { buildSwContent } from '../scripts/generate_sw.js';
+import { isModemRequired } from '../scripts/utils/rustWorkspace.js';
 
 const TEMP_TEST_DIR = path.resolve(import.meta.dirname, './temp_bundle_size_test');
 
@@ -109,7 +110,7 @@ describe('Bundle Size Verification Script Tests', () => {
 
   it('keeps every committed Rust module within its budget', () => {
     const result = checkWasmModuleBudgets();
-    const modemRequired = Boolean(process.env.CI) || process.env.VITE_OPTICAL_MODEM === 'true';
+    const modemRequired = isModemRequired();
     const hasModem = fs.existsSync(path.resolve(import.meta.dirname, '../src/wasm/modem.wasm'));
     const expectedModules = Object.keys(WASM_MODULE_BUDGETS_KB)
       .filter((name) => name !== 'modem' || modemRequired || hasModem)

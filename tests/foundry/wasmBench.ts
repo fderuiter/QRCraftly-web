@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { compileWasmBytes, instantiateWasm, type WasmInstance } from '../../src/packages/wasm-runtime/index';
-import { UNCOMMITTED_MODULES, committedModuleNames } from '../../scripts/utils/rustWorkspace.js';
+import { UNCOMMITTED_MODULES, committedModuleNames, isModemRequired } from '../../scripts/utils/rustWorkspace.js';
 import { qrEncoder } from '../fixtures/qrEncoder';
 import { decodeRequest, prepareDecode, renderGrid } from './qrDecodeModule';
 
@@ -307,7 +307,7 @@ export async function benchWasmModule(module: string, bytes: Uint8Array, options
 export async function runWasmBench(options: WasmBenchOptions, only: string[] = []): Promise<WasmBenchReport> {
   const names = committedModuleNames(WASM_DIR).filter((name) => only.length === 0 || only.includes(name));
   const modules: WasmModuleResult[] = [];
-  const requireUncommitted = Boolean(process.env.CI) || process.env.VITE_OPTICAL_MODEM === 'true';
+  const requireUncommitted = isModemRequired();
   for (const name of names) {
     const filePath = path.join(WASM_DIR, `${name}.wasm`);
     if (only.length === 0 && UNCOMMITTED_MODULES.has(name) && !requireUncommitted && !fs.existsSync(filePath)) continue;

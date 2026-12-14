@@ -20,6 +20,7 @@ import {
   WASM_DIR,
   WASM_TARGET,
   hashLine,
+  isModemRequired,
   readCrates,
   sha256,
 } from './utils/rustWorkspace.js';
@@ -361,7 +362,7 @@ export function compareWithCommitted(built, wasmDir = WASM_DIR, uncommittedModul
  */
 export function resolveEnsureTargets(positional = [], env = process.env, uncommittedModules = UNCOMMITTED_MODULES) {
   if (positional.length > 0) return [...positional];
-  const includeModem = env.VITE_OPTICAL_MODEM === 'true' || Boolean(env.CI) || Boolean(env.WORKERS_CI);
+  const includeModem = isModemRequired(env);
   return [...uncommittedModules].filter(name => name !== 'modem' || includeModem);
 }
 

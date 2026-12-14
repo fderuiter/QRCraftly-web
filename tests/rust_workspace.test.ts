@@ -374,8 +374,14 @@ describe('scripts/build_wasm.js', () => {
   it('gates default --ensure modem builds on VITE_OPTICAL_MODEM=true, CI, WORKERS_CI, or explicit positional targets', () => {
     expect(resolveEnsureTargets([], {})).toEqual([]);
     expect(resolveEnsureTargets([], { VITE_OPTICAL_MODEM: 'false' })).toEqual([]);
+    expect(resolveEnsureTargets([], { CI: 'false' })).toEqual([]);
+    expect(resolveEnsureTargets([], { CI: '0' })).toEqual([]);
+    expect(resolveEnsureTargets([], { CI: '  FALSE  ' })).toEqual([]);
+    expect(resolveEnsureTargets([], { WORKERS_CI: 'false' })).toEqual([]);
+    expect(resolveEnsureTargets([], { WORKERS_CI: '0' })).toEqual([]);
     expect(resolveEnsureTargets([], { VITE_OPTICAL_MODEM: 'true' })).toEqual(['modem']);
     expect(resolveEnsureTargets([], { CI: 'true' })).toEqual(['modem']);
+    expect(resolveEnsureTargets([], { CI: '1' })).toEqual(['modem']);
     expect(resolveEnsureTargets([], { WORKERS_CI: '1' })).toEqual(['modem']);
     expect(resolveEnsureTargets(['modem'], {})).toEqual(['modem']);
   });
