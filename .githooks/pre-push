@@ -1,0 +1,17 @@
+#!/bin/sh
+# Pre-push hook (ADR 0044). `pnpm install` points core.hooksPath here
+# through scripts/hooks/install.js. Skip it once with `git push --no-verify`.
+set -eu
+
+# Skip heavy whole-repository checks when the pushed diff only touches docs.
+decision="$(node scripts/hooks/gate.js --pre-push)"
+if [ "$decision" = "skip" ]; then
+  echo "pre-push: docs-only push, skipping heavy checks."
+  exit 0
+fi
+
+pnpm exec knip
+pnpm exec knip --production --include files
+pnpm run validate:duplication
+pnpm run typecheck
+pnpm test --run

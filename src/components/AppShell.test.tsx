@@ -5,6 +5,7 @@ import { AppShell } from './AppShell';
 import QRTool from './QRTool';
 import { ToastProvider } from './ui/Toast';
 import { GENERATOR_FOOTER_LINKS, PRIMARY_NAV_ITEMS } from '@/data/navigation';
+import { REPOSITORY_URL } from '@/data/repository';
 
 vi.mock('./QRCanvas', () => ({
   default: () => <div data-testid="qr-canvas-mock" />,
@@ -43,6 +44,10 @@ describe('AppShell', () => {
     for (const item of PRIMARY_NAV_ITEMS) {
       expect(within(nav).getByRole('link', { name: new RegExp(`^${item.label}`) })).toHaveAttribute('href', item.href);
     }
+    const githubLink = within(header).getByRole('link', { name: 'View QRCraftly source on GitHub' });
+    expect(githubLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(githubLink).toHaveAttribute('target', '_blank');
+    expect(githubLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(within(header).getByRole('button', { name: /theme/i })).toBeInTheDocument();
   });
 
@@ -61,7 +66,10 @@ describe('AppShell', () => {
     expect(within(company).getByRole('link', { name: 'Support' })).toHaveAttribute('href', '/support');
     expect(within(company).queryByRole('link', { name: /iPhone|App Privacy/ })).not.toBeInTheDocument();
     expect(within(company).getByRole('link', { name: 'Contact' })).toHaveAttribute('href', 'mailto:fpderuiter+qrcraftly@gmail.com');
-    expect(footer).not.toHaveTextContent(/Open Source/);
+    const openSourceLink = within(company).getByRole('link', { name: 'Open Source (GitHub)' });
+    expect(openSourceLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(openSourceLink).toHaveAttribute('target', '_blank');
+    expect(openSourceLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('links the no-ads pledge and has no donation links', () => {

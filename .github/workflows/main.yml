@@ -113,7 +113,7 @@ jobs:
         run: pnpm run lint
 
       - name: Run ShellCheck Static Analysis
-        run: shellcheck scripts/ci/*.sh scripts/wizards/*.sh .githooks/pre-commit
+        run: shellcheck scripts/ci/*.sh scripts/wizards/*.sh .githooks/pre-commit .githooks/pre-push
 
       - name: Run Secret Scanning Guardrail
         if: steps.changed-files.outputs.any_changed == 'true'

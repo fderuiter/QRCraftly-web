@@ -95,14 +95,13 @@ describe('.githooks/pre-commit', () => {
     expect(lines).toContain('set -eu');
   });
 
-  it('runs the staged-file checks, then the same whole-repo checks in the same order', () => {
-    const commands = hook.split(/\r?\n/).filter((line) => line.trim() !== '' && !line.startsWith('#') && !line.startsWith('set '));
-    expect(commands).toEqual([
-      'node scripts/hooks/staged.js',
-      'pnpm run validate:duplication',
-      'pnpm run typecheck',
-      'pnpm test --run',
-    ]);
+  it('runs staged-file checks, gates on non-doc changes, then runs typecheck and related tests', () => {
+    expect(hook).toContain('node scripts/hooks/staged.js');
+    expect(hook).toContain('node scripts/hooks/gate.js --pre-commit');
+    expect(hook).toContain('pnpm run typecheck');
+    expect(hook).toContain('node scripts/hooks/gate.js --run-related-tests');
+    expect(hook).not.toContain('pnpm test --run');
+    expect(hook).not.toContain('pnpm run validate:duplication');
   });
 
   it('is executable in git', () => {
@@ -113,5 +112,34 @@ describe('.githooks/pre-commit', () => {
   it('is wired to pnpm install through the prepare script', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     expect(pkg.scripts.prepare).toBe('node scripts/hooks/install.js');
+  });
+});
+
+describe('.githooks/pre-push', () => {
+  const hookPath = path.join(root, '.githooks', 'pre-push');
+  const hook = fs.readFileSync(hookPath, 'utf8');
+
+  it('is a POSIX sh script that stops on the first failure', () => {
+    const lines = hook.split(/\r?\n/);
+    expect(lines[0]).toBe('#!/bin/sh');
+    expect(lines).toContain('set -eu');
+  });
+
+  it('gates on non-doc pushes and runs knip, duplication, typecheck, and the full unit suite', () => {
+    expect(hook).toContain('node scripts/hooks/gate.js --pre-push');
+    expect(hook).toContain('pnpm exec knip');
+    expect(hook).toContain('pnpm exec knip --production --include files');
+    expect(hook).toContain('pnpm run validate:duplication');
+    expect(hook).toContain('pnpm run typecheck');
+    expect(hook).toContain('pnpm test --run');
+  });
+
+  it('has executable permissions', () => {
+    const mode = execBinary('git', ['ls-files', '--stage', '--', '.githooks/pre-push'], { cwd: root, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    if (mode.trim()) {
+      expect(mode.startsWith('100755')).toBe(true);
+    } else if (path.sep === '/') {
+      expect(fs.statSync(hookPath).mode & 0o111).toBeGreaterThan(0);
+    }
   });
 });

@@ -37,8 +37,8 @@ const prettier = () => ({
 const eslintAndPrettier = () => [
   {
     label: 'ESLint',
-    run: ['eslint', '--fix', '--no-warn-ignored'],
-    check: ['eslint', '--no-warn-ignored'],
+    run: ['eslint', '--fix', '--no-warn-ignored', '--max-warnings', '0'],
+    check: ['eslint', '--no-warn-ignored', '--max-warnings', '0'],
   },
   prettier(),
 ];
@@ -81,6 +81,82 @@ export default [
     name: 'CSS, JSON and YAML',
     match: (file) => /\.(?:css|json|yml|yaml)$/.test(file),
     commands: [prettier()],
+  },
+  {
+    name: 'Dependency compliance',
+    match: (file) =>
+      file === 'package.json' ||
+      file === 'scripts/dependency_compliance.js' ||
+      (/^src\/.*\.(?:js|jsx|ts|tsx|mjs|cjs)$/.test(file) && !/\.(?:test|spec)\.[jt]sx?$/.test(file)),
+    commands: [
+      {
+        label: 'dependency compliance',
+        run: ['node', 'scripts/dependency_compliance.js'],
+        files: false,
+      },
+    ],
+  },
+  {
+    name: 'Rust and WebAssembly',
+    match: (file) =>
+      file.startsWith('crates/') ||
+      file.startsWith('src/wasm/') ||
+      file === 'scripts/rust_no_deps_check.js' ||
+      file === 'scripts/utils/rustWorkspace.js',
+    commands: [
+      {
+        label: 'Rust no-deps check',
+        run: ['node', 'scripts/rust_no_deps_check.js'],
+        files: false,
+      },
+    ],
+  },
+  {
+    name: 'Path invariance',
+    match: (file) => /\.(?:js|ts|tsx|cjs|mjs|json|md)$/.test(file),
+    commands: [
+      {
+        label: 'path invariance auditor',
+        run: ['node', 'scripts/path_invariance_auditor.js'],
+        files: false,
+      },
+    ],
+  },
+  {
+    name: 'Package boundaries',
+    match: (file) =>
+      file === 'tsconfig.json' ||
+      file === 'scripts/check_boundaries.js' ||
+      file === 'scripts/boundaries.config.js' ||
+      /^src\/.*\.(?:[cm]?[jt]sx?)$/.test(file),
+    commands: [
+      {
+        label: 'package boundaries',
+        run: ['node', 'scripts/check_boundaries.js'],
+        files: false,
+      },
+    ],
+  },
+  {
+    name: 'WCAG contrast',
+    match: (file) => file === 'src/colors.json' || file === 'scripts/contrast_check.js',
+    commands: [
+      {
+        label: 'contrast check',
+        run: ['node', 'scripts/contrast_check.js'],
+        files: false,
+      },
+    ],
+  },
+  {
+    name: 'Shell scripts and git hooks',
+    match: (file) => /^scripts\/(?:ci|wizards)\/[^/]+\.sh$/.test(file) || /^\.githooks\/[^/]+$/.test(file),
+    commands: [
+      {
+        label: 'ShellCheck',
+        run: ['node', 'scripts/hooks/shellcheck.js'],
+      },
+    ],
   },
   {
     name: 'Guides data',

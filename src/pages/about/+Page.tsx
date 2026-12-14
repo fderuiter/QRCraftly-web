@@ -17,10 +17,11 @@
 */
 
 
-import { Download, Keyboard, QrCode } from 'lucide-react';
+import { ArrowUpRight, Download, Keyboard, QrCode } from 'lucide-react';
 import { PLEDGE_COMMITMENT, PLEDGE_HEADLINE } from '@/data/pledge';
 import { CONTACT_ADDRESS } from '@/data/contact';
 import { GENERATOR_FOOTER_LINKS, TOOL_LINKS } from '@/data/navigation';
+import { REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/security';
 import { ButtonLink } from '@/components/ui/Button';
 import { PageFaq } from '@/components/PageFaq';
@@ -56,7 +57,24 @@ export default function Page() {
       <ArticleLayout
         pageId="about"
         title="About QRCraftly"
-        lead="A QR code generator that runs in your browser. Free, with no ads, no tracking and no sign-up."
+        lead={
+          <>
+            A free, open-source QR code generator that runs in your browser. No ads, no tracking and no sign-up.
+            {!isDangerousUrl(REPOSITORY_URL) && (
+              <span className="mt-2 block">
+                <a
+                  href={REPOSITORY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-6 items-center gap-1 py-0.5 text-sm font-medium text-accent underline-offset-2 hover:underline"
+                >
+                  <span>View source on GitHub (GNU AGPL v3.0)</span>
+                  <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                </a>
+              </span>
+            )}
+          </>
+        }
         sections={SECTIONS}
       >
         <section id="why" aria-labelledby="why-title" className="mb-10 scroll-mt-6 space-y-3 text-fg-soft">
@@ -125,8 +143,13 @@ export default function Page() {
             your browser as WebAssembly. There is no server code, no database and no account system.
           </p>
           <p>
-            The code published up to October 2026 was released under the GNU AGPL v3.0. Later versions are not public,
-            but the privacy promises do not depend on reading the code: your browser enforces them.{' '}
+            QRCraftly is open source under the GNU AGPL v3.0. You can read the full source code in the{' '}
+            {!isDangerousUrl(REPOSITORY_URL) && (
+              <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASSES}>
+                QRCraftly-web repository on GitHub
+              </a>
+            )}
+            , and your browser enforces the privacy promises directly.{' '}
             <a href="/security" className={LINK_CLASSES}>How to check them yourself</a>
           </p>
           <p>

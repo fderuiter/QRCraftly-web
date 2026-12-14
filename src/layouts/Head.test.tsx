@@ -21,6 +21,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import HeadDefault from './Head';
 import { THEME_INIT_SCRIPT } from '@/utils/theme';
 import { getPageSchema } from '@/data/pageContent';
+import { REPOSITORY_URL } from '@/data/repository';
 
 // Hoist the mock functions so they can be used inside vi.mock
 const { mockUsePageContext, mockGetPublicDomain } = vi.hoisted(() => {
@@ -140,7 +141,7 @@ describe('HeadDefault', () => {
     expect(org.name).toBe('QRCraftly');
     expect(org.description).toBe('Privacy-focused, client-side QR code generator.');
     expect(org.slogan).toBe('Free. Private. No ads.');
-    expect(org.sameAs).toBeUndefined();
+    expect(org.sameAs).toEqual([REPOSITORY_URL]);
     expect(org.foundingDate).toBe('2025');
   });
 
@@ -454,5 +455,20 @@ describe('HeadDefault', () => {
     mockUsePageContext.mockReturnValue({ urlPathname: '/support', config: {} });
     render(<HeadDefault />, { container: document.head });
     expect(document.head.querySelectorAll('script[type="application/ld+json"]')).toHaveLength(1);
+  });
+
+  it('reflects the GNU AGPL v3.0 open-source answer in /about FAQPage JSON-LD', () => {
+    mockUsePageContext.mockReturnValue({ urlPathname: '/about', config: {} });
+    render(<HeadDefault />, { container: document.head });
+    const scripts = document.head.querySelectorAll('script[type="application/ld+json"]');
+    expect(scripts).toHaveLength(2);
+    const pageGraph = JSON.parse(scripts[1].textContent!)['@graph'] as Array<Record<string, unknown>>;
+    const faqNode = pageGraph.find((item) => item['@type'] === 'FAQPage') as {
+      mainEntity: Array<{ name: string; acceptedAnswer: { text: string } }>;
+    };
+    expect(faqNode).toBeDefined();
+    const openSourceQuestion = faqNode.mainEntity.find((q) => q.name === 'Is QRCraftly open source?');
+    expect(openSourceQuestion?.acceptedAnswer.text).toMatch(/open source under the GNU AGPL v3\.0/i);
+    expect(openSourceQuestion?.acceptedAnswer.text).toContain('/security');
   });
 });
