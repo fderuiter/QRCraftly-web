@@ -6,6 +6,7 @@ import { PrivacyPromiseGrid } from '@/components/ui/PrivacyPromiseGrid';
 import docsManifest from 'virtual:docs-manifest';
 import { AccordionItem } from '@/components/ui/Accordion';
 import { ButtonLink } from '@/components/ui/Button';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components/ArticleLayout';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
@@ -303,7 +304,10 @@ function BuildProvenanceSection() {
         <h3 id="automated-privacy-checks-title" className="text-lg font-semibold text-fg">
           Automated privacy checks
         </h3>
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface-raised">
+        <ScrollableRegion
+          aria-labelledby="automated-privacy-checks-title"
+          className="overflow-x-auto rounded-xl border border-line bg-surface-raised"
+        >
           <table className="w-full border-collapse text-left" aria-labelledby="automated-privacy-checks-title">
             <thead>
               <tr className="border-b border-line bg-surface-sunken">
@@ -334,7 +338,7 @@ function BuildProvenanceSection() {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollableRegion>
       </div>
     </section>
   );

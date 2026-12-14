@@ -166,8 +166,11 @@ describe('Security Page', () => {
     const versionJsonLink = within(verifySection as HTMLElement).getByRole('link', { name: /Inspect \/version\.json/i });
     expect(versionJsonLink).toHaveAttribute('href', '/version.json');
 
+    const checksRegion = within(verifySection as HTMLElement).getByRole('region', { name: 'Automated privacy checks' });
+    expect(checksRegion).toHaveAttribute('tabindex', '0');
+
     for (const filePath of AUDITOR_PATHS) {
-      const link = within(verifySection as HTMLElement).getByRole('link', { name: filePath });
+      const link = within(checksRegion).getByRole('link', { name: filePath });
       expect(link).toHaveAttribute('href', `${REPOSITORY_URL}/blob/${SAMPLE_COMMIT}/${filePath}`);
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }
