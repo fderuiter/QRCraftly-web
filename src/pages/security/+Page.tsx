@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { CloudCog, CloudUpload, Cookie, MonitorSmartphone, ShieldCheck } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { CloudCog, CloudUpload, Cookie, ExternalLink, MonitorSmartphone, ShieldCheck } from 'lucide-react';
+import { isDangerousUrl } from '@/packages/core/security';
 import { SanitizedHtml } from '@/components/ui/SanitizedHtml';
 import { PrivacyPromiseGrid } from '@/components/ui/PrivacyPromiseGrid';
 import docsManifest from 'virtual:docs-manifest';
@@ -10,6 +11,7 @@ import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { copy } from '@/data/copy/security';
 import { CONTACT_ADDRESS } from '@/data/contact';
+import { REPOSITORY_URL } from '@/data/repository';
 import { SidebarContent } from '@/components/SidebarContent';
 
 /**
@@ -144,8 +146,203 @@ function RequestCounter() {
   );
 }
 
+/** Build-time release version injected by Vite from package.json. */
+const BUILD_APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
+
+const COMMIT_SHA_PATTERN = /^[0-9a-f]{40}$/i;
+const RELEASE_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+const AUTOMATED_PRIVACY_CHECKS = [
+  { label: 'Bundle network audit', path: 'scripts/bundle_ast_audit.js' },
+  { label: 'Storage allowlist audit', path: 'scripts/storage_privacy_ast_auditor.js' },
+  { label: 'Emitted asset audit', path: 'scripts/emitted_asset_audit.js' },
+  { label: 'CSP hash injector', path: 'scripts/csp_hash_injector.js' },
+  { label: 'Core sanitizers', path: 'src/packages/core/security.ts' },
+] as const;
+
+interface VerifiedBuildInfo {
+  version: string;
+  commit: string;
+}
+
+type BuildProvenanceState =
+  | { status: 'loading'; version: string; commit: null }
+  | { status: 'verified'; version: string; commit: string }
+  | { status: 'offline'; version: string; commit: null };
+
+function parseBuildVersion(data: unknown): VerifiedBuildInfo | null {
+  if (typeof data !== 'object' || data === null) return null;
+  if (!('version' in data) || !('commit' in data)) return null;
+  const rawVersion = data.version;
+  const rawCommit = data.commit;
+  if (typeof rawVersion !== 'string' || typeof rawCommit !== 'string') return null;
+  const version = rawVersion.trim();
+  const commit = rawCommit.trim();
+  if (!RELEASE_VERSION_PATTERN.test(version) || !COMMIT_SHA_PATTERN.test(commit)) return null;
+  return { version, commit };
+}
+
+async function fetchBuildVersion(signal: AbortSignal): Promise<VerifiedBuildInfo | null> {
+  const response = await fetch('/version.json', {
+    method: 'GET',
+    credentials: 'same-origin',
+    signal,
+  });
+  if (!response.ok) {
+    // This literal also authorizes the fetch above in scripts/bundle_ast_audit.js.
+    throw new Error('security: same-origin /version.json fetch failed');
+  }
+  const data: unknown = await response.json();
+  return parseBuildVersion(data);
+}
+
+function useBuildProvenance(): BuildProvenanceState {
+  const [state, setState] = useState<BuildProvenanceState>({
+    status: 'loading',
+    version: BUILD_APP_VERSION,
+    commit: null,
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    void (async () => {
+      try {
+        const info = await fetchBuildVersion(controller.signal);
+        if (!active) return;
+        if (info) {
+          setState({ status: 'verified', version: info.version, commit: info.commit });
+        } else {
+          setState({ status: 'offline', version: BUILD_APP_VERSION, commit: null });
+        }
+      } catch {
+        if (!active || controller.signal.aborted) return;
+        setState({ status: 'offline', version: BUILD_APP_VERSION, commit: null });
+      }
+    })();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
+  return state;
+}
+
+function SafeExternalLink({
+  href,
+  className,
+  children,
+}: {
+  href: string;
+  className: string;
+  children: ReactNode;
+}) {
+  if (!isDangerousUrl(href)) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+        {children}
+      </a>
+    );
+  }
+  return null;
+}
+
+function BuildProvenanceSection() {
+  const provenance = useBuildProvenance();
+  const sourceRef = provenance.commit ?? 'main';
+  const releaseHref = `${REPOSITORY_URL}/releases/tag/v${provenance.version}`;
+  const commitHref = provenance.commit ? `${REPOSITORY_URL}/commit/${provenance.commit}` : `${REPOSITORY_URL}/tree/main`;
+
+  return (
+    <section id="verify-build" aria-labelledby="verify-build-title" className="mb-10 min-w-0 scroll-mt-6">
+      <ArticleHeading id="verify-build">
+        <span id="verify-build-title">Verify this build</span>
+      </ArticleHeading>
+
+      <div
+        className="flex flex-col gap-4 rounded-xl border border-line bg-surface-sunken p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+        data-testid="build-provenance-card"
+      >
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+            <div>
+              <p className="text-xs font-medium tracking-wide text-fg-muted uppercase">Release</p>
+              <SafeExternalLink href={releaseHref} className="text-sm font-semibold text-accent hover:underline">
+                {`v${provenance.version}`}
+              </SafeExternalLink>
+            </div>
+            <div>
+              <p className="text-xs font-medium tracking-wide text-fg-muted uppercase">Commit</p>
+              <SafeExternalLink href={commitHref} className="font-mono text-sm text-accent hover:underline">
+                {provenance.commit ? provenance.commit.slice(0, 7) : 'main'}
+              </SafeExternalLink>
+            </div>
+          </div>
+          {provenance.status === 'offline' && (
+            <p className="text-xs text-fg-muted" data-testid="build-provenance-offline">
+              Offline or unavailable — showing build-time release v{provenance.version}; source links point to main.
+            </p>
+          )}
+        </div>
+
+        <div>
+          <a
+            href="/version.json"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline"
+          >
+            <span>Inspect /version.json</span>
+            <ExternalLink className="size-4" aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+
+      <div className="mt-6 space-y-3">
+        <h3 id="automated-privacy-checks-title" className="text-lg font-semibold text-fg">
+          Automated privacy checks
+        </h3>
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface-raised">
+          <table className="w-full border-collapse text-left" aria-labelledby="automated-privacy-checks-title">
+            <thead>
+              <tr className="border-b border-line bg-surface-sunken">
+                <th scope="col" className="px-4 py-3 text-xs font-medium tracking-wide text-fg-muted uppercase">
+                  Check
+                </th>
+                <th scope="col" className="px-4 py-3 text-xs font-medium tracking-wide text-fg-muted uppercase">
+                  Source on GitHub
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {AUTOMATED_PRIVACY_CHECKS.map((check) => {
+                const sourceHref = `${REPOSITORY_URL}/blob/${sourceRef}/${check.path}`;
+                return (
+                  <tr key={check.path} className="hover:bg-surface-hover/60">
+                    <td className="px-4 py-3 text-sm text-fg">{check.label}</td>
+                    <td className="px-4 py-3">
+                      <SafeExternalLink
+                        href={sourceHref}
+                        className="font-mono text-xs text-accent hover:underline"
+                      >
+                        {check.path}
+                      </SafeExternalLink>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 const SECTIONS: readonly ArticleSection[] = [
   { id: 'summary', label: 'What happens to your data' },
+  { id: 'verify-build', label: 'Verify this build' },
   ...DOC_SECTIONS,
   { id: 'report', label: 'Report a vulnerability' },
   { id: 'content-section', label: 'Questions' },
@@ -173,6 +370,8 @@ export default function Page() {
           <RequestCounter />
         </section>
 
+        <BuildProvenanceSection />
+
         {DOC_SECTIONS.map((doc) => (
           <DocSection key={doc.id} {...doc} />
         ))}
@@ -182,12 +381,23 @@ export default function Page() {
             <span id="report-title">Report a vulnerability</span>
           </ArticleHeading>
           <p className="mb-4 text-fg-soft">
-            Found a security problem? Email it privately to {CONTACT_ADDRESS} so it can be fixed before it is public.
+            Found a security problem? Email it privately to {CONTACT_ADDRESS} or open a private GitHub security advisory so it can be fixed before it is public.
           </p>
-          <ButtonLink href="mailto:fpderuiter+qrcraftly@gmail.com" variant="primary">
-            <ShieldCheck className="size-5" aria-hidden="true" />
-            Report a vulnerability by email
-          </ButtonLink>
+          <div className="flex flex-wrap items-center gap-3">
+            <ButtonLink href="mailto:fpderuiter+qrcraftly@gmail.com" variant="primary">
+              <ShieldCheck className="size-5" aria-hidden="true" />
+              Report a vulnerability by email
+            </ButtonLink>
+            <ButtonLink
+              href="https://github.com/fderuiter/QRCraftly-web/security/advisories/new"
+              variant="outline"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open a GitHub security advisory
+              <ExternalLink className="size-4" aria-hidden="true" />
+            </ButtonLink>
+          </div>
         </section>
 
         <PageCopyContext.Provider value={copy}>

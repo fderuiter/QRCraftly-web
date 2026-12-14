@@ -34,6 +34,9 @@ describe('bundle_ast_audit call-site authorization', () => {
   it('allows a dynamic fetch only when its own function carries an authorized literal', () => {
     const ok = 'async function w(t){const r=await fetch(t);if(!r.ok)throw new Error("FileReader error");return r}';
     expect(audit('client/assets/d.js', ok)).toEqual([]);
+
+    const versionFetch = 'async function v(s){const r=await fetch("/version.json",{method:"GET",signal:s});if(!r.ok)throw new Error("security: same-origin /version.json fetch failed");return r.json()}';
+    expect(audit('client/assets/security.js', versionFetch)).toEqual([]);
   });
 
   it('rejects fetch in a chunk where the authorizing text is only a comment', () => {

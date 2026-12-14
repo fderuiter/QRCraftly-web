@@ -33,7 +33,8 @@ const BANNED_APIS = new Set([
 export const AUTHORIZED_FETCH_SCOPE_LITERALS = [
   'FileReader error', // Logo/image URL loading that is routed through sanitizeSvg (svgExport)
   "pageContext couldn't be fetched because an error occurred on the server-side", // Vike client router pageContext.json requests
-  'wasm-runtime: same-origin module fetch failed with HTTP ' // src/packages/wasm-runtime: same-origin fetch of our own Rust modules (ADR 0033)
+  'wasm-runtime: same-origin module fetch failed with HTTP ', // src/packages/wasm-runtime: same-origin fetch of our own Rust modules (ADR 0033)
+  'security: same-origin /version.json fetch failed' // src/pages/security/+Page.tsx: same-origin build provenance read
 ];
 
 // Generated files (paths relative to dist/, POSIX separators) in which `fetch`

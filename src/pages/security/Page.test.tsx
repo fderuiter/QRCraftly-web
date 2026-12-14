@@ -1,10 +1,28 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
 import docsManifest from 'virtual:docs-manifest';
+import { REPOSITORY_URL } from '@/data/repository';
 import Page from './+Page';
 
+const SAMPLE_COMMIT = 'a4c9f1209876543210abcdef1234567890abcdef';
+const AUDITOR_PATHS = [
+  'scripts/bundle_ast_audit.js',
+  'scripts/storage_privacy_ast_auditor.js',
+  'scripts/emitted_asset_audit.js',
+  'scripts/csp_hash_injector.js',
+  'src/packages/core/security.ts',
+] as const;
+
 describe('Security Page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('renders a single h1 and nested sub-headings', () => {
     const { container } = render(<Page />);
 
@@ -105,6 +123,7 @@ describe('Security Page', () => {
     const toc = screen.getAllByRole('navigation', { name: 'On this page' })[0];
     expect(within(toc).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
       '#summary',
+      '#verify-build',
       '#security',
       '#compliance',
       '#report',
@@ -112,8 +131,125 @@ describe('Security Page', () => {
     ]);
   });
 
-  it('uses brand tokens only and has no axe violations', async () => {
+  it('fetches /version.json via same-origin GET and renders live commit, release, and auditor links', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ version: '0.16.0', commit: SAMPLE_COMMIT }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+
     const { container } = render(<Page />);
+    const verifySection = container.querySelector('section#verify-build');
+    expect(verifySection).not.toBeNull();
+
+    await waitFor(() => {
+      expect(within(verifySection as HTMLElement).getByRole('link', { name: SAMPLE_COMMIT.slice(0, 7) })).toHaveAttribute(
+        'href',
+        `${REPOSITORY_URL}/commit/${SAMPLE_COMMIT}`
+      );
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [requestUrl, requestInit] = fetchSpy.mock.calls[0];
+    expect(requestUrl).toBe('/version.json');
+    expect(requestInit?.method).toBe('GET');
+    expect(requestInit?.body).toBeUndefined();
+
+    const releaseLink = within(verifySection as HTMLElement).getByRole('link', { name: 'v0.16.0' });
+    expect(releaseLink).toHaveAttribute('href', `${REPOSITORY_URL}/releases/tag/v0.16.0`);
+    expect(releaseLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const commitLink = within(verifySection as HTMLElement).getByRole('link', { name: SAMPLE_COMMIT.slice(0, 7) });
+    expect(commitLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const versionJsonLink = within(verifySection as HTMLElement).getByRole('link', { name: /Inspect \/version\.json/i });
+    expect(versionJsonLink).toHaveAttribute('href', '/version.json');
+
+    for (const filePath of AUDITOR_PATHS) {
+      const link = within(verifySection as HTMLElement).getByRole('link', { name: filePath });
+      expect(link).toHaveAttribute('href', `${REPOSITORY_URL}/blob/${SAMPLE_COMMIT}/${filePath}`);
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+  });
+
+  it('falls back to __APP_VERSION__ and main links with an offline notice when /version.json fails or returns an invalid SHA', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ version: '0.16.0', commit: 'not-a-valid-sha' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+
+    const { container, unmount } = render(<Page />);
+    const verifySection = container.querySelector('section#verify-build') as HTMLElement;
+
+    await waitFor(() => {
+      expect(within(verifySection).getByTestId('build-provenance-offline')).toBeInTheDocument();
+    });
+
+    expect(within(verifySection).getByRole('link', { name: `v${__APP_VERSION__}` })).toHaveAttribute(
+      'href',
+      `${REPOSITORY_URL}/releases/tag/v${__APP_VERSION__}`
+    );
+    expect(within(verifySection).getByRole('link', { name: 'main' })).toHaveAttribute('href', `${REPOSITORY_URL}/tree/main`);
+
+    for (const filePath of AUDITOR_PATHS) {
+      expect(within(verifySection).getByRole('link', { name: filePath })).toHaveAttribute(
+        'href',
+        `${REPOSITORY_URL}/blob/main/${filePath}`
+      );
+    }
+
+    unmount();
+
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
+    const offlineRender = render(<Page />);
+    const offlineVerify = offlineRender.container.querySelector('section#verify-build') as HTMLElement;
+    await waitFor(() => {
+      expect(within(offlineVerify).getByTestId('build-provenance-offline')).toBeInTheDocument();
+    });
+    expect(within(offlineVerify).getByRole('link', { name: `v${__APP_VERSION__}` })).toBeInTheDocument();
+  });
+
+  it('offers both private email and GitHub Security Advisory options in #report', () => {
+    const { container } = render(<Page />);
+    const reportSection = container.querySelector('section#report') as HTMLElement;
+    expect(reportSection).not.toBeNull();
+
+    const emailLink = within(reportSection).getByRole('link', { name: /Report a vulnerability by email/i });
+    expect(emailLink).toHaveAttribute('href', 'mailto:fpderuiter+qrcraftly@gmail.com');
+
+    const advisoryLink = within(reportSection).getByRole('link', { name: /Open a GitHub security advisory/i });
+    expect(advisoryLink).toHaveAttribute('href', `${REPOSITORY_URL}/security/advisories/new`);
+    expect(advisoryLink).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('hyperlinks all five security source files in compiled SECURITY.md and COMPLIANCE.md docs', () => {
+    const { container } = render(<Page />);
+    const securityDoc = container.querySelector('#security-doc');
+    const complianceDoc = container.querySelector('#compliance-doc');
+    expect(securityDoc).not.toBeNull();
+    expect(complianceDoc).not.toBeNull();
+
+    for (const filePath of AUDITOR_PATHS) {
+      expect(securityDoc?.querySelector(`a[href="${REPOSITORY_URL}/blob/main/${filePath}"]`)).not.toBeNull();
+    }
+    expect(complianceDoc?.querySelector(`a[href="${REPOSITORY_URL}/blob/main/scripts/storage_privacy_ast_auditor.js"]`)).not.toBeNull();
+    expect(complianceDoc?.querySelector(`a[href="${REPOSITORY_URL}/blob/main/scripts/bundle_ast_audit.js"]`)).not.toBeNull();
+  });
+
+  it('uses brand tokens only and has no axe violations', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ version: '0.16.0', commit: SAMPLE_COMMIT }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+    const { container } = render(<Page />);
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: SAMPLE_COMMIT.slice(0, 7) })).toBeInTheDocument();
+    });
     expect(container.innerHTML).not.toMatch(/indigo|(?:bg|text|border)-(?:slate|teal)-\d/);
     expect(await axe(container)).toHaveNoViolations();
   });

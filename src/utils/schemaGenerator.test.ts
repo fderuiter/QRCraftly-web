@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { generateSchema } from './schemaGenerator';
 import type { ToolCopy } from '../data/copy/types';
 import { type ToolContent, SchemaType, SchemaCategory, TargetPersona, StrategicValueCategory } from '../data/contentRegistry';
+import { REPOSITORY_URL } from '../data/repository';
 import { safeJsonLdStringify } from '@/packages/core/security';
 
 describe('schemaGenerator', () => {
@@ -72,9 +73,11 @@ describe('schemaGenerator', () => {
     expect(app.name).toBe(dummyContent.name);
     expect(app.applicationCategory).toBe('UtilitiesApplication');
     expect(app.featureList).toEqual(['WPA', 'WPA2']);
-    // Real package version, no placeholder publish date.
+    // Real package version, repository and AGPL-3.0 license metadata, no placeholder publish date.
     expect(app.softwareVersion).toBe(__APP_VERSION__);
     expect(app.softwareVersion).not.toBe('0.1.0');
+    expect(app.codeRepository).toBe(REPOSITORY_URL);
+    expect(app.license).toBe('https://www.gnu.org/licenses/agpl-3.0.html');
     expect(app.datePublished).toBeUndefined();
     
     // Check HowTo
