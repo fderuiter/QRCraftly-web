@@ -90,4 +90,4 @@ These are foundations, kept by decision (Fred, 2026-10-04). Every remaining depe
 | `treosh/lighthouse-ci-action`                           | GitHub Action   | Keep for now; possible small win                  | S (call the Lighthouse CI CLI in a `run:` step)      |
 | GitHub's own actions (`actions/*`)                      | GitHub Action   | Foundation, keep                                  | Not sensible                                         |
 
-Scorecard and CodeQL left when the repository went private ([ADR 0050](./adr/0050-ci-tiers-for-a-private-repository.md)).
+Scorecard and CodeQL were removed during the earlier private-repository period ([ADR 0050](./adr/0050-ci-tiers-for-a-private-repository.md)) and remain omitted on the public repository under [ADR 0055](./adr/0055-public-repository-ci-tiers.md) (Semgrep, the in-repo secret scanner, `pnpm audit` and Dependabot cover security scanning in CI).

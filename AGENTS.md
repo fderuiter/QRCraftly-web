@@ -43,7 +43,7 @@ Packages are deep modules: see [src/packages/README.md](./src/packages/README.md
 ### Documentation checks
 
 - Run `pnpm run docs:sync` after changing a UI component in `src/components/ui/`, `src/components/inputs/` or `src/components/style-controls/`. It regenerates `docs/public/UI_CATALOG.md` entries. Commit what it changes. The `/security` page's docs are compiled from `docs/public/` and `docs/SECURITY.md` at build time (`virtual:docs-manifest`), so nothing is committed for them.
-- Run `pnpm run docs:lint` after editing any Markdown. It checks links, anchors, unfinished-work placeholder markers and TS snippets in `docs/`, `docs/public/`, `docs/adr/`, `docs/agents/`, `docs/optical-transfer/`, `README.md`, `CONTEXT.md` and `AGENTS.md`; ADR file names and gap-free numbering; and the UI catalog. Every error prints a `Fix:` hint. `pnpm run lint`, CI and the pre-commit hook (for staged `*.md` files) run the same checks.
+- Run `pnpm run docs:lint` after editing any Markdown. It checks links, anchors, unfinished-work placeholder markers and TS snippets in `docs/`, `docs/public/`, `docs/adr/`, `docs/agents/`, `docs/optical-transfer/`, `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CONTEXT.md` and `AGENTS.md`; ADR file names and gap-free numbering; and the UI catalog. Every error prints a `Fix:` hint. `pnpm run lint`, CI and the pre-commit hook (for staged `*.md` files) run the same checks.
 
 See `docs/agents/docs-maintenance.md`.
 
@@ -90,4 +90,4 @@ Before declaring any implementation task complete, verify your changes:
 2. **Build, Routing, or Core Generator Changes**: In addition to standard checks, run:
    - `pnpm build` (verifies SSG pre-rendering, the bundle AST audit, and postbuild security scripts; the gzipped bundle size budget is a separate CI step, `pnpm run check-bundle-size`)
    - `pnpm test:e2e` (Playwright end-to-end verification, when modifying navigation, rendering, or input flows)
-3. **CI runs in tiers** ([ADR 0050](./docs/adr/0050-ci-tiers-for-a-private-repository.md)): the repository is public again (GitHub-hosted runners are unmetered), but the CI tiers remain in place to keep PR feedback fast. Run the checks above locally before pushing, keep a PR in draft until it is ready (drafts skip unit tests, E2E and Lighthouse), and add the `full-e2e` label when a change may behave differently in Firefox or WebKit, since ready PRs run Chromium E2E only.
+3. **CI runs in tiers** ([ADR 0055](./docs/adr/0055-public-repository-ci-tiers.md)): CI tiers stay in place on the public repository to keep PR feedback fast. Run the checks above locally before pushing, keep a PR in draft until it is ready (drafts skip unit tests, E2E and Lighthouse), and add the `full-e2e` label when a change may behave differently in Firefox or WebKit, since ready PRs run Chromium E2E only.

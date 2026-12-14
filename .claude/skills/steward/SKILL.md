@@ -22,7 +22,7 @@ description: How to drive a QRCraftly pull request to merged. Use when opening a
 
 - The title is a Conventional Commit (`fix(scanner): handle empty frames`). It becomes the squash commit and drives the version bump, so pick `feat` versus `fix` deliberately.
 - The base is always `main`. There is no `dev` branch.
-- Open it as a draft and keep it there until it is done. CI minutes are metered ([ADR 0050](../../../docs/adr/0050-ci-tiers-for-a-private-repository.md)): drafts skip unit tests, E2E and Lighthouse, and ready PRs run Chromium E2E only.
+- Open it as a draft and keep it there until it is done. CI runs in tiers for fast feedback ([ADR 0055](../../../docs/adr/0055-public-repository-ci-tiers.md)): drafts skip unit tests, E2E and Lighthouse, and ready PRs run Chromium E2E only.
 - Add the `full-e2e` label when the change may behave differently in Firefox or WebKit (and on a release PR whose branch does not start with `release/`). Add it before the push or ready toggle that should use it: `main.yml` does not run on `labeled`, so a label added later changes nothing until the next push or draft-to-ready toggle.
 - Write one closing keyword per issue (`Closes #12. Closes #13.`). In `Closes #12, #13` GitHub closes only #12.
 - Prefer one complete, tested PR over a chain of small ones. Every merge ships to production with the next weekly release.

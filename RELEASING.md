@@ -60,9 +60,9 @@ Prefer fewer, larger PRs that each carry a complete, tested change, over many sm
 
 ### CI tiers
 
-The repository is private, so Actions minutes are metered ([ADR 0050](docs/adr/0050-ci-tiers-for-a-private-repository.md)). `main.yml` does not run on pushes to `main`, and on PRs it runs in tiers:
+`main.yml` does not run on pushes to `main`, and on PRs it runs in tiers to keep feedback fast ([ADR 0055](docs/adr/0055-public-repository-ci-tiers.md)):
 
-- **Draft PRs** run static checks (including dependency audits), the build, and the WebAssembly build when Rust/WASM files change. The pre-commit hook already ran the unit tests. Keep work in draft until it is ready.
+- **Draft PRs** run static checks (including dependency audits), the build, and the WebAssembly build when Rust/WASM files change. Local git hooks (`.githooks/pre-commit` for staged checks and related tests, `.githooks/pre-push` for whole-repo checks and the full unit suite) cover local verification before code reaches GitHub. Keep work in draft until it is ready.
 - **Ready PRs** add 2-shard unit tests with the coverage gate (merged in `CI`), 2-shard Chromium E2E (`chromium` and `chromium-csp`), and Lighthouse on 5 representative sample pages (2 runs each).
 - **PRs that only change Markdown** the build does not read run static checks and the `CI` gate only (skipping unit tests, build, E2E and Lighthouse).
 - **Release PRs and PRs labelled `full-e2e`** run E2E on all four projects and Lighthouse on every page (3 runs each). Add the label to changes that may differ by browser.

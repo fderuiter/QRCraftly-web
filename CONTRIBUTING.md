@@ -15,12 +15,29 @@ Use the terms in [CONTEXT.md](CONTEXT.md), and read [docs/adr](docs/adr/) before
 
 ## Making a change
 
+Focused, well-tested pull requests from external contributors are welcome. Look for open issues tagged `good first issue` or `help wanted` on GitHub Issues, or start a thread in GitHub Discussions if you want to check an idea first.
+
 1. **Branch from `main`** with a prefix: `feat/`, `fix/`, `docs/`, `refactor/`, `chore/` or `agent/`. A Claude session keeps the `claude/` branch it's given. `main` is the only long-lived branch ([ADR 0020](docs/adr/0020-trunk-based-releases-on-main.md)).
 2. **Write the test first** when you can. Test behaviour, not class names, and cover blank, whitespace and boundary input.
 3. **Keep docs in step.** Run `pnpm run docs:sync` after changing a shared UI component, and record a new architectural decision as an ADR ([docs-maintenance.md](docs/agents/docs-maintenance.md)).
-4. **Check locally.** `pnpm run lint` and `pnpm exec vitest run` cover most changes. Add `pnpm build` and `pnpm test:e2e` when you touch the build, routing, rendering or input flows. CI minutes are metered, so run these before you push ([ADR 0050](docs/adr/0050-ci-tiers-for-a-private-repository.md)).
-5. **Open a pull request against `main`** with a [Conventional Commits](https://www.conventionalcommits.org/) title, such as `fix(scanner): ignore blank frames`. The title becomes the squash commit and decides the next version. Fill in the PR template, and keep the PR in draft until it's ready, because drafts skip the slow CI jobs.
-6. **Merge on green.** The required checks are `CI`, `PR Title` and `Workers Builds: qrcraftly`, on a branch that's up to date with `main`. The maintainer merges. Prefer fewer, larger, fully tested PRs, since every merge to `main` ends up in production.
+4. **Check locally.** `pnpm run lint` and `pnpm exec vitest run` cover most changes. Add `pnpm build` and `pnpm test:e2e` when you touch the build, routing, rendering or input flows. CI runs in tiers to keep PR feedback fast ([ADR 0055](docs/adr/0055-public-repository-ci-tiers.md)), so running these locally catches issues before you open a ready PR.
+5. **Open a pull request against `main`** with a [Conventional Commits](https://www.conventionalcommits.org/) title, such as `fix(scanner): ignore blank frames`. The title becomes the squash commit and decides the next version. Fill in the PR template, and keep the PR in draft until it's ready, because drafts skip the slower CI jobs.
+6. **Merge on green.** The required checks are `CI`, `PR Title` and `Workers Builds: qrcraftly`, on a branch that's up to date with `main`. The maintainer merges. Merges deploy to staging right away and reach production with the next weekly release ([ADR 0053](docs/adr/0053-weekly-production-deploys.md)), so each PR should be focused, complete and fully tested.
+
+## Local workflow and troubleshooting
+
+`pnpm install` installs the repository's own git hooks by setting `core.hooksPath` to `.githooks` ([ADR 0044](docs/adr/0044-own-git-hooks-and-staged-file-runner.md)). The hooks split fast per-commit checks from slower whole-repository checks:
+
+- **Pre-commit (`.githooks/pre-commit`)**: runs the staged-file checks in `scripts/hooks/staged.config.js` (secret scanner, storage privacy auditor, UI catalog validator, static path tracker, `scripts/git_lineage_auditor.js --staged`, ESLint, Prettier, path-gated static checks and Markdown/ADR/README audits). On code commits it also runs `pnpm run typecheck` and related unit tests (`vitest related --run`); on docs-only commits (Markdown outside `docs/public/` and `docs/SECURITY.md`) it skips both.
+- **Pre-push (`.githooks/pre-push`)**: runs `pnpm exec knip`, `pnpm exec knip --production --include files`, `pnpm run validate:duplication`, `pnpm run typecheck` and the full `pnpm test --run` suite (typically 4 to 6 minutes) before non-doc pushes reach GitHub. Docs-only pushes skip these heavy checks.
+- **Fast local test loop**: while iterating, run targeted test files directly instead of the full suite:
+
+  ```bash
+  pnpm exec vitest run path/to/file.test.ts
+  ```
+
+- **Lineage audit failures (`scripts/git_lineage_auditor.js --staged`)**: certain core files (listed in `MAPPING` in `scripts/git_lineage_auditor.js`, such as `src/packages/core/security.ts` or `src/components/InputPanel.tsx`) require their paired documentation file to be updated and staged in the same commit. Stage the paired doc update to clear the failure.
+- **Work-in-progress commits**: pass `git commit --no-verify` (or `git push --no-verify` for a draft checkpoint) to bypass local hooks while iterating. CI still runs the full lint and test gates before a PR can merge.
 
 ## Changing the README
 
@@ -33,6 +50,10 @@ The screenshots come from the real app. To retake them, run `pnpm build` and the
 Dependabot proposes npm updates daily and GitHub Actions updates weekly, grouped to keep the noise down. When a package that ships to the browser is added or removed, the build fails until you run `pnpm run licenses:sync` and check its licence.
 
 Use the GitHub issue forms for bugs and ideas. Labels follow [triage-labels.md](docs/agents/triage-labels.md). Security problems go through the private route in [SECURITY.md](docs/SECURITY.md#reporting-a-vulnerability), never a public issue.
+
+## Code of Conduct
+
+Participation in this project is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

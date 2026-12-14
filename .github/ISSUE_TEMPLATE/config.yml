@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Ask a question or start a discussion
+    url: https://github.com/fderuiter/QRCraftly-web/discussions
+    about: Use GitHub Discussions for questions, usage help, and general ideas before opening an issue.
   - name: Report a security vulnerability
     url: https://github.com/fderuiter/QRCraftly-web/security/advisories/new
     about: Please report vulnerabilities privately as described in docs/SECURITY.md.

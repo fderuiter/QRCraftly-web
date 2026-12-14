@@ -73,7 +73,7 @@ Push your branch to GitHub and open a pull request targeting the **`main`** bran
 
 ### Step 4: Automated CI Quality Gate Validation
 
-GitHub Actions runs the `CI/CD Pipeline` workflow (`.github/workflows/main.yml`) on the PR. How much it runs depends on the PR ([ADR 0050](adr/0050-ci-tiers-for-a-private-repository.md), `scripts/ci/ci_plan.js`):
+GitHub Actions runs the `CI/CD Pipeline` workflow (`.github/workflows/main.yml`) on the PR. How much it runs depends on the PR ([ADR 0055](adr/0055-public-repository-ci-tiers.md), `scripts/ci/ci_plan.js`):
 
 | PR state                                    | What runs                                                                                               |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
