@@ -75,6 +75,11 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
     expect(staticVal).toContain("if: steps.node-audit.outcome == 'failure' || steps.python-audit.outcome == 'failure'");
   });
 
+  it('passes MERGE_GROUP_BASE_SHA to both ci_plan.js and changed_files.js', () => {
+    expect(jobBlock('plan')).toContain('MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}');
+    expect(jobBlock('static-validation')).toContain('MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}');
+  });
+
   it('fails the CI aggregate on a failed plan or unexpectedly skipped planned job, and verifies unit shards and coverage', () => {
     const ci = jobBlock('ci');
     expect(ci).toMatch(/needs: \[plan, static-validation, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse\]/);
