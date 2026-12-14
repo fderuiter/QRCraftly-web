@@ -223,6 +223,13 @@ jobs:
             exit 0
           fi
           git -c core.hooksPath=/dev/null diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
+          if git -c core.hooksPath=/dev/null diff --cached --name-only -- docs/assets/social-preview.png | grep -q .; then
+            {
+              echo ""
+              echo "### Manual follow-up required: Social preview image"
+              echo "GitHub has no public API to update the repository Social preview image. After merging, upload \`docs/assets/social-preview.png\` in **Settings -> General -> Social preview**."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
           git -c core.hooksPath=/dev/null config user.name 'github-actions[bot]'
           git -c core.hooksPath=/dev/null config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git -c core.hooksPath=/dev/null commit -m "docs(readme): refresh README screenshots on CI"

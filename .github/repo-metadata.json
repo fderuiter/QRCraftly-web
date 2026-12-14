@@ -1,0 +1,23 @@
+{
+  "description": "Privacy-first, offline-capable QR code generator, scanner, and optical file transfer web app powered by Rust and WebAssembly. Everything runs locally in your browser with zero tracking.",
+  "homepage": "https://qrcraftly.com",
+  "topics": [
+    "qr-code",
+    "qr-code-generator",
+    "qr-scanner",
+    "qrcode",
+    "rust",
+    "webassembly",
+    "wasm",
+    "react",
+    "typescript",
+    "vite",
+    "pwa",
+    "offline-first",
+    "privacy",
+    "privacy-first",
+    "optical-file-transfer",
+    "client-side",
+    "open-source"
+  ]
+}

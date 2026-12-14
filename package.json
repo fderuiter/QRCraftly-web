@@ -1,6 +1,6 @@
 {
   "name": "qrcraftly",
-  "description": "A powerful, privacy-focused, and user-friendly React application for generating customized QR codes.",
+  "description": "Privacy-first, offline-capable React web app powered by Rust and WebAssembly for QR code generation, QR scanning, and optical file transfer.",
   "private": true,
   "packageManager": "pnpm@11.1.3",
   "engines": {
@@ -15,11 +15,21 @@
     "type": "git",
     "url": "https://github.com/fderuiter/QRCraftly-web.git"
   },
+  "bugs": {
+    "url": "https://github.com/fderuiter/QRCraftly-web/issues"
+  },
   "keywords": [
     "qr-code",
     "generator",
+    "qr-scanner",
     "react",
+    "typescript",
+    "rust",
+    "webassembly",
+    "optical-file-transfer",
+    "offline-first",
     "privacy-focused",
+    "pwa",
     "customizable"
   ],
   "scripts": {

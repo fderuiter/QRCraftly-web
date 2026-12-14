@@ -366,6 +366,40 @@ export function extractReleaseNotes(changelog, version) {
   return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
 }
 
+/**
+ * Wraps extracted CHANGELOG.md entries in a structured GitHub Release body
+ * with live app and changelog links plus checksum and SLSA provenance
+ * verification commands from RELEASING.md.
+ *
+ * @param {string} version
+ * @param {string} changelogBody
+ * @returns {string}
+ */
+export function formatReleaseNotes(version, changelogBody) {
+  const cleanVersion = version.replace(/^v/, '');
+  const tag = `v${cleanVersion}`;
+  const archive = `qrcraftly-${tag}.tar.gz`;
+  const body = changelogBody && changelogBody.trim().length > 0 ? changelogBody.trim() : `Release ${tag}`;
+
+  return [
+    `# QRCraftly ${tag}`,
+    '',
+    '- **Live app:** https://qrcraftly.com',
+    `- **Full changelog:** [CHANGELOG.md](https://github.com/fderuiter/QRCraftly-web/blob/${tag}/CHANGELOG.md)`,
+    '',
+    body,
+    '',
+    '### Verification',
+    '',
+    'Verify archive integrity and SLSA build provenance:',
+    '',
+    '```bash',
+    'sha256sum -c SHA256SUMS',
+    `gh attestation verify ${archive} --repo fderuiter/QRCraftly-web`,
+    '```',
+  ].join('\n');
+}
+
 // ---------------------------------------------------------------------------
 // CLI entry point — only executes when run directly (not when imported by tests)
 // ---------------------------------------------------------------------------
@@ -445,7 +479,7 @@ if (isMain) {
     const version = (args[args.indexOf('--notes') + 1] ?? '').replace(/^v/, '');
     const notes = extractReleaseNotes(readChangelog(), version);
     ensure(notes !== null, `CHANGELOG.md has no section for ${version}.`);
-    process.stdout.write((notes || `Release v${version}`) + '\n');
+    process.stdout.write(formatReleaseNotes(version, notes) + '\n');
     process.exit(0);
   }
 
