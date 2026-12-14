@@ -25,22 +25,39 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 class FakeWorker implements WorkerLike {
   posted: Array<{ configId: string; buffer: ArrayBuffer }> = [];
   terminated = false;
-  private listener: ((event: MessageEvent<unknown>) => void) | null = null;
+  private listeners = new Map<string, Set<(event: Event) => void>>();
   postMessage(message: unknown) {
     this.posted.push(message as { configId: string; buffer: ArrayBuffer });
   }
-  addEventListener(_type: 'message', listener: (event: MessageEvent<unknown>) => void) {
-    this.listener = listener;
+  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+  addEventListener(type: 'error', listener: (event: Event) => void): void;
+  addEventListener(type: 'messageerror', listener: (event: Event) => void): void;
+  addEventListener(type: string, listener: (event: never) => void) {
+    const set = this.listeners.get(type) ?? new Set<(event: Event) => void>();
+    set.add(listener as (event: Event) => void);
+    this.listeners.set(type, set);
   }
-  removeEventListener() {
-    this.listener = null;
+  removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+  removeEventListener(type: 'error', listener: (event: Event) => void): void;
+  removeEventListener(type: 'messageerror', listener: (event: Event) => void): void;
+  removeEventListener(type: string, listener: (event: never) => void) {
+    this.listeners.get(type)?.delete(listener as (event: Event) => void);
   }
   terminate() {
     this.terminated = true;
   }
   reply(index: number, data: Record<string, unknown>) {
     const request = this.posted[index];
-    this.listener?.({ data: { configId: request.configId, buffer: request.buffer, physicalReady: false, ...data } } as MessageEvent<unknown>);
+    const event = { data: { configId: request.configId, buffer: request.buffer, physicalReady: false, ...data } } as MessageEvent<unknown>;
+    for (const fn of [...(this.listeners.get('message') ?? [])]) fn(event);
+  }
+  emitError() {
+    const event = new Event('error');
+    for (const fn of [...(this.listeners.get('error') ?? [])]) fn(event);
+  }
+  emitMessageError() {
+    const event = new Event('messageerror');
+    for (const fn of [...(this.listeners.get('messageerror') ?? [])]) fn(event);
   }
 }
 
@@ -362,6 +379,38 @@ describe('empirical scan pipeline recovery (#1706)', () => {
     await flush();
     expect(captureFrame).toHaveBeenCalledTimes(2);
     expect(results).toEqual([{ status: 'corrupted', decoded: null, engine: 'native' }]);
+  });
+
+  it('recovers from worker error and messageerror events until exhausted', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const workers: FakeWorker[] = [];
+    const { pipeline, results } = setup({
+      createWorker: () => {
+        const w = new FakeWorker();
+        workers.push(w);
+        return w;
+      },
+    });
+
+    pipeline.request();
+    await flush();
+    expect(workers).toHaveLength(1);
+    workers[0].emitError();
+    expect(workers[0].terminated).toBe(true);
+    await flush();
+    expect(workers).toHaveLength(2);
+
+    workers[1].emitMessageError();
+    expect(workers[1].terminated).toBe(true);
+    await flush();
+    expect(workers).toHaveLength(3);
+
+    // Exhaust on the 3rd consecutive failure (MAX_WORKER_FAILURES = 3).
+    workers[2].emitError();
+    expect(workers[2].terminated).toBe(true);
+    expect(pipeline.isBusy).toBe(false);
+    expect(results).toEqual([{ status: 'unavailable', decoded: null, engine: 'none' }]);
+    warn.mockRestore();
   });
 
   it('drops pending work and timers on dispose', async () => {

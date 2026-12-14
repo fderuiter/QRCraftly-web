@@ -17,6 +17,7 @@
 */
 
 import { sameOriginWorker } from '@/packages/core/security';
+import { attachWorkerListeners } from '@/packages/core/worker';
 
 /**
  * Spawns a dedicated Scannability Worker. This is the only place the worker script is
@@ -63,15 +64,14 @@ export type ScannabilityWorkerFactory = (
 export const connectScannabilityWorker: ScannabilityWorkerFactory = (handlers) => {
   const worker = createScannabilityWorker();
   if (!worker) return null;
-  const onMessage = (event: MessageEvent) => handlers.onMessage(event.data);
-  const onError = (event: Event) => handlers.onError(event);
-  worker.addEventListener('message', onMessage);
-  worker.addEventListener('error', onError);
+  const detach = attachWorkerListeners(worker, {
+    onMessage: (data) => handlers.onMessage(data),
+    onError: (event) => handlers.onError(event),
+  });
   return {
     post: (request, transfer) => worker.postMessage(request, transfer),
     terminate: () => {
-      worker.removeEventListener('message', onMessage);
-      worker.removeEventListener('error', onError);
+      detach();
       try {
         worker.terminate();
       } catch {

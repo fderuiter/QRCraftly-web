@@ -17,6 +17,7 @@
 */
 
 import { sameOriginWorker } from '@/packages/core/security';
+import { runOneShotWorker } from '@/packages/core/worker';
 
 // Persistent module-level cached canvas and context for main thread fallback to prevent GC/memory allocation churn
 let mainThreadCachedCanvas: HTMLCanvasElement | null = null;
@@ -74,60 +75,77 @@ export const isOffThreadSupported = (): boolean => {
 /** How long a resize worker may take before the caller falls back to the main thread (#1612). */
 export const OFF_THREAD_TIMEOUT_MS = 15_000;
 
+type ResizeWorkerReply =
+  | { kind: 'dataUrl'; dataUrl: string }
+  | { kind: 'blob'; blob: Blob };
+
+const readBlobAsDataUrl = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result;
+      if (typeof result === 'string') {
+        resolve(result);
+      } else {
+        reject(new Error('Failed to convert blob to data url on main thread'));
+      }
+    };
+    reader.onerror = () => {
+      reject(new Error('Failed to convert blob to data url on main thread'));
+    };
+    reader.readAsDataURL(blob);
+  });
+
 /**
  * Resizes a raster image on a background worker thread. Rejects if the worker fails, answers
  * with something unusable, or has not answered within `timeoutMs`; the worker is then stopped,
  * so the caller can fall back to the main thread instead of waiting forever.
  */
-export const processImageOffThread = (file: File | Blob, maxDim: number, timeoutMs = OFF_THREAD_TIMEOUT_MS): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    let worker: Worker | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const stop = () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      try {
-        worker?.terminate();
-      } catch {}
-    };
-    const fail = (err: unknown) => {
-      stop();
-      reject(err);
-    };
-    try {
+export const processImageOffThread = async (
+  file: File | Blob,
+  maxDim: number,
+  timeoutMs = OFF_THREAD_TIMEOUT_MS
+): Promise<string> => {
+  const outcome = await runOneShotWorker<ResizeWorkerReply, { file: File | Blob; maxDim: number }>({
+    spawn: () => {
       const Worker = sameOriginWorker();
-      worker = new Worker(new URL('./imageResizeWorker.ts', import.meta.url), { type: 'module' });
-      timer = setTimeout(() => fail(new Error(`Worker resize timed out after ${timeoutMs} ms`)), timeoutMs);
-
-      worker.onmessage = (e) => {
-        stop();
-        if (e.data.success) {
-          if (e.data.dataUrl) {
-            resolve(e.data.dataUrl);
-          } else if (e.data.blob) {
-            const reader = new FileReader();
-            reader.onload = (event) => {
-              resolve(event.target?.result as string);
-            };
-            reader.onerror = () => {
-              reject(new Error('Failed to convert blob to data url on main thread'));
-            };
-            reader.readAsDataURL(e.data.blob);
-          } else {
-            reject(new Error('Invalid worker response structure'));
-          }
-        } else {
-          reject(new Error(e.data.error || 'Worker resize failed'));
+      return new Worker(new URL('./imageResizeWorker.ts', import.meta.url), { type: 'module' });
+    },
+    message: { file, maxDim },
+    timeoutMs,
+    parseResponse: (data) => {
+      if (typeof data !== 'object' || data === null) {
+        return { accept: false, reject: true, reason: new Error('Invalid worker response structure') };
+      }
+      if ('success' in data && data.success) {
+        if ('dataUrl' in data && typeof data.dataUrl === 'string' && data.dataUrl) {
+          return { accept: true, value: { kind: 'dataUrl', dataUrl: data.dataUrl } };
         }
-      };
-
-      worker.onerror = fail;
-
-      worker.postMessage({ file, maxDim });
-    } catch (err) {
-      fail(err);
-    }
+        if ('blob' in data && data.blob instanceof Blob) {
+          return { accept: true, value: { kind: 'blob', blob: data.blob } };
+        }
+        return { accept: false, reject: true, reason: new Error('Invalid worker response structure') };
+      }
+      const message =
+        'error' in data && typeof data.error === 'string' && data.error
+          ? data.error
+          : 'Worker resize failed';
+      return { accept: false, reject: true, reason: new Error(message) };
+    },
   });
+
+  if (outcome.ok) {
+    return outcome.value.kind === 'dataUrl'
+      ? outcome.value.dataUrl
+      : readBlobAsDataUrl(outcome.value.blob);
+  }
+  if (outcome.kind === 'timeout') {
+    throw new Error(`Worker resize timed out after ${timeoutMs} ms`);
+  }
+  if (outcome.kind === 'messageerror') {
+    throw new Error('Worker resize message could not be deserialized');
+  }
+  throw outcome.reason ?? new Error('Worker resize failed');
 };
 
 /**

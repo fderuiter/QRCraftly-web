@@ -22,6 +22,12 @@
  * tile from its known corners (the fast path) until tracking is lost. Frames go to a pool of
  * decoder workers; when every worker is busy the camera frame is skipped, never queued.
  */
+import {
+  createSupervisedWorker,
+  type SupervisedWorker,
+  type SupervisedWorkerFailure,
+  type WorkerLike,
+} from '@/packages/core/worker';
 import type { QrTile } from '@/packages/qr-decode';
 import type { CameraFrameLoop, ScanCorners } from '@/packages/optical-scanner/client';
 import { TILE_LAYOUTS, type TileLayout } from '../multicode/layout';
@@ -147,8 +153,8 @@ export class TileReadSession {
 }
 
 /** A decoder worker as the reader uses it. */
-export interface TileWorker {
-  postMessage(message: TileReadRequest, transfer: Transferable[]): void;
+export interface TileWorker extends WorkerLike<TileReadRequest> {
+  postMessage(message: TileReadRequest, transfer?: Transferable[]): void;
   onmessage: ((event: MessageEvent<TileReadResponse>) => void) | null;
   /** Set when the worker can report a crash (a real `Worker` can). */
   onerror?: ((event: ErrorEvent) => void) | null;
@@ -206,18 +212,36 @@ interface Result {
   response: TileReadResponse;
 }
 
-/** One worker slot of a run: its worker (started on first use) and its failures in a row. */
+/** One worker slot of a run, backed by a supervised worker. */
 interface Slot {
-  worker: TileWorker | null;
-  failures: number;
+  supervisor: SupervisedWorker<TileReadRequest, TileWorker>;
 }
 
-/** A job posted to a worker. It settles exactly once: by reply, deadline, worker error or stop. */
+/** A job posted to a slot's worker generation. Settles exactly once. */
 interface PendingJob {
-  worker: TileWorker;
-  timer: ReturnType<typeof setTimeout>;
+  slot: Slot;
+  workerGeneration: number;
   resolve: (response: TileReadResponse) => void;
   reject: (reason: Error) => void;
+}
+
+function isTileReadResponse(value: unknown): value is TileReadResponse {
+  return typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'number';
+}
+
+function tileFailureMessage(kind: SupervisedWorkerFailure['kind']): string {
+  switch (kind) {
+    case 'error':
+      return 'The decoder worker crashed.';
+    case 'messageerror':
+      return 'The decoder worker sent an unreadable reply.';
+    case 'timeout':
+      return 'The decoder worker did not answer.';
+    case 'post-error':
+      return 'The decoder worker did not take the frame.';
+    case 'spawn-error':
+      return 'The decoder worker did not start.';
+  }
 }
 
 /** `HTMLVideoElement.HAVE_CURRENT_DATA`. */
@@ -258,53 +282,38 @@ export function createTileReader(options: TileReaderOptions): TileReader {
   let grabbing = false;
   const pending = new Map<number, PendingJob>();
 
-  const release = (worker: TileWorker): void => {
-    worker.onmessage = null;
-    worker.onerror = null;
-    worker.onmessageerror = null;
-    worker.terminate();
-  };
-
-  /** Settles every job on this worker as failed, then retires the worker from its slot. */
-  const failWorker = (worker: TileWorker, reason: string): void => {
+  const failSlotJobs = (slot: Slot, reason: string): void => {
     for (const [id, job] of pending) {
-      if (job.worker !== worker) continue;
+      if (job.slot !== slot) continue;
       pending.delete(id);
-      clearTimeout(job.timer);
       job.reject(new Error(reason));
     }
-    const slot = slots.find((candidate) => candidate.worker === worker);
-    if (slot) {
-      slot.worker = null;
-      slot.failures += 1;
-    }
-    release(worker);
   };
 
-  const spawn = (slot: Slot): TileWorker | null => {
-    let worker: TileWorker;
-    try {
-      worker = options.spawnWorker();
-    } catch {
-      slot.failures += 1;
-      return null;
-    }
-    worker.onmessage = (event) => {
-      const job = pending.get(event.data.id);
-      // A reply from a worker that no longer owns the job (replaced, or a stale id) is ignored.
-      if (!job || job.worker !== worker) return;
-      pending.delete(event.data.id);
-      clearTimeout(job.timer);
-      slot.failures = 0;
-      job.resolve(event.data);
+  const createSlot = (): Slot => {
+    const slot: Slot = {
+      supervisor: createSupervisedWorker<TileReadRequest, TileWorker>({
+        spawn: () => options.spawnWorker(),
+        timeoutMs: deadlineMs,
+        maxRestarts: MAX_TILE_SLOT_FAILURES - 1,
+        onMessage: ({ data, generation: workerGeneration }) => {
+          if (!isTileReadResponse(data)) return;
+          const job = pending.get(data.id);
+          // A reply from a worker generation that no longer owns the job is ignored.
+          if (!job || job.slot !== slot || job.workerGeneration !== workerGeneration) return;
+          pending.delete(data.id);
+          slot.supervisor.markHealthy(data.id);
+          job.resolve(data);
+        },
+        onFailure: (failure) => {
+          failSlotJobs(slot, tileFailureMessage(failure.kind));
+        },
+      }),
     };
-    worker.onerror = () => failWorker(worker, 'The decoder worker crashed.');
-    worker.onmessageerror = () => failWorker(worker, 'The decoder worker sent an unreadable reply.');
-    slot.worker = worker;
-    return worker;
+    return slot;
   };
 
-  const allSlotsFailed = (): boolean => slots.length > 0 && slots.every((slot) => slot.failures >= MAX_TILE_SLOT_FAILURES);
+  const allSlotsFailed = (): boolean => slots.length > 0 && slots.every((slot) => slot.supervisor.exhausted);
 
   /** The pool's runner for one generation: it never posts an older generation's frame. */
   const runFor =
@@ -312,26 +321,27 @@ export function createTileReader(options: TileReaderOptions): TileReader {
     (job: Job, index: number): Promise<Result> =>
       new Promise<Result>((resolve, reject) => {
         const slot = slots[index];
-        if (owner !== generation || !slot || slot.failures >= MAX_TILE_SLOT_FAILURES) {
+        if (owner !== generation || !slot || slot.supervisor.exhausted) {
           job.request.image.close();
           reject(new Error(owner !== generation ? 'The reader stopped.' : 'No decoder worker is available.'));
           return;
         }
-        const worker = slot.worker ?? spawn(slot);
+        const worker = slot.supervisor.ensureWorker();
         if (!worker) {
           job.request.image.close();
           reject(new Error('The decoder worker did not start.'));
           return;
         }
         const id = ++requestId;
-        const timer = setTimeout(() => failWorker(worker, 'The decoder worker did not answer.'), deadlineMs);
-        pending.set(id, { worker, timer, resolve: (response) => resolve({ plan: job.plan, response }), reject });
-        try {
-          worker.postMessage({ ...job.request, id }, [job.request.image]);
-        } catch {
+        const workerGeneration = slot.supervisor.generation;
+        pending.set(id, { slot, workerGeneration, resolve: (response) => resolve({ plan: job.plan, response }), reject });
+        const posted = slot.supervisor.post({ ...job.request, id }, [job.request.image], {
+          sequence: id,
+          timeoutMs: deadlineMs,
+        });
+        if (posted === null) {
           // The frame was not transferred, so it is still ours to close.
           job.request.image.close();
-          failWorker(worker, 'The decoder worker did not take the frame.');
         }
       });
 
@@ -406,8 +416,8 @@ export function createTileReader(options: TileReaderOptions): TileReader {
       session = new TileReadSession();
       dedup = createSymbolDedup();
       // Workers start lazily, one per slot, so a failed start is retried on that slot's next job.
-      slots = Array.from({ length: size }, () => ({ worker: null, failures: 0 }));
-      for (const slot of slots) spawn(slot);
+      slots = Array.from({ length: size }, () => createSlot());
+      for (const slot of slots) slot.supervisor.ensureWorker();
       pool = createDecoderPool<Job, Result>({
         size,
         run: runFor(generation),
@@ -424,11 +434,10 @@ export function createTileReader(options: TileReaderOptions): TileReader {
       handle = null;
       // Settle every job still waiting, so the pool frees its slots and nothing waits forever.
       for (const job of pending.values()) {
-        clearTimeout(job.timer);
         job.reject(new Error('The reader stopped.'));
       }
       pending.clear();
-      for (const slot of slots) if (slot.worker) release(slot.worker);
+      for (const slot of slots) slot.supervisor.dispose();
       slots = [];
       pool = null;
     },

@@ -23,7 +23,8 @@
  */
 import type { QRConfig } from '@/packages/core/types';
 import type { ScannabilityStatus } from '../exportRiskPolicy';
-import type { ScannabilityWorkerFactory, ScannabilityWorkerHandle } from '../workerFactory';
+import type { ScannabilityWorkerFactory } from '../workerFactory';
+import type { ScannabilityClient } from '../workerClient';
 import type {
   ScannabilityAssessment,
   ScannabilityCheckRequest,
@@ -79,12 +80,11 @@ export interface FlightState {
   recheck: number | null;
 }
 
-/** The Scannability Worker, the one being retired, and what it is known not to support. */
+/** The Scannability Worker client and what it is known not to support. */
 export interface WorkerState {
   readonly create: ScannabilityWorkerFactory;
-  handle: ScannabilityWorkerHandle | null;
+  client: ScannabilityClient | null;
   unsupported: boolean;
-  retiring: { owner: ScannabilityWorkerHandle; handle: number } | null;
   /** Worker Degradation Cache: this worker cannot draw bitmaps, so send pixels. */
   offscreenDegraded: boolean;
 }
@@ -137,7 +137,7 @@ export function createEvaluatorState(options: ScannabilityEvaluatorConfig): Eval
       staleThrough: 0,
       recheck: null,
     },
-    worker: { create: options.createWorker ?? connectScannabilityWorker, handle: null, unsupported: false, retiring: null, offscreenDegraded: false },
+    worker: { create: options.createWorker ?? connectScannabilityWorker, client: null, unsupported: false, offscreenDegraded: false },
     destroyed: false,
     check: notWired,
     onWatchdog: notWired,

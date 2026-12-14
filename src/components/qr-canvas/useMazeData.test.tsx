@@ -49,10 +49,19 @@ class FakeMazeWorker extends EventTarget implements Worker {
     this.terminated = true;
   }
   answer(request: MazeWorkerRequest, mazeData: MazeData): void {
-    this.onmessage?.call(this, new MessageEvent('message', { data: { status: 'success', sequenceId: request.sequenceId, mazeData } }));
+    const event = new MessageEvent('message', { data: { status: 'success', sequenceId: request.sequenceId, mazeData } });
+    this.onmessage?.call(this, event);
+    this.dispatchEvent(event);
   }
   crash(): void {
-    this.onerror?.call(this, new ErrorEvent('error', { message: 'worker script failed' }));
+    const event = new ErrorEvent('error', { message: 'worker script failed' });
+    this.onerror?.call(this, event);
+    this.dispatchEvent(event);
+  }
+  garble(): void {
+    const event = new MessageEvent('messageerror');
+    this.onmessageerror?.call(this, event);
+    this.dispatchEvent(event);
   }
 }
 
@@ -169,6 +178,31 @@ describe('useMazeData worker recovery (#1709)', () => {
     workers[0].crash();
     workers[0].answer(request, fromWorker(9));
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('restarts on messageerror and watchdog timeout before falling back to main thread', () => {
+    const { workers, create } = workerFactory();
+    const hook = setup(create);
+    restore = hook.restore;
+
+    act(() => hook.result.current.requestMaze(modules));
+    expect(workers).toHaveLength(1);
+
+    // First failure: messageerror restarts the worker.
+    act(() => workers[0].garble());
+    expect(workers[0].terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+
+    // Second failure: watchdog timeout restarts the worker.
+    act(() => vi.advanceTimersByTime(5000));
+    expect(workers[1].terminated).toBe(true);
+    expect(workers).toHaveLength(3);
+
+    // Third failure: exhausted -> falls back to main thread.
+    act(() => workers[2].garble());
+    expect(workers[2].terminated).toBe(true);
+    act(() => vi.runAllTimers());
+    expect(generateMaze).toHaveBeenCalledTimes(1);
   });
 
   it('cancels a queued main-thread calculation when the maze is turned off', () => {

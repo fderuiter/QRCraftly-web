@@ -350,7 +350,7 @@ describe('Developer Integration Guide Recipes', () => {
     expect(session.manifest.files[0].name).toBe('test.bin');
   });
 
-  it('documents all 14 packages and all 11 @/packages/core subpaths in both manuals', () => {
+  it('documents all 14 packages and all 12 @/packages/core subpaths in both manuals', () => {
     const packagesDir = path.resolve(process.cwd(), 'src', 'packages');
     const coreDir = path.join(packagesDir, 'core');
 
@@ -366,7 +366,7 @@ describe('Developer Integration Guide Recipes', () => {
       .filter((entry) => entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts'))
       .map((entry) => entry.name.replace(/\.ts$/, ''))
       .sort();
-    expect(coreSubpaths).toHaveLength(11);
+    expect(coreSubpaths).toHaveLength(12);
     expect(fs.existsSync(path.join(coreDir, 'index.ts'))).toBe(false);
 
     const integrationMd = fs.readFileSync(

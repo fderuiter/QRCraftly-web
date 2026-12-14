@@ -1,5 +1,10 @@
 import { sameOriginWorker } from '@/packages/core/security';
 import {
+  attachWorkerListeners,
+  createSupervisedWorker,
+  type WorkerFailureKind,
+} from '@/packages/core/worker';
+import {
   isValidScannerResponse,
   type DecodedCode,
   type ScanDecoder,
@@ -7,9 +12,21 @@ import {
   cornersFromArray,
 } from './contracts';
 
-let sharedWorker: Worker | null = null;
-let consecutiveRestarts = 0;
 const MAX_CONSECUTIVE_RESTARTS = 3;
+
+function spawnScannerWorker(): Worker {
+  if (typeof window === 'undefined') {
+    throw new Error('Web Worker can only be instantiated in browser environment');
+  }
+  const Worker = sameOriginWorker();
+  return new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
+}
+
+const sharedSupervisor = createSupervisedWorker<unknown, Worker>({
+  spawn: spawnScannerWorker,
+  timeoutMs: 0,
+  maxRestarts: MAX_CONSECUTIVE_RESTARTS,
+});
 
 /**
  * Retrieves or lazily instantiates the shared background Web Worker for optical scanning. Only
@@ -20,22 +37,18 @@ export function getScannerWorker(): Worker {
   if (typeof window === 'undefined') {
     throw new Error('Web Worker can only be instantiated in browser environment');
   }
-  if (!sharedWorker) {
-    const Worker = sameOriginWorker();
-    sharedWorker = new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
+  if (sharedSupervisor.exhausted) {
+    sharedSupervisor.reset();
   }
-  return sharedWorker;
+  const worker = sharedSupervisor.ensureWorker();
+  if (!worker) {
+    throw new Error('Failed to spawn optical scanner worker');
+  }
+  return worker;
 }
 
 function disposeSharedWorker(): void {
-  if (sharedWorker) {
-    try {
-      sharedWorker.terminate();
-    } catch (err) {
-      console.error('Failed to terminate shared scanner worker:', err);
-    }
-    sharedWorker = null;
-  }
+  sharedSupervisor.retire(0);
 }
 
 /**
@@ -44,41 +57,33 @@ function disposeSharedWorker(): void {
  */
 export function terminateScannerWorker(): void {
   disposeSharedWorker();
-  consecutiveRestarts = 0;
+  sharedSupervisor.reset();
 }
 
 /**
  * Terminates the current worker and provisions a fresh worker instance.
  * Returns null if the maximum consecutive restart limit has been reached.
  */
-function recreateScannerWorker(): Worker | null {
-  consecutiveRestarts += 1;
-  disposeSharedWorker();
+function recreateScannerWorker(kind: WorkerFailureKind, reason?: unknown): Worker | null {
+  const failure = sharedSupervisor.reportFailure(kind, reason);
 
-  if (consecutiveRestarts > MAX_CONSECUTIVE_RESTARTS) {
+  if (failure.exhausted) {
     console.error(
-      `Optical scanner worker exceeded max consecutive restarts (${consecutiveRestarts} > ${MAX_CONSECUTIVE_RESTARTS}). Halting auto-restart.`
+      `Optical scanner worker exceeded max consecutive restarts (${failure.consecutiveFailures} > ${MAX_CONSECUTIVE_RESTARTS}). Halting auto-restart.`
     );
     return null;
   }
 
   console.warn(
-    `Watchdog: Recreating optical scanner worker (Attempt ${consecutiveRestarts} of ${MAX_CONSECUTIVE_RESTARTS}).`
+    `Watchdog: Recreating optical scanner worker (Attempt ${failure.consecutiveFailures} of ${MAX_CONSECUTIVE_RESTARTS}).`
   );
 
   try {
-    return getScannerWorker();
+    return sharedSupervisor.ensureWorker();
   } catch (err) {
     console.error('Failed to provision new scanner worker:', err);
     return null;
   }
-}
-
-/**
- * Resets the consecutive crash counter upon a confirmed healthy worker decode cycle.
- */
-function markWorkerHealthy(): void {
-  consecutiveRestarts = 0;
 }
 
 export interface DispatchWorkerRequestOptions {
@@ -123,6 +128,7 @@ export function dispatchWorkerRequest(
 
     let isDone = false;
     let timerId: ReturnType<typeof setTimeout> | null = null;
+    let detachListeners: () => void = () => undefined;
 
     const finish = (result: DispatchWorkerRequestResult) => {
       if (isDone) return;
@@ -132,36 +138,15 @@ export function dispatchWorkerRequest(
         timerId = null;
       }
       signal?.removeEventListener('abort', onAbort);
-      try {
-        worker?.removeEventListener('message', handleMessage);
-        worker?.removeEventListener('error', handleError);
-      } catch {
-        // Ignore listener removal errors
-      }
+      detachListeners();
       resolve(result);
     };
 
-    const handleMessage = (e: MessageEvent) => {
-      const payload = e.data;
-      if (!isValidScannerResponse(payload) || payload.sequenceId !== sequenceId) return;
-      markWorkerHealthy();
-      const decoded = (payload.status === 'pass' ? payload.decodedData : null) ?? null;
-      finish({
-        decoded,
-        error: payload.error ?? null,
-        code:
-          decoded === null
-            ? null
-            : { text: decoded, bytes: payload.decodedBytes ?? null, corners: cornersFromArray(payload.corners) },
-        decoder: payload.decoder,
-      });
-    };
-
-    const handleError = (err: unknown) => {
+    const handleFailure = (kind: 'error' | 'messageerror', err: unknown) => {
       if (isDone) return;
       console.warn('Worker error during scan request:', err);
       finish({ decoded: null, error: 'WORKER_ERROR' });
-      recreateScannerWorker();
+      recreateScannerWorker(kind, err);
     };
 
     const onAbort = () => finish({ decoded: null, error: 'ABORTED' });
@@ -171,14 +156,30 @@ export function dispatchWorkerRequest(
       if (isDone) return;
       console.warn(`Watchdog: Off-thread scan request ${sequenceId} timed out after ${timeoutMs}ms.`);
       finish({ decoded: null, error: 'WATCHDOG_TIMEOUT' });
-      recreateScannerWorker();
+      recreateScannerWorker('timeout');
     }, timeoutMs);
 
     signal?.addEventListener('abort', onAbort);
 
     try {
-      worker.addEventListener('message', handleMessage);
-      worker.addEventListener('error', handleError);
+      detachListeners = attachWorkerListeners(worker, {
+        onMessage: (payload) => {
+          if (!isValidScannerResponse(payload) || payload.sequenceId !== sequenceId) return;
+          sharedSupervisor.markHealthy();
+          const decoded = (payload.status === 'pass' ? payload.decodedData : null) ?? null;
+          finish({
+            decoded,
+            error: payload.error ?? null,
+            code:
+              decoded === null
+                ? null
+                : { text: decoded, bytes: payload.decodedBytes ?? null, corners: cornersFromArray(payload.corners) },
+            decoder: payload.decoder,
+          });
+        },
+        onError: (err) => handleFailure('error', err),
+        onMessageError: (err) => handleFailure('messageerror', err),
+      });
       worker.postMessage(message, transfer);
     } catch (postErr) {
       console.error('Failed to postMessage to scanner worker:', postErr);
@@ -219,34 +220,21 @@ export type ScannerWorkerFactory = (handlers: ScannerWorkerHandlers) => ScannerW
  */
 export const connectSharedScannerWorker: ScannerWorkerFactory = (handlers) => {
   const worker = getScannerWorker();
-  const onMessage = (event: MessageEvent) => handlers.onMessage(event.data);
-  const onError = (event: Event) => handlers.onError(event);
-  worker.addEventListener('message', onMessage);
-  worker.addEventListener('error', onError);
-  worker.addEventListener('messageerror', onError);
-
-  let attached = true;
-  const release = () => {
-    if (!attached) return;
-    attached = false;
-    try {
-      worker.removeEventListener('message', onMessage);
-      worker.removeEventListener('error', onError);
-      worker.removeEventListener('messageerror', onError);
-    } catch (err) {
-      console.error('Failed to detach scanner worker listeners:', err);
-    }
-  };
+  const detach = attachWorkerListeners(worker, {
+    onMessage: (data) => handlers.onMessage(data),
+    onError: (event) => handlers.onError(event),
+  });
 
   return {
     postFrame: (request, transfer) => worker.postMessage(request, transfer),
-    release,
+    release: detach,
     terminate: () => {
-      release();
-      if (sharedWorker === worker) {
-        disposeSharedWorker();
-      } else {
+      detach();
+      disposeSharedWorker();
+      try {
         worker.terminate();
+      } catch {
+        // Already terminated by disposeSharedWorker.
       }
     },
   };

@@ -1,3 +1,4 @@
+import { createSupervisedWorker, type WorkerLike } from '@/packages/core/worker';
 import { loadQrReader, type QrReader } from '@/packages/qr-decode';
 import {
   cornersFromArray,
@@ -7,6 +8,7 @@ import {
   type DecodedCode,
   type ScanCorners,
   type ScanDecoder,
+  type ScannerRequest,
   type ScannerStatus,
   type ScanRegion,
 } from './contracts';
@@ -277,12 +279,12 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
     for (const events of [...listeners]) notify(events);
   };
 
-  let worker: ScannerWorkerHandle | null = null;
+  let currentHandle: ScannerWorkerHandle | null = null;
+  let workerActive = false;
   /** The platform detector: undefined until the page has been checked for one. */
   let detector: CameraCodeDetector | null | undefined = config.detector;
   let detectorCheck: Promise<void> | null = null;
   let epoch = 0;
-  let restartAttempts = 0;
   let useMainThread = false;
   let running = false;
   let destroyed = false;
@@ -295,6 +297,74 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
    * from 1 again in each run, so an answer from an earlier run could pass for one of this run's.
    */
   let run = 0;
+
+  const supervisor = createSupervisedWorker<ScannerRequest, WorkerLike<ScannerRequest>>({
+    spawn: () => {
+      let onMessage: ((event: MessageEvent) => void) | null = null;
+      let onError: ((event: Event) => void) | null = null;
+      try {
+        const handle = createWorker({
+          onMessage: (data) => onMessage?.(new MessageEvent('message', { data })),
+          onError: (reason) => {
+            console.error('Scanner worker thread error:', reason);
+            onError?.(reason instanceof Event ? reason : new Event('error'));
+          },
+        });
+        const adapter: {
+          postMessage: (request: ScannerRequest, transfer?: Transferable[]) => void;
+          terminate: () => void;
+          onmessage: ((event: MessageEvent) => void) | null;
+          onerror: ((event: Event) => void) | null;
+        } = {
+          postMessage: (request, transfer) => handle.postFrame(request, transfer ?? []),
+          terminate: () => {
+            if (currentHandle === handle) {
+              currentHandle = null;
+              workerActive = false;
+            }
+            try {
+              handle.terminate();
+            } catch (err) {
+              console.error('Failed to terminate scanner worker:', err);
+            }
+          },
+          onmessage: null,
+          onerror: null,
+        };
+        currentHandle = handle;
+        workerActive = true;
+        onMessage = (event) => adapter.onmessage?.(event);
+        onError = (event) => adapter.onerror?.(event);
+        return adapter;
+      } catch (err) {
+        console.warn('Scanner worker unavailable, activating main-thread fallback:', err);
+        currentHandle = null;
+        workerActive = false;
+        useMainThread = true;
+        return null;
+      }
+    },
+    clock,
+    timeoutMs: 0,
+    maxRestarts: MAX_WORKER_RESTARTS,
+    onMessage: ({ data, generation }) => handleWorkerMessage(generation, data),
+    onFailure: (failure) => {
+      if (destroyed || useMainThread || failure.kind === 'post-error') return;
+      epoch = nextEpoch();
+      if (failure.exhausted) {
+        console.warn('Scanner worker failed repeatedly. Activating main-thread fallback.');
+        useMainThread = true;
+        scheduler.setWatchdogTimeout(WATCHDOG_TIMEOUT_MS);
+        scheduler.triggerRecovery(WATCHDOG_TIMEOUT_MS, false);
+        return;
+      }
+      console.warn(
+        `Watchdog: Recreating scanner worker. Attempt ${failure.consecutiveFailures} of ${MAX_WORKER_RESTARTS} consecutive retries.`
+      );
+      scheduler.triggerRecovery(WATCHDOG_TIMEOUT_MS, false);
+      spawnWorker();
+    },
+  });
 
   const scheduler = new AdaptiveFrameScheduler<CameraScanResult>({
     minSamplingDelay: config.minSamplingDelay,
@@ -323,12 +393,12 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
   }
 
   function markWorkerHealthy() {
-    restartAttempts = 0;
+    supervisor.markHealthy();
     scheduler.setWatchdogTimeout(WATCHDOG_TIMEOUT_MS);
   }
 
-  function handleWorkerMessage(owner: ScannerWorkerHandle, payload: unknown) {
-    if (owner !== worker) return;
+  function handleWorkerMessage(generation: number, payload: unknown) {
+    if (!workerActive || generation !== supervisor.generation) return;
     // Any answer, even a stale or invalid one, shows the worker is alive.
     scheduler.heartbeat();
     if (!isValidScannerResponse(payload)) {
@@ -363,57 +433,13 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
   }
 
   function spawnWorker() {
-    let handle: ScannerWorkerHandle | null = null;
-    try {
-      handle = createWorker({
-        onMessage: (data) => {
-          if (handle) handleWorkerMessage(handle, data);
-        },
-        onError: (reason) => {
-          if (handle && handle === worker) {
-            console.error('Scanner worker thread error:', reason);
-            recoverWorker();
-          }
-        },
-      });
-      worker = handle;
-    } catch (err) {
-      console.warn('Scanner worker unavailable, activating main-thread fallback:', err);
-      worker = null;
-      useMainThread = true;
-    }
-  }
-
-  function discardWorker() {
-    const current = worker;
-    worker = null;
-    if (!current) return;
-    try {
-      current.terminate();
-    } catch (err) {
-      console.error('Failed to terminate scanner worker:', err);
-    }
+    if (destroyed || useMainThread) return;
+    supervisor.ensureWorker();
   }
 
   function recoverWorker() {
     if (destroyed || useMainThread) return;
-    restartAttempts += 1;
-    epoch = nextEpoch();
-    discardWorker();
-
-    if (restartAttempts > MAX_WORKER_RESTARTS) {
-      console.warn('Scanner worker failed repeatedly. Activating main-thread fallback.');
-      useMainThread = true;
-      scheduler.setWatchdogTimeout(WATCHDOG_TIMEOUT_MS);
-      scheduler.triggerRecovery(WATCHDOG_TIMEOUT_MS, false);
-      return;
-    }
-
-    console.warn(
-      `Watchdog: Recreating scanner worker. Attempt ${restartAttempts} of ${MAX_WORKER_RESTARTS} consecutive retries.`
-    );
-    scheduler.triggerRecovery(WATCHDOG_TIMEOUT_MS, false);
-    spawnWorker();
+    supervisor.reportFailure('timeout');
   }
 
   /** What a frame belongs to, noted before its capture or decode is awaited (#1699). */
@@ -478,7 +504,7 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
       try {
         const found = decodeSync(frame, dims.width, dims.height, seqId);
         if (found) {
-          restartAttempts = 0;
+          if (!useMainThread) supervisor.reset();
           const code = asDecodedCode(found);
           scheduler.endFrame(seqId, 'pass', code.text, null, undefined, {
             ...code,
@@ -518,7 +544,7 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
           // A detector that cannot read this source (or broke) hands over to the worker for good.
           console.warn('Native QR detector failed, switching to the scanner worker:', err);
           if (detector === active) detector = null;
-          if (!detector && !worker && !useMainThread) spawnWorker();
+          if (!detector && !workerActive && !useMainThread) spawnWorker();
           scheduler.endFrame(seqId, 'fail', null, 'NATIVE_DETECTOR_ERROR');
         });
       }
@@ -537,17 +563,17 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
     // with whatever is current when the capture resolves (#1699).
     const owner = ownFrame(source);
     const frameEpoch = epoch;
-    const frameWorker = worker;
+    const frameGeneration = supervisor.generation;
     grabber.grabBitmap(source, dims.width, dims.height, region).then(
       (image) => {
         const posted = settle(owner, seqId, () => {
-          if (epoch !== frameEpoch || worker !== frameWorker) {
+          if (epoch !== frameEpoch || !workerActive || supervisor.generation !== frameGeneration) {
             // The worker was replaced while the frame was captured; recovery already freed its slot.
             scheduler.retireFrame(seqId);
             image.close();
             return;
           }
-          const target = worker;
+          const target = currentHandle;
           if (!target) {
             image.close();
             scheduler.endFrame(seqId, 'fail', null, 'WORKER_UNAVAILABLE');
@@ -593,7 +619,7 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
 
     if (detector) {
       decodeNatively(detector, source, seqId);
-    } else if (useMainThread || !worker) {
+    } else if (useMainThread || !workerActive) {
       decodeOnMainThread(source, seqId, width, height);
     } else {
       decodeOnWorker(source, seqId, width, height);
@@ -704,22 +730,22 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
       detectorCheck ??= defaultDetector().then(
         (found) => {
           detector = found;
-          if (!found && running && !worker && !useMainThread) spawnWorker();
+          if (!found && running && !workerActive && !useMainThread) spawnWorker();
         },
         () => {
           detector = null;
-          if (running && !worker && !useMainThread) spawnWorker();
+          if (running && !workerActive && !useMainThread) spawnWorker();
         }
       );
       return;
     }
-    if (!detector && !worker && !useMainThread) spawnWorker();
+    if (!detector && !workerActive && !useMainThread) spawnWorker();
   }
 
   function start() {
     if (destroyed) return;
     run += 1;
-    restartAttempts = 0;
+    if (!useMainThread) supervisor.reset();
     epoch = nextEpoch();
     gate.reset();
     scheduler.setWatchdogTimeout(WATCHDOG_TIMEOUT_MS);
@@ -740,7 +766,7 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
     loopSuspended = false;
     clearLoopTimers();
     unbindSource();
-    restartAttempts = 0;
+    if (!useMainThread) supervisor.reset();
     scheduler.setWatchdogTimeout(WATCHDOG_TIMEOUT_MS);
     scheduler.stop();
     if (wasRunning) emit((e) => e.onStatusChange?.('idle'));
@@ -750,8 +776,9 @@ export function createCameraScannerEngine(config: CameraScannerEngineConfig): Ca
     if (destroyed) return;
     stop();
     destroyed = true;
-    const current = worker;
-    worker = null;
+    const current = currentHandle;
+    currentHandle = null;
+    workerActive = false;
     current?.release();
     listeners.clear();
   }

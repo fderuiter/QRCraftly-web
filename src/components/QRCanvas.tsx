@@ -18,6 +18,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo } from 'react';
 import { type QRConfig, SocialFormat, type QRModules } from '@/packages/core/types';
+import { createSupervisedWorker, type SupervisedWorker } from '@/packages/core/worker';
 import { drawWithTemplate } from '@/packages/qr-export';
 import { useImage } from '../hooks/useImage';
 import { describeViolation, getQrTypeLabel } from '@/packages/qr-payload/core';
@@ -74,6 +75,21 @@ interface QRCanvasProps {
  */
 // Stable fallback so the precompute effect does not re-run on every render when there are no values.
 const NO_ANIMATION_VALUES: string[] = [];
+
+/** Maximum time the matrix worker may stay silent before falling back to the main thread. */
+const MATRIX_WATCHDOG_MS = 5000;
+
+interface MatrixWorkerReply {
+  status?: string;
+  sequenceId?: number;
+  size?: number;
+  matrix?: Uint8Array;
+  kind?: string;
+}
+
+function isMatrixWorkerReply(value: unknown): value is MatrixWorkerReply {
+  return typeof value === 'object' && value !== null;
+}
 
 function QRCanvas({
   config,
@@ -172,7 +188,7 @@ function QRCanvas({
   });
 
   // Web Worker setup and configuration calculation
-  const workerRef = useRef<Worker | null>(null);
+  const workerSupervisorRef = useRef<SupervisedWorker | null>(null);
   const sequenceIdRef = useRef<number>(0);
   const lastModulesRef = useRef<QRModules | null>(null);
   const isWorkerFallbackRef = useRef<boolean>(false);
@@ -293,37 +309,42 @@ function QRCanvas({
     }
 
     const runEncode = () => {
-      if (workerRef.current && !isWorkerFallbackRef.current) {
-        workerRef.current.postMessage({
-          config: currentConfig,
-          sequenceId: currentSeqId,
+      const supervisor = workerSupervisorRef.current;
+      if (supervisor && !isWorkerFallbackRef.current && !supervisor.exhausted) {
+        const posted = supervisor.post(
+          {
+            config: currentConfig,
+            sequenceId: currentSeqId,
+          },
+          undefined,
+          { sequence: currentSeqId }
+        );
+        if (posted !== null) return;
+      }
+      // Main-thread fallback when no matrix worker is available (blocked, unsupported, or failed)
+      const encodeOnMainThread = (QRCode: QrEncoder) => {
+        if (currentSeqId !== sequenceIdRef.current) return;
+        try {
+          const modules = buildMatrix(currentConfig, QRCode);
+          lastModulesRef.current = modules;
+          setIsTooLong(false);
+          paintMatrix(modules);
+        } catch (e) {
+          console.warn("QR generation failed:", e instanceof Error ? e.name : typeof e);
+          fail(e instanceof QrEncodeError && e.kind === 'too-long' ? 'too-long' : 'failed');
+        }
+      };
+
+      const encoder = getQrCanvasRuntime().loadEncoder();
+      if (encoder instanceof Promise) {
+        encoder.then(encodeOnMainThread, (e: unknown) => {
+          // A failure for an older request must not clear a newer request's result.
+          if (currentSeqId !== sequenceIdRef.current) return;
+          console.warn("QR encoder failed to load:", e instanceof Error ? e.name : typeof e);
+          fail('failed');
         });
       } else {
-        // Main-thread fallback when no matrix worker is available (blocked or unsupported)
-        const encodeOnMainThread = (QRCode: QrEncoder) => {
-          if (currentSeqId !== sequenceIdRef.current) return;
-          try {
-            const modules = buildMatrix(currentConfig, QRCode);
-            lastModulesRef.current = modules;
-            setIsTooLong(false);
-            paintMatrix(modules);
-          } catch (e) {
-            console.warn("QR generation failed:", e instanceof Error ? e.name : typeof e);
-            fail(e instanceof QrEncodeError && e.kind === 'too-long' ? 'too-long' : 'failed');
-          }
-        };
-
-        const encoder = getQrCanvasRuntime().loadEncoder();
-        if (encoder instanceof Promise) {
-          encoder.then(encodeOnMainThread, (e: unknown) => {
-            // A failure for an older request must not clear a newer request's result.
-            if (currentSeqId !== sequenceIdRef.current) return;
-            console.warn("QR encoder failed to load:", e instanceof Error ? e.name : typeof e);
-            fail('failed');
-          });
-        } else {
-          encodeOnMainThread(encoder);
-        }
+        encodeOnMainThread(encoder);
       }
     };
 
@@ -357,18 +378,31 @@ function QRCanvas({
 
   // Web Worker lifecycle management
   useLayoutEffect(() => {
-    let worker: Worker | null = null;
-    try {
-      worker = getQrCanvasRuntime().createMatrixWorker();
-      if (!worker) {
-        isWorkerFallbackRef.current = true;
-        return;
-      }
-      worker.onmessage = (e) => {
-        const { status, sequenceId, size, matrix, kind } = e.data;
+    isWorkerFallbackRef.current = false;
+    const supervisor = createSupervisedWorker({
+      spawn: () => {
+        try {
+          const worker = getQrCanvasRuntime().createMatrixWorker();
+          if (!worker) {
+            isWorkerFallbackRef.current = true;
+            return null;
+          }
+          return worker;
+        } catch (err) {
+          console.warn("Failed to initialize background worker, falling back:", err);
+          isWorkerFallbackRef.current = true;
+          return null;
+        }
+      },
+      timeoutMs: MATRIX_WATCHDOG_MS,
+      maxRestarts: 0,
+      onMessage: ({ data }) => {
+        if (!isMatrixWorkerReply(data)) return;
+        const { status, sequenceId, size, matrix, kind } = data;
         if (sequenceId !== sequenceIdRef.current) {
           return;
         }
+        supervisor.markHealthy(sequenceId);
 
         if (status === 'success' && size && matrix) {
           const modules: QRModules = {
@@ -387,27 +421,29 @@ function QRCanvas({
           setIsTooLong(reason === 'too-long');
           onRenderFailedRef.current?.(reason);
         }
-      };
-      worker.onerror = (e) => {
-        // The worker script failed to load or crashed (for example a page from an older
-        // build asking for a worker file the server no longer has, #1259): encode on the
-        // main thread from now on and redo the pending request there.
-        console.warn("Matrix background worker failed, encoding on the main thread:", e);
-        e.preventDefault();
+      },
+      onFailure: (failure) => {
+        // The worker script failed to load, crashed, sent an unreadable reply, or timed out
+        // (for example a page from an older build asking for a worker file the server no longer
+        // has, #1259): encode on the main thread from now on and redo the pending request there.
+        console.warn("Matrix background worker failed, encoding on the main thread:", failure.reason);
+        if (failure.reason instanceof Event) {
+          failure.reason.preventDefault?.();
+        }
         isWorkerFallbackRef.current = true;
-        if (workerRef.current === worker) workerRef.current = null;
-        worker?.terminate();
-        requestMatrixCalculation();
-      };
-      workerRef.current = worker;
-    } catch (err) {
-      console.warn("Failed to initialize background worker, falling back:", err);
-      isWorkerFallbackRef.current = true;
-    }
+        if (failure.kind !== 'post-error') {
+          requestMatrixCalculation();
+        }
+      },
+    });
+
+    workerSupervisorRef.current = supervisor;
+    supervisor.ensureWorker();
 
     return () => {
-      if (worker) {
-        worker.terminate();
+      supervisor.dispose();
+      if (workerSupervisorRef.current === supervisor) {
+        workerSupervisorRef.current = null;
       }
     };
   }, [paintMatrix, clearCanvasAndResize, requestMatrixCalculation]);
