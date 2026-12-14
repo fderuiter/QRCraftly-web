@@ -388,7 +388,7 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
   });
 
   it('emits enriched release notes from the CLI for 0.16.0', () => {
-    const scriptPath = path.join(process.cwd(), 'scripts', 'release_engine.js');
+    const scriptPath = path.join(import.meta.dirname, '../scripts/release_engine.js');
     const stdout = execFile(process.execPath, [scriptPath, '--notes', '0.16.0']);
     expect(stdout).toContain('# QRCraftly v0.16.0');
     expect(stdout).toContain('https://qrcraftly.com');
