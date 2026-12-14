@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import fs from 'fs';
+import { describe, it, expect } from 'vitest';
+import path from 'path';
+import { execFile } from './utils/execHelper';
 
 // Import the pure, exported functions from release_engine.js
 import {
@@ -13,6 +14,7 @@ import {
   parseGitLog,
   insertChangelogSection,
   extractReleaseNotes,
+  formatReleaseNotes,
 } from '../scripts/release_engine.js';
 
 // ---------------------------------------------------------------------------
@@ -364,5 +366,37 @@ describe('extractReleaseNotes', () => {
 
   it('returns null for a version with no section', () => {
     expect(extractReleaseNotes(changelog, '1.0.0')).toBeNull();
+  });
+});
+
+describe('formatReleaseNotes and CLI --notes mode', () => {
+  it('wraps changelog body with live app link, changelog link, and verification commands', () => {
+    const formatted = formatReleaseNotes('0.16.0', '### Features\n\n- feat: example (`abc1234`)');
+    expect(formatted).toContain('# QRCraftly v0.16.0');
+    expect(formatted).toContain('https://qrcraftly.com');
+    expect(formatted).toContain('[CHANGELOG.md](https://github.com/fderuiter/QRCraftly-web/blob/v0.16.0/CHANGELOG.md)');
+    expect(formatted).toContain('### Features\n\n- feat: example (`abc1234`)');
+    expect(formatted).toContain('sha256sum -c SHA256SUMS');
+    expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
+  });
+
+  it('normalises a leading v prefix and falls back when changelog body is empty', () => {
+    const formatted = formatReleaseNotes('v0.16.0', '   ');
+    expect(formatted).toContain('# QRCraftly v0.16.0');
+    expect(formatted).toContain('Release v0.16.0');
+    expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
+  });
+
+  it('emits enriched release notes from the CLI for 0.16.0', () => {
+    const scriptPath = path.join(process.cwd(), 'scripts', 'release_engine.js');
+    const stdout = execFile(process.execPath, [scriptPath, '--notes', '0.16.0']);
+    expect(stdout).toContain('# QRCraftly v0.16.0');
+    expect(stdout).toContain('https://qrcraftly.com');
+    expect(stdout).toContain('CHANGELOG.md');
+    expect(stdout).toContain('### Security');
+    expect(stdout).toContain('### Features');
+    expect(stdout).toContain('### Bug Fixes');
+    expect(stdout).toContain('sha256sum -c SHA256SUMS');
+    expect(stdout).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
   });
 });
