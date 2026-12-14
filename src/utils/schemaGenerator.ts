@@ -2,6 +2,7 @@ import type { Guide } from '../data/guides';
 import type { ToolCopy } from '../data/copy/types';
 import { type SiteVideo, videoSrc } from '../data/videos';
 import { type ToolContent, type AuxiliaryContent, getContentForPath, getContentById } from '../data/contentRegistry';
+import { REPOSITORY_URL } from '../data/repository';
 import { resolveDomainForPath, resolvePublicUrl, type JsonLdObject } from './metadataEngine';
 
 /**
@@ -113,6 +114,8 @@ export function generateSchema(
     "applicationCategory": categoryValue,
     "operatingSystem": "All",
     "softwareVersion": APP_VERSION,
+    "codeRepository": REPOSITORY_URL,
+    "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "image": imageUrl(content.image, domain),
     "author": {
       "@id": `${domain}/#organization`
