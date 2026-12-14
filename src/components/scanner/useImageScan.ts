@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { useQrScanner } from '@/packages/optical-scanner/client';
-
-/**
- * Error-like check that also accepts `DOMException`s, which are not `Error` instances in
- * every runtime (jsdom).
- */
-const isErrorLike = (value: unknown): value is Error =>
-  typeof value === 'object' && value !== null && 'name' in value && 'message' in value;
+import { isErrorLike } from '../../utils/errorLike';
 
 interface UseImageScanOptions {
   /** The scan session's image decoder. */

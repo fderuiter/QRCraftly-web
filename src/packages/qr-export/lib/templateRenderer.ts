@@ -53,6 +53,24 @@ function resolveTemplateText(config: QRConfig): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * Fills the entire canvas with the resolved template background colour (unless transparent)
+ * and returns the resolved foreground/accent colour for template chrome.
+ */
+function fillTemplateBackground(
+  ctx: RenderSurface,
+  config: QRConfig,
+  width: number,
+  height: number
+): string {
+  const bg = resolveTemplateBg(config);
+  if (bg !== 'transparent') {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+  }
+  return resolveTemplateText(config);
+}
+
+/**
  * Fills the entire canvas with the QR code's background colour.
  * Used for TemplateStyle.NONE – no decorative chrome, just a solid colour.
  */
@@ -62,11 +80,7 @@ function drawNoneBackground(
   width: number,
   height: number
 ): void {
-  const bg = resolveTemplateBg(config);
-  if (bg !== 'transparent') {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-  }
+  fillTemplateBackground(ctx, config, width, height);
 }
 
 /**
@@ -80,14 +94,7 @@ function drawMinimalistBackground(
   width: number,
   height: number
 ): void {
-  const bg = resolveTemplateBg(config);
-  const fg = resolveTemplateText(config);
-
-  // Background
-  if (bg !== 'transparent') {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-  }
+  const fg = fillTemplateBackground(ctx, config, width, height);
 
   // Outer decorative frame (stroke only, no fill)
   const frameInset = width * 0.03;
@@ -112,14 +119,7 @@ function drawGradientBlurBackground(
   width: number,
   height: number
 ): void {
-  const bg = resolveTemplateBg(config);
-  const fg = resolveTemplateText(config);
-
-  // Base fill
-  if (bg !== 'transparent') {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-  }
+  const fg = fillTemplateBackground(ctx, config, width, height);
 
   // Draw soft radial blobs using fg colour at low opacity
   const blobRadius = width * 0.55;
@@ -179,14 +179,7 @@ function drawWifiCardBackground(
   width: number,
   height: number
 ): void {
-  const bg = resolveTemplateBg(config);
-  const fg = resolveTemplateText(config);
-
-  // Background
-  if (bg !== 'transparent') {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-  }
+  const fg = fillTemplateBackground(ctx, config, width, height);
 
   // Outer decorative card border
   const inset = width * 0.025;

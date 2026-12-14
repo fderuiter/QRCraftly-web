@@ -21,9 +21,10 @@ import { QRType } from '@/packages/core/types';
 import {
   CONTAINMENT_PROFILES,
   identifyProtocol,
+  MATMSG_KNOWN_KEYS,
   parseProtocol,
   safeDecodeURIComponent,
-  splitByUnescapedSemicolons,
+  splitMatmsgSegments,
 } from '../protocol';
 
 export interface EmailListErrorOptions {
@@ -197,13 +198,8 @@ export const EmailContract: QRGeneratorContract<EmailData> = {
 
     // Deep metadata delimiter validation
     if (parsed.scheme === 'matmsg') {
-      const content = trimmed.substring(7);
-      const segments = splitByUnescapedSemicolons(content);
-      while (segments.length > 0 && segments[segments.length - 1].trim() === '') {
-        segments.pop();
-      }
+      const segments = splitMatmsgSegments(trimmed);
 
-      const KNOWN_KEYS = new Set(['TO', 'SUB', 'BODY']);
       for (const segment of segments) {
         const colonIndex = segment.indexOf(':');
         if (colonIndex <= 0) {
@@ -211,7 +207,7 @@ export const EmailContract: QRGeneratorContract<EmailData> = {
           break;
         }
         const key = segment.substring(0, colonIndex).toUpperCase();
-        if (!KNOWN_KEYS.has(key)) {
+        if (!MATMSG_KNOWN_KEYS.has(key)) {
           violations.push('DELIMITER_VIOLATION');
           break;
         }

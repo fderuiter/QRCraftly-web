@@ -20,7 +20,7 @@ import { type QRConfig, QRType, WifiEncryption } from '@/packages/core/types';
 import { hydrateWifiData } from '@/packages/qr-payload/wifi';
 import { resolveEncodedValue } from '@/packages/qr-matrix';
 import { getContrastRatio, normalizeHex } from '@/packages/core/encoding';
-import { REGEX_BIDI_CONTROL_CHARS, REGEX_STRICT_CONTROL_CHARS } from '@/packages/core/security';
+import { sanitizeDisplayText } from '@/packages/core/security';
 import { WalletPassError } from './errors';
 
 /** One label and value shown on a pass. */
@@ -61,7 +61,7 @@ const MIN_TEXT_CONTRAST = 4.5;
 
 /** Removes control and hidden direction characters, collapses spaces and trims to `limit`. */
 export function cleanPassText(text: string | undefined, limit: number): string {
-  return (text ?? '').replace(REGEX_STRICT_CONTROL_CHARS, ' ').replace(REGEX_BIDI_CONTROL_CHARS, '').replace(/\s+/g, ' ').trim().slice(0, limit);
+  return sanitizeDisplayText(text, limit);
 }
 
 /** Why a content type gets no wallet pass, or `null` when it may have one. */

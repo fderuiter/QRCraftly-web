@@ -550,63 +550,41 @@ function QRCanvas({
 
   if (hasViolations) {
     return (
-      <div className={`relative ${containerClasses} w-full`}>
-        <div className="absolute inset-0">
-          <Alert
-            variant="error"
-            title="Generation Blocked"
-            role="status"
-            aria-live="polite"
-            className="flex size-full flex-col items-center justify-center gap-3 overflow-y-auto rounded-xl border-2 border-dashed border-danger-line bg-danger-soft p-6 text-center"
-          >
-            <div className="mt-2 space-y-1.5">
-              {violations.map((v, i) => {
-                const msg = describeViolation(v);
-                return (
-                  <p key={i} className="text-sm font-medium text-danger">
-                    {msg}
-                  </p>
-                );
-              })}
-            </div>
-            <p className="mt-2 max-w-xs text-xs text-fg-muted">
-              Please correct the input above to safely resume QR code generation.
-            </p>
-          </Alert>
+      <BlockedCanvasAlert
+        containerClasses={containerClasses}
+        title="Generation Blocked"
+        ariaLabel={ariaLabel}
+        canvasRef={handleRef}
+      >
+        <div className="mt-2 space-y-1.5">
+          {violations.map((v, i) => {
+            const msg = describeViolation(v);
+            return (
+              <p key={i} className="text-sm font-medium text-danger">
+                {msg}
+              </p>
+            );
+          })}
         </div>
-        <canvas
-          ref={handleRef}
-          style={{ display: 'none' }}
-          role="img"
-          aria-label={ariaLabel}
-        />
-      </div>
+        <p className="mt-2 max-w-xs text-xs text-fg-muted">
+          Please correct the input above to safely resume QR code generation.
+        </p>
+      </BlockedCanvasAlert>
     );
   }
 
   if (isTooLong && !activeIsAnimating) {
     return (
-      <div className={`relative ${containerClasses} w-full`}>
-        <div className="absolute inset-0">
-          <Alert
-            variant="error"
-            title="Too much content"
-            role="status"
-            aria-live="polite"
-            className="flex size-full flex-col items-center justify-center gap-3 overflow-y-auto rounded-xl border-2 border-dashed border-danger-line bg-danger-soft p-6 text-center"
-          >
-            <p className="mt-2 max-w-xs text-sm font-medium text-danger">
-              {tooLongMessage(config.errorCorrectionLevel)}
-            </p>
-          </Alert>
-        </div>
-        <canvas
-          ref={handleRef}
-          style={{ display: 'none' }}
-          role="img"
-          aria-label={ariaLabel}
-        />
-      </div>
+      <BlockedCanvasAlert
+        containerClasses={containerClasses}
+        title="Too much content"
+        ariaLabel={ariaLabel}
+        canvasRef={handleRef}
+      >
+        <p className="mt-2 max-w-xs text-sm font-medium text-danger">
+          {tooLongMessage(config.errorCorrectionLevel)}
+        </p>
+      </BlockedCanvasAlert>
     );
   }
 
@@ -615,6 +593,44 @@ function QRCanvas({
       <canvas
         ref={handleRef}
         className={`block h-auto w-full ${aspectRatioClass}`}
+        role="img"
+        aria-label={ariaLabel}
+      />
+    </div>
+  );
+}
+
+interface BlockedCanvasAlertProps {
+  containerClasses: string;
+  title: string;
+  ariaLabel: string;
+  canvasRef: React.RefCallback<HTMLCanvasElement>;
+  children: React.ReactNode;
+}
+
+function BlockedCanvasAlert({
+  containerClasses,
+  title,
+  ariaLabel,
+  canvasRef,
+  children,
+}: BlockedCanvasAlertProps) {
+  return (
+    <div className={`relative ${containerClasses} w-full`}>
+      <div className="absolute inset-0">
+        <Alert
+          variant="error"
+          title={title}
+          role="status"
+          aria-live="polite"
+          className="flex size-full flex-col items-center justify-center gap-3 overflow-y-auto rounded-xl border-2 border-dashed border-danger-line bg-danger-soft p-6 text-center"
+        >
+          {children}
+        </Alert>
+      </div>
+      <canvas
+        ref={canvasRef}
+        style={{ display: 'none' }}
         role="img"
         aria-label={ariaLabel}
       />

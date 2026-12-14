@@ -22,7 +22,7 @@
  * screen. Error correction is L throughout; the fountain code absorbs lost frames.
  */
 import { FRAME_OVERHEAD } from '../prism/frame';
-import { base45Length } from '../prism/base45';
+import { base45ByteCapacity } from '../prism/base45';
 import { MAX_PRISM_SYMBOL_SIZE } from '../prism/manifest';
 
 /** Smallest module size, in CSS pixels, a layout may use. */
@@ -64,11 +64,7 @@ export function qrModuleCount(version: number): number {
  * @returns The frame capacity in bytes.
  */
 export function tileFrameCapacity(version: number): number {
-  const characters = alphanumericCapacityL(version);
-  let bytes = Math.floor((characters * 2) / 3);
-  while (base45Length(bytes) > characters) bytes -= 1;
-  while (base45Length(bytes + 1) <= characters) bytes += 1;
-  return bytes;
+  return base45ByteCapacity(alphanumericCapacityL(version));
 }
 
 /** How a tile's frame is filled with fountain symbols. */

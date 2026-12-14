@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { axe } from '../../../tests/utils/axe';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { TextAreaField, SelectField, CheckboxField } from './FormFields';
 import { FormFieldContainer } from './FieldWrapper';
 
@@ -88,6 +88,28 @@ describe('FormFields Components', () => {
       expect(label?.querySelectorAll('span').length).toBe(0);
     });
 
+    it('forwards controlled value prop to the underlying select element', () => {
+      const handleChange = vi.fn();
+      const { rerender } = render(
+        <SelectField label="Country" value="ca" onChange={handleChange}>
+          <option value="us">United States</option>
+          <option value="ca">Canada</option>
+          <option value="uk">United Kingdom</option>
+        </SelectField>
+      );
+      const select = screen.getByLabelText('Country');
+      expect(select).toHaveValue('ca');
+
+      rerender(
+        <SelectField label="Country" value="uk" onChange={handleChange}>
+          <option value="us">United States</option>
+          <option value="ca">Canada</option>
+          <option value="uk">United Kingdom</option>
+        </SelectField>
+      );
+      expect(select).toHaveValue('uk');
+    });
+
     it('has zero accessibility violations', async () => {
       const { container } = render(
         <SelectField label="Options" id="options-test" className="w-full">
@@ -124,6 +146,17 @@ describe('FormFields Components', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       const checkbox = screen.getByLabelText('Option');
       expect(checkbox).toHaveAttribute('aria-invalid', 'false');
+    });
+
+    it('forwards value prop to the underlying checkbox input element', () => {
+      render(
+        <CheckboxField
+          label="Accept"
+          value="accepted"
+        />
+      );
+      const checkbox = screen.getByLabelText('Accept');
+      expect(checkbox).toHaveAttribute('value', 'accepted');
     });
 
     it('has zero accessibility violations', async () => {

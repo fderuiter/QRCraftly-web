@@ -58,6 +58,23 @@ const RESERVED_SEGMENTS: Partial<Record<SocialPlatform, ReadonlySet<string>>> = 
 const HANDLE_PATTERN = /^[A-Za-z0-9_.-]+$/;
 
 /**
+ * Extracts a normalized host (stripping leading `www.`, `m.`, or `mobile.`) and non-empty path
+ * segments from an `https` URL without fragments.
+ */
+export const parseHttpsProfilePath = (
+  parsed: ParsedProtocol
+): { host: string; segments: string[] } | null => {
+  if (parsed.scheme !== 'https' || parsed.path.includes('#')) return null;
+
+  const [rawHost, ...rest] = parsed.path.split('/');
+  const host = rawHost.toLowerCase().replace(/^(?:www|m|mobile)\./, '');
+  const segments = rest.length > 0 && rest[rest.length - 1] === '' ? rest.slice(0, -1) : rest;
+  if (segments.includes('')) return null;
+
+  return { host, segments };
+};
+
+/**
  * Reads a social profile link that the Social form can rebuild without losing anything. Posts,
  * share links, searches, short-link hosts and links with a query or fragment are not profiles,
  * so they return `null` and stay Website codes (#1282).
@@ -69,20 +86,15 @@ const HANDLE_PATTERN = /^[A-Za-z0-9_.-]+$/;
  */
 export const parseSocialProfile = (parsed: ParsedProtocol): SocialProfile | null => {
   // The Social form writes https links, so an http one stays a Website code to keep its scheme.
-  if (parsed.scheme !== 'https') return null;
-  if (parsed.path.includes('#')) return null;
+  const profilePath = parseHttpsProfilePath(parsed);
+  if (!profilePath) return null;
 
-  const [rawHost, ...rest] = parsed.path.split('/');
-  const host = rawHost.toLowerCase().replace(/^(?:www|m|mobile)\./, '');
+  const { host, segments } = profilePath;
   const platform = PROFILE_HOSTS[host];
   if (!platform) return null;
 
   // Non-WhatsApp profile URLs reject query parameters
   if (platform !== SocialPlatform.WHATSAPP && parsed.params.size > 0) return null;
-
-  // One trailing slash is fine; empty segments elsewhere are not.
-  const segments = rest.length > 0 && rest[rest.length - 1] === '' ? rest.slice(0, -1) : rest;
-  if (segments.some((segment) => segment === '')) return null;
 
   let handle: string | undefined;
   let message: string | undefined;
@@ -264,6 +276,20 @@ export const unescapeMatmsgValue = (str: string): string => {
   return result;
 };
 
+export const MATMSG_KNOWN_KEYS: ReadonlySet<string> = new Set(['TO', 'SUB', 'BODY']);
+
+/**
+ * Strips the `MATMSG:` prefix, splits by unescaped semicolons, and drops trailing empty segments.
+ */
+export const splitMatmsgSegments = (trimmed: string): string[] => {
+  const content = trimmed.substring(7);
+  const segments = splitByUnescapedSemicolons(content);
+  while (segments.length > 0 && segments[segments.length - 1].trim() === '') {
+    segments.pop();
+  }
+  return segments;
+};
+
 /**
  * Safely parses a URI string into its scheme, path, and parameters.
  * Designed to prevent application crashes from malformed input.
@@ -276,15 +302,7 @@ export const parseProtocol = (raw: string): ParsedProtocol | null => {
 
     // Special case for MATMSG which uses semicolons and a different format
     if (trimmed.toUpperCase().startsWith('MATMSG:')) {
-      const content = trimmed.substring(7);
-      const segments = splitByUnescapedSemicolons(content);
-
-      // Pop empty/whitespace-only segments from the end
-      while (segments.length > 0 && segments[segments.length - 1].trim() === '') {
-        segments.pop();
-      }
-
-      const KNOWN_MATMSG_KEYS = new Set(['TO', 'SUB', 'BODY']);
+      const segments = splitMatmsgSegments(trimmed);
       const params = new Map<string, string>();
       let path = '';
 
@@ -307,7 +325,7 @@ export const parseProtocol = (raw: string): ParsedProtocol | null => {
         let parsedKeyVal: { key: string; value: string } | null = null;
         if (colonIndex > 0) {
           const potentialKey = segment.substring(0, colonIndex).toUpperCase();
-          if (KNOWN_MATMSG_KEYS.has(potentialKey)) {
+          if (MATMSG_KNOWN_KEYS.has(potentialKey)) {
             parsedKeyVal = { key: potentialKey, value: segment.substring(colonIndex + 1) };
           }
         }

@@ -19,10 +19,9 @@
 import type { QRGeneratorContract } from '../types';
 import { type WifiData, WifiEncryption, WifiEapMethod, WifiEapPhase2, QRType } from '@/packages/core/types';
 import { identifyProtocol } from '../protocol';
+import { parseWifiEncryption, tokenizeWifiPayload } from '../wifiTokens';
 
 const REGEX_ESCAPE_WIFI = /([\\;,":])/g;
-const REGEX_UNESCAPE_WIFI = /\\([\\;,":])/g;
-const REGEX_PROHIBITED_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200D\u2060\uFEFF]/;
 
 /**
  * Escapes specific special characters in a WIFI SSID or password string.
@@ -32,16 +31,6 @@ const REGEX_PROHIBITED_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200
 const escapeWifi = (str: string | undefined): string => {
   if (!str) return '';
   return str.replace(REGEX_ESCAPE_WIFI, '\\$1');
-};
-
-/**
- * Unescapes escaped special characters in a WIFI SSID or password string.
- * @param str - The escaped WIFI string, which can be undefined.
- * @returns The unescaped WIFI parameter string.
- */
-const unescapeWifi = (str: string | undefined): string => {
-  if (!str) return '';
-  return str.replace(REGEX_UNESCAPE_WIFI, '$1');
 };
 
 const isEapMethod = (value: string): value is WifiEapMethod =>
@@ -62,60 +51,18 @@ export const hydrateWifiData = (raw: string): WifiData => {
     eapIdentity: '',
   };
 
-  if (!raw || typeof raw !== 'string') return result;
-
-  if (REGEX_PROHIBITED_CHARS.test(raw)) {
-    throw new Error('Payload contains prohibited control or zero-width characters');
-  }
-
-  const trimmed = raw.trim();
-  if (!trimmed.toUpperCase().startsWith('WIFI:')) return result;
-
-  let content = trimmed.substring(5);
-  if (content.endsWith(';;')) {
-    content = content.slice(0, -2);
-  } else if (content.endsWith(';')) {
-    content = content.slice(0, -1);
-  }
-
-  const parts: string[] = [];
-  let currentPart = '';
-  let escaped = false;
-
-  for (let i = 0; i < content.length; i++) {
-    const char = content[i];
-    if (escaped) {
-      currentPart += char;
-      escaped = false;
-    } else if (char === '\\') {
-      currentPart += char;
-      escaped = true;
-    } else if (char === ';') {
-      parts.push(currentPart);
-      currentPart = '';
-    } else {
-      currentPart += char;
-    }
-  }
-  parts.push(currentPart);
-
-  parts.forEach((part) => {
-    const splitIndex = part.indexOf(':');
-    if (splitIndex <= 0) return;
-    const key = part.substring(0, splitIndex);
-    const value = part.substring(splitIndex + 1);
-
+  for (const { key, value } of tokenizeWifiPayload(raw)) {
     switch (key) {
       case 'S':
-        result.ssid = unescapeWifi(value);
+        result.ssid = value;
         break;
       case 'P':
-        result.password = unescapeWifi(value);
+        result.password = value;
         break;
       case 'T': {
-        const enc = unescapeWifi(value);
-        if (Object.values(WifiEncryption).includes(enc as WifiEncryption)) {
-          result.encryption = enc as WifiEncryption;
+        const encryption = parseWifiEncryption(value);
+        if (encryption) {
+          result.encryption = encryption;
         }
         break;
       }
@@ -123,24 +70,24 @@ export const hydrateWifiData = (raw: string): WifiData => {
         result.hidden = value.toLowerCase() === 'true';
         break;
       case 'I':
-        result.eapIdentity = unescapeWifi(value);
+        result.eapIdentity = value;
         break;
       case 'E': {
-        const method = unescapeWifi(value).toUpperCase();
+        const method = value.toUpperCase();
         if (isEapMethod(method)) {
           result.eapMethod = method;
         }
         break;
       }
       case 'PH2': {
-        const phase2 = unescapeWifi(value).toUpperCase();
+        const phase2 = value.toUpperCase();
         if (isEapPhase2(phase2)) {
           result.eapPhase2 = phase2;
         }
         break;
       }
     }
-  });
+  }
 
   return result;
 };

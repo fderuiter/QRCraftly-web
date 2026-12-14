@@ -16,7 +16,12 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { parseProtocol, type ParsedProtocol, type SocialProfile } from './lib/protocol';
+import {
+  parseHttpsProfilePath,
+  parseProtocol,
+  type ParsedProtocol,
+  type SocialProfile,
+} from './lib/protocol';
 import { SocialPlatform } from './lib/types';
 
 const YT_RESERVED = /^(watch|shorts|playlist|channel|c|user|feed|results|premium|gaming|music|upload|tv|about|help|terms|privacy|live|embed)$/i;
@@ -31,15 +36,11 @@ export const YT_PLACEHOLDER = '@channel, video link, or channel ID';
  * Reads a YouTube profile URL from a parsed protocol.
  */
 export const parseYouTubeProfile = (parsed: ParsedProtocol): SocialProfile | null => {
-  if (parsed.scheme !== 'https') return null;
-  if (parsed.path.includes('#')) return null;
+  const profilePath = parseHttpsProfilePath(parsed);
+  if (!profilePath) return null;
 
-  const [rawHost, ...rest] = parsed.path.split('/');
-  const host = rawHost.toLowerCase().replace(/^(www|m|mobile)\./, '');
+  const { host, segments } = profilePath;
   if (host !== 'youtube.com' && host !== 'youtu.be') return null;
-
-  const segments = rest.length > 0 && rest[rest.length - 1] === '' ? rest.slice(0, -1) : rest;
-  if (segments.includes('')) return null;
 
   let handle: string | undefined;
   const querySuffix = parsed.params.size ? '?' + new URLSearchParams([...parsed.params]).toString() : '';

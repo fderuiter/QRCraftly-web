@@ -18,6 +18,7 @@
 
 import { sameOriginWorker } from '@/packages/core/security';
 import { runOneShotWorker } from '@/packages/core/worker';
+import { clampImageDimensions } from './imageDimensions';
 
 // Persistent module-level cached canvas and context for main thread fallback to prevent GC/memory allocation churn
 let mainThreadCachedCanvas: HTMLCanvasElement | null = null;
@@ -158,16 +159,11 @@ export const processImageOnMainThread = (file: File | Blob, maxDim: number): Pro
 
     img.onload = () => {
       URL.revokeObjectURL(objectUrl);
-      const originalWidth = img.naturalWidth || img.width;
-      const originalHeight = img.naturalHeight || img.height;
-
-      let width = originalWidth;
-      let height = originalHeight;
-      if (width > maxDim || height > maxDim) {
-        const ratio = Math.min(maxDim / width, maxDim / height);
-        width = Math.round(width * ratio);
-        height = Math.round(height * ratio);
-      }
+      const { width, height } = clampImageDimensions(
+        img.naturalWidth || img.width,
+        img.naturalHeight || img.height,
+        maxDim
+      );
 
       try {
         const { canvas, ctx } = getRecycledMainThreadCanvas(width, height);

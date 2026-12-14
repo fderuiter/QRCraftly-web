@@ -27,13 +27,7 @@ import { useCapabilities } from './useCapabilities';
 import type { ExportOptions } from '../utils/exportRiskPolicy';
 import { isDangerousUrl } from '@/packages/core/security';
 import { isCanvasScannable, warmScanCheck } from '@/packages/scannability/scan';
-
-/**
- * Error-like check that also accepts `DOMException`s, which are not `Error` instances in
- * every runtime (jsdom).
- */
-const isErrorLike = (value: unknown): value is Error =>
-  typeof value === 'object' && value !== null && 'name' in value && 'message' in value;
+import { isErrorLike } from '../utils/errorLike';
 
 /** Normalises a caught value so `ExportStatus.error` is always an `Error`. */
 const toError = (err: unknown): Error => {
