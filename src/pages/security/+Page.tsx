@@ -291,7 +291,7 @@ function BuildProvenanceSection() {
         <div>
           <a
             href="/version.json"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline"
+            className="inline-flex min-h-6 items-center gap-1.5 py-1 text-sm font-medium text-accent hover:underline"
           >
             <span>Inspect /version.json</span>
             <ExternalLink className="size-4" aria-hidden="true" />
@@ -299,7 +299,7 @@ function BuildProvenanceSection() {
         </div>
       </div>
 
-      <div className="mt-6 space-y-3">
+      <div className="mt-6 min-w-0 space-y-3">
         <h3 id="automated-privacy-checks-title" className="text-lg font-semibold text-fg">
           Automated privacy checks
         </h3>
@@ -324,7 +324,7 @@ function BuildProvenanceSection() {
                     <td className="px-4 py-3">
                       <SafeExternalLink
                         href={sourceHref}
-                        className="font-mono text-xs text-accent hover:underline"
+                        className="font-mono text-xs [overflow-wrap:anywhere] text-accent hover:underline"
                       >
                         {check.path}
                       </SafeExternalLink>
