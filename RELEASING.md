@@ -127,13 +127,15 @@ A release is what updates production: it bumps the version, writes the changelog
 
    `release:prepare` refuses to run unless you are on a clean `main` that matches `origin/main`. It creates `release/vX.Y.Z`, updates `package.json` and `CHANGELOG.md`, and commits `chore(release): vX.Y.Z`. Edit the changelog on the branch if you want to reword entries, then open a PR into `main` titled `chore(release): vX.Y.Z`.
 
-3. Squash-merge it by hand once `CI` passes (don't use auto-merge here). The **Release** workflow then runs in separated jobs:
+3. Squash-merge it by hand once `CI` passes (don't use auto-merge here). The **Release** workflow then runs in separated jobs (manual `mode=publish` dispatches must target `main`, and both `build` and `publish` enforce that the release commit is an ancestor of `origin/main` before building, tagging, or promoting `production`):
    - **Build (`build`, `contents: read` only)**:
+     - rejects manual `workflow_dispatch` runs dispatched from any ref other than `refs/heads/main`, fetches `origin/main` with step-scoped credentials, and verifies `HEAD` is an ancestor of `origin/main`
      - verifies whether a GitHub Release already exists for the `package.json` version using `gh release view`
      - extracts release notes from `CHANGELOG.md` before any tag is created, preventing orphaned tags if note extraction fails
      - compiles the production client (`pnpm run build`), compresses `dist/client/` into `qrcraftly-vX.Y.Z.tar.gz` (excluding source maps and temporary build caches), calculates `SHA256SUMS`, and uploads the archive, checksums, and release notes as a short-lived workflow artifact
    - **Tag & Draft Release (`publish`, `contents: write`, `id-token: write`, `attestations: write`)**:
      - downloads the built artifact without running `pnpm install` or build scripts, and verifies `sha256sum -c SHA256SUMS` before tagging, attesting, or uploading
+     - independently repeats the `refs/heads/main` dispatch check and `origin/main` ancestry check before creating the tag or moving `production`
      - creates the annotated tag `vX.Y.Z` idempotently and pushes it using a step-scoped authentication header (without persisting credentials in `.git/config`)
      - generates a cryptographic build provenance attestation signed by the GitHub Actions OIDC issuer using `actions/attest-build-provenance`
      - creates the GitHub Release as a **draft** with the extracted release notes, uploading the archive and `SHA256SUMS`
