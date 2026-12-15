@@ -378,7 +378,7 @@ describe('scripts/hooks/staged.config.js', () => {
       'node scripts/storage_privacy_ast_auditor.js',
       'node scripts/validate_ui_catalog.js --staged',
       'node scripts/static-path-tracker.js',
-      'node scripts/git_lineage_auditor.js --staged',
+      'node scripts/git_lineage_auditor.js --staged --warn-broad',
     ]);
   });
 
