@@ -193,7 +193,7 @@ export function useSliceWorker(refs: SenderRefs, events: SliceWorkerEvents) {
   }, [workerRef]);
 
   return {
-    totalFrames, setTotalFrames, fountainInfo, setFountainInfo, keyFrame, showKeyQr, hideKeyQr, keyCanvasRef,
+    totalFrames, fountainInfo, setFountainInfo, keyFrame, showKeyQr, hideKeyQr, keyCanvasRef,
     frameBufferBytes, ensureWorker, post, stop, terminate,
   };
 }

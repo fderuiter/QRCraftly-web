@@ -32,11 +32,11 @@ export const paintTransferFrame: TransferFrameRenderer = (canvas, frame) => {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const pixelRatio = window.devicePixelRatio || 1;
-  canvas.width = DISPLAY_SIZE * pixelRatio;
-  canvas.height = DISPLAY_SIZE * pixelRatio;
-  ctx.save();
-  ctx.scale(pixelRatio, pixelRatio);
-  ctx.clearRect(0, 0, DISPLAY_SIZE, DISPLAY_SIZE);
+  const targetSize = DISPLAY_SIZE * pixelRatio;
+  if (canvas.width !== targetSize || canvas.height !== targetSize) {
+    canvas.width = targetSize;
+    canvas.height = targetSize;
+  }
+  ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   drawTransferFrame(ctx, frame, DISPLAY_SIZE);
-  ctx.restore();
 };

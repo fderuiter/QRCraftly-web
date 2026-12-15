@@ -27,16 +27,14 @@ export interface SendSummaryInput {
   fps: number;
   fountainInfo: SenderFountainInfo | null;
   totalFrames: number;
-  currentFrameIndex: number;
-  progress: number;
 }
 
 /**
  * What the send page says about the chosen files and the running stream: the size and label,
- * the estimate, the frames a receiver needs and the percent shown.
+ * the estimate, the frames a receiver needs and the estimated transfer duration.
  * @returns The page's derived numbers.
  */
-export function useSendSummary({ selectedFiles, density, outerCode, fps, fountainInfo, totalFrames, currentFrameIndex, progress }: SendSummaryInput) {
+export function useSendSummary({ selectedFiles, density, outerCode, fps, fountainInfo, totalFrames }: SendSummaryInput) {
   const selectedFile = selectedFiles[0] ?? null;
   // Upper bound before compression: text-like files usually need far fewer frames.
   const selectedSize = useMemo(() => selectedFiles.reduce((sum, item) => sum + item.size, 0), [selectedFiles]);
@@ -51,10 +49,7 @@ export function useSendSummary({ selectedFiles, density, outerCode, fps, fountai
   }, [selectedFile, selectedSize, density, outerCode]);
   // Fountain streams never end: show frames against the typical number a receiver needs.
   const framesNeeded = fountainInfo ? neededSymbols(fountainInfo.k, fountainInfo.outerCode) : totalFrames;
-  const senderPercent = fountainInfo
-    ? Math.min(100, Math.round((currentFrameIndex / Math.max(1, framesNeeded)) * 100))
-    : progress;
   // Seconds the stream takes: the exact need once a fountain session exists, an upper bound before.
   const estimatedSeconds = fountainInfo ? (fountainInfo.k * 1.15) / fps : estimate ? estimate.frames / fps : null;
-  return { selectedSize, selectedLabel, estimate, framesNeeded, senderPercent, estimatedSeconds };
+  return { selectedSize, selectedLabel, estimate, framesNeeded, estimatedSeconds };
 }

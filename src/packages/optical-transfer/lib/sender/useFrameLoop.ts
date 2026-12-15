@@ -21,25 +21,23 @@ import type { MultiCodePlan } from '../multicode/plan';
 import { transferProgress } from '../progress';
 import type { SenderRefs } from './senderRefs';
 import type { SenderTileInfo, TransferFrame } from './senderTypes';
+import { createSenderTelemetryStore } from './telemetryStore';
 import { startTileLoop } from './tileLoop';
-import type { WalletStream } from './walletStream';
 
 /**
- * The sender's three display loops and the vsync pacer (#1511): one code per frame, the
- * wallet-compatible stream, and the multi-code tiles. The loops were moved here verbatim from
- * `useOpticalSender`; the tile loop lives in `startTileLoop`. The 100 ms HEAL/ACK throttle dates
- * from 7b67bcd6 and 0fcfcbf8 (kept by 404d9f72).
+ * The sender's display loops and the vsync pacer (#1511): one code per frame (for both Prism and
+ * wallet-compatible streams) and the multi-code tiles. The tile loop lives in `startTileLoop`.
+ * Per-frame telemetry is held in a ref-backed store throttled to 10 Hz so playback never triggers
+ * page-level React re-renders. The 100 ms HEAL/ACK throttle dates from 7b67bcd6 and 0fcfcbf8.
  * @param refs - The sender's shared refs.
  */
 export function useFrameLoop(refs: SenderRefs) {
   const {
     canvasRef, workerRef, framePoolRef, passCountRef, renderFrameRef, isTransferringRef, isPausedRef,
     currentPlayIndexRef, fpsRef, totalFramesRef, animationIdRef, lastFrameTimeRef, lastRenderSuccessTimeRef,
-    pacerRef, tileShownRef, lastDenseRef, beaconPoolRef, beaconShownRef, refreshBaseRef, lastRefreshRef, walletRef,
+    pacerRef, tileShownRef, lastDenseRef, beaconPoolRef, beaconShownRef, refreshBaseRef, lastRefreshRef,
   } = refs;
-  const [progress, setProgress] = useState(0);
-  const [currentFrameIndex, setCurrentFrameIndex] = useState(0);
-  const [currentPass, setCurrentPass] = useState(1);
+  const [telemetryController] = useState(() => createSenderTelemetryStore());
   /** The running multi-code stream's layout and pacing, or null. */
   const [tileInfo, setTileInfo] = useState<SenderTileInfo | null>(null);
 
@@ -87,7 +85,6 @@ export function useFrameLoop(refs: SenderRefs) {
           paint(frame);
 
           const total = totalFramesRef.current || 1;
-          setCurrentFrameIndex(playIdx + 1);
 
           if (workerRef.current) {
             workerRef.current.postMessage({
@@ -98,12 +95,11 @@ export function useFrameLoop(refs: SenderRefs) {
 
           // Rateless: frames play once in order and their pool slot is recycled.
           pool.delete(playIdx);
-          const { percent, loop: passNumber } = transferProgress(playIdx + 1, total);
-          setProgress(percent);
-          if (passNumber !== passCountRef.current) {
-            passCountRef.current = passNumber;
-            setCurrentPass(passNumber);
+          const { percent, loop: currentPass } = transferProgress(playIdx + 1, total);
+          if (currentPass !== passCountRef.current) {
+            passCountRef.current = currentPass;
           }
+          telemetryController.update({ currentFrameIndex: playIdx + 1, progress: percent, currentPass }, now);
           currentPlayIndexRef.current = playIdx + 1;
 
           lastRenderSuccessTimeRef.current = now;
@@ -114,37 +110,12 @@ export function useFrameLoop(refs: SenderRefs) {
     };
 
     animationIdRef.current = requestAnimationFrame(loop);
-  }, [paint, isTransferringRef, isPausedRef, framePoolRef, currentPlayIndexRef, lastRenderSuccessTimeRef, workerRef, fpsRef, lastFrameTimeRef, totalFramesRef, passCountRef, animationIdRef]);
-
-  /** Plays a wallet-compatible stream: a new BC-UR part every frame, endlessly, as wallets expect. */
-  const runWalletLoop = useCallback(() => {
-    const loop = () => {
-      const wallet = walletRef.current;
-      if (!wallet || !isTransferringRef.current || isPausedRef.current) return;
-      const now = performance.now();
-      const interval = 1000 / fpsRef.current;
-      const elapsed = now - lastFrameTimeRef.current;
-      if (elapsed >= interval) {
-        lastFrameTimeRef.current = now - (elapsed % interval);
-        paint(wallet.nextFrame());
-        const shown = wallet.shown;
-        setCurrentFrameIndex(shown);
-        const { percent, loop: passNumber } = transferProgress(shown, wallet.fragmentCount);
-        setProgress(percent);
-        if (passNumber !== passCountRef.current) {
-          passCountRef.current = passNumber;
-          setCurrentPass(passNumber);
-        }
-      }
-      animationIdRef.current = requestAnimationFrame(loop);
-    };
-    animationIdRef.current = requestAnimationFrame(loop);
-  }, [paint, walletRef, isTransferringRef, isPausedRef, fpsRef, lastFrameTimeRef, passCountRef, animationIdRef]);
+  }, [paint, telemetryController, isTransferringRef, isPausedRef, framePoolRef, currentPlayIndexRef, lastRenderSuccessTimeRef, workerRef, fpsRef, lastFrameTimeRef, totalFramesRef, passCountRef, animationIdRef]);
 
   /** Plays a multi-code stream (#1142); see `startTileLoop`. */
   const runTileLoop = useCallback((plan: MultiCodePlan) => {
-    startTileLoop(refs, plan, { setTileInfo, setCurrentFrameIndex, setProgress, setPassCount: setCurrentPass });
-  }, [refs]);
+    startTileLoop(refs, plan, { setTileInfo, reportTelemetry: telemetryController.update });
+  }, [refs, telemetryController]);
 
   /** Cancels the running loop and the pacer. Safe to call when nothing runs. */
   const stopLoop = useCallback(() => {
@@ -168,33 +139,23 @@ export function useFrameLoop(refs: SenderRefs) {
     setTileInfo(null);
     framePoolRef.current.clear();
     passCountRef.current = 1;
-    setCurrentPass(1);
     currentPlayIndexRef.current = 0;
-    setCurrentFrameIndex(0);
-    setProgress(0);
-  }, [stopLoop, tileShownRef, lastDenseRef, beaconPoolRef, beaconShownRef, refreshBaseRef, lastRefreshRef, framePoolRef, passCountRef, currentPlayIndexRef]);
+    telemetryController.reset();
+  }, [stopLoop, tileShownRef, lastDenseRef, beaconPoolRef, beaconShownRef, refreshBaseRef, lastRefreshRef, framePoolRef, passCountRef, currentPlayIndexRef, telemetryController]);
 
-  /** Plays whichever loop the running stream needs: the wallet parts, the tiles, or one code per frame. */
+  /** Plays whichever loop the running stream needs: the tiles, or one code per frame. */
   const play = useCallback(() => {
-    if (walletRef.current) runWalletLoop();
-    else if (refs.tilePlanRef.current) runTileLoop(refs.tilePlanRef.current);
+    telemetryController.flush();
+    if (refs.tilePlanRef.current) runTileLoop(refs.tilePlanRef.current);
     else runAnimationLoop();
-  }, [refs, walletRef, runWalletLoop, runTileLoop, runAnimationLoop]);
-
-  /** Shows a checked wallet stream's first part and plays the rest. */
-  const playWallet = useCallback((wallet: WalletStream, first: TransferFrame) => {
-    walletRef.current = wallet;
-    paint(first);
-    setCurrentFrameIndex(1);
-    lastFrameTimeRef.current = performance.now();
-    runWalletLoop();
-  }, [walletRef, paint, lastFrameTimeRef, runWalletLoop]);
+  }, [refs, telemetryController, runTileLoop, runAnimationLoop]);
 
   /** Freezes the stream on its current frame; `play` carries on from the next refresh. */
   const freeze = useCallback(() => {
     stopLoop();
     refreshBaseRef.current = lastRefreshRef.current + 1;
-  }, [stopLoop, refreshBaseRef, lastRefreshRef]);
+    telemetryController.flush();
+  }, [stopLoop, refreshBaseRef, lastRefreshRef, telemetryController]);
 
   // No frame is requested after unmount.
   useEffect(() => () => {
@@ -202,8 +163,24 @@ export function useFrameLoop(refs: SenderRefs) {
     pacerRef.current?.stop();
   }, [animationIdRef, pacerRef]);
 
+  const telemetry = telemetryController.store;
+
   return {
-    progress, currentFrameIndex, currentPass, setCurrentPass, tileInfo, setTileInfo,
-    runTileLoop, play, playWallet, freeze, resetPlayback,
+    telemetry,
+    get progress() {
+      return telemetry.getSnapshot().progress;
+    },
+    get currentFrameIndex() {
+      return telemetry.getSnapshot().currentFrameIndex;
+    },
+    get currentPass() {
+      return telemetry.getSnapshot().currentPass;
+    },
+    tileInfo,
+    setTileInfo,
+    runTileLoop,
+    play,
+    freeze,
+    resetPlayback,
   };
 }

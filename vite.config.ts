@@ -131,6 +131,8 @@ export default defineConfig(({ command }) => {
         }
       },
       worker: {
+        // Every worker is spawned with `{ type: 'module' }`, so ES format enables lazy code-splitting (e.g. BC-UR).
+        format: 'es',
         // Packages bundled into workers ship too, so they are listed on the acknowledgements page.
         plugins: () => [licenses.workerPlugin()],
         // The same name pattern as the page build's assets (Vike's), so a WebAssembly module that

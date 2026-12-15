@@ -16,10 +16,10 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { type QRConfig, QRErrorCorrectionLevel, QRStyle, QRType, SocialFormat, TemplateStyle } from '@/packages/core/types';
-import { drawQRInternal } from '@/packages/qr-matrix';
 import { createScannabilityWorker, runScannabilityOneShot } from '@/packages/scannability';
 import { isFrameScannable } from '@/packages/scannability/scan';
+import { TILE_QUIET_MODULES } from './multicode/layout';
+import { fillModules } from './sender/fillModules';
 
 /** Side length, in CSS pixels, of the canvas the handshake frame is rendered onto for checking. */
 const DISPLAY_SIZE = 512;
@@ -61,54 +61,30 @@ const defaultHandshakeVerifierDeps: HandshakeVerifierDeps = {
 /** Signature of the handshake gate, so hooks can take an injected verifier. */
 export type HandshakeFrameVerifier = (frame: { size: number; data: Uint8Array }) => Promise<boolean>;
 
-/**
- * The one look of every transfer frame and key QR (#1307): square black modules on white with a
- * four-module quiet zone, the same as the multi-code tiles. The page's appearance settings never
- * reach a transfer frame, so no colour, logo, pattern or image can cost a read.
- */
-const TRANSFER_FRAME_CONFIG: Readonly<QRConfig> = Object.freeze<QRConfig>({
-  value: '',
-  type: QRType.TEXT,
-  fgColor: '#000000',
-  bgColor: '#ffffff',
-  style: QRStyle.STANDARD,
-  logoUrl: null,
-  logoSize: 0,
-  logoPaddingStyle: 'none',
-  logoPadding: 0,
-  logoBackgroundColor: '#ffffff',
-  eyeColor: '#000000',
-  errorCorrectionLevel: QRErrorCorrectionLevel.M,
-  isBorderEnabled: false,
-  borderSize: 0,
-  borderColor: '#000000',
-  borderStyle: 'solid',
-  borderText: '',
-  borderTextPosition: 'bottom-center',
-  borderTextColor: '#000000',
-  borderLogoUrl: null,
-  borderLogoPosition: 'bottom-center',
-  socialFormat: SocialFormat.SQUARE_1_1,
-  templateStyle: TemplateStyle.NONE,
-  isMazeEnabled: false,
-  isMazeBridgesEnabled: false,
-  backgroundImageUrl: null,
-  isLuminanceMaskingEnabled: false,
-  mosaicImageUrl: null,
-});
+/** Fixed transfer frame colours (#1307): square black modules on pure white, never styled. */
+const TRANSFER_LIGHT = '#ffffff';
+const TRANSFER_DARK = '#000000';
 
 /**
- * Draws a transfer frame or key QR in {@link TRANSFER_FRAME_CONFIG}, filling a square of `size`.
+ * Draws a transfer frame or key QR in the fixed black-on-white transfer look (#1307) with a
+ * four-module quiet zone (`TILE_QUIET_MODULES`), filling a square of `size`.
  * @param ctx - The canvas context.
- * @param frame - The module matrix, row by row, 1 for dark.
+ * @param frame - The module matrix, row by row, non-zero for dark.
  * @param size - Side of the square, in the context's units.
  */
 export function drawTransferFrame(ctx: CanvasRenderingContext2D, frame: { size: number; data: Uint8Array }, size: number): void {
-  const modules = {
-    size: frame.size,
-    get: (r: number, c: number) => !!frame.data[r * frame.size + c],
-  };
-  drawQRInternal(ctx, modules, TRANSFER_FRAME_CONFIG, null, null, size, modules.size);
+  ctx.fillStyle = TRANSFER_LIGHT;
+  ctx.fillRect(0, 0, size, size);
+  if (frame.size <= 0) return;
+  const totalModules = frame.size + 2 * TILE_QUIET_MODULES;
+  // Integer module pitch (matching paintBeacon) avoids sub-pixel anti-aliasing seams between
+  // adjacent rows on real 2D canvases (e.g. v7 45x45 frames at 512px where 512 / 53 is fractional).
+  const floored = Math.floor(size / totalModules);
+  const moduleSize = floored >= 1 ? floored : size / totalModules;
+  const margin = floored >= 1 ? Math.floor((size - totalModules * moduleSize) / 2) : 0;
+  const offset = margin + TILE_QUIET_MODULES * moduleSize;
+  ctx.fillStyle = TRANSFER_DARK;
+  fillModules(ctx, frame, offset, offset, moduleSize);
 }
 
 /**

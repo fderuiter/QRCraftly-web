@@ -29,7 +29,6 @@ import { planStream, SAFE_STEERING_MAX_FPS, useSenderSettings } from './useSende
 import { useSliceWorker } from './useSliceWorker';
 import { useSteering } from './useSteering';
 import { formatMegabytes } from './workers';
-import { openWalletStream } from './walletStream';
 
 /** Shown when wallet-compatible mode is asked to send several files. */
 const WALLET_ONE_FILE = 'Wallet-compatible mode sends one file at a time. Pick a single file, or turn the mode off.';
@@ -72,8 +71,8 @@ export function useOpticalSender({
   const settings = useSenderSettings(settingsLocked, settingsLockedRef);
   const { isPrivate, density, outerCode, multiCode, steer, walletCompat, fps } = settings;
   const loop = useFrameLoop(refs);
-  const { runTileLoop, play, playWallet, freeze, setTileInfo, setCurrentPass, resetPlayback } = loop;
-  const { progress, currentFrameIndex, currentPass, tileInfo } = loop;
+  const { telemetry, runTileLoop, play, freeze, setTileInfo, resetPlayback } = loop;
+  const { tileInfo } = loop;
 
   useEffect(() => {
     refs.renderFrameRef.current = renderFrame;
@@ -141,7 +140,7 @@ export function useOpticalSender({
       dispatch({ type: 'error' });
     },
   });
-  const { showKeyQr, hideKeyQr, setTotalFrames, setFountainInfo, ensureWorker, post, stop: stopWorker } = worker;
+  const { showKeyQr, hideKeyQr, setFountainInfo, ensureWorker, post, stop: stopWorker } = worker;
 
   /** Ends whatever plays or starts and resets the stream; the caller says why with its own event. */
   const teardown = useCallback(() => {
@@ -152,7 +151,6 @@ export function useOpticalSender({
     setHandshakeError(null);
     setHandshakeVerified(false);
     hideKeyQr();
-    refs.walletRef.current = null;
     refs.runRef.current += 1;
     resetSteering();
     stopWorker();
@@ -161,55 +159,17 @@ export function useOpticalSender({
   useEffect(() => {
     teardownBox.current = teardown;
   }, [teardownBox, teardown]);
-  // An unmount ends the run, so a check or a wallet stream still opening does nothing afterwards.
+  // An unmount ends the run, so a check still pending does nothing afterwards.
   useEffect(() => () => {
     refs.runRef.current += 1;
     isTransferringRef.current = false;
     isVerifyingHandshakeRef.current = false;
-    refs.walletRef.current = null;
   }, [refs, isTransferringRef, isVerifyingHandshakeRef]);
 
   const stopTransfer = useCallback(() => {
     teardown();
     dispatch({ type: 'stop' });
   }, [teardown]);
-
-  /**
-   * Opens and checks a wallet-compatible stream, then plays it. Only one file, sent as plain
-   * `ur:bytes`: no name, type, compression or key, which BC-UR has no place for.
-   * @param file The file to send.
-   */
-  const startWalletTransfer = useCallback((file: File) => {
-    const run = refs.runRef.current;
-    const fail = (message: string) => {
-      if (run !== refs.runRef.current) return;
-      isVerifyingHandshakeRef.current = false;
-      dispatch({ type: 'handshakeFailed' });
-      setHandshakeError(message);
-    };
-    file
-      .arrayBuffer()
-      .then((buffer) => openWalletStream(new Uint8Array(buffer), density))
-      .then(async (wallet) => {
-        if (run !== refs.runRef.current) return;
-        const first = wallet.nextFrame();
-        const isScannable = await refs.verifyFrameRef.current(first);
-        if (run !== refs.runRef.current) return;
-        if (!isScannable) {
-          fail(`Transfer QR frame ${HANDSHAKE_FAILURE_SUFFIX}`);
-          return;
-        }
-        refs.totalFramesRef.current = wallet.fragmentCount;
-        setTotalFrames(wallet.fragmentCount);
-        setFountainInfo(null);
-        isVerifyingHandshakeRef.current = false;
-        setHandshakeVerified(true);
-        dispatch({ type: 'handshakeOk' });
-        isTransferringRef.current = true;
-        playWallet(wallet, first);
-      })
-      .catch((error: unknown) => fail(error instanceof Error ? error.message : 'Could not start the wallet-compatible stream.'));
-  }, [refs, density, playWallet, isVerifyingHandshakeRef, isTransferringRef, setTotalFrames, setFountainInfo]);
 
   const startTransfer = useCallback(() => {
     if (selectedFiles.length === 0) return;
@@ -223,10 +183,10 @@ export function useOpticalSender({
     settingsLockedRef.current = true;
     setHandshakeError(null);
     setHandshakeVerified(false);
+    setFountainInfo(null);
 
     refs.currentPlayIndexRef.current = 0;
     passCountRef.current = 1;
-    setCurrentPass(1);
     framePoolRef.current.clear();
     refs.lastFrameTimeRef.current = performance.now();
     refs.lastRenderSuccessTimeRef.current = performance.now();
@@ -237,21 +197,20 @@ export function useOpticalSender({
       startTime: Date.now(),
     });
 
-    if (walletCompat && !isPrivate) {
-      if (selectedFiles.length > 1) {
-        isVerifyingHandshakeRef.current = false;
-        dispatch({ type: 'handshakeFailed' });
-        setHandshakeError(WALLET_ONE_FILE);
-        return;
-      }
-      refs.tilePlanRef.current = null;
-      startWalletTransfer(selectedFiles[0]);
+    const isWallet = walletCompat && !isPrivate;
+    if (isWallet && selectedFiles.length > 1) {
+      isVerifyingHandshakeRef.current = false;
+      settingsLockedRef.current = false;
+      dispatch({ type: 'handshakeFailed' });
+      setHandshakeError(WALLET_ONE_FILE);
       return;
     }
 
     ensureWorker();
 
-    const { plan, beacon, profile, targetFps } = planStream(canvasRef.current, { multiCode, steer, density, fps: refs.fpsRef.current, reducedMotion });
+    const { plan, beacon, profile, targetFps } = isWallet
+      ? { plan: null, beacon: null, profile: null, targetFps: null }
+      : planStream(canvasRef.current, { multiCode, steer, density, fps: refs.fpsRef.current, reducedMotion });
     refs.tilePlanRef.current = plan;
     refs.beaconPlanRef.current = beacon;
     refs.holdRef.current = 1;
@@ -269,12 +228,13 @@ export function useOpticalSender({
         density,
         private: isPrivate,
         outerCode,
+        wallet: isWallet || undefined,
         tiles: plan?.layout.id,
         beacon: refs.beaconPlanRef.current ?? undefined,
         steer: profile !== null,
       },
     });
-  }, [refs, selectedFiles, density, isPrivate, outerCode, multiCode, steer, walletCompat, reducedMotion, stopTransfer, startWalletTransfer, ensureWorker, post, canvasRef, framePoolRef, passCountRef, isVerifyingHandshakeRef, settingsLockedRef, setCurrentPass, setTileInfo, setSteeredProfile]);
+  }, [refs, selectedFiles, density, isPrivate, outerCode, multiCode, steer, walletCompat, reducedMotion, stopTransfer, setFountainInfo, ensureWorker, post, canvasRef, framePoolRef, passCountRef, isVerifyingHandshakeRef, settingsLockedRef, setTileInfo, setSteeredProfile]);
 
   /** Under reduced motion, asks once more before the stream flashes; the confirmed start is `startTransfer`. */
   const askToStart = useCallback(() => dispatch({ type: 'start', reducedMotion: true }), []);
@@ -329,7 +289,17 @@ export function useOpticalSender({
     selectedFile, selectedFiles, setSelectedFile, setSelectedFiles,
     keyFrame: worker.keyFrame, keyCanvasRef: worker.keyCanvasRef, showKeyQr, hideKeyQr,
     phase, isTransferring, isPaused, isVerifyingHandshake, settingsLocked, handshakeVerified, handshakeError, autoStopped,
-    progress, currentFrameIndex, currentPass, tileInfo,
+    telemetry,
+    get progress() {
+      return telemetry.getSnapshot().progress;
+    },
+    get currentFrameIndex() {
+      return telemetry.getSnapshot().currentFrameIndex;
+    },
+    get currentPass() {
+      return telemetry.getSnapshot().currentPass;
+    },
+    tileInfo,
     totalFrames: worker.totalFrames, fountainInfo: worker.fountainInfo,
     steerState: steering.steerState, steeredProfile: steering.steeredProfile, steeringReceivers: steering.steeringReceivers,
     framePoolRef, transferStats, canvasRef,

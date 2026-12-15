@@ -54,6 +54,8 @@ export interface SliceStartPayload {
   density?: TransferDensity;
   /** Send with the outer code (ADR 0037) instead of the LT code; falls back to LT when it cannot. */
   outerCode?: OuterCode;
+  /** Send as BCR-2024-001 `ur:bytes` parts for hardware wallets (#1149) instead of Prism frames. */
+  wallet?: boolean;
   /** Size the frames for this multi-code layout's tiles (#1142) instead of the density's QR version. */
   tiles?: TileLayoutId;
   /** With `tiles`: also make a beacon of this QR version for every `every`th display frame (#1143). */

@@ -19,16 +19,15 @@
 import type React from 'react';
 import { Activity, Cpu } from 'lucide-react';
 import { Progress } from '@/components/ui/Progress';
+import { useSenderTelemetry, type SenderTelemetryStore } from '@/packages/optical-transfer/client';
 
 export interface TransferStatsProps {
-  /** Percent of the first pass, or of the frames, shown so far. */
-  percent: number;
+  /** Ref-backed throttled playback telemetry store from `useOpticalSender`. */
+  telemetry: SenderTelemetryStore;
   /** A fountain stream: frames count against the typical number a receiver needs. */
   fountain: boolean;
-  currentFrameIndex: number;
   framesNeeded: number;
   totalFrames: number;
-  currentPass: number;
   frameBufferMemory: string;
   /** The key panel of a private transfer, shown after the counters. */
   keyPanel?: React.ReactNode;
@@ -43,7 +42,12 @@ export interface TransferStatsProps {
  * what steering is doing.
  * @returns The stats panel.
  */
-export function TransferStats({ percent, fountain, currentFrameIndex, framesNeeded, totalFrames, currentPass, frameBufferMemory, keyPanel, fingerprint, steerStatus }: TransferStatsProps) {
+export function TransferStats({ telemetry, fountain, framesNeeded, totalFrames, frameBufferMemory, keyPanel, fingerprint, steerStatus }: TransferStatsProps) {
+  const { progress, currentFrameIndex, currentPass } = useSenderTelemetry(telemetry);
+  const percent = fountain
+    ? Math.min(100, Math.round((currentFrameIndex / Math.max(1, framesNeeded)) * 100))
+    : progress;
+
   return (
     <div className="mt-3 space-y-3 rounded-xl border border-line-subtle bg-surface-sunken p-4 text-xs" data-testid="sender-progress">
       <div className="flex items-center justify-between">
