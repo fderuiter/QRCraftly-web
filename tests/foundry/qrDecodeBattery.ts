@@ -23,7 +23,7 @@
  */
 
 /** SHA-256 of {@link runQrDecodeBattery}'s output for the committed `src/wasm/qr-decode.wasm`. */
-export const QR_DECODE_BATTERY_SHA256 = '5b597a7a4a37dfff4a0d65e8c35354a93dde51a8c610f6f993676ffac340955f';
+export const QR_DECODE_BATTERY_SHA256 = '505894d9800727db33f55aee10665b5f504e89233adaf78a655b6e01b831cfab';
 
 /**
  * Draws two fixed symbols (version 2 and version 7) into frames: plain, RGBA in colour, sheared,
