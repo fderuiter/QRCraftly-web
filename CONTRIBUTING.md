@@ -15,7 +15,7 @@ Use the terms in [CONTEXT.md](CONTEXT.md), check [INTEGRATION.md](docs/public/IN
 
 ## Making a change
 
-Focused, well-tested pull requests from external contributors are welcome. Look for open issues tagged `good first issue` or `help wanted` on GitHub Issues, or start a thread in GitHub Discussions if you want to check an idea first.
+Focused, well-tested pull requests from external contributors are welcome. Look for open issues tagged [`good first issue`](https://github.com/fderuiter/QRCraftly-web/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/fderuiter/QRCraftly-web/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) on [GitHub Issues](https://github.com/fderuiter/QRCraftly-web/issues), or start a thread in [GitHub Discussions](https://github.com/fderuiter/QRCraftly-web/discussions) if you want to check an idea first.
 
 1. **Branch from `main`** with a prefix: `feat/`, `fix/`, `docs/`, `refactor/`, `chore/` or `agent/`. A Claude session keeps the `claude/` branch it's given. `main` is the only long-lived branch ([ADR 0020](docs/adr/0020-trunk-based-releases-on-main.md)).
 2. **Write the test first** when you can. Test behaviour, not class names, and cover blank, whitespace and boundary input.
