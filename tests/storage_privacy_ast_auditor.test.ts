@@ -312,6 +312,205 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
     });
   });
 
+  describe('lexical localStorage aliases, reassignments, and destructuring', () => {
+    it.each([
+      ['const alias to localStorage', `const s = localStorage; s.setItem('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['const alias to window.localStorage', `const s = window.localStorage; s.getItem('secret');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['chained localStorage alias', `const s1 = globalThis.localStorage; const s2 = s1; s2.removeItem('secret');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['type-asserted localStorage alias', `const s = window.localStorage as Storage; s.setItem('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['nullish-coalesced localStorage alias', `const s = window.localStorage ?? null; s?.setItem('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['aliased localStorage direct property write', `const s = localStorage; s.secret = 'data';`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['aliased localStorage bracket access', `const s = localStorage; const v = s['secret'];`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['aliased localStorage bracketed method call', `const s = localStorage; s['setItem']('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['aliased localStorage dynamic key', `export function f(k: string) { const s = localStorage; s.setItem(k, 'data'); }`, 'Unresolvable Dynamic Storage Key', null],
+      ['let reassigned to localStorage', `export function f() { let s: Storage | null = null; s = localStorage; s.setItem('secret', 'data'); }`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['var hoisted inside function', `export function f(c: boolean) { if (c) { var s = localStorage; } s!.setItem('secret', 'data'); }`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['let reassigned from localStorage to unknown fails closed', `export function f(other: Storage) { let s = localStorage; s = other; s.setItem('secret', 'data'); }`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['let reassigned inside branch fails closed', `export function f(c: boolean, other: Storage) { let s = localStorage; if (c) { s = other; } s.setItem('secret', 'data'); }`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['destructured setItem from localStorage', `const { setItem } = localStorage; setItem('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['destructured renamed getItem from localStorage', `const { getItem: read } = window.localStorage; read('secret');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['destructured setItem from aliased localStorage', `const s = localStorage; const { setItem } = s; setItem('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['nested destructuring from window', `const { localStorage: { setItem } } = window; setItem('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['destructured setItem with dynamic key fails closed', `export function f(k: string) { const { setItem } = localStorage; setItem(k, 'data'); }`, 'Unresolvable Dynamic Storage Key', null],
+      ['aliased method via property access', `const write = localStorage.setItem; write('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['bound Storage method', `const write = localStorage.setItem.bind(localStorage); write('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['indirect .call on destructured method', `const { setItem } = localStorage; setItem.call(localStorage, 'secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['destructured non-standard key from localStorage', `const { secret } = localStorage;`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['destructuring assignment from localStorage', `let setItem: Storage['setItem']; ({ setItem } = localStorage); setItem('secret', 'data');`, 'Unauthorized Persistent Storage Key', 'secret'],
+    ])('rejects %s', (_label, snippet, expectedType, expectedKey) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === expectedType)).toBe(true);
+      if (expectedKey !== null) {
+        expect(violations.some(v => v.key === expectedKey)).toBe(true);
+      }
+    });
+
+    it('allows aliased and destructured localStorage calls with allowlisted keys and respects block shadowing', () => {
+      const violations = auditSnippet(`
+        export function compliantAliases(customMap: { setItem(k: string, v: string): void }) {
+          const s = window.localStorage;
+          s.getItem('qrcraftly:theme');
+          const { setItem, getItem: read, clear, key } = s;
+          setItem('qrcraftly:brand-templates', '[]');
+          read('__test__');
+          clear();
+          key(0);
+          {
+            const s = customMap;
+            s.setItem('not-browser-storage', 'ok');
+          }
+        }
+      `);
+      expect(violations).toEqual([]);
+    });
+  });
+
+  describe('intra-file helper functions and const string key resolution', () => {
+    it.each([
+      [
+        'helper function returning localStorage with unauthorized key',
+        `
+        function getStore() { return window.localStorage ?? null; }
+        export function save() { getStore()?.setItem('secret', '1'); }
+        `,
+        'Unauthorized Persistent Storage Key',
+        'secret',
+      ],
+      [
+        'hoisted helper function called before declaration',
+        `
+        export function save() { const s = getStore(); s?.setItem('secret', '1'); }
+        function getStore() { return localStorage; }
+        `,
+        'Unauthorized Persistent Storage Key',
+        'secret',
+      ],
+      [
+        'arrow helper returning localStorage with dynamic key',
+        `
+        const getStore = () => window.localStorage;
+        export function load(k: string) { return getStore().getItem(k); }
+        `,
+        'Unresolvable Dynamic Storage Key',
+        null,
+      ],
+      [
+        'local const unauthorized key identifier',
+        `
+        const SECRET_KEY = 'qr_secret';
+        export function save() { localStorage.setItem(SECRET_KEY, '1'); }
+        `,
+        'Unauthorized Persistent Storage Key',
+        'qr_secret',
+      ],
+      [
+        'mutable let key fails closed even if initialized to allowlisted value',
+        `
+        export function save(dynamicKey: string) {
+          let key = 'qrcraftly:theme';
+          key = dynamicKey;
+          localStorage.setItem(key, 'dark');
+        }
+        `,
+        'Unresolvable Dynamic Storage Key',
+        null,
+      ],
+      [
+        'mutable let key without reassignment still fails closed',
+        `
+        export function save() {
+          let key = 'qrcraftly:theme';
+          localStorage.setItem(key, 'dark');
+        }
+        `,
+        'Unresolvable Dynamic Storage Key',
+        null,
+      ],
+    ])('rejects %s', (_label, snippet, expectedType, expectedKey) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === expectedType)).toBe(true);
+      if (expectedKey !== null) {
+        expect(violations.some(v => v.key === expectedKey)).toBe(true);
+      }
+    });
+
+    it('allows helper returning localStorage with immutable const allowlisted keys', () => {
+      const violations = auditSnippet(`
+        const PREFIX = 'qrcraftly:';
+        const THEME_KEY = \`\${PREFIX}theme\`;
+        const TEMPLATES_KEY = 'qrcraftly:brand-templates';
+
+        function getStore(): Storage | null {
+          if (typeof window === 'undefined') return null;
+          return window.localStorage ?? null;
+        }
+
+        export function readAllowed() {
+          const store = getStore();
+          store?.getItem(THEME_KEY);
+          return getStore()?.getItem(TEMPLATES_KEY);
+        }
+      `);
+      expect(violations).toEqual([]);
+    });
+  });
+
+  describe('aliased and destructured document.cookie bypasses', () => {
+    it.each([
+      ['aliased document write', `const d = document; d.cookie = 'x=1';`],
+      ['aliased document read', `const d = window.document; const c = d.cookie;`],
+      ['chained global + document alias', `const w = globalThis; const d = w.document; d.cookie = 'x=1';`],
+      ['bracketed cookie on aliased document', `const d = document; d['cookie'] = 'x=1';`],
+      ['const key bracketed cookie on aliased document', `const d = document; const k = 'cookie'; d[k] = 'x=1';`],
+      ['destructured cookie from document', `const { cookie } = document;`],
+      ['destructured renamed cookie from aliased document', `const d = window.document; const { cookie: c } = d;`],
+      ['nested destructured cookie from window', `const { document: { cookie } } = window;`],
+      ['destructuring assignment cookie from document', `let cookie = ''; ({ cookie } = document);`],
+      ['let reassigned document alias fails closed', `export function f(other: Document) { let d = document; d = other; d.cookie = 'x=1'; }`],
+    ])('rejects %s', (_label, snippet) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unauthorized Cookie Storage Call')).toBe(true);
+    });
+
+    it('allows destructuring a cookie property from a non-document object', () => {
+      const violations = auditSnippet(`
+        export function readCustom(customObj: { cookie: string }) {
+          const { cookie } = customObj;
+          return cookie;
+        }
+      `);
+      expect(violations).toEqual([]);
+    });
+  });
+
+  describe('OPFS (navigator.storage / getDirectory) detection', () => {
+    it.each([
+      ['navigator.storage.getDirectory()', `navigator.storage.getDirectory();`],
+      ['window.navigator.storage.getDirectory()', `window.navigator.storage.getDirectory();`],
+      ['self.navigator.storage.getDirectory()', `self.navigator.storage.getDirectory();`],
+      ['globalThis.navigator.storage.getDirectory()', `globalThis.navigator.storage.getDirectory();`],
+      ['direct navigator.storage access', `const s = navigator.storage;`],
+      ['aliased navigator.storage', `const s = navigator.storage; s.getDirectory();`],
+      ['aliased navigator object', `const nav = window.navigator; nav.storage.getDirectory();`],
+      ['aliased global to navigator.storage', `const g = globalThis; const s = g.navigator.storage;`],
+      ['destructured storage from navigator', `const { storage } = navigator;`],
+      ['destructured storage from aliased navigator', `const nav = self.navigator; const { storage: opfs } = nav;`],
+      ['nested destructured storage from window', `const { navigator: { storage } } = window;`],
+      ['destructured getDirectory from navigator.storage', `const { getDirectory } = navigator.storage;`],
+      [`bracketed navigator['storage']`, `const s = navigator['storage'];`],
+      [`bracketed ['getDirectory'] on any receiver`, `export function f(dir: Record<string, () => void>) { dir['getDirectory'](); }`],
+      ['dot .getDirectory on any receiver', `export function f(dir: { getDirectory(): void }) { dir.getDirectory(); }`],
+      ['optional chaining navigator?.storage?.getDirectory?.()', `navigator?.storage?.getDirectory?.();`],
+    ])('rejects %s', (_label, snippet) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unauthorized Persistent Storage API Call')).toBe(true);
+    });
+  });
+
   describe('compliant usage and exclusions', () => {
     it('allows compliant window.localStorage usage, safe property checks, and non-storage identifiers', () => {
       const violations = auditSnippet(`
