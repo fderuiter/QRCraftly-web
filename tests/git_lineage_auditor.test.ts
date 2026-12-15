@@ -237,18 +237,17 @@ describe('Local Git-Diff Lineage Auditor', () => {
     });
 
     it('should successfully parse a file path containing spaces without splitting if it exists on disk', () => {
-      const tempFilePath = path.join(__dirname, '..', 'src/components/temp test file.tsx');
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'git-lineage-parse-args-'));
+      const tempFilePath = path.join(tempRoot, 'src/components/temp test file.tsx');
       fs.mkdirSync(path.dirname(tempFilePath), { recursive: true });
       fs.writeFileSync(tempFilePath, 'temp content');
 
       try {
         const args = ['src/components/temp test file.tsx'];
-        const parsed = parseArgs(args);
+        const parsed = parseArgs(args, { repoRoot: tempRoot });
         expect(parsed).toEqual(['src/components/temp test file.tsx']);
       } finally {
-        if (fs.existsSync(tempFilePath)) {
-          fs.unlinkSync(tempFilePath);
-        }
+        fs.rmSync(tempRoot, { recursive: true, force: true });
       }
     });
 
@@ -277,18 +276,17 @@ describe('Local Git-Diff Lineage Auditor', () => {
     });
 
     it('should normalize backslashes and check file existence on disk', () => {
-      const tempFilePath = path.join(__dirname, '..', 'src/components/temp backslash file.tsx');
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'git-lineage-parse-args-'));
+      const tempFilePath = path.join(tempRoot, 'src/components/temp backslash file.tsx');
       fs.mkdirSync(path.dirname(tempFilePath), { recursive: true });
       fs.writeFileSync(tempFilePath, 'temp content');
 
       try {
         const args = ['src\\components\\temp backslash file.tsx'];
-        const parsed = parseArgs(args);
+        const parsed = parseArgs(args, { repoRoot: tempRoot });
         expect(parsed).toEqual(['src/components/temp backslash file.tsx']);
       } finally {
-        if (fs.existsSync(tempFilePath)) {
-          fs.unlinkSync(tempFilePath);
-        }
+        fs.rmSync(tempRoot, { recursive: true, force: true });
       }
     });
   });

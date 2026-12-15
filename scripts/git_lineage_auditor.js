@@ -41,10 +41,11 @@ function isMappedPath(normalizedPath) {
 /**
  * Parses positional CLI arguments into normalized file paths, preserving `MAPPING` keys with spaces.
  * @param {string[]} args
+ * @param {{ repoRoot?: string }} [options]
  * @returns {string[]}
  */
-export function parseArgs(args) {
-  return parseSharedArgs(args, { repoRoot, isKnownPath: isMappedPath });
+export function parseArgs(args, options = {}) {
+  return parseSharedArgs(args, { repoRoot, isKnownPath: isMappedPath, ...options });
 }
 
 /**
