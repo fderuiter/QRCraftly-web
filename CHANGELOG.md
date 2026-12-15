@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.17.0] - 2026-12-15
 
 ### Features
+
 - feat(file-transfer): add optical protocol architecture section and receiver sidebar parity (#1924) (`f6ff55a`)
 - feat: add registry-driven source attribution across tools, FAQs, and guides (#1923) (`2a64d14`)
 - feat(deploy): add self-hosting guide and build-time config generator (#1922) (`95a988d`)
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(file-transfer): viewport-first preview layout and 2 fps Safe preset (#1841) (`d0c72f8`)
 
 ### Bug Fixes
+
 - fix(wasm): gate modem WASM builds on VITE_OPTICAL_MODEM or CI (#1881) (`7816710`)
 - fix(site): remove the native app pages and App Store copy (#1873) (`9aa6de6`)
 - fix(security): harden storage privacy AST auditor against qualified and bracketed bypasses (#1871) (`b910d08`)
@@ -41,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(ci): restore daily moderate audit and isolate static-validation audits (#1843) (`ed1733e`)
 
 ### Performance
+
 - perf(qr-decode): optimize hybrid binarization and prune noisy finder triples (#1919) (`d52eb90`)
 - perf(qr-matrix): optimize fluid contour extraction and unit-space path cache (#1918) (`420f77d`)
 - perf(qr-export): emit SvgScene directly, compress PDF streams, and optimize path hot paths (#1917) (`47e7514`)
@@ -59,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - perf: guard Logo accordion and lazy-load non-URL input forms (#1849) (`1cbf58a`)
 
 ### Maintenance
+
 - ci(rulesets): make Workers Builds check advisory for fork PRs (#1925) (`882e363`)
 - docs(rust): link integration guide and expand Rust crate docs (#1921) (`cb837bf`)
 - refactor: consolidate clones into leaf modules and lower jscpd threshold to 0.5 (#1913) (`c3c5de8`)
