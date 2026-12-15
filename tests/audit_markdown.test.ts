@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { getFilesToAudit, reportError, REMEDIATION_HINTS, slugify, checkPlaceholders, buildFileHeadings, verifyLinks, resetErrors, checkCodeSnippets, existsSyncCaseSensitive, checkPublishApproved, checkInlinePaths, auditGuidesData, checkIntegrationPackageCoverage, checkRustCrateDocCoverage, GUIDES_FILE } from '../scripts/audit_markdown.js';
+import { getFilesToAudit, reportError, REMEDIATION_HINTS, slugify, checkPlaceholders, buildFileHeadings, verifyLinks, resetErrors, checkCodeSnippets, existsSyncCaseSensitive, checkPublishApproved, checkInlinePaths, auditGuidesData, checkIntegrationPackageCoverage, checkRustCrateDocCoverage, checkOrphanPublicDocs, GUIDES_FILE } from '../scripts/audit_markdown.js';
 
 describe('audit_markdown', () => {
   beforeEach(() => {
@@ -323,8 +323,10 @@ describe('audit_markdown', () => {
         'README.md',
         'CONTEXT.md',
         'AGENTS.md',
+        'crates/README.md',
         'docs/SECURITY.md',
         'docs/public/COMPLIANCE.md',
+        'docs/public/INTEGRATION.md',
         'docs/agents/domain.md',
         'docs/adr/0001-client-side-storage-allowlist.md'
       ]));
@@ -358,7 +360,8 @@ describe('audit_markdown', () => {
         const kinds: Array<keyof typeof REMEDIATION_HINTS> = [
           'missingFile', 'publishApproved', 'placeholder', 'outsideRoot',
           'brokenFile', 'brokenAnchor', 'snippet', 'unsupported', 'inlinePath',
-          'unmatchedBacktick', 'dangerousUrl', 'packageCoverage', 'rustCrateCoverage'
+          'unmatchedBacktick', 'dangerousUrl', 'packageCoverage', 'rustCrateCoverage',
+          'orphanPublicDoc'
         ];
         expect([...kinds].sort()).toEqual(Object.keys(REMEDIATION_HINTS).sort());
         for (const kind of kinds) {
@@ -514,6 +517,44 @@ describe('audit_markdown', () => {
         expect(messages).toContain("Error in docs/FOUNDRY.md: Missing WebAssembly module 'qr-encode' in docs/FOUNDRY.md.");
         expect(messages).toContain("Error in README.md: Missing WebAssembly module 'modem' in README.md.");
         expect(messages).toContain(`Fix: ${REMEDIATION_HINTS.rustCrateCoverage}`);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('orphan public-doc guard', () => {
+    it('passes checkOrphanPublicDocs on repository files', () => {
+      expect(checkOrphanPublicDocs()).toBe(false);
+    });
+
+    it('fails when a publish-approved public document has no inbound link from README.md', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const hasOrphanErrors = checkOrphanPublicDocs({
+          publicFiles: ['docs/public/LINKED.md', 'docs/public/ORPHAN.md'],
+          readmeContent: '# Readme\n\nSee [Linked](docs/public/LINKED.md).\n',
+          readPublicFile: () => '---\npublish-approved: true\n---\n# Public Doc\n',
+        });
+        expect(hasOrphanErrors).toBe(true);
+        const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
+        expect(messages).toContain("Error in docs/public/ORPHAN.md: Public document 'docs/public/ORPHAN.md' has 'publish-approved: true' but no inbound link from README.md.");
+        expect(messages).toContain(`Fix: ${REMEDIATION_HINTS.orphanPublicDoc}`);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('ignores docs/public files without publish-approved: true', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const hasOrphanErrors = checkOrphanPublicDocs({
+          publicFiles: ['docs/public/UNAPPROVED.md'],
+          readmeContent: '# Readme\n',
+          readPublicFile: () => '---\ndraft: true\n---\n# Draft\n',
+        });
+        expect(hasOrphanErrors).toBe(false);
+        expect(errorSpy).not.toHaveBeenCalled();
       } finally {
         errorSpy.mockRestore();
       }

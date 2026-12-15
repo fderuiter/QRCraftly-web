@@ -1,6 +1,6 @@
 # Deep modules
 
-This directory contains standalone deep modules adhering to strict structural encapsulation boundaries.
+This directory contains standalone deep modules adhering to strict structural encapsulation boundaries. For public API contracts and integration recipes across these packages, see [INTEGRATION.md](../../docs/public/INTEGRATION.md).
 
 ```text
 src/packages/<name>/
