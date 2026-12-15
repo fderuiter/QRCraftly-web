@@ -437,8 +437,8 @@ describe('InputPanel Component', () => {
     const networkSelect = screen.getByLabelText('Currency / Network');
     fireEvent.change(networkSelect, { target: { value: 'ethereum' } });
     act(() => { vi.advanceTimersByTime(100); });
-    // State persists, so params are re-applied to new network scheme
-    expect(mockOnChange).toHaveBeenLastCalledWith({ value: 'ethereum:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa?value=5000000000000000&label=Donation%20for%20Coffee' });
+    // EIP-681 omits the non-standard label query parameter; amount converts to wei
+    expect(mockOnChange).toHaveBeenLastCalledWith({ value: 'ethereum:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa?value=5000000000000000' });
 
     // Change to Custom
     fireEvent.change(networkSelect, { target: { value: 'custom' } });
