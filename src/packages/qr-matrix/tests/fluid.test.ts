@@ -19,7 +19,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
 import { isFinderPattern } from '../index';
-import { isFinderProtected, extractFluidContours, renderFluidModules, clearFluidCache } from '../lib/fluid';
+import {
+  isFinderProtected,
+  extractFluidContours,
+  renderFluidModules,
+  clearFluidCache,
+  getFluidCacheStats,
+} from '../lib/fluid';
 
 describe('fluid renderer', () => {
   const moduleCount = 21;
@@ -250,9 +256,73 @@ describe('fluid renderer', () => {
 
       renderFluidModules(ctx, grid, 0, 0, 10, moduleCount);
       expect(ctx.moveTo).toHaveBeenCalledTimes(1);
+      expect(getFluidCacheStats()).toEqual({ size: 1, hits: 0, misses: 1 });
 
       renderFluidModules(ctx, grid, 0, 0, 10, moduleCount);
       expect(ctx.moveTo).toHaveBeenCalledTimes(2);
+      expect(getFluidCacheStats()).toEqual({ size: 1, hits: 1, misses: 1 });
+    });
+
+    it('hits fluidPathCache across different (drawX, drawY, cellSize) values without recomputing contours', () => {
+      const grid = new Uint8Array(moduleCount * moduleCount);
+      // Mix of adjacent modules, concave L-corner, and diagonal bridge
+      grid[10 * moduleCount + 10] = 1;
+      grid[10 * moduleCount + 11] = 1;
+      grid[11 * moduleCount + 10] = 1;
+      grid[12 * moduleCount + 11] = 1;
+
+      const ctx1 = createMockCtx();
+      renderFluidModules(ctx1, grid, 0, 0, 10, moduleCount);
+      expect(getFluidCacheStats()).toEqual({ size: 1, hits: 0, misses: 1 });
+
+      const ctx2 = createMockCtx();
+      renderFluidModules(ctx2, grid, 32, 18, 16, moduleCount);
+      expect(getFluidCacheStats()).toEqual({ size: 1, hits: 1, misses: 1 });
+
+      // Compare cached transformed output against a cold render at the same target transform
+      clearFluidCache();
+      const ctxCold = createMockCtx();
+      renderFluidModules(ctxCold, grid, 32, 18, 16, moduleCount);
+      expect(getFluidCacheStats()).toEqual({ size: 1, hits: 0, misses: 1 });
+
+      expect(vi.mocked(ctx2.moveTo).mock.calls).toEqual(vi.mocked(ctxCold.moveTo).mock.calls);
+      expect(vi.mocked(ctx2.lineTo).mock.calls).toEqual(vi.mocked(ctxCold.lineTo).mock.calls);
+      expect(vi.mocked(ctx2.quadraticCurveTo).mock.calls).toEqual(
+        vi.mocked(ctxCold.quadraticCurveTo).mock.calls
+      );
+      expect(vi.mocked(ctx2.closePath).mock.calls.length).toBe(
+        vi.mocked(ctxCold.closePath).mock.calls.length
+      );
+    });
+
+    it('preserves the safeR < 0.5 guard when reusing cached unit-space paths at tiny cell sizes', () => {
+      const grid = new Uint8Array(moduleCount * moduleCount);
+      grid[10 * moduleCount + 10] = 1;
+
+      const ctxNormal = createMockCtx();
+      renderFluidModules(ctxNormal, grid, 0, 0, 10, moduleCount);
+      expect(ctxNormal.quadraticCurveTo).toHaveBeenCalledTimes(4);
+
+      const ctxTiny = createMockCtx();
+      renderFluidModules(ctxTiny, grid, 5, 5, 0.5, moduleCount);
+      expect(getFluidCacheStats()).toEqual({ size: 1, hits: 1, misses: 1 });
+      expect(ctxTiny.quadraticCurveTo).not.toHaveBeenCalled();
+      expect(ctxTiny.lineTo).toHaveBeenCalledTimes(4);
+      expect(ctxTiny.closePath).toHaveBeenCalledTimes(1);
+    });
+
+    it('applies drawX and drawY offsets in extractFluidContours physical coordinates', () => {
+      const grid = new Uint8Array(moduleCount * moduleCount);
+      grid[10 * moduleCount + 10] = 1;
+
+      const contours = extractFluidContours(grid, moduleCount, 25, 40, 12);
+      expect(contours).toHaveLength(1);
+      const xs = contours[0].map((p) => p.x);
+      const ys = contours[0].map((p) => p.y);
+      expect(Math.min(...xs)).toBeCloseTo(25 + 10 * 12);
+      expect(Math.max(...xs)).toBeCloseTo(25 + 11 * 12);
+      expect(Math.min(...ys)).toBeCloseTo(40 + 10 * 12);
+      expect(Math.max(...ys)).toBeCloseTo(40 + 11 * 12);
     });
   });
 });
