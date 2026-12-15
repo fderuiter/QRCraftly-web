@@ -52,7 +52,7 @@ File transfer can encrypt the stream with a key code that stays on the two scree
 
 ## HIPAA and other rules
 
-No software is "HIPAA compliant" or "HIPAA certified" on its own. HIPAA applies to covered entities and their business associates and to how they handle PHI. QRCraftly never receives PHI, so there is nothing for it to store, transmit or protect on a server. Whether using it fits your obligations depends on your devices, your policies and where the codes end up. The same goes for GDPR: QRCraftly does not receive what you put in a code, but Cloudflare does process IP addresses to serve the site.
+No software is "HIPAA compliant" or "HIPAA certified" on its own. HIPAA applies to covered entities and their business associates and to how they handle PHI. QRCraftly never receives PHI, so there is nothing for it to store, transmit or protect on a server. Whether using it fits your obligations depends on your devices, your policies and where the codes end up. The same goes for GDPR: QRCraftly does not receive what you put in a code, but Cloudflare does process IP addresses to serve the site. Organizations that need visitor IP addresses and request logs to stay on their own infrastructure can self-host the static build using the [self-hosting guide](https://github.com/fderuiter/QRCraftly-web/blob/main/docs/public/SELF_HOSTING.md).
 
 ## Legal disclaimer
 
