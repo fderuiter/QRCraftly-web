@@ -23,31 +23,84 @@ export interface PathCommandVisitor {
   closePath?: () => void;
 }
 
+const isAsciiLetter = (code: number): boolean => (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+const isDigit = (code: number): boolean => code >= 48 && code <= 57;
+
+const isNumberStart = (d: string, pos: number, len: number): boolean => {
+  const code = d.charCodeAt(pos);
+  if (isDigit(code)) return true;
+  if (code === 46) return pos + 1 < len && isDigit(d.charCodeAt(pos + 1)); // '.' followed by digit
+  if (code === 45 || code === 43) {
+    // '-' or '+' followed by digit or '.digit'
+    if (pos + 1 >= len) return false;
+    const next = d.charCodeAt(pos + 1);
+    return isDigit(next) || (next === 46 && pos + 2 < len && isDigit(d.charCodeAt(pos + 2)));
+  }
+  return false;
+};
+
 /**
- * Tokenizes and parses an SVG path `d` string, executing visitor callbacks
- * with absolute coordinates for each standard path command.
+ * Tokenizes and parses an SVG path `d` string in a single pass without intermediate
+ * regex token arrays, executing visitor callbacks with absolute coordinates.
  */
 export function parseSvgPath(d: string, handler: PathCommandVisitor): void {
-  const tokens = d.match(/([a-zA-Z]|-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)/g) || [];
+  const len = d.length;
+  let pos = 0;
 
-  let idx = 0;
+  const skipSeparators = (): void => {
+    while (pos < len) {
+      const code = d.charCodeAt(pos);
+      if (isAsciiLetter(code) || isNumberStart(d, pos, len)) break;
+      pos++;
+    }
+  };
+
+  const readNumber = (): number | null => {
+    skipSeparators();
+    if (pos >= len || !isNumberStart(d, pos, len)) return null;
+    const start = pos;
+    const first = d.charCodeAt(pos);
+    if (first === 45 || first === 43) pos++;
+    while (pos < len && isDigit(d.charCodeAt(pos))) pos++;
+    if (pos < len && d.charCodeAt(pos) === 46) {
+      pos++;
+      while (pos < len && isDigit(d.charCodeAt(pos))) pos++;
+    }
+    if (pos < len) {
+      const exp = d.charCodeAt(pos);
+      if (exp === 101 || exp === 69) {
+        let expEnd = pos + 1;
+        if (expEnd < len && (d.charCodeAt(expEnd) === 45 || d.charCodeAt(expEnd) === 43)) expEnd++;
+        if (expEnd < len && isDigit(d.charCodeAt(expEnd))) {
+          pos = expEnd + 1;
+          while (pos < len && isDigit(d.charCodeAt(pos))) pos++;
+        }
+      }
+    }
+    return Number(d.slice(start, pos));
+  };
+
   let currentCmd = '';
   let curX = 0;
   let curY = 0;
   let startX = 0;
   let startY = 0;
 
-  while (idx < tokens.length) {
-    const token = tokens[idx];
-    if (/^[a-zA-Z]$/.test(token)) {
-      currentCmd = token;
-      idx++;
+  while (pos < len) {
+    skipSeparators();
+    if (pos >= len) break;
+
+    const code = d.charCodeAt(pos);
+    if (isAsciiLetter(code)) {
+      currentCmd = d[pos];
+      pos++;
     }
 
     if (currentCmd === 'M' || currentCmd === 'm') {
-      if (idx + 1 >= tokens.length) break;
-      const xVal = parseFloat(tokens[idx++]);
-      const yVal = parseFloat(tokens[idx++]);
+      const xVal = readNumber();
+      if (xVal === null) break;
+      const yVal = readNumber();
+      if (yVal === null) break;
       curX = currentCmd === 'm' ? curX + xVal : xVal;
       curY = currentCmd === 'm' ? curY + yVal : yVal;
       startX = curX;
@@ -55,30 +108,36 @@ export function parseSvgPath(d: string, handler: PathCommandVisitor): void {
       handler.moveTo?.(curX, curY);
       currentCmd = currentCmd === 'M' ? 'L' : 'l';
     } else if (currentCmd === 'L' || currentCmd === 'l') {
-      if (idx + 1 >= tokens.length) break;
-      const xVal = parseFloat(tokens[idx++]);
-      const yVal = parseFloat(tokens[idx++]);
+      const xVal = readNumber();
+      if (xVal === null) break;
+      const yVal = readNumber();
+      if (yVal === null) break;
       curX = currentCmd === 'l' ? curX + xVal : xVal;
       curY = currentCmd === 'l' ? curY + yVal : yVal;
       handler.lineTo?.(curX, curY);
     } else if (currentCmd === 'H' || currentCmd === 'h') {
-      if (idx >= tokens.length) break;
-      const xVal = parseFloat(tokens[idx++]);
+      const xVal = readNumber();
+      if (xVal === null) break;
       curX = currentCmd === 'h' ? curX + xVal : xVal;
       handler.lineTo?.(curX, curY);
     } else if (currentCmd === 'V' || currentCmd === 'v') {
-      if (idx >= tokens.length) break;
-      const yVal = parseFloat(tokens[idx++]);
+      const yVal = readNumber();
+      if (yVal === null) break;
       curY = currentCmd === 'v' ? curY + yVal : yVal;
       handler.lineTo?.(curX, curY);
     } else if (currentCmd === 'C' || currentCmd === 'c') {
-      if (idx + 5 >= tokens.length) break;
-      const cp1xRel = parseFloat(tokens[idx++]);
-      const cp1yRel = parseFloat(tokens[idx++]);
-      const cp2xRel = parseFloat(tokens[idx++]);
-      const cp2yRel = parseFloat(tokens[idx++]);
-      const xRel = parseFloat(tokens[idx++]);
-      const yRel = parseFloat(tokens[idx++]);
+      const cp1xRel = readNumber();
+      if (cp1xRel === null) break;
+      const cp1yRel = readNumber();
+      if (cp1yRel === null) break;
+      const cp2xRel = readNumber();
+      if (cp2xRel === null) break;
+      const cp2yRel = readNumber();
+      if (cp2yRel === null) break;
+      const xRel = readNumber();
+      if (xRel === null) break;
+      const yRel = readNumber();
+      if (yRel === null) break;
 
       const cp1x = currentCmd === 'c' ? curX + cp1xRel : cp1xRel;
       const cp1y = currentCmd === 'c' ? curY + cp1yRel : cp1yRel;
@@ -91,11 +150,14 @@ export function parseSvgPath(d: string, handler: PathCommandVisitor): void {
       curY = y;
       handler.curveTo?.(cp1x, cp1y, cp2x, cp2y, x, y);
     } else if (currentCmd === 'Q' || currentCmd === 'q') {
-      if (idx + 3 >= tokens.length) break;
-      const cpxRel = parseFloat(tokens[idx++]);
-      const cpyRel = parseFloat(tokens[idx++]);
-      const xRel = parseFloat(tokens[idx++]);
-      const yRel = parseFloat(tokens[idx++]);
+      const cpxRel = readNumber();
+      if (cpxRel === null) break;
+      const cpyRel = readNumber();
+      if (cpyRel === null) break;
+      const xRel = readNumber();
+      if (xRel === null) break;
+      const yRel = readNumber();
+      if (yRel === null) break;
 
       const cpx = currentCmd === 'q' ? curX + cpxRel : cpxRel;
       const cpy = currentCmd === 'q' ? curY + cpyRel : cpyRel;
@@ -118,7 +180,10 @@ export function parseSvgPath(d: string, handler: PathCommandVisitor): void {
       // Z takes no arguments: clear it so stray numbers after it are skipped instead of looping.
       currentCmd = '';
     } else {
-      idx++;
+      // Skip stray numbers or unknown command arguments without looping.
+      if (readNumber() === null && pos < len && !isAsciiLetter(d.charCodeAt(pos))) {
+        pos++;
+      }
     }
   }
 }

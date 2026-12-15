@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 // @ts-expect-error - jsdom type declarations
 import { JSDOM } from 'jsdom';
 
@@ -29,9 +29,10 @@ if (typeof globalThis.DOMParser === 'undefined') {
   globalThis.Node = dom.window.Node;
 }
 
-import { generateQREps, convertSvgToEps, MissingImageError, PayloadRejectedError } from '../index';
+import { generateQREps, generateQRSvg, convertSvgToEps, renderSceneToEps, MissingImageError, PayloadRejectedError } from '../index';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { EyeShape, type QRConfig, QRType } from '@/packages/core/types';
+import { PARITY_CASES } from './exportCases';
 
 describe('EPS Vector Export', () => {
   it('generates a valid EPS document with standard headers and footer', async () => {
@@ -181,5 +182,71 @@ describe('EPS eye shapes', () => {
     expect(shfillMatches.length).toBeGreaterThanOrEqual(7);
     const coordMatches = [...eps.matchAll(/\/Coords \[([^\]]+)\]/g)].map((m) => m[1]);
     expect(new Set(coordMatches).size).toBe(1);
+  });
+});
+
+describe('Direct SvgScene EPS export parity and DOMParser avoidance', () => {
+  const decodeImage = async (_href: string, width: number, height: number) => ({
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4).fill(128),
+  });
+
+  it.each(PARITY_CASES)('matches convertSvgToEps(generateQRSvg) for $name', async ({ config, colorSpace }) => {
+    const opts = { decodeImage, colorSpace };
+    const [directEps, viaSvgEps] = await Promise.all([
+      generateQREps(config, opts),
+      generateQRSvg(config).then((svg) => convertSvgToEps(svg, opts)),
+    ]);
+    expect(directEps).toBe(viaSvgEps);
+  });
+
+  it('invokes DOMParser zero times during generateQREps when no custom SVG logo is present', async () => {
+    const parseSpy = vi.spyOn(globalThis.DOMParser.prototype, 'parseFromString');
+    try {
+      await generateQREps(DEFAULT_CONFIG as QRConfig);
+      expect(parseSpy).not.toHaveBeenCalled();
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it('still sanitizes user-supplied SVG logos during generateQREps', async () => {
+    const unsafeSvgLogo = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle cx="5" cy="5" r="4"/></svg>')}`;
+    const seenHrefs: string[] = [];
+    await generateQREps(
+      { ...(DEFAULT_CONFIG as QRConfig), logoUrl: unsafeSvgLogo },
+      {
+        decodeImage: async (href, width, height) => {
+          seenHrefs.push(href);
+          return decodeImage(href, width, height);
+        },
+      }
+    );
+    expect(seenHrefs).toHaveLength(1);
+    const decodedLogo = atob(seenHrefs[0].split(',')[1]);
+    expect(decodedLogo).not.toContain('<script');
+    expect(decodedLogo).toContain('<circle');
+  });
+
+  it('exports renderSceneToEps for direct SvgScene rendering', async () => {
+    const eps = await renderSceneToEps({
+      width: 100,
+      height: 100,
+      title: 'Direct EPS Scene',
+      elements: [
+        {
+          kind: 'path',
+          d: 'M 0 0 L 10 0 L 10 10 Z',
+          fill: { color: { r: 0, g: 1, b: 0 } },
+          evenOdd: false,
+          stroke: null,
+          matrix: null,
+          clips: [],
+        },
+      ],
+    });
+    expect(eps).toContain('0 1 0 setrgbcolor');
+    expect(eps).toContain('10 10 lineto');
   });
 });

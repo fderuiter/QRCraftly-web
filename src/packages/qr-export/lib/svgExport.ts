@@ -18,6 +18,7 @@
 
 import { type QRConfig, type QRModules, TemplateStyle, SocialFormat } from '@/packages/core/types';
 import { SvgContext, type SvgImageRef } from './svgContext';
+import type { SvgScene } from './sceneTypes';
 import { drawWithTemplate, SOCIAL_DIMENSIONS } from './templateRenderer';
 import { getQrTypeLabel } from '@/packages/qr-payload/core';
 
@@ -254,33 +255,19 @@ export class PayloadRejectedError extends Error {
   }
 }
 
-/**
- * Generates a fully self-contained SVG string that visually matches the QR
- * code that would be rendered to a canvas with the same configuration.
- *
- * When a social format or template is configured the SVG uses the standard
- * high-resolution dimensions (e.g. 1080 × 1920 for Story/9:16) and routes
- * rendering through {@link drawWithTemplate} so the template background and
- * text are included.
- *
- * Logos (both center and border) are fetched and embedded as base64 data-URLs
- * so the resulting `.svg` file works without an internet connection.
- *
- * The payload is validated first (`validateConfig`); a failing payload rejects with
- * {@link PayloadRejectedError}. Set `skipPayloadValidation` only for trusted internal callers.
- *
- * @param config  The QR code configuration.
- * @returns A promise that resolves to the SVG XML string.
- */
-export async function generateQRSvg(
+/** Options shared by SVG and direct-scene QR exports. */
+export interface GenerateQROptions {
+  onLogoOmitted?: () => void;
+  renderOptions?: ModuleRenderOptions;
+  skipPayloadValidation?: boolean;
+  modules?: QRModules;
+}
+
+async function renderQRContext(
   config: QRConfig,
-  options?: {
-    onLogoOmitted?: () => void;
-    renderOptions?: ModuleRenderOptions;
-    skipPayloadValidation?: boolean;
-    modules?: QRModules;
-  }
-): Promise<string> {
+  options: GenerateQROptions | undefined,
+  mode: 'svg' | 'scene'
+): Promise<SvgContext> {
   // Defence in depth: no caller can render an unvalidated payload unless it opts out explicitly.
   if (!options?.skipPayloadValidation) {
     const violations = await validateConfigAsync(config);
@@ -293,7 +280,7 @@ export async function generateQRSvg(
   const modules = options?.modules ?? buildMatrix(config, await loadQrEncoder());
   const moduleCount = modules.size;
 
-  // Pre-resolve logo images to inline data-URLs
+  // Pre-resolve logo images to inline data-URLs (untrusted SVG logos are sanitized in toDataUrl)
   const isRemoteLogo = (url?: string | null) => !!url && !url.toLowerCase().startsWith('data:');
   const hasRemoteLogo = isRemoteLogo(config.logoUrl);
   const hasRemoteBorderLogo = config.isBorderEnabled && isRemoteLogo(config.borderLogoUrl);
@@ -316,10 +303,9 @@ export async function generateQRSvg(
 
   // Resolve metadata for accessibility
   const title = `${getQrTypeLabel(config.type)} QR Code`;
-  const description = await getQrTypeDescriptionAsync(config.type, config.value);
+  const description = mode === 'svg' ? await getQrTypeDescriptionAsync(config.type, config.value) : undefined;
 
-  // Create SVG context and render with title and description metadata
-  const ctx = new SvgContext(svgWidth, svgHeight, title, description);
+  const ctx = new SvgContext(svgWidth, svgHeight, title, description, mode);
 
   try {
     drawWithTemplate(ctx, modules, config, { logoImg, borderLogoImg, width: svgWidth, height: svgHeight, moduleCount, isVirtual: true, mazeData: null, renderOptions: options?.renderOptions });
@@ -327,6 +313,42 @@ export async function generateQRSvg(
     console.warn('SVG QR generation failed:', err);
     throw err;
   }
+
+  return ctx;
+}
+
+/**
+ * Generates an {@link SvgScene} directly from a QR configuration, skipping SVG XML
+ * serialization and DOM parsing while still sanitizing any user-supplied SVG logos.
+ */
+export async function generateQRScene(config: QRConfig, options?: GenerateQROptions): Promise<SvgScene> {
+  const ctx = await renderQRContext(config, options, 'scene');
+  return ctx.toScene();
+}
+
+/**
+ * Generates a fully self-contained SVG string that visually matches the QR
+ * code that would be rendered to a canvas with the same configuration.
+ *
+ * When a social format or template is configured the SVG uses the standard
+ * high-resolution dimensions (e.g. 1080 × 1920 for Story/9:16) and routes
+ * rendering through {@link drawWithTemplate} so the template background and
+ * text are included.
+ *
+ * Logos (both center and border) are fetched and embedded as base64 data-URLs
+ * so the resulting `.svg` file works without an internet connection.
+ *
+ * The payload is validated first (`validateConfig`); a failing payload rejects with
+ * {@link PayloadRejectedError}. Set `skipPayloadValidation` only for trusted internal callers.
+ *
+ * @param config  The QR code configuration.
+ * @returns A promise that resolves to the SVG XML string.
+ */
+export async function generateQRSvg(
+  config: QRConfig,
+  options?: GenerateQROptions
+): Promise<string> {
+  const ctx = await renderQRContext(config, options, 'svg');
 
   // The export root wraps already-sanitized SVG logos by one level; allow +1 depth so logos
   // keep the same nested SVG depth budget as upload/preview while still sanitizing the export.

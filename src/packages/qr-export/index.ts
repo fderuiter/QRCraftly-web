@@ -20,11 +20,10 @@ export { generateQRSvg, validateSvgScannability, preflightLogoCheck, type LogoPr
 /** @publicApi */
 export { PayloadRejectedError } from './lib/svgExport';
 /** @publicApi */
-export { generateQREps } from './lib/epsExport';
-export { convertSvgToEps } from './lib/epsExport';
+export { generateQREps, convertSvgToEps, renderSceneToEps } from './lib/epsExport';
 /** @publicApi */
-export { generateQRPdf } from './lib/pdfExport';
-export { convertSvgToPdf } from './lib/pdfExport';
+export { generateQRPdf, convertSvgToPdf, renderSceneToPdf } from './lib/pdfExport';
+export type { SvgScene } from './lib/sceneTypes';
 export { MissingImageError, type ImageDecoder, type VectorExportOptions } from './lib/vectorImages';
 export { drawWithTemplate, SOCIAL_DIMENSIONS } from './lib/templateRenderer';
 export {

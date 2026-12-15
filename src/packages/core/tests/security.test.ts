@@ -235,6 +235,25 @@ describe('Security Utils', () => {
           expect(cleaned).toContain('width="10"');
       });
 
+      it('fast-paths valid SVG path d data while stripping unsafe CSS or url() injected into d', () => {
+          const validD = 'M 0 0 L 10.5,-2.25e1 H 50 V 60 C 1 2, 3 4, 5 6 Q 7 8 9 10 A 1 1 0 0 1 12 12 Z';
+          const safeRaw = `<svg xmlns="http://www.w3.org/2000/svg"><path d="${validD}" fill="#000000"/></svg>`;
+          expect(sanitizeSvg(safeRaw)).toContain(`d="${validD}"`);
+
+          const urlInjected = `<svg xmlns="http://www.w3.org/2000/svg"><path d="url(https://evil.example/a.svg#x)" fill="#000000"/></svg>`;
+          const cleanedUrl = sanitizeSvg(urlInjected);
+          expect(cleanedUrl).not.toContain('evil.example');
+
+          const cssInjected = `<svg xmlns="http://www.w3.org/2000/svg"><path d="M 0 0; expression(alert(1))" fill="#000000"/></svg>`;
+          const cleanedCss = sanitizeSvg(cssInjected);
+          expect(cleanedCss).not.toContain('expression');
+          expect(cleanedCss).not.toContain('alert');
+
+          const escapedUrl = `<svg xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 \\75rl(https://evil.example/x)" fill="#000000"/></svg>`;
+          const cleanedEscaped = sanitizeSvg(escapedUrl);
+          expect(cleanedEscaped).not.toContain('evil.example');
+      });
+
       it('removes external resource requests from href and xlink:href', () => {
           const raw = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image href="https://example.com/malicious.png" xlink:href="http://attacker.com/evil.png" /><image href="data:image/png;base64,iVBORw0KGgo=" xlink:href="#local-ref" /></svg>`;
           const cleaned = sanitizeSvg(raw);

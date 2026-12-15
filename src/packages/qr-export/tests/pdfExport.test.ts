@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 // @ts-expect-error - jsdom type declarations
 import { JSDOM } from 'jsdom';
 
@@ -29,9 +29,11 @@ if (typeof globalThis.DOMParser === 'undefined') {
   globalThis.Node = dom.window.Node;
 }
 
-import { generateQRPdf, convertSvgToPdf, MissingImageError, PayloadRejectedError } from '../index';
+import { generateQRPdf, generateQRSvg, convertSvgToPdf, renderSceneToPdf, MissingImageError, PayloadRejectedError } from '../index';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { EyeShape, type QRConfig, QRType } from '@/packages/core/types';
+import { readPdfContentStream } from '../../../../tests/fixtures/pdfRaster';
+import { PARITY_CASES } from './exportCases';
 
 describe('PDF Vector Export', () => {
   it('generates a valid PDF document with standard structure and xref table', async () => {
@@ -49,14 +51,16 @@ describe('PDF Vector Export', () => {
     expect(pdfStr).toContain('%%EOF');
   });
 
-  it('includes PDF vector operators for QR code paths', async () => {
+  it('includes PDF vector operators for QR code paths in FlateDecode content stream', async () => {
     const pdfBytes = await generateQRPdf(DEFAULT_CONFIG as any);
-    const pdfStr = new TextDecoder().decode(pdfBytes);
+    const pdfStr = new TextDecoder('latin1').decode(pdfBytes);
+    expect(pdfStr).toContain('/Filter /FlateDecode');
 
-    expect(pdfStr).toContain(' m');
-    expect(pdfStr).toContain(' l');
-    expect(pdfStr).toContain(' rg');
-    expect(pdfStr).toContain(' f');
+    const stream = readPdfContentStream(pdfBytes);
+    expect(stream).toContain(' m');
+    expect(stream).toContain(' l');
+    expect(stream).toContain(' rg');
+    expect(stream).toMatch(/\nf\*?\n/);
   });
 
   it('rejects invalid/dangerous QR payload before generating PDF', async () => {
@@ -72,28 +76,30 @@ describe('PDF Vector Export', () => {
   it('convertSvgToPdf converts SVG elements to PDF page stream operators', async () => {
     const sampleSvg = `<svg width="400" height="400"><path d="M 0 0 L 50 0 L 50 50 Z" fill="#0000ff"/><text x="100" y="100" fill="#000000" font="16px sans-serif">PDF TEST</text></svg>`;
     const pdfBytes = await convertSvgToPdf(sampleSvg);
-    const pdfStr = new TextDecoder().decode(pdfBytes);
+    const pdfStr = new TextDecoder('latin1').decode(pdfBytes);
+    const stream = readPdfContentStream(pdfBytes);
 
     expect(pdfStr).toContain('/MediaBox [0 0 400 400]');
-    expect(pdfStr).toContain('0 0 m');
-    expect(pdfStr).toContain('50 0 l');
-    expect(pdfStr).toContain('0 0 1 rg');
-    expect(pdfStr).toContain('(PDF TEST) Tj');
+    expect(pdfStr).toContain('/Filter /FlateDecode');
+    expect(stream).toContain('0 0 m');
+    expect(stream).toContain('50 0 l');
+    expect(stream).toContain('0 0 1 rg');
+    expect(stream).toContain('(PDF TEST) Tj');
   });
 
   it('converts SVG paths containing H, h, V, v, and Z subpath resets to PDF operators', async () => {
     const sampleSvg = `<svg width="200" height="200"><path d="M 10 10 H 50 v 20 h -10 V 10 Z m 5 5 h 10" fill="#000000"/></svg>`;
     const pdfBytes = await convertSvgToPdf(sampleSvg);
-    const pdfStr = new TextDecoder().decode(pdfBytes);
+    const stream = readPdfContentStream(pdfBytes);
 
-    expect(pdfStr).toContain('10 10 m');
-    expect(pdfStr).toContain('50 10 l');
-    expect(pdfStr).toContain('50 30 l');
-    expect(pdfStr).toContain('40 30 l');
-    expect(pdfStr).toContain('40 10 l');
-    expect(pdfStr).toContain('h');
-    expect(pdfStr).toContain('15 15 m');
-    expect(pdfStr).toContain('25 15 l');
+    expect(stream).toContain('10 10 m');
+    expect(stream).toContain('50 10 l');
+    expect(stream).toContain('50 30 l');
+    expect(stream).toContain('40 30 l');
+    expect(stream).toContain('40 10 l');
+    expect(stream).toContain('h');
+    expect(stream).toContain('15 15 m');
+    expect(stream).toContain('25 15 l');
   });
 
   describe('file structure and fidelity (#1362)', () => {
@@ -131,26 +137,27 @@ describe('PDF Vector Export', () => {
     });
 
     it('writes accented text in WinAnsi so it is not garbled', async () => {
-      const file = bytesOf(await convertSvgToPdf(`<svg width="200" height="50"><text x="0" y="20" font="12px sans-serif">Café ü 中</text></svg>`));
-      expect(file).toContain('/Encoding /WinAnsiEncoding');
-      expect(file).toContain('(Caf\\351 \\374 ?) Tj');
+      const pdf = await convertSvgToPdf(`<svg width="200" height="50"><text x="0" y="20" font="12px sans-serif">Café ü 中</text></svg>`);
+      expect(bytesOf(pdf)).toContain('/Encoding /WinAnsiEncoding');
+      expect(readPdfContentStream(pdf)).toContain('(Caf\\351 \\374 ?) Tj');
     });
 
     it('moves the baseline for dominant-baseline and centres text with font metrics', async () => {
       const svg = `<svg width="200" height="200"><text x="100" y="100" font="20px sans-serif" text-anchor="middle" dominant-baseline="middle">HI</text></svg>`;
-      const file = bytesOf(await convertSvgToPdf(svg));
+      const stream = readPdfContentStream(await convertSvgToPdf(svg));
       // "HI" in Helvetica is 722 + 278 = 1000/1000 em, so 20 units wide; the em-box middle sits 0.2555 em above the baseline.
-      expect(file).toContain('1 0 0 -1 90 105.11 Tm');
+      expect(stream).toContain('1 0 0 -1 90 105.11 Tm');
     });
 
     it('keeps radial gradients radial, with every stop and the gradient transform', async () => {
       const svg = `<svg width="100" height="100"><defs><radialGradient id="g" cx="50" cy="50" r="40" fx="50" fy="50" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1 0 0 2 0 0)"><stop offset="0%" stop-color="#ff0000"/><stop offset="50%" stop-color="#00ff00"/><stop offset="100%" stop-color="#0000ff"/></radialGradient></defs>${square('url(#g)')}</svg>`;
-      const file = bytesOf(await convertSvgToPdf(svg));
+      const pdf = await convertSvgToPdf(svg);
+      const file = bytesOf(pdf);
       expect(file).toContain('/ShadingType 3');
       expect(file).toContain('/Coords [50 50 0 50 50 40]');
       expect(file).toContain('/FunctionType 3');
       expect(file).toContain('/Bounds [0.5]');
-      expect(file).toMatch(/W n\n1 0 0 2 0 0 cm\n\/Sh1 sh/);
+      expect(readPdfContentStream(pdf)).toMatch(/W n\n1 0 0 2 0 0 cm\n\/Sh1 sh/);
     });
 
     it('embeds logos as images with their transparency', async () => {
@@ -164,7 +171,7 @@ describe('PDF Vector Export', () => {
       const file = bytesOf(pdf);
       expect(file).toContain('/Subtype /Image /Width 200 /Height 200');
       expect(file).toContain('/SMask');
-      expect(file).toContain('50 0 0 -50 25 75 cm\n/Im1 Do');
+      expect(readPdfContentStream(pdf)).toContain('50 0 0 -50 25 75 cm\n/Im1 Do');
       expectByteExactXref(pdf);
     });
 
@@ -184,25 +191,39 @@ describe('PDF Vector Export', () => {
 
     it('strokes a path that is also filled', async () => {
       const svg = `<svg width="100" height="100"><path d="M 0 0 L 10 0 L 10 10 Z" fill="#ff0000" stroke="#0000ff" stroke-width="2"/></svg>`;
-      const file = bytesOf(await convertSvgToPdf(svg));
-      expect(file).toMatch(/f\n0 0 1 RG\n2 w\n0 0 m\n10 0 l\n10 10 l\nh\nS/);
+      const stream = readPdfContentStream(await convertSvgToPdf(svg));
+      expect(stream).toMatch(/f\n0 0 1 RG\n2 w\n0 0 m\n10 0 l\n10 10 l\nh\nS/);
     });
 
     it('emits CMYK operators k and K when colorSpace is cmyk', async () => {
       const svg = `<svg width="100" height="100"><path d="M 0 0 L 10 0 L 10 10 Z" fill="#ff0000" stroke="#0000ff" stroke-width="2"/><text x="10" y="10" fill="#00ff00">CMYK</text></svg>`;
-      const file = bytesOf(await convertSvgToPdf(svg, { colorSpace: 'cmyk' }));
+      const stream = readPdfContentStream(await convertSvgToPdf(svg, { colorSpace: 'cmyk' }));
       // Red (#ff0000) fill -> C:0 M:1 Y:1 K:0 -> "0 1 1 0 k"
-      expect(file).toContain('0 1 1 0 k');
+      expect(stream).toContain('0 1 1 0 k');
       // Blue (#0000ff) stroke -> C:1 M:1 Y:0 K:0 -> "1 1 0 0 K"
-      expect(file).toContain('1 1 0 0 K');
+      expect(stream).toContain('1 1 0 0 K');
       // Green (#00ff00) text -> C:1 M:0 Y:1 K:0 -> "1 0 1 0 k"
-      expect(file).toContain('1 0 1 0 k');
+      expect(stream).toContain('1 0 1 0 k');
     });
 
     it('embeds image XObjects as /DeviceCMYK when colorSpace is cmyk', async () => {
       const svg = `<svg width="100" height="100"><image href="data:image/png;base64,AA==" x="0" y="0" width="10" height="10"/></svg>`;
       const file = bytesOf(await convertSvgToPdf(svg, { decodeImage: opaqueDecoder, colorSpace: 'cmyk' }));
       expect(file).toContain('/ColorSpace /DeviceCMYK');
+    });
+
+    it('falls back to an uncompressed page stream when CompressionStream is unavailable', async () => {
+      const origCompressionStream = globalThis.CompressionStream;
+      vi.stubGlobal('CompressionStream', undefined);
+      try {
+        const pdf = await generateQRPdf(DEFAULT_CONFIG as QRConfig);
+        const file = bytesOf(pdf);
+        expect(file).not.toContain('/Filter /FlateDecode');
+        expectByteExactXref(pdf);
+        expect(readPdfContentStream(pdf)).toContain('1 0 0 -1 0 1080 cm');
+      } finally {
+        vi.stubGlobal('CompressionStream', origCompressionStream);
+      }
     });
   });
 });
@@ -213,7 +234,7 @@ describe('PDF eye shapes', () => {
     const defaultPdf = await generateQRPdf(base);
     const shaped = await generateQRPdf({ ...base, eyeFrameShape: EyeShape.CIRCLE, eyeBallShape: EyeShape.LEAF });
     expect(shaped.length).toBeGreaterThan(0);
-    expect(new TextDecoder().decode(shaped)).not.toBe(new TextDecoder().decode(defaultPdf));
+    expect(readPdfContentStream(shaped)).not.toBe(readPdfContentStream(defaultPdf));
   });
 
   it.each(['linear', 'radial'] as const)('emits a single shared /Sh1 PDF shading across modules and finder patterns when isCustomEyeColor is false', async (gradientType) => {
@@ -230,9 +251,77 @@ describe('PDF eye shapes', () => {
       ],
     });
     const pdfStr = new TextDecoder('latin1').decode(pdfBytes);
+    const stream = readPdfContentStream(pdfBytes);
 
-    const sh1Matches = pdfStr.match(/\/Sh1 sh/g) ?? [];
+    const sh1Matches = stream.match(/\/Sh1 sh/g) ?? [];
     expect(sh1Matches.length).toBeGreaterThanOrEqual(7);
     expect(pdfStr).not.toContain('/Sh2');
+  });
+});
+
+describe('Direct SvgScene PDF export parity and DOMParser avoidance', () => {
+  const decodeImage = async (_href: string, width: number, height: number) => ({
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4).fill(128),
+  });
+
+  it.each(PARITY_CASES)('matches convertSvgToPdf(generateQRSvg) for $name', async ({ config, colorSpace }) => {
+    const opts = { decodeImage, colorSpace };
+    const [directPdf, viaSvgPdf] = await Promise.all([
+      generateQRPdf(config, opts),
+      generateQRSvg(config).then((svg) => convertSvgToPdf(svg, opts)),
+    ]);
+    expect(readPdfContentStream(directPdf)).toBe(readPdfContentStream(viaSvgPdf));
+    expect(directPdf).toEqual(viaSvgPdf);
+  });
+
+  it('invokes DOMParser zero times during generateQRPdf when no custom SVG logo is present', async () => {
+    const parseSpy = vi.spyOn(globalThis.DOMParser.prototype, 'parseFromString');
+    try {
+      await generateQRPdf(DEFAULT_CONFIG as QRConfig);
+      expect(parseSpy).not.toHaveBeenCalled();
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it('still sanitizes user-supplied SVG logos during generateQRPdf', async () => {
+    const unsafeSvgLogo = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><rect width="10" height="10"/></svg>')}`;
+    const seenHrefs: string[] = [];
+    await generateQRPdf(
+      { ...(DEFAULT_CONFIG as QRConfig), logoUrl: unsafeSvgLogo },
+      {
+        decodeImage: async (href, width, height) => {
+          seenHrefs.push(href);
+          return decodeImage(href, width, height);
+        },
+      }
+    );
+    expect(seenHrefs).toHaveLength(1);
+    const decodedLogo = atob(seenHrefs[0].split(',')[1]);
+    expect(decodedLogo).not.toContain('<script');
+    expect(decodedLogo).toContain('<rect');
+  });
+
+  it('exports renderSceneToPdf for direct SvgScene rendering', async () => {
+    const pdf = await renderSceneToPdf({
+      width: 100,
+      height: 100,
+      title: 'Direct Scene',
+      elements: [
+        {
+          kind: 'path',
+          d: 'M 0 0 L 10 0 L 10 10 Z',
+          fill: { color: { r: 1, g: 0, b: 0 } },
+          evenOdd: false,
+          stroke: null,
+          matrix: null,
+          clips: [],
+        },
+      ],
+    });
+    expect(readPdfContentStream(pdf)).toContain('1 0 0 rg');
+    expect(readPdfContentStream(pdf)).toContain('10 10 l');
   });
 });

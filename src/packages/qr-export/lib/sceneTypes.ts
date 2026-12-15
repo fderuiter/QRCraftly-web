@@ -55,9 +55,26 @@ export interface SceneBase {
   clips: SceneClip[];
 }
 
+/** Opcodes for compact numeric path commands emitted directly by `SvgContext` in scene mode. */
+export const ScenePathOp = {
+  MOVE: 0,
+  LINE: 1,
+  QUAD: 2,
+  CURVE: 3,
+  CLOSE: 4,
+} as const;
+
+/** Compact numeric path command stream: `ops` holds {@link ScenePathOp} codes and `coords` holds flat x/y pairs. */
+export interface ScenePathCommands {
+  ops: number[];
+  coords: number[];
+}
+
 export interface ScenePath extends SceneBase {
   kind: 'path';
   d: string;
+  /** Optional pre-parsed numeric commands emitted directly by `SvgContext` in scene mode. */
+  commands?: ScenePathCommands;
   fill: ScenePaint | null;
   evenOdd: boolean;
   stroke: { color: RgbColor; width: number; dash: number[] } | null;

@@ -306,7 +306,7 @@ describe('BulkCsvInput Component', () => {
   });
 
   it('generates ZIP batch and triggers file download for valid CSV rows in EPS format', async () => {
-    const convertEpsSpy = vi.spyOn(qrExport, 'convertSvgToEps');
+    const generateEpsSpy = vi.spyOn(qrExport, 'generateQREps');
     const csvContent = 'URL,Name\nhttps://example.com/1,Code1\nhttps://example.com/2,Code2';
 
     const data: BulkCsvData = {
@@ -330,16 +330,16 @@ describe('BulkCsvInput Component', () => {
         'application/zip'
       );
     });
-    expect(convertEpsSpy).toHaveBeenCalledTimes(2);
+    expect(generateEpsSpy).toHaveBeenCalledTimes(2);
     const epsEntries = zipEntries(downloadedZip());
     expect(epsEntries.map((e) => e.name)).toEqual(['Code1.eps', 'Code2.eps']);
     expect(epsEntries[0].content).toMatch(/^%!PS-Adobe-3\.0 EPSF-3\.0/);
     expect(epsEntries[1].content).toMatch(/^%!PS-Adobe-3\.0 EPSF-3\.0/);
-    convertEpsSpy.mockRestore();
+    generateEpsSpy.mockRestore();
   });
 
   it('generates ZIP batch and triggers file download for valid CSV rows in PDF format', async () => {
-    const convertPdfSpy = vi.spyOn(qrExport, 'convertSvgToPdf');
+    const generatePdfSpy = vi.spyOn(qrExport, 'generateQRPdf');
     const csvContent = 'URL,Name\nhttps://example.com/1,Code1\nhttps://example.com/2,Code2';
 
     const data: BulkCsvData = {
@@ -363,16 +363,16 @@ describe('BulkCsvInput Component', () => {
         'application/zip'
       );
     });
-    expect(convertPdfSpy).toHaveBeenCalledTimes(2);
+    expect(generatePdfSpy).toHaveBeenCalledTimes(2);
     const pdfEntries = zipEntries(downloadedZip());
     expect(pdfEntries.map((e) => e.name)).toEqual(['Code1.pdf', 'Code2.pdf']);
     expect(pdfEntries[0].content).toMatch(/^%PDF-/);
     expect(pdfEntries[1].content).toMatch(/^%PDF-/);
-    convertPdfSpy.mockRestore();
+    generatePdfSpy.mockRestore();
   });
 
   it('stops batch, creates no ZIP, and shows error toast when MissingImageError is thrown during vector conversion', async () => {
-    const convertEpsSpy = vi.spyOn(qrExport, 'convertSvgToEps').mockRejectedValue(new qrExport.MissingImageError());
+    const generateEpsSpy = vi.spyOn(qrExport, 'generateQREps').mockRejectedValue(new qrExport.MissingImageError());
     const csvContent = 'URL,Name\nhttps://example.com/1,Code1\nhttps://example.com/2,Code2';
 
     const data: BulkCsvData = {
@@ -393,7 +393,7 @@ describe('BulkCsvInput Component', () => {
     });
 
     expect(downloadManager.triggerFileDownload).not.toHaveBeenCalled();
-    convertEpsSpy.mockRestore();
+    generateEpsSpy.mockRestore();
   });
 
   it('skips rows with dangerous payloads, lists them, and still zips the rest (#1152)', async () => {

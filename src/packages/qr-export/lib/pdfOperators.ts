@@ -23,7 +23,7 @@
 
 import { rgbToCmyk, type CmykColor } from '@/packages/core/encoding';
 import { parseSvgPath, type PathCommandVisitor } from './pathParser';
-import type { Matrix, RgbColor, SceneGradient } from './sceneTypes';
+import { ScenePathOp, type Matrix, type RgbColor, type SceneGradient, type ScenePathCommands } from './sceneTypes';
 
 /** Formats a number for PostScript and PDF: at most 3 decimals, no exponent. */
 export function formatNum(n: number): string {
@@ -72,17 +72,103 @@ export function shadingDictionary(gradient: SceneGradient, colorSpace: 'rgb' | '
 
 // --- paths -------------------------------------------------------------------------------
 
+/** Converts compact numeric path commands into an SVG `d` path string on demand. */
+export function commandsToSvgPath(commands: ScenePathCommands): string {
+  const { ops, coords } = commands;
+  const out: string[] = [];
+  let ci = 0;
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    if (op === ScenePathOp.MOVE) {
+      out.push(`M ${formatNum(coords[ci])} ${formatNum(coords[ci + 1])}`);
+      ci += 2;
+    } else if (op === ScenePathOp.LINE) {
+      out.push(`L ${formatNum(coords[ci])} ${formatNum(coords[ci + 1])}`);
+      ci += 2;
+    } else if (op === ScenePathOp.QUAD) {
+      out.push(`Q ${formatNum(coords[ci])} ${formatNum(coords[ci + 1])} ${formatNum(coords[ci + 2])} ${formatNum(coords[ci + 3])}`);
+      ci += 4;
+    } else if (op === ScenePathOp.CURVE) {
+      out.push(
+        `C ${formatNum(coords[ci])} ${formatNum(coords[ci + 1])}, ${formatNum(coords[ci + 2])} ${formatNum(coords[ci + 3])}, ${formatNum(coords[ci + 4])} ${formatNum(coords[ci + 5])}`
+      );
+      ci += 6;
+    } else if (op === ScenePathOp.CLOSE) {
+      out.push('Z');
+    }
+  }
+  return out.join(' ');
+}
+
 /**
  * Writes an SVG path with a writer's operators.
- * @param d - SVG path data.
+ * When `commands` is provided (direct `SvgScene` emission), skips `parseSvgPath` completely.
+ * @param d - SVG path data (used when `commands` is omitted).
  * @param ops - Operator names for move, line, curve and close.
+ * @param commands - Optional pre-parsed numeric path commands.
  */
-export function pathOperators(d: string, ops: { move: string; line: string; curve: string; close: string }): string {
+export function pathOperators(
+  d: string,
+  ops: { move: string; line: string; curve: string; close: string },
+  commands?: ScenePathCommands
+): string {
   const out: string[] = [];
+  if (commands) {
+    const { ops: cmdOps, coords } = commands;
+    let ci = 0;
+    let curX = 0;
+    let curY = 0;
+    let startX = 0;
+    let startY = 0;
+    for (let i = 0; i < cmdOps.length; i++) {
+      const op = cmdOps[i];
+      if (op === ScenePathOp.MOVE) {
+        curX = coords[ci];
+        curY = coords[ci + 1];
+        startX = curX;
+        startY = curY;
+        ci += 2;
+        out.push(`${formatNum(curX)} ${formatNum(curY)} ${ops.move}`);
+      } else if (op === ScenePathOp.LINE) {
+        curX = coords[ci];
+        curY = coords[ci + 1];
+        ci += 2;
+        out.push(`${formatNum(curX)} ${formatNum(curY)} ${ops.line}`);
+      } else if (op === ScenePathOp.QUAD) {
+        const cpx = coords[ci];
+        const cpy = coords[ci + 1];
+        const x = coords[ci + 2];
+        const y = coords[ci + 3];
+        ci += 4;
+        const cp1x = curX + (2 / 3) * (cpx - curX);
+        const cp1y = curY + (2 / 3) * (cpy - curY);
+        const cp2x = x + (2 / 3) * (cpx - x);
+        const cp2y = y + (2 / 3) * (cpy - y);
+        curX = x;
+        curY = y;
+        out.push(`${formatNum(cp1x)} ${formatNum(cp1y)} ${formatNum(cp2x)} ${formatNum(cp2y)} ${formatNum(x)} ${formatNum(y)} ${ops.curve}`);
+      } else if (op === ScenePathOp.CURVE) {
+        const a = coords[ci];
+        const b = coords[ci + 1];
+        const c = coords[ci + 2];
+        const d2 = coords[ci + 3];
+        curX = coords[ci + 4];
+        curY = coords[ci + 5];
+        ci += 6;
+        out.push(`${formatNum(a)} ${formatNum(b)} ${formatNum(c)} ${formatNum(d2)} ${formatNum(curX)} ${formatNum(curY)} ${ops.curve}`);
+      } else if (op === ScenePathOp.CLOSE) {
+        curX = startX;
+        curY = startY;
+        out.push(ops.close);
+      }
+    }
+    return out.join('\n');
+  }
   const visitor: PathCommandVisitor = {
     moveTo: (x, y) => out.push(`${formatNum(x)} ${formatNum(y)} ${ops.move}`),
     lineTo: (x, y) => out.push(`${formatNum(x)} ${formatNum(y)} ${ops.line}`),
-    curveTo: (a, b, c, d2, x, y) => out.push(`${[a, b, c, d2, x, y].map(formatNum).join(' ')} ${ops.curve}`),
+    curveTo: (a, b, c, d2, x, y) =>
+      out.push(`${formatNum(a)} ${formatNum(b)} ${formatNum(c)} ${formatNum(d2)} ${formatNum(x)} ${formatNum(y)} ${ops.curve}`),
     closePath: () => out.push(ops.close),
   };
   parseSvgPath(d, visitor);

@@ -17,6 +17,25 @@
 */
 
 import { parseCanvasFont } from './canvasFont';
+import { commandsToSvgPath, formatNum } from './pdfOperators';
+import {
+  ScenePathOp,
+  type Matrix as SceneMatrix,
+  type RgbColor,
+  type SceneClip,
+  type SceneElement,
+  type ScenePaint,
+  type ScenePath,
+  type ScenePathCommands,
+  type SvgScene,
+} from './sceneTypes';
+import { apply, BASELINE_SHIFT, BLACK, compose, normalizeStops, parseColor } from './svgValues';
+import { toLatin1Codes } from './winAnsi';
+
+const round3 = (v: number): number => {
+  const rounded = Math.round(v * 1000) / 1000;
+  return Object.is(rounded, -0) ? 0 : rounded;
+};
 
 /**
  * A 2D affine transformation matrix in column-major form:
@@ -45,10 +64,18 @@ function multiplyMatrix(m1: Matrix, m2: Matrix): Matrix {
   };
 }
 
+function toSceneMatrix(t: Matrix, round = false): SceneMatrix | null {
+  if (t.a === 1 && t.b === 0 && t.c === 0 && t.d === 1 && t.e === 0 && t.f === 0) return null;
+  return round
+    ? [round3(t.a), round3(t.b), round3(t.c), round3(t.d), round3(t.e), round3(t.f)]
+    : [t.a, t.b, t.c, t.d, t.e, t.f];
+}
+
 abstract class SvgGradient {
   public id: string;
   public transform: Matrix;
   public stops: Array<{ offset: number; color: string }> = [];
+  private _cachedScenePaint: ScenePaint | null = null;
 
   constructor(id: string, transform: Matrix) {
     this.id = id;
@@ -57,6 +84,7 @@ abstract class SvgGradient {
 
   addColorStop(offset: number, color: string): void {
     this.stops.push({ offset, color });
+    this._cachedScenePaint = null;
   }
 
   protected formatStopsXml(): string {
@@ -72,10 +100,46 @@ abstract class SvgGradient {
     return isIdentity ? '' : ` gradientTransform="matrix(${t.a} ${t.b} ${t.c} ${t.d} ${t.e} ${t.f})"`;
   }
 
+  /**
+   * Resolves this gradient to a cached {@link ScenePaint} so multiple paths sharing
+   * the same gradient keep identical {@link SceneGradient} object references.
+   */
+  toScenePaint(): ScenePaint {
+    if (this._cachedScenePaint) return this._cachedScenePaint;
+    const stops = normalizeStops(
+      this.stops.map((stop) => ({
+        offset: stop.offset,
+        color: parseColor(stop.color) || BLACK,
+      }))
+    );
+    if (stops.length === 0) {
+      this._cachedScenePaint = { color: BLACK };
+      return this._cachedScenePaint;
+    }
+    const [first] = stops;
+    const same = (c: RgbColor) => c.r === first.color.r && c.g === first.color.g && c.b === first.color.b;
+    if (stops.every((stop) => same(stop.color))) {
+      this._cachedScenePaint = { color: first.color };
+      return this._cachedScenePaint;
+    }
+    this._cachedScenePaint = {
+      gradient: {
+        type: this.gradientType,
+        coords: this.toSceneCoords(),
+        stops,
+        transform: toSceneMatrix(this.transform),
+      },
+    };
+    return this._cachedScenePaint;
+  }
+
+  protected abstract readonly gradientType: 'linear' | 'radial';
+  protected abstract toSceneCoords(): number[];
   abstract toSvgString(): string;
 }
 
 class SvgRadialGradient extends SvgGradient {
+  protected readonly gradientType = 'radial' as const;
   public x0: number;
   public y0: number;
   public r0: number;
@@ -93,6 +157,10 @@ class SvgRadialGradient extends SvgGradient {
     this.r1 = r1;
   }
 
+  protected toSceneCoords(): number[] {
+    return [this.x0, this.y0, this.r0 > 0 ? this.r0 : 0, this.x1, this.y1, this.r1];
+  }
+
   toSvgString(): string {
     const stopsXml = this.formatStopsXml();
     const transformAttr = this.formatTransformAttr();
@@ -107,6 +175,7 @@ class SvgRadialGradient extends SvgGradient {
 }
 
 class SvgLinearGradient extends SvgGradient {
+  protected readonly gradientType = 'linear' as const;
   public x0: number;
   public y0: number;
   public x1: number;
@@ -118,6 +187,10 @@ class SvgLinearGradient extends SvgGradient {
     this.y0 = y0;
     this.x1 = x1;
     this.y1 = y1;
+  }
+
+  protected toSceneCoords(): number[] {
+    return [this.x0, this.y0, this.x1, this.y1];
   }
 
   toSvgString(): string {
@@ -203,8 +276,12 @@ export class SvgContext {
 
   private readonly _width: number;
   private readonly _height: number;
+  private readonly _mode: 'svg' | 'scene';
   private _elements: string[] = [];
-  private _pathData: string = '';
+  private _sceneElements: SceneElement[] = [];
+  private _pathChunks: string[] = [];
+  private _pathOps: number[] = [];
+  private _pathCoords: number[] = [];
   private _isNewSubpath: boolean = true;
   private _transform: Matrix = identityMatrix();
   private _stateStack: ContextState[] = [];
@@ -213,9 +290,10 @@ export class SvgContext {
   private _radialGradientCount = 0;
   private _linearGradientCount = 0;
 
-  constructor(width: number, height: number, title?: string, description?: string) {
+  constructor(width: number, height: number, title?: string, description?: string, mode: 'svg' | 'scene' = 'svg') {
     this._width = width;
     this._height = height;
+    this._mode = mode;
     this.canvas = { width, height };
     this.title = title;
     this.description = description;
@@ -249,7 +327,7 @@ export class SvgContext {
 
   /** Returns a formatted number with up to 3 decimal places, no trailing zeros. */
   private _n(v: number): string {
-    return parseFloat(v.toFixed(3)).toString();
+    return formatNum(v);
   }
 
   private _pt(x: number, y: number): string {
@@ -306,35 +384,108 @@ export class SvgContext {
     });
   }
 
+  private _pushPt(x: number, y: number): void {
+    const m = this._transform;
+    this._pathCoords.push(round3(m.a * x + m.c * y + m.e), round3(m.b * x + m.d * y + m.f));
+  }
+
+  private _makeScenePath(
+    commands: ScenePathCommands,
+    fill: ScenePaint | null,
+    evenOdd: boolean,
+    stroke: ScenePath['stroke']
+  ): ScenePath {
+    return {
+      kind: 'path',
+      get d(): string {
+        return commandsToSvgPath(commands);
+      },
+      commands,
+      fill,
+      evenOdd,
+      stroke,
+      matrix: null,
+      clips: [],
+    };
+  }
+
+  private _rectCommands(x: number, y: number, w: number, h: number): ScenePathCommands {
+    const m = this._transform;
+    const x2 = x + w;
+    const y2 = y + h;
+    return {
+      ops: [ScenePathOp.MOVE, ScenePathOp.LINE, ScenePathOp.LINE, ScenePathOp.LINE, ScenePathOp.CLOSE],
+      coords: [
+        round3(m.a * x + m.c * y + m.e),
+        round3(m.b * x + m.d * y + m.f),
+        round3(m.a * x2 + m.c * y + m.e),
+        round3(m.b * x2 + m.d * y + m.f),
+        round3(m.a * x2 + m.c * y2 + m.e),
+        round3(m.b * x2 + m.d * y2 + m.f),
+        round3(m.a * x + m.c * y2 + m.e),
+        round3(m.b * x + m.d * y2 + m.f),
+      ],
+    };
+  }
+
   // ── Path API ───────────────────────────────────────────────────────────────
 
   beginPath(): void {
-    this._pathData = '';
+    this._pathChunks.length = 0;
+    this._pathOps.length = 0;
+    this._pathCoords.length = 0;
     this._isNewSubpath = true;
   }
 
   closePath(): void {
-    this._pathData += 'Z ';
+    if (this._mode === 'scene') {
+      this._pathOps.push(ScenePathOp.CLOSE);
+    } else {
+      this._pathChunks.push('Z');
+    }
     this._isNewSubpath = true;
   }
 
   moveTo(x: number, y: number): void {
-    this._pathData += `M ${this._pt(x, y)} `;
+    if (this._mode === 'scene') {
+      this._pathOps.push(ScenePathOp.MOVE);
+      this._pushPt(x, y);
+    } else {
+      this._pathChunks.push(`M ${this._pt(x, y)}`);
+    }
     this._isNewSubpath = false;
   }
 
   lineTo(x: number, y: number): void {
-    this._pathData += `L ${this._pt(x, y)} `;
+    if (this._mode === 'scene') {
+      this._pathOps.push(ScenePathOp.LINE);
+      this._pushPt(x, y);
+    } else {
+      this._pathChunks.push(`L ${this._pt(x, y)}`);
+    }
     this._isNewSubpath = false;
   }
 
   quadraticCurveTo(cpx: number, cpy: number, x: number, y: number): void {
-    this._pathData += `Q ${this._pt(cpx, cpy)} ${this._pt(x, y)} `;
+    if (this._mode === 'scene') {
+      this._pathOps.push(ScenePathOp.QUAD);
+      this._pushPt(cpx, cpy);
+      this._pushPt(x, y);
+    } else {
+      this._pathChunks.push(`Q ${this._pt(cpx, cpy)} ${this._pt(x, y)}`);
+    }
     this._isNewSubpath = false;
   }
 
   bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number): void {
-    this._pathData += `C ${this._pt(cp1x, cp1y)}, ${this._pt(cp2x, cp2y)}, ${this._pt(x, y)} `;
+    if (this._mode === 'scene') {
+      this._pathOps.push(ScenePathOp.CURVE);
+      this._pushPt(cp1x, cp1y);
+      this._pushPt(cp2x, cp2y);
+      this._pushPt(x, y);
+    } else {
+      this._pathChunks.push(`C ${this._pt(cp1x, cp1y)}, ${this._pt(cp2x, cp2y)}, ${this._pt(x, y)}`);
+    }
     this._isNewSubpath = false;
   }
 
@@ -343,10 +494,17 @@ export class SvgContext {
    * The four corners are transformed individually so rotated rects are handled correctly.
    */
   rect(x: number, y: number, w: number, h: number): void {
-    this._pathData += `M ${this._pt(x, y)} `;
-    this._pathData += `L ${this._pt(x + w, y)} `;
-    this._pathData += `L ${this._pt(x + w, y + h)} `;
-    this._pathData += `L ${this._pt(x, y + h)} Z `;
+    if (this._mode === 'scene') {
+      this._pathOps.push(ScenePathOp.MOVE, ScenePathOp.LINE, ScenePathOp.LINE, ScenePathOp.LINE, ScenePathOp.CLOSE);
+      this._pushPt(x, y);
+      this._pushPt(x + w, y);
+      this._pushPt(x + w, y + h);
+      this._pushPt(x, y + h);
+    } else {
+      this._pathChunks.push(
+        `M ${this._pt(x, y)} L ${this._pt(x + w, y)} L ${this._pt(x + w, y + h)} L ${this._pt(x, y + h)} Z`
+      );
+    }
     this._isNewSubpath = true;
   }
 
@@ -400,40 +558,91 @@ export class SvgContext {
       if (i === 0) {
         // First segment start point
         if (this._isNewSubpath) {
-          this._pathData += `M ${this._pt(p0x, p0y)} `;
+          if (this._mode === 'scene') {
+            this._pathOps.push(ScenePathOp.MOVE);
+            this._pushPt(p0x, p0y);
+          } else {
+            this._pathChunks.push(`M ${this._pt(p0x, p0y)}`);
+          }
           this._isNewSubpath = false;
+        } else if (this._mode === 'scene') {
+          this._pathOps.push(ScenePathOp.LINE);
+          this._pushPt(p0x, p0y);
         } else {
-          this._pathData += `L ${this._pt(p0x, p0y)} `;
+          this._pathChunks.push(`L ${this._pt(p0x, p0y)}`);
         }
       }
 
       // Add the cubic Bezier curve to the path
-      this._pathData += `C ${this._pt(p1x, p1y)}, ${this._pt(p2x, p2y)}, ${this._pt(p3x, p3y)} `;
+      if (this._mode === 'scene') {
+        this._pathOps.push(ScenePathOp.CURVE);
+        this._pushPt(p1x, p1y);
+        this._pushPt(p2x, p2y);
+        this._pushPt(p3x, p3y);
+      } else {
+        this._pathChunks.push(`C ${this._pt(p1x, p1y)}, ${this._pt(p2x, p2y)}, ${this._pt(p3x, p3y)}`);
+      }
     }
   }
 
   // ── Immediate draw calls ───────────────────────────────────────────────────
 
+  private _resolveSceneFill(style: string | SvgGradient): ScenePaint | null {
+    if (style instanceof SvgGradient) {
+      return style.toScenePaint();
+    }
+    const color = parseColor(style);
+    return color ? { color } : null;
+  }
+
   fill(): void {
-    if (!this._pathData.trim()) return;
+    if (this._mode === 'scene') {
+      if (this._pathOps.length === 0) return;
+      if (typeof this.fillStyle === 'string' && this._isTransparentFill(this.fillStyle)) return;
+      const fill = this._resolveSceneFill(this.fillStyle);
+      if (!fill) return;
+      this._sceneElements.push(
+        this._makeScenePath({ ops: this._pathOps.slice(), coords: this._pathCoords.slice() }, fill, true, null)
+      );
+      return;
+    }
+    if (this._pathChunks.length === 0) return;
     const fill = this._cssColor(this.fillStyle);
     if (this._isTransparentFill(fill)) return;
-    this._elements.push(`<path d="${this._pathData.trim()}" fill="${fill}" fill-rule="evenodd"/>`);
+    this._elements.push(`<path d="${this._pathChunks.join(' ')}" fill="${fill}" fill-rule="evenodd"/>`);
   }
 
   stroke(): void {
-    if (!this._pathData.trim()) return;
+    if (this._mode === 'scene') {
+      if (this._pathOps.length === 0) return;
+      const strokeColor = parseColor(this._cssColor(this.strokeStyle));
+      const stroke = strokeColor
+        ? { color: strokeColor, width: round3(this.lineWidth), dash: this._dashArray.filter(Number.isFinite) }
+        : null;
+      this._sceneElements.push(
+        this._makeScenePath({ ops: this._pathOps.slice(), coords: this._pathCoords.slice() }, null, false, stroke)
+      );
+      return;
+    }
+    if (this._pathChunks.length === 0) return;
     const stroke = this._cssColor(this.strokeStyle);
     const dash = this._dashArray.length > 0
       ? ` stroke-dasharray="${this._dashArray.join(' ')}"`
       : '';
     this._elements.push(
-      `<path d="${this._pathData.trim()}" fill="none" stroke="${stroke}" stroke-width="${this._n(this.lineWidth)}"${dash}/>`
+      `<path d="${this._pathChunks.join(' ')}" fill="none" stroke="${stroke}" stroke-width="${this._n(this.lineWidth)}"${dash}/>`
     );
   }
 
   /** Fills a rectangle directly (without modifying the current path). */
   fillRect(x: number, y: number, w: number, h: number): void {
+    if (this._mode === 'scene') {
+      if (typeof this.fillStyle === 'string' && this._isTransparentFill(this.fillStyle)) return;
+      const fill = this._resolveSceneFill(this.fillStyle);
+      if (!fill) return;
+      this._sceneElements.push(this._makeScenePath(this._rectCommands(x, y, w, h), fill, false, null));
+      return;
+    }
     const fill = this._cssColor(this.fillStyle);
     if (this._isTransparentFill(fill)) return;
     const d = `M ${this._pt(x, y)} L ${this._pt(x + w, y)} L ${this._pt(x + w, y + h)} L ${this._pt(x, y + h)} Z`;
@@ -445,11 +654,19 @@ export class SvgContext {
    * Supports the dashed/dotted border styles used in the QR border renderer.
    */
   strokeRect(x: number, y: number, w: number, h: number): void {
+    if (this._mode === 'scene') {
+      const strokeColor = parseColor(this._cssColor(this.strokeStyle));
+      const stroke = strokeColor
+        ? { color: strokeColor, width: round3(this.lineWidth), dash: this._dashArray.filter(Number.isFinite) }
+        : null;
+      this._sceneElements.push(this._makeScenePath(this._rectCommands(x, y, w, h), null, false, stroke));
+      return;
+    }
+    const d = `M ${this._pt(x, y)} L ${this._pt(x + w, y)} L ${this._pt(x + w, y + h)} L ${this._pt(x, y + h)} Z`;
     const stroke = this._cssColor(this.strokeStyle);
     const dash = this._dashArray.length > 0
       ? ` stroke-dasharray="${this._dashArray.join(' ')}"`
       : '';
-    const d = `M ${this._pt(x, y)} L ${this._pt(x + w, y)} L ${this._pt(x + w, y + h)} L ${this._pt(x, y + h)} Z`;
     this._elements.push(
       `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${this._n(this.lineWidth)}"${dash}/>`
     );
@@ -468,20 +685,40 @@ export class SvgContext {
     return { width: this._textWidth(text) };
   }
 
-  /** Renders text as an SVG <text> element. */
+  /** Renders text as an SVG <text> element or a direct SceneText element. */
   fillText(text: string, x: number, y: number, maxWidth?: number): void {
     const fill = this._cssColor(this.fillStyle);
     const [tx, ty] = this._applyTransform(x, y);
     const anchor = this._svgTextAnchor(this.textAlign);
     const baseline = this._svgDominantBaseline(this.textBaseline);
+    const font = parseCanvasFont(this.font);
+    const squeeze = maxWidth !== undefined && maxWidth > 0 && this._textWidth(text) > maxWidth;
 
-    let textLengthAttr = '';
-    if (maxWidth !== undefined && maxWidth > 0 && this._textWidth(text) > maxWidth) {
-      textLengthAttr = ` textLength="${this._n(maxWidth)}" lengthAdjust="spacingAndGlyphs"`;
+    if (this._mode === 'scene') {
+      if (!text) return;
+      const fontSize = round3(font.fontSize) > 0 ? round3(font.fontSize) : 16;
+      const textLength = squeeze && maxWidth !== undefined ? round3(maxWidth) : null;
+      this._sceneElements.push({
+        kind: 'text',
+        codes: toLatin1Codes(text),
+        x: round3(tx),
+        y: round3(ty) + (BASELINE_SHIFT[baseline] || 0) * fontSize,
+        color: parseColor(fill) || BLACK,
+        fontSize,
+        bold: /\bbold\b|\b[6-9]00\b/.test(font.fontWeight),
+        anchor,
+        textLength: textLength !== null && textLength > 0 ? textLength : null,
+        matrix: null,
+        clips: [],
+      });
+      return;
     }
 
+    const textLengthAttr = squeeze && maxWidth !== undefined
+      ? ` textLength="${this._n(maxWidth)}" lengthAdjust="spacingAndGlyphs"`
+      : '';
+
     // SVG has no `font` presentation attribute, so the canvas shorthand is split into its parts (#1467).
-    const font = parseCanvasFont(this.font);
     const styleAttr = font.fontStyle === 'normal' ? '' : ` font-style="${font.fontStyle}"`;
     this._elements.push(
       `<text x="${this._n(tx)}" y="${this._n(ty)}" fill="${fill}" font-family="${this._escapeAttr(font.fontFamily)}" font-size="${this._n(font.fontSize)}" font-weight="${font.fontWeight}"${styleAttr} text-anchor="${anchor}" dominant-baseline="${baseline}"${textLengthAttr}>${this._escapeText(text)}</text>`
@@ -560,6 +797,60 @@ export class SvgContext {
       return;
     }
 
+    if (this._mode === 'scene') {
+      const localMatrix = toSceneMatrix(this._transform, true);
+      if (isSubImage) {
+        const rdx = round3(dx);
+        const rdy = round3(dy);
+        const rdw = round3(dw);
+        const rdh = round3(dh);
+        const rsx = round3(sx);
+        const rsy = round3(sy);
+        const rsw = round3(sw);
+        const rsh = round3(sh);
+        const imgWidth = round3(ref.naturalWidth || ref.width || sw);
+        const imgHeight = round3(ref.naturalHeight || ref.height || sh);
+        if (imgWidth > 0 && imgHeight > 0) {
+          let matrix = compose(localMatrix, [1, 0, 0, 1, rdx, rdy]);
+          if (rsw > 0 && rsh > 0) {
+            matrix = compose(matrix, [rdw / rsw, 0, 0, rdh / rsh, (-rsx * rdw) / rsw, (-rsy * rdh) / rsh]);
+          }
+          const clip: SceneClip = [
+            apply(localMatrix, rdx, rdy),
+            apply(localMatrix, rdx + rdw, rdy),
+            apply(localMatrix, rdx + rdw, rdy + rdh),
+            apply(localMatrix, rdx, rdy + rdh),
+          ];
+          this._sceneElements.push({
+            kind: 'image',
+            href,
+            x: 0,
+            y: 0,
+            width: imgWidth,
+            height: imgHeight,
+            matrix,
+            clips: [clip],
+          });
+        }
+      } else {
+        const rdw = round3(dw);
+        const rdh = round3(dh);
+        if (rdw > 0 && rdh > 0) {
+          this._sceneElements.push({
+            kind: 'image',
+            href,
+            x: round3(dx),
+            y: round3(dy),
+            width: rdw,
+            height: rdh,
+            matrix: localMatrix,
+            clips: [],
+          });
+        }
+      }
+      return;
+    }
+
     const tAttr = this._getTransformAttr();
 
     if (isSubImage) {
@@ -590,6 +881,19 @@ export class SvgContext {
 
   setLineDash(segments: number[]): void {
     this._dashArray = [...segments];
+  }
+
+  /**
+   * Returns the captured drawing operations as a flat {@link SvgScene}
+   * without XML serialization or DOM parsing.
+   */
+  toScene(): SvgScene {
+    return {
+      width: this._width,
+      height: this._height,
+      title: this.title?.trim() || 'QR Code',
+      elements: this._sceneElements,
+    };
   }
 
   // ── SVG serialization ──────────────────────────────────────────────────────
@@ -644,7 +948,7 @@ export class SvgContext {
     return normalized === 'transparent' || normalized === 'none';
   }
 
-  private _svgTextAnchor(align: string): string {
+  private _svgTextAnchor(align: string): 'start' | 'middle' | 'end' {
     switch (align) {
       case 'center': return 'middle';
       case 'right': case 'end': return 'end';

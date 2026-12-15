@@ -32,6 +32,7 @@ import {
   VCardContract,
   type VCardData,
 } from '@/packages/qr-payload';
+import { readPdfContentStream } from './fixtures/pdfRaster';
 import {
   generateQRSvg,
   generateQREps,
@@ -267,7 +268,8 @@ describe('Developer Integration Guide Recipes', () => {
     const pdfHeader = new TextDecoder().decode(pdfFromSvg.subarray(0, 64));
     const fullPdfText = new TextDecoder('latin1').decode(directPdf);
     expect(pdfHeader).toMatch(/^%PDF-/);
-    expect(fullPdfText).toContain('0 0 0 1 k');
+    expect(fullPdfText).toContain('/Filter /FlateDecode');
+    expect(readPdfContentStream(directPdf)).toContain('0 0 0 1 k');
     expect(fullPdfText).toContain('%%EOF');
   });
 

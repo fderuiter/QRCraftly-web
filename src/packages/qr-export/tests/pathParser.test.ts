@@ -164,4 +164,13 @@ describe('pathParser', () => {
     });
     expect(events).toEqual(['M 0 0', 'L 1 0', 'Z', 'M 2 2']);
   });
+
+  it('parses concatenated numbers without spaces (signs, leading dots, exponents)', () => {
+    const events: string[] = [];
+    parseSvgPath('M+10-20L.5.25l1e-1-2.5', {
+      moveTo: (x, y) => events.push(`M ${x} ${y}`),
+      lineTo: (x, y) => events.push(`L ${x} ${y}`),
+    });
+    expect(events).toEqual(['M 10 -20', 'L 0.5 0.25', 'L 0.6 -2.25']);
+  });
 });

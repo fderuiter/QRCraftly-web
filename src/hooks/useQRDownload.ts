@@ -480,27 +480,37 @@ export function useQRDownload(config: QRConfig, options: UseQRDownloadOptions = 
     }
   }, [buildSvg, getFilename, config]);
 
-  /** Saves the code as a vector EPS or PDF file, built from the same SVG as the SVG download. */
+  /** Saves the code as a vector EPS or PDF file using direct scene emission. */
   const saveVector = useCallback(async (format: 'eps' | 'pdf', options?: AssetOptions): Promise<ExportStatus> => {
     const blocked = blockedExport(config, format);
     if (blocked) return blocked;
     try {
-      const built = await buildSvg(options);
-      if (!built) return { success: false, format, error: scanValidationFailed() };
+      if (!options?.allowUnsafe && config.templateStyle === TemplateStyle.NONE && config.socialFormat === SocialFormat.SQUARE_1_1) {
+        const canvas = await renderExportCanvas(config, 'png');
+        if (!(await validateScannability(canvas))) {
+          return { success: false, format, error: scanValidationFailed() };
+        }
+      }
 
-      const { convertSvgToEps, convertSvgToPdf } = await import('@/packages/qr-export');
-      const vectorOpts = { colorSpace: options?.colorSpace };
+      let logoOmitted = false;
+      const { generateQREps, generateQRPdf } = await import('@/packages/qr-export');
+      const vectorOpts = {
+        colorSpace: options?.colorSpace,
+        onLogoOmitted: () => {
+          logoOmitted = true;
+        },
+      };
       const blob =
         format === 'eps'
-          ? new Blob([await convertSvgToEps(built.svg, vectorOpts)], { type: 'application/postscript' })
-          : new Blob([await convertSvgToPdf(built.svg, vectorOpts)], { type: 'application/pdf' });
+          ? new Blob([await generateQREps(config, vectorOpts)], { type: 'application/postscript' })
+          : new Blob([await generateQRPdf(config, vectorOpts)], { type: 'application/pdf' });
       handOffBlob(blob, { kind: 'download', fileName: getFilename(format, options?.filename) });
-      return { success: true, format, logoOmitted: built.logoOmitted };
+      return { success: true, format, logoOmitted };
     } catch (err) {
       console.warn(`${format.toUpperCase()} export failed:`, err instanceof Error ? err.name : typeof err);
       return { success: false, format, error: await describeExportError(err, config) };
     }
-  }, [buildSvg, getFilename, config]);
+  }, [validateScannability, getFilename, config]);
 
   const handleSaveEps = useCallback((options?: AssetOptions) => saveVector('eps', options), [saveVector]);
   const handleSavePdf = useCallback((options?: AssetOptions) => saveVector('pdf', options), [saveVector]);
