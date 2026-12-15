@@ -22,8 +22,12 @@ import { describeCameraError } from '@/packages/optical-transfer';
 import { SectionHeading } from '@/components/ui/SectionHeading';
 import { Card } from '@/components/ui/Card';
 import { BetaNotice } from '@/components/BetaNotice';
+import { OpticalProtocolSection } from '@/components/OpticalProtocolSection';
+import { SidebarContent } from '@/components/SidebarContent';
 import { ToolWorkspaceLayout, ToolWorkspaceHeader } from '@/components/ToolWorkspaceLayout';
 import { TransferModeSwitcher } from '@/components/TransferModeSwitcher';
+import { PageCopyContext } from '@/data/copy/PageCopyContext';
+import { receiveCopy } from '@/data/copy/file-transfer';
 import { useToast } from '@/components/ui/Toast';
 import { useOpticalReceiver } from '@/packages/optical-transfer/client';
 import { triggerFileDownload } from '@/utils/downloadManager';
@@ -213,6 +217,12 @@ export default function Page() {
   return (
     <QRProvider>
       <FileTransferReceiveInner />
+      <div className="mx-auto max-w-3xl px-4 pb-12">
+        <PageCopyContext.Provider value={receiveCopy}>
+          <SidebarContent toolId="file-transfer/receive" />
+        </PageCopyContext.Provider>
+        <OpticalProtocolSection />
+      </div>
     </QRProvider>
   );
 }

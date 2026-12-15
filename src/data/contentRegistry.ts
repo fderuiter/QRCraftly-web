@@ -393,9 +393,11 @@ export const contentRegistry: Record<string, ToolContent> = {
     "image": "/og/file-transfer.png",
     "imageAlt": "Preview of the QRCraftly animated QR file transfer tool",
     "features": [
-      "Send files between devices with no network",
-      "Nothing is uploaded",
-      "Works in the browser on phones and computers"
+      "Send files across air gaps between devices with no network and zero uploads",
+      "Rateless Luby Transform fountain coding (Prism wire format) so receivers recover dropped frames and join mid-stream",
+      "Wallet-compatible BC-UR animated QR stream support",
+      "Zero-dependency AGPL-3.0-or-later Rust crates compiled to WebAssembly (fountain-bcur, prism-fec, qr-decode)",
+      "Optional end-to-end AES-256-GCM encryption with HKDF-SHA-256 key derivation and SHA-256 integrity checks"
     ],
     "schemaType": [SchemaType.SoftwareApplication, SchemaType.WebApplication],
     "schemaCategory": SchemaCategory.DeveloperApplication,

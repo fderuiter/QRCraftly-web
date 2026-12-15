@@ -17,10 +17,12 @@
 */
 
 // @vitest-environment jsdom
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Page from './+Page';
 import { ToastProvider } from '@/components/ui/Toast';
+import { getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
+import { withPageContent } from '../../../../tests/utils/pageContent';
 import { PrismReceiver } from '@/packages/optical-transfer/protocol';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '@/packages/optical-transfer';
 import { playChime, vibrate } from '@/utils/feedback';
@@ -606,5 +608,31 @@ describe('File Transfer Receive Page & Pipeline', () => {
       await waitFor(() => expect(screen.getByTestId('inline-complete-panel')).toBeInTheDocument());
       expect(screen.getByText('Transfer Complete')).toBeInTheDocument();
     });
+  });
+
+  it('renders SidebarContent with receive steps, FAQs, GuideLinks, and OpticalProtocolSection below the workspace', () => {
+    render(
+      withPageContent(
+        '/file-transfer/receive',
+        <ToastProvider>
+          <Page />
+        </ToastProvider>,
+      ),
+    );
+
+    expect(screen.getByRole('heading', { level: 2, name: 'About Offline Animated QR File Receiver' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'How to Receive a File from Animated QR Codes' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Frequently Asked Questions' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'How does optional end-to-end encryption work for private transfers?' })).toBeInTheDocument();
+
+    const guidesHeading = screen.getByRole('heading', { level: 2, name: 'Guides' });
+    expect(guidesHeading).toBeInTheDocument();
+    const guidesSection = guidesHeading.closest('section');
+    expect(guidesSection).not.toBeNull();
+    expect(within(guidesSection!).getByRole('link', { name: 'Developer integration guide' })).toHaveAttribute('href', '/guides/developer-integration-guide');
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Open-Source Protocol & Architecture' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'QRCraftly GitHub repository' })).toHaveAttribute('href', REPOSITORY_URL);
+    expect(screen.getByRole('link', { name: 'Rust workspace (crates/)' })).toHaveAttribute('href', getRepositoryTreeUrl('crates'));
   });
 });

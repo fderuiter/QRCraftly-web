@@ -125,6 +125,21 @@ describe('buildPageContent (#1058)', () => {
   it('titles the 404 page from the error entry', () => {
     expect(buildPageContent({ urlPathname: '/missing', is404: true }).title).toBe(getMetadataForPath('/_error').title);
   });
+
+  it('resolves receiver tool metadata and guide links for /file-transfer/receive without emitting schema', () => {
+    const content = buildPageContent({ urlPathname: '/file-transfer/receive' });
+    expect(content.id).toBe('file-transfer/receive');
+    expect(content.tool?.name).toBe('Offline Animated QR File Receiver');
+    expect(content.tool?.features.length).toBeGreaterThanOrEqual(3);
+    expect(content.guides).toEqual([
+      {
+        id: 'guides/developer-integration-guide',
+        name: 'Developer integration guide',
+        href: '/guides/developer-integration-guide',
+      },
+    ]);
+    expect(getPageSchema('/file-transfer/receive')).toBeUndefined();
+  });
 });
 
 /** Flattens a generator route's walkthrough and FAQ text for parity assertions. */
