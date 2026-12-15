@@ -196,7 +196,7 @@ export function auditCss(css, file) {
 export function auditScript(code, file, reviewed = REVIEWED_HOSTS) {
   const violations = [];
   const seen = new Set();
-  for (const match of code.matchAll(/\b(https?|wss?):\/\/([a-z0-9][a-z0-9.-]*[a-z0-9])/gi)) {
+  for (const match of code.matchAll(/\b(https?|wss?):\/\/(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)/gi)) {
     const scheme = match[1].toLowerCase();
     const host = match[2].toLowerCase();
     if (scheme.startsWith('ws')) {

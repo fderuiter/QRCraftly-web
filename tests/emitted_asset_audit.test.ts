@@ -53,6 +53,34 @@ describe('emitted asset audit (#1351)', () => {
     expect(auditScript('const ns="http://www.w3.org/2000/svg";const u="https://wa.me/"+n', 'b.js')).toEqual([]);
   });
 
+  it('rejects bracketed IPv6 literals (including uppercase hex and IPv4-mapped) and single-character hosts', () => {
+    const code = [
+      'fetch("https://[::1]/")',
+      'new WebSocket("wss://[2001:db8::1]/ws")',
+      'fetch("https://[::FFFF:127.0.0.1]/a")',
+      'fetch("https://[::ffff:127.0.0.1]/b")',
+      'fetch("https://a/x")',
+      'new WebSocket("ws://x/s")',
+    ].join(';');
+    expect(auditScript(code, 'ipv6.js')).toEqual([
+      { file: 'ipv6.js', rule: 'unreviewed-host', detail: '[::1]' },
+      { file: 'ipv6.js', rule: 'websocket', detail: 'wss://[2001:db8::1]' },
+      { file: 'ipv6.js', rule: 'unreviewed-host', detail: '[::ffff:127.0.0.1]' },
+      { file: 'ipv6.js', rule: 'unreviewed-host', detail: 'a' },
+      { file: 'ipv6.js', rule: 'websocket', detail: 'ws://x' },
+    ]);
+  });
+
+  it('does not match concatenated URL prefixes or template interpolations', () => {
+    const code = [
+      'const a = "https://" + host;',
+      "const b = 'http://' + host;",
+      'const c = `https://${host}/path`;',
+      'const d = `wss://${host}/ws`;',
+    ].join('\n');
+    expect(auditScript(code, 'dynamic.js')).toEqual([]);
+  });
+
   it('finds credentials and private keys', () => {
     const awsFixture = 'const k="AKIAABCDEFGHIJKLMNOP"'; // secret-scanner: allow -- synthetic AWS key fixture for auditSecrets test
     const pemFixture = '-----BEGIN RSA PRIVATE KEY-----'; // secret-scanner: allow -- synthetic PEM private key fixture for auditSecrets test
