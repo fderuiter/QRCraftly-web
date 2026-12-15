@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { MARKER, TITLE, resolveAuditOutcome, summarizeAudit, syncAuditIssue } from '../../scripts/ci/audit_issue.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  MARKER,
+  TITLE,
+  resolveAuditOutcome,
+  summarizeAudit,
+  summarizePythonAudit,
+  syncAuditIssue,
+} from '../../scripts/ci/audit_issue.js';
 
 const RUN_URL = 'https://github.com/fderuiter/QRCraftly-web/actions/runs/1';
 
@@ -23,6 +30,31 @@ const REPORT = JSON.stringify({
     },
   },
   metadata: { vulnerabilities: { info: 0, low: 1, moderate: 0, high: 0, critical: 1 } },
+});
+
+const PYTHON_REPORT = JSON.stringify({
+  dependencies: [
+    {
+      name: 'mcp',
+      version: '1.29.0',
+      vulns: [
+        { id: 'CVE-2026-59951', fix_versions: ['1.30.0', '2.2.0'] },
+      ],
+    },
+    {
+      name: 'wcmatch|extra',
+      version: '8.5.2',
+      vulns: [
+        { id: 'CVE-2026-132276', fix_versions: ['11.2'] },
+      ],
+    },
+    {
+      name: 'clean-pkg',
+      version: '1.0.0',
+      vulns: [],
+    },
+  ],
+  fixes: [],
 });
 
 function fakeGh(openIssues: { number: number; body: string }[]) {
@@ -62,6 +94,34 @@ describe('summarizeAudit', () => {
   it('says so when the report is not JSON', () => {
     expect(summarizeAudit('ERR_PNPM_AUDIT_BAD_RESPONSE')).toContain('could not be read');
     expect(summarizeAudit(null)).toContain('could not be read');
+  });
+});
+
+describe('summarizePythonAudit', () => {
+  it('lists Python vulnerabilities with escaped Markdown cells and fix versions', () => {
+    const summary = summarizePythonAudit(PYTHON_REPORT);
+    expect(summary).toContain('Python vulnerabilities: 2.');
+    expect(summary).toContain('| Package | Installed | CVE | Fix versions |');
+    expect(summary).toContain('| mcp | 1.29.0 | CVE-2026-59951 | 1.30.0, 2.2.0 |');
+    expect(summary).toContain('| wcmatch\\|extra | 8.5.2 | CVE-2026-132276 | 11.2 |');
+  });
+
+  it('caps the table at 50 rows', () => {
+    const dependencies = Array.from({ length: 60 }, (_, i) => ({
+      name: `py-pkg-${i}`,
+      version: '1.0.0',
+      vulns: [{ id: `CVE-2026-${i}`, fix_versions: [] }],
+    }));
+    const summary = summarizePythonAudit(JSON.stringify({ dependencies }));
+    expect(summary.split(/\r?\n/).filter(line => line.startsWith('| py-pkg-'))).toHaveLength(50);
+    expect(summary).toContain('10 more vulnerabilities are in the run log.');
+    expect(summary).toContain('| py-pkg-0 | 1.0.0 | CVE-2026-0 | none |');
+  });
+
+  it('handles empty vulnerability lists and unreadable JSON', () => {
+    expect(summarizePythonAudit(JSON.stringify({ dependencies: [] }))).toContain('without listing any vulnerabilities');
+    expect(summarizePythonAudit('not-json')).toContain('Python audit report could not be read');
+    expect(summarizePythonAudit(null)).toContain('Python audit report could not be read');
   });
 });
 
@@ -119,53 +179,129 @@ describe('syncAuditIssue', () => {
   });
 
   describe('combined Node and Python audits', () => {
-    it('comments on open alert and keeps it open when Python audit fails and Node audit passes', () => {
+    it('comments on open alert with pip-audit details and skips pnpm audit when only Python fails', () => {
       const { gh, calls } = fakeGh([{ number: 42, body: `${MARKER}\nold` }]);
+      const readReport = vi.fn(() => REPORT);
+      const readPythonReport = vi.fn(() => PYTHON_REPORT);
       const result = syncAuditIssue({
         outcome: 'success',
         pythonOutcome: 'failure',
         runUrl: RUN_URL,
         gh,
-        readReport: () => JSON.stringify({ advisories: {}, metadata: { vulnerabilities: {} } }),
+        readReport,
+        readPythonReport,
         log: quiet,
       });
 
       expect(result).toBe('commented');
+      expect(readReport).not.toHaveBeenCalled();
+      expect(readPythonReport).toHaveBeenCalledTimes(1);
       expect(calls.some(args => args[1] === 'close')).toBe(false);
       const comment = calls.find(args => args[1] === 'comment') ?? [];
       expect(comment[2]).toBe('42');
-      expect(comment[comment.indexOf('--body') + 1]).toContain(RUN_URL);
+      const body = comment[comment.indexOf('--body') + 1];
+      expect(body).toContain('pip-audit');
+      expect(body).not.toContain('pnpm audit');
+      expect(body).toContain('CVE-2026-59951');
+      expect(body).toContain(RUN_URL);
     });
 
-    it('opens a new alert when Python audit fails and Node audit passes with no existing alert', () => {
+    it('opens a new alert naming pip-audit without blaming pnpm when only Python fails', () => {
       const { gh, calls } = fakeGh([]);
+      const readReport = vi.fn(() => REPORT);
+      const readPythonReport = vi.fn(() => PYTHON_REPORT);
       const result = syncAuditIssue({
         outcome: 'success',
         pythonOutcome: 'failure',
         runUrl: RUN_URL,
         gh,
-        readReport: () => JSON.stringify({ advisories: {}, metadata: { vulnerabilities: {} } }),
+        readReport,
+        readPythonReport,
         log: quiet,
       });
 
       expect(result).toBe('opened');
-      const create = calls.find(args => args[1] === 'create');
-      expect(create).toBeDefined();
+      expect(readReport).not.toHaveBeenCalled();
+      expect(readPythonReport).toHaveBeenCalledTimes(1);
+      const create = calls.find(args => args[1] === 'create') ?? [];
+      const body = create[create.indexOf('--body') + 1];
+      expect(body).toContain('pip-audit');
+      expect(body).not.toContain('pnpm audit --audit-level=moderate');
+      expect(body).toContain('| mcp | 1.29.0 | CVE-2026-59951 | 1.30.0, 2.2.0 |');
     });
 
-    it('preserves failure when Node audit fails and Python audit passes', () => {
+    it('falls back cleanly when Python audit fails and the Python JSON report is unreadable', () => {
+      const { gh, calls } = fakeGh([]);
+      const readReport = vi.fn(() => REPORT);
+      const result = syncAuditIssue({
+        outcome: 'success',
+        pythonOutcome: 'failure',
+        runUrl: RUN_URL,
+        gh,
+        readReport,
+        readPythonReport: () => 'corrupt-json',
+        log: quiet,
+      });
+
+      expect(result).toBe('opened');
+      expect(readReport).not.toHaveBeenCalled();
+      const create = calls.find(args => args[1] === 'create') ?? [];
+      const body = create[create.indexOf('--body') + 1];
+      expect(body).toContain('pip-audit');
+      expect(body).not.toContain('pnpm audit --audit-level=moderate');
+      expect(body).toContain('The Python audit report could not be read.');
+    });
+
+    it('preserves Node-only failure and skips reading the Python report when Python passes', () => {
       const { gh, calls } = fakeGh([{ number: 42, body: `${MARKER}\nold` }]);
+      const readReport = vi.fn(() => REPORT);
+      const readPythonReport = vi.fn(() => PYTHON_REPORT);
       const result = syncAuditIssue({
         outcome: 'failure',
         pythonOutcome: 'success',
         runUrl: RUN_URL,
         gh,
-        readReport: () => REPORT,
+        readReport,
+        readPythonReport,
         log: quiet,
       });
 
       expect(result).toBe('commented');
+      expect(readReport).toHaveBeenCalledTimes(1);
+      expect(readPythonReport).not.toHaveBeenCalled();
       expect(calls.some(args => args[1] === 'close')).toBe(false);
+      const comment = calls.find(args => args[1] === 'comment') ?? [];
+      const body = comment[comment.indexOf('--body') + 1];
+      expect(body).toContain('pnpm audit');
+      expect(body).not.toContain('pip-audit');
+      expect(body).toContain('Remote code execution');
+    });
+
+    it('renders separate Node and Python tables when both ecosystems fail', () => {
+      const { gh, calls } = fakeGh([]);
+      const readReport = vi.fn(() => REPORT);
+      const readPythonReport = vi.fn(() => PYTHON_REPORT);
+      const result = syncAuditIssue({
+        outcome: 'failure',
+        pythonOutcome: 'failure',
+        runUrl: RUN_URL,
+        gh,
+        readReport,
+        readPythonReport,
+        log: quiet,
+      });
+
+      expect(result).toBe('opened');
+      expect(readReport).toHaveBeenCalledTimes(1);
+      expect(readPythonReport).toHaveBeenCalledTimes(1);
+      const create = calls.find(args => args[1] === 'create') ?? [];
+      const body = create[create.indexOf('--body') + 1];
+      expect(body).toContain('pnpm audit --audit-level=moderate');
+      expect(body).toContain('pip-audit');
+      expect(body).toContain('### Node (`pnpm audit`)');
+      expect(body).toContain('### Python (`pip-audit`)');
+      expect(body).toContain('Remote code execution');
+      expect(body).toContain('CVE-2026-59951');
     });
 
     it('closes the open alert only when both Node and Python audits pass', () => {
