@@ -29,13 +29,13 @@ The codes are static. Each one holds its content directly, keeps working without
 
 ## Engineering highlights and benchmarks
 
-| Area                       | Verified architecture and metrics                                                                                                                                                                                                                                  | Details                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| Rust and WebAssembly       | 9 workspace crates in `crates/Cargo.toml` with zero third-party Rust crates: 1 shared `qrcraftly-core` library and 8 WebAssembly `cdylib` modules compiled reproducibly in CI.                                                                                     | [docs/RUST.md](docs/RUST.md)                                                                             |
-| Minimal runtime footprint  | 5 runtime npm dependencies in `package.json` (`react`, `react-dom`, `vike`, `vike-react`, `lucide-react`). Any new runtime dependency requires an ADR first ([ADR 0040](docs/adr/0040-in-house-first.md)).                                                         | [docs/FOUNDRY.md](docs/FOUNDRY.md)                                                                       |
-| Build-time AST gates       | Static AST audits enforce the storage allowlist (`scripts/storage_privacy_ast_auditor.js`), block unexpected network APIs in bundles (`scripts/bundle_ast_audit.js`), and verify same-origin emitted assets (`scripts/emitted_asset_audit.js`).                    | [docs/SECURITY.md](docs/SECURITY.md)                                                                     |
-| Optical transfer coding    | Rateless Luby Transform fountain codes and an LDPC outer code deliver `2.48x` payload per frame over `ur:bytes/` at reliable density and `1.001x` median outer-code overhead at `K=1000`. Real-device phone speeds are tracked separately on the device checklist. | [docs/TRANSFER_BENCHMARK.md](docs/TRANSFER_BENCHMARK.md), [checklist](docs/TRANSFER_DEVICE_CHECKLIST.md) |
-| Browser-signed wallet pass | Apple `.pkpass` archives and Google Wallet JWT passes are built and signed directly in the browser with WebCrypto using the user's own issuer keys held in volatile memory only ([ADR 0048](docs/adr/0048-wallet-passes-built-in-the-browser.md)).                 | [docs/SECURITY.md](docs/SECURITY.md#wallet-pass-keys)                                                    |
+| Area                       | Verified architecture and metrics                                                                                                                                                                                                                                                              | Details                                                                                                  |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Rust and WebAssembly       | 9 workspace crates in `crates/Cargo.toml` with zero third-party Rust crates: 1 shared `qrcraftly-core` library and 8 WebAssembly `cdylib` modules compiled reproducibly in CI (`2.40 KB to 29.89 KB` gzipped across the 7 committed modules; `modem` builds on demand under a `52 KB` budget). | [docs/RUST.md](docs/RUST.md), [crates/README.md](crates/README.md)                                       |
+| Minimal runtime footprint  | 5 runtime npm dependencies in `package.json` (`react`, `react-dom`, `vike`, `vike-react`, `lucide-react`). Any new runtime dependency requires an ADR first ([ADR 0040](docs/adr/0040-in-house-first.md)).                                                                                     | [docs/FOUNDRY.md](docs/FOUNDRY.md)                                                                       |
+| Build-time AST gates       | Static AST audits enforce the storage allowlist (`scripts/storage_privacy_ast_auditor.js`), block unexpected network APIs in bundles (`scripts/bundle_ast_audit.js`), and verify same-origin emitted assets (`scripts/emitted_asset_audit.js`).                                                | [docs/SECURITY.md](docs/SECURITY.md)                                                                     |
+| Optical transfer coding    | Rateless Luby Transform fountain codes and an LDPC outer code deliver `2.48x` payload per frame over `ur:bytes/` at reliable density and `1.001x` median outer-code overhead at `K=1000`. Real-device phone speeds are tracked separately on the device checklist.                             | [docs/TRANSFER_BENCHMARK.md](docs/TRANSFER_BENCHMARK.md), [checklist](docs/TRANSFER_DEVICE_CHECKLIST.md) |
+| Browser-signed wallet pass | Apple `.pkpass` archives and Google Wallet JWT passes are built and signed directly in the browser with WebCrypto using the user's own issuer keys held in volatile memory only ([ADR 0048](docs/adr/0048-wallet-passes-built-in-the-browser.md)).                                             | [docs/SECURITY.md](docs/SECURITY.md#wallet-pass-keys)                                                    |
 
 ## The QRCraftly Pledge
 
@@ -258,7 +258,7 @@ The runtime dependencies are React, React DOM, Vike, vike-react and lucide-react
 <details>
 <summary><strong>Deep modules in <code>src/packages/</code></strong></summary>
 
-App code imports a package only through its root entry point, and `scripts/check_boundaries.js` enforces it ([ADR 0007](docs/adr/0007-deep-modules-dependency-cruiser.md), [ADR 0052](docs/adr/0052-shared-core-package.md), [src/packages/README.md](src/packages/README.md)).
+App code imports a package only through its root entry point, and `scripts/check_boundaries.js` enforces it ([ADR 0007](docs/adr/0007-deep-modules-dependency-cruiser.md), [ADR 0052](docs/adr/0052-shared-core-package.md), [src/packages/README.md](src/packages/README.md)). For copy-paste integration recipes and public API contracts, see [INTEGRATION.md](docs/public/INTEGRATION.md).
 
 | Package            | Responsibility                                                                                           |
 | ------------------ | -------------------------------------------------------------------------------------------------------- |
@@ -277,7 +277,7 @@ App code imports a package only through its root entry point, and `scripts/check
 | `arcade`           | Game logic and damage analytics for the QR Arcade                                                        |
 | `wasm-runtime`     | Loads and instantiates our WebAssembly modules                                                           |
 
-The Rust crates live in `crates/` and build into `src/wasm/`. [docs/RUST.md](docs/RUST.md) lists each one and what it does.
+The Rust crates live in `crates/` and build into `src/wasm/`. [crates/README.md](crates/README.md) gives a workspace overview, and [docs/RUST.md](docs/RUST.md) documents each crate's ABI, loader and size budget.
 
 </details>
 
@@ -341,11 +341,12 @@ Cloudflare Workers Builds does every deploy. A merge to `main` updates the stagi
 | Product                   | [product.md](product.md), [PLEDGE.md](docs/PLEDGE.md)                                                                                                                                                                               |
 | Security and abuse        | [SECURITY.md](docs/SECURITY.md), [ABUSE_PROTECTIONS.md](docs/ABUSE_PROTECTIONS.md), [COMPLIANCE.md](docs/public/COMPLIANCE.md)                                                                                                      |
 | UI and styling            | [UI_CATALOG.md](docs/public/UI_CATALOG.md), [STYLE_GUIDE.md](docs/public/STYLE_GUIDE.md)                                                                                                                                            |
-| Performance and workers   | [SCALING.md](docs/public/SCALING.md), [RUST.md](docs/RUST.md)                                                                                                                                                                       |
+| Performance and workers   | [SCALING.md](docs/public/SCALING.md), [RUST.md](docs/RUST.md), [crates/README.md](crates/README.md)                                                                                                                                 |
+| Integration and packages  | [INTEGRATION.md](docs/public/INTEGRATION.md), [src/packages/README.md](src/packages/README.md)                                                                                                                                      |
 | File transfer             | [Optical Transfer design](docs/optical-transfer/README.md), [TRANSFER_BENCHMARK.md](docs/TRANSFER_BENCHMARK.md), [TRANSFER_DEVICE_CHECKLIST.md](docs/TRANSFER_DEVICE_CHECKLIST.md), [OPTICAL_RESEARCH.md](docs/OPTICAL_RESEARCH.md) |
 | Workflow and releases     | [CONTRIBUTING.md](CONTRIBUTING.md), [WORKFLOWS.md](docs/WORKFLOWS.md), [RELEASING.md](RELEASING.md), [CHANGELOG.md](CHANGELOG.md), [FOUNDRY.md](docs/FOUNDRY.md)                                                                    |
 | SEO                       | [SEO_MEASUREMENT.md](docs/SEO_MEASUREMENT.md)                                                                                                                                                                                       |
-| Agents                    | [docs/agents](docs/agents/), [src/packages/README.md](src/packages/README.md)                                                                                                                                                       |
+| Agents                    | [docs/agents](docs/agents/)                                                                                                                                                                                                         |
 
 ## Security
 

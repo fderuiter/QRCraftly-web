@@ -64,6 +64,7 @@ export const AUDITED_DOC_FILES = [
   'CODE_OF_CONDUCT.md',
   'CONTEXT.md',
   'AGENTS.md',
+  'crates/README.md',
   'src/components/inputs/README.md',
   'src/packages/README.md',
   '.github/rulesets/README.md'
@@ -97,7 +98,8 @@ export const REMEDIATION_HINTS = {
   unmatchedBacktick: 'Balance single-backtick spans (`code`) in src/data/guides.ts; use a { type: "code" } block for multi-line snippets.',
   dangerousUrl: 'Use safe https:// or site-relative /... links; dangerous schemes (javascript:, data:, vbscript:, file:) are forbidden.',
   packageCoverage: 'Document every directory in src/packages/ (marking optical-modem experimental) and every subpath in src/packages/core/ in both docs/public/INTEGRATION.md and developer-integration-guide in src/data/guides.ts.',
-  rustCrateCoverage: 'Document every Rust workspace crate from crates/Cargo.toml in docs/RUST.md, and document every cdylib WebAssembly module in docs/SECURITY.md, docs/FOUNDRY.md, and README.md.'
+  rustCrateCoverage: 'Document every Rust workspace crate from crates/Cargo.toml in docs/RUST.md, and document every cdylib WebAssembly module in docs/SECURITY.md, docs/FOUNDRY.md, and README.md.',
+  orphanPublicDoc: 'Add at least one inbound Markdown link from README.md to every publish-approved document in docs/public/.'
 };
 
 /**
@@ -1014,6 +1016,58 @@ export function checkRustCrateDocCoverage(options = {}) {
   return localHasErrors;
 }
 
+/**
+ * Verifies that every `publish-approved: true` document in `docs/public/` has at least one
+ * inbound Markdown link from `README.md`.
+ * @param {{
+ *   publicFiles?: string[] | null,
+ *   readmeContent?: string | null,
+ *   readPublicFile?: ((file: string) => string) | null
+ * }} [options] Optional overrides for tests.
+ * @returns {boolean} True when any orphan public document was reported.
+ */
+export function checkOrphanPublicDocs(options = {}) {
+  const { publicFiles = null, readmeContent = null, readPublicFile = null } = options;
+  const candidates = (publicFiles !== null ? publicFiles : listMarkdown('docs/public')).filter(file => !isQuarantined(file));
+  if (candidates.length === 0) {
+    return false;
+  }
+
+  const readmeFile = 'README.md';
+  const readmeText = readmeContent !== null ? readmeContent : getParsedFile(readmeFile).content;
+  const linkedFiles = new Set();
+
+  walk(tokensFor(readmeFile, readmeText), token => {
+    if (token.type !== 'link') return;
+    const href = token.href.trim();
+    if (!href || href.startsWith('#') || href.startsWith('http://') || href.startsWith('https://') || href.startsWith('mailto:') || DANGEROUS_SCHEME_REGEX.test(href)) {
+      return;
+    }
+    const targetPart = href.split('#')[0];
+    if (!targetPart) return;
+    const resolvedAbs = path.resolve(repoRoot, targetPart);
+    const relativePosix = path.relative(repoRoot, resolvedAbs).split(path.sep).join('/');
+    if (!relativePosix.startsWith('..') && !path.isAbsolute(relativePosix)) {
+      linkedFiles.add(relativePosix);
+    }
+  });
+
+  let localHasErrors = false;
+  for (const file of candidates) {
+    const content = readPublicFile !== null ? readPublicFile(file) : getParsedFile(file).content;
+    const { frontmatter } = parseFrontmatter(content);
+    if (frontmatter['publish-approved'] !== true) {
+      continue;
+    }
+    if (!linkedFiles.has(file)) {
+      reportError(file, `Public document '${file}' has 'publish-approved: true' but no inbound link from README.md.`, 'orphanPublicDoc');
+      localHasErrors = true;
+    }
+  }
+
+  return localHasErrors;
+}
+
 export function checkCodeSnippets(filesList, options = {}) {
   let localHasErrors = false;
   const virtualFiles = new Map();
@@ -1211,6 +1265,7 @@ export function runAudit() {
   auditGuidesData();
   checkIntegrationPackageCoverage();
   checkRustCrateDocCoverage();
+  checkOrphanPublicDocs();
   
   // 4. Extract and verify TypeScript/TSX code blocks in Markdown files and src/data/guides.ts
   checkCodeSnippets([...files, GUIDES_FILE]);

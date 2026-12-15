@@ -45,6 +45,46 @@ tests/foundry/          the differential harness, the cross-engine batteries, th
                         golden test and the benchmarks
 ```
 
+## Crate reference
+
+Every `cdylib` module expands `qrcraftly_core::module_exports!()`, which exports `alloc`, `free`, and `abi_version` alongside the module-specific `extern "C"` entry points verified from `crates/*/src/lib.rs`. Measured sizes come from `checkWasmModuleBudgets()` and budgets come from `WASM_MODULE_BUDGETS_KB` in `scripts/check-bundle-size.js`.
+
+| Crate                             | Role                                                                                           | Primary `extern "C"` ABI exports                                                                                                  | TypeScript loader / wrapper                                              | Raw size                             | Gzipped size                         | Budget |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------ | ------------------------------------ | ------ |
+| `core` (`qrcraftly-core`, `rlib`) | Shared `no_std` library: GF(256), Reed-Solomon, CRC-32, QR tables, ABI status codes, allocator | `alloc`, `free`, `abi_version` (via `module_exports!()`)                                                                          | `src/packages/wasm-runtime/index.ts`                                     | N/A (`rlib`)                         | N/A (`rlib`)                         | N/A    |
+| `excel-parse`                     | In-house XLSX/XLS spreadsheet-to-CSV parser                                                    | `excel_parse_to_csv`                                                                                                              | `src/packages/bulk-csv/lib/excelWasm.ts`                                 | 61.91 KB                             | 25.63 KB                             | 30 KB  |
+| `fountain-bcur`                   | LT fountain GF(2) solver and BC-UR frame decoder                                               | `fountain_gf2_solver_*`, `fountain_decoder_*`, `bcur_decoder_*`                                                                   | `src/packages/optical-transfer/lib/fountain/wasmKernel.ts`               | 60.23 KB                             | 26.54 KB                             | 40 KB  |
+| `modem`                           | QRCraftly Optical colour modem, RS codec, fiducial search, probe, and cross-talk kernels       | `modem_rx_*`, `modem_frame_encode`, `modem_rs_*`, `modem_constellation`, `modem_homography`, `modem_probe_*`, `modem_crosstalk_*` | `src/packages/optical-modem/lib/kernels.ts`                              | On-demand (`.wasm.sha256` committed) | On-demand (`.wasm.sha256` committed) | 52 KB  |
+| `optical-sim`                     | Print/camera blur and contrast simulation for scannability checks                              | `optical_sim_side`, `optical_sim_print`                                                                                           | `src/packages/scannability/lib/opticalSimKernel.ts`                      | 8.23 KB                              | 4.31 KB                              | 6 KB   |
+| `prism-fec`                       | Prism outer code (LT over sparse LDPC precode)                                                 | `fec_encoder_*`, `fec_decoder_*`                                                                                                  | `src/packages/optical-transfer/lib/fec/codec.ts`                         | 14.42 KB                             | 6.55 KB                              | 10 KB  |
+| `qr-decode`                       | Multi-code QR decoder and tracked tile fast path                                               | `qr_decode_capacity`, `qr_decode`, `qr_decode_tracked`                                                                            | `src/packages/qr-decode/lib/reader.ts` (`@/packages/qr-decode`)          | 66.60 KB                             | 29.89 KB                             | 32 KB  |
+| `qr-encode`                       | ISO 18004 QR matrix encoder                                                                    | `qr_output_capacity`, `qr_encode`                                                                                                 | `src/packages/qr-matrix/lib/encoder.ts` (`@/packages/qr-matrix/encoder`) | 23.74 KB                             | 11.67 KB                             | 20 KB  |
+| `selftest`                        | Build pipeline and `wasm-runtime` loader smoke test                                            | `selftest_crc32`, `selftest_gf_mul`, `selftest_scale`, `selftest_trap`                                                            | `src/packages/wasm-runtime/tests/runtime.test.ts`                        | 2.96 KB                              | 2.40 KB                              | 4 KB   |
+
+**On-demand `modem` module:** `src/wasm/modem.wasm` is intentionally gitignored and never committed because the optical modem is experimental and off unless `VITE_OPTICAL_MODEM=true`. Its reproducible SHA-256 sidecar (`src/wasm/modem.wasm.sha256`) is committed so `pnpm run wasm:check` verifies byte-for-byte reproducibility against its `52 KB` gzipped budget. Build it locally on demand with `pnpm run wasm:ensure modem` or by running with `VITE_OPTICAL_MODEM=true`.
+
+## Benchmark reproduction
+
+To reproduce exact `.wasm` byte sizes, gzipped sizes, V8 cold-start timings (compile + instantiate), and per-call export timings locally:
+
+```bash
+# Measure every module in src/wasm/ (sizes are exact; V8 timings vary by machine)
+pnpm run bench:wasm
+
+# Faster run with fewer cold-start iterations, or filter to a single module
+pnpm run bench:wasm --quick
+pnpm run bench:wasm --module qr-encode --json /tmp/wasm-bench.json
+```
+
+To verify every `.wasm` module against `WASM_MODULE_BUDGETS_KB` alongside the site's per-page first-load budgets:
+
+```bash
+pnpm build
+pnpm run check-bundle-size
+```
+
+`pnpm run check-bundle-size` invokes `checkWasmModuleBudgets()` in `scripts/check-bundle-size.js` to print each module's measured gzipped size and budget and fails if any module exceeds its limit or lacks a budget entry.
+
 ## Adding a module
 
 1. Create `crates/<name>/` with `crate-type = ["cdylib", "rlib"]` and one dependency, `qrcraftly-core = { path = "../core" }`. Copy `crates/selftest` as a starting point, AGPL header included.

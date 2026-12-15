@@ -4,11 +4,18 @@ import {
   verifyDocConstants,
   verifyReadmeAndProductBundleLimits,
   verifyReadmeUploadLimits,
+  verifyReadmeWasmRange,
+  verifyRustWasmDocs,
   verifyScalingBundleLimits,
 } from '../scripts/verify_doc_constants';
 import { SYSTEM_LIMITS } from '../src/packages/scannability';
 import { IMAGE_UPLOAD_LIMITS } from '../src/packages/core/security';
-import { MAX_GZIPPED_SIZE_KB, MAX_PAGE_FIRST_LOAD_KB } from '../scripts/check-bundle-size.js';
+import {
+  MAX_GZIPPED_SIZE_KB,
+  MAX_PAGE_FIRST_LOAD_KB,
+  WASM_MODULE_BUDGETS_KB,
+  checkWasmModuleBudgets,
+} from '../scripts/check-bundle-size.js';
 
 describe('Automated Unit Test Verification for Centralized Constants', () => {
   it('should document the correct file upload limits and formats in README.md', () => {
@@ -71,6 +78,52 @@ describe('Automated Unit Test Verification for Centralized Constants', () => {
     );
     expect(verifyScalingBundleLimits(badScaling)).toEqual([
       expect.objectContaining({ file: 'docs/public/SCALING.md' }),
+    ]);
+  });
+
+  it('verifies documented .wasm sizes and budgets in docs/RUST.md and range in README.md', () => {
+    const rustMdContent = readFileSync(join(import.meta.dirname, '../docs/RUST.md'), 'utf8');
+    const readmeContent = readFileSync(join(import.meta.dirname, '../README.md'), 'utf8');
+    const wasmReport = checkWasmModuleBudgets();
+
+    expect(verifyRustWasmDocs(rustMdContent, wasmReport, WASM_MODULE_BUDGETS_KB)).toEqual([]);
+    expect(verifyReadmeWasmRange(readmeContent, wasmReport)).toEqual([]);
+  });
+
+  it('reports drift when docs/RUST.md .wasm sizes or budgets or README.md range diverge from scripts/check-bundle-size.js', () => {
+    const rustMdContent = readFileSync(join(import.meta.dirname, '../docs/RUST.md'), 'utf8');
+    const readmeContent = readFileSync(join(import.meta.dirname, '../README.md'), 'utf8');
+    const wasmReport = checkWasmModuleBudgets();
+
+    const qrEncode = wasmReport.modules.find((mod) => mod.name === 'qr-encode');
+    expect(qrEncode).toBeDefined();
+    const expectedGzip = `${((qrEncode?.gzipSize ?? 0) / 1024).toFixed(2)} KB`;
+
+    const driftedGzipRustMd = rustMdContent.replace(expectedGzip, '99.99 KB');
+    expect(verifyRustWasmDocs(driftedGzipRustMd, wasmReport, WASM_MODULE_BUDGETS_KB)).toEqual([
+      expect.objectContaining({
+        file: 'docs/RUST.md',
+        message: expect.stringContaining('Gzipped size for "qr-encode"'),
+      }),
+    ]);
+
+    const driftedModemBudgetRustMd = rustMdContent.replace(
+      new RegExp(`\\|\\s*${WASM_MODULE_BUDGETS_KB.modem} KB\\s*\\|`),
+      '| 999 KB |',
+    );
+    expect(verifyRustWasmDocs(driftedModemBudgetRustMd, wasmReport, WASM_MODULE_BUDGETS_KB)).toEqual([
+      expect.objectContaining({
+        file: 'docs/RUST.md',
+        message: expect.stringContaining('Budget for "modem"'),
+      }),
+    ]);
+
+    const driftedReadmeRange = readmeContent.replace(
+      /\d+\.\d{2} KB to \d+\.\d{2} KB/,
+      '0.01 KB to 99.99 KB',
+    );
+    expect(verifyReadmeWasmRange(driftedReadmeRange, wasmReport)).toEqual([
+      expect.objectContaining({ file: 'README.md' }),
     ]);
   });
 });

@@ -11,7 +11,7 @@ Thanks for looking. QRCraftly is a static site with no server, so most changes a
 - Reuse the shared UI. Check [UI_CATALOG.md](docs/public/UI_CATALOG.md) before adding a visual element. Sliders, buttons and colour pickers have shared components, and colour and contrast maths come from `src/packages/core/encoding.ts`.
 - Our own code comes first. A new runtime dependency needs an ADR; a new dev dependency needs a one-line reason in the PR and a row in [FOUNDRY.md](docs/FOUNDRY.md) ([ADR 0040](docs/adr/0040-in-house-first.md)).
 
-Use the terms in [CONTEXT.md](CONTEXT.md), and read [docs/adr](docs/adr/) before you change a settled decision.
+Use the terms in [CONTEXT.md](CONTEXT.md), check [INTEGRATION.md](docs/public/INTEGRATION.md) and [src/packages/README.md](src/packages/README.md) for package entry points and boundary rules, and read [docs/adr](docs/adr/) before you change a settled decision.
 
 ## Making a change
 

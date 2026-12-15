@@ -12,7 +12,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SYSTEM_LIMITS } from '../src/packages/scannability';
 import { IMAGE_UPLOAD_LIMITS } from '../src/packages/core/security';
-import { MAX_GZIPPED_SIZE_KB, MAX_PAGE_FIRST_LOAD_KB } from './check-bundle-size.js';
+import {
+  MAX_GZIPPED_SIZE_KB,
+  MAX_PAGE_FIRST_LOAD_KB,
+  WASM_MODULE_BUDGETS_KB,
+  checkWasmModuleBudgets,
+} from './check-bundle-size.js';
+import { UNCOMMITTED_MODULES } from './utils/rustWorkspace.js';
 
 const DEFAULT_REPO_ROOT = path.join(import.meta.dirname, '..');
 
@@ -126,17 +132,160 @@ export function verifyReadmeAndProductBundleLimits(readmeContent: string, produc
 }
 
 /**
+ * Formats a byte count in kibibytes with two decimal places, matching scripts/check-bundle-size.js.
+ */
+function formatKb(bytes: number): string {
+  return `${(bytes / 1024).toFixed(2)} KB`;
+}
+
+/**
+ * Parses Markdown table rows whose first cell starts with a backtick-quoted crate name.
+ */
+function parseCrateReferenceRows(rustMdContent: string): Map<string, string[]> {
+  const rows = new Map<string, string[]>();
+  for (const line of rustMdContent.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) continue;
+    const cells = trimmed
+      .slice(1, -1)
+      .split('|')
+      .map((cell) => cell.trim());
+    if (cells.length < 7) continue;
+    const match = /^`([a-z0-9_-]+)`/.exec(cells[0] ?? '');
+    if (match && match[1]) {
+      rows.set(match[1], cells);
+    }
+  }
+  return rows;
+}
+
+/**
+ * Verifies that docs/RUST.md documents every WebAssembly module's budget from
+ * WASM_MODULE_BUDGETS_KB and the current measured raw and gzipped sizes of committed
+ * modules from checkWasmModuleBudgets().
+ */
+export function verifyRustWasmDocs(
+  rustMdContent: string,
+  wasmReport: ReturnType<typeof checkWasmModuleBudgets> = checkWasmModuleBudgets(),
+  budgets: Record<string, number> = WASM_MODULE_BUDGETS_KB,
+): DocConstantIssue[] {
+  const issues: DocConstantIssue[] = [];
+  const file = 'docs/RUST.md';
+  const rows = parseCrateReferenceRows(rustMdContent);
+  const measuredByName = new Map(wasmReport.modules.map((mod) => [mod.name, mod]));
+
+  for (const [name, budgetKb] of Object.entries(budgets)) {
+    const cells = rows.get(name);
+    if (!cells) {
+      issues.push({
+        file,
+        message: `Missing crate reference table row for WebAssembly module "${name}".`,
+        hint: `Add a row for \`${name}\` to the Crate reference table in ${file}.`,
+      });
+      continue;
+    }
+
+    const rawCell = cells[4] ?? '';
+    const gzipCell = cells[5] ?? '';
+    const budgetCell = cells[6] ?? '';
+    const expectedBudget = `${budgetKb} KB`;
+
+    if (budgetCell !== expectedBudget) {
+      issues.push({
+        file,
+        message: `Budget for "${name}" is "${budgetCell}", expected "${expectedBudget}".`,
+        hint: `Update the Budget column for \`${name}\` in ${file} to match WASM_MODULE_BUDGETS_KB in scripts/check-bundle-size.js.`,
+      });
+    }
+
+    if (UNCOMMITTED_MODULES.has(name)) {
+      if (!/on-demand/i.test(gzipCell) || !gzipCell.includes('.wasm.sha256')) {
+        issues.push({
+          file,
+          message: `On-demand module "${name}" must be documented as on-demand with its .wasm.sha256 sidecar (got "${gzipCell}").`,
+          hint: `Document \`${name}\` as on-demand with a committed .wasm.sha256 sidecar in ${file}.`,
+        });
+      }
+      continue;
+    }
+
+    const measured = measuredByName.get(name);
+    if (!measured) {
+      issues.push({
+        file,
+        message: `Committed WebAssembly module "${name}" was not found by checkWasmModuleBudgets().`,
+        hint: `Ensure src/wasm/${name}.wasm exists or update UNCOMMITTED_MODULES in scripts/utils/rustWorkspace.js.`,
+      });
+      continue;
+    }
+
+    const expectedRaw = formatKb(measured.rawSize);
+    if (rawCell !== expectedRaw) {
+      issues.push({
+        file,
+        message: `Raw size for "${name}" is "${rawCell}", expected "${expectedRaw}".`,
+        hint: `Update the Raw size column for \`${name}\` in ${file} to match checkWasmModuleBudgets().`,
+      });
+    }
+
+    const expectedGzip = formatKb(measured.gzipSize);
+    if (gzipCell !== expectedGzip) {
+      issues.push({
+        file,
+        message: `Gzipped size for "${name}" is "${gzipCell}", expected "${expectedGzip}".`,
+        hint: `Update the Gzipped size column for \`${name}\` in ${file} to match checkWasmModuleBudgets().`,
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Verifies that README.md surfaces the current measured gzipped size range of committed
+ * WebAssembly modules from checkWasmModuleBudgets().
+ */
+export function verifyReadmeWasmRange(
+  readmeContent: string,
+  wasmReport: ReturnType<typeof checkWasmModuleBudgets> = checkWasmModuleBudgets(),
+): DocConstantIssue[] {
+  const committed = wasmReport.modules.filter((mod) => !UNCOMMITTED_MODULES.has(mod.name));
+  if (committed.length === 0) return [];
+
+  const gzipSizes = committed.map((mod) => mod.gzipSize);
+  const minGzip = Math.min(...gzipSizes);
+  const maxGzip = Math.max(...gzipSizes);
+  const expectedRange = `${formatKb(minGzip)} to ${formatKb(maxGzip)}`;
+
+  if (!readmeContent.includes(expectedRange)) {
+    return [
+      {
+        file: 'README.md',
+        message: `Missing expected committed WebAssembly gzipped size range "${expectedRange}".`,
+        hint: `Update the Rust and WebAssembly row in README.md to match checkWasmModuleBudgets() (${expectedRange}).`,
+      },
+    ];
+  }
+
+  return [];
+}
+
+/**
  * Runs all documentation constant checks against the given repository root.
  */
 export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocConstantIssue[] {
   const readmeContent = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const productContent = fs.readFileSync(path.join(repoRoot, 'product.md'), 'utf8');
   const scalingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SCALING.md'), 'utf8');
+  const rustMdContent = fs.readFileSync(path.join(repoRoot, 'docs/RUST.md'), 'utf8');
+  const wasmReport = checkWasmModuleBudgets(path.join(repoRoot, 'src/wasm'));
 
   return [
     ...verifyReadmeUploadLimits(readmeContent),
     ...verifyScalingBundleLimits(scalingContent),
     ...verifyReadmeAndProductBundleLimits(readmeContent, productContent),
+    ...verifyRustWasmDocs(rustMdContent, wasmReport),
+    ...verifyReadmeWasmRange(readmeContent, wasmReport),
   ];
 }
 
@@ -149,5 +298,5 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === import.meta.filename
     console.error(`\n[doc-constants] ${issues.length} problem(s).`);
     process.exit(1);
   }
-  console.log('[doc-constants] Documented constants in README.md, product.md, and docs/public/SCALING.md pass.');
+  console.log('[doc-constants] Documented constants in README.md, product.md, docs/public/SCALING.md, and docs/RUST.md pass.');
 }
