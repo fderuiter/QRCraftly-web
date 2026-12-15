@@ -13,6 +13,7 @@ import { IMAGE_UPLOAD_LIMITS } from '../src/packages/core/security';
 import {
   MAX_GZIPPED_SIZE_KB,
   MAX_PAGE_FIRST_LOAD_KB,
+  MAX_PAGE_FIRST_LOAD_WITH_WASM_KB,
   WASM_MODULE_BUDGETS_KB,
   checkWasmModuleBudgets,
 } from '../scripts/check-bundle-size.js';
@@ -64,6 +65,14 @@ describe('Automated Unit Test Verification for Centralized Constants', () => {
       expect.objectContaining({ file: 'README.md' }),
     ]);
 
+    const badWasmReadme = readmeContent.replace(
+      `or ${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB} KB once the Rust modules`,
+      'or 308 KB once the Rust modules',
+    );
+    expect(verifyReadmeAndProductBundleLimits(badWasmReadme, productContent)).toEqual([
+      expect.objectContaining({ file: 'README.md' }),
+    ]);
+
     const badProduct = productContent.replace(
       `<= ${MAX_PAGE_FIRST_LOAD_KB} KB gzipped`,
       '<= 999 KB gzipped',
@@ -77,6 +86,22 @@ describe('Automated Unit Test Verification for Centralized Constants', () => {
       'A loose **9999 KB** ceiling',
     );
     expect(verifyScalingBundleLimits(badScaling)).toEqual([
+      expect.objectContaining({ file: 'docs/public/SCALING.md' }),
+    ]);
+
+    const badWasmScalingLine = scalingContent.replace(
+      `lowered to **${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB} KB**`,
+      'lowered to **308 KB**',
+    );
+    expect(verifyScalingBundleLimits(badWasmScalingLine)).toEqual([
+      expect.objectContaining({ file: 'docs/public/SCALING.md' }),
+    ]);
+
+    const badWasmScalingSummary = scalingContent.replace(
+      `${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB} KB with the WebAssembly it fetches on open`,
+      '308 KB with the WebAssembly it fetches on open',
+    );
+    expect(verifyScalingBundleLimits(badWasmScalingSummary)).toEqual([
       expect.objectContaining({ file: 'docs/public/SCALING.md' }),
     ]);
   });

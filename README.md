@@ -318,7 +318,7 @@ The Rust crates live in `crates/` and build into `src/wasm/`. [crates/README.md]
 
 Size budgets are hard failures, checked by `pnpm run check-bundle-size`:
 
-- The check fails if any page's first load (HTML, CSS and startup scripts, gzipped) exceeds 260 KB, or 308 KB once the Rust modules the page fetches on open are added.
+- The check fails if any page's first load (HTML, CSS and startup scripts, gzipped) exceeds 260 KB, or 264 KB once the Rust modules the page fetches on open are added.
 - It fails if all shipped JavaScript and CSS together exceed 650 KB gzipped.
 - It fails if React and react-dom leave their own `vendor` chunk, which stays cached across app-only releases.
 

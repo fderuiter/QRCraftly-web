@@ -39,6 +39,23 @@ The rule has no exceptions. The move into `core` and the packages finished in #1
 
 ## Registered Packages
 
+### `core` (`@/packages/core`)
+
+- **Purpose**: Shared bottom leaf layer for code used by two or more packages ([ADR 0052](../../docs/adr/0052-shared-core-package.md)). Imports nothing else in `src` (`core-is-a-leaf`), and has no `index.ts` barrel — import each concern directly. See [`src/packages/core/README.md`](./core/README.md).
+- **Entry Points**:
+  - `checksum.ts`: `crc32`, `crc32c`, and `crc32Hex`.
+  - `config.ts`: `DEFAULT_CONFIG`.
+  - `ecc.ts`: `EccLevel` and `ECC_LEVELS`.
+  - `encoding.ts`: byte, hex, colour/contrast, and SHA-256 helpers.
+  - `files.ts`: file-name cleaning, invisible-character checks, and received-file analysis.
+  - `math.ts`: `createMulberry32` and `fnv1a`.
+  - `security.ts`: URL, text, CSV, and SVG sanitizers, image upload limits (`IMAGE_UPLOAD_LIMITS`), and Trusted Types helpers (`sameOriginWorker`, `trustedScriptUrl`, `parseInertMarkup`).
+  - `site.ts`: `getPublicDomain`.
+  - `types.ts`: shared QR configuration types (`QRConfig`, `QRType`, `QRStyle`, and related visual/Wi-Fi types).
+  - `url.ts`: URL normalization.
+  - `worker.ts`: Web Worker lifecycle supervision (`attachWorkerListeners`, `createSupervisedWorker`, `runOneShotWorker`).
+  - `zip.ts`: minimal ZIP writer (`createZip`).
+
 ### `scannability` (`@/packages/scannability`)
 
 - **Purpose**: Zero-copy off-thread Web Worker scannability audits, contrast checks, and optical simulation.
@@ -88,7 +105,12 @@ The rule has no exceptions. The move into `core` and the packages finished in #1
 - **Purpose**: Consolidated QR payload generation, hydration parsing, RFC 5545/6350 escaping, protocol identification, and security containment validation behind a stateless format/parse/validate seam.
 - **Entry Points**:
   - `index.ts`: Polymorphic `formatPayload` and `validatePayload` (hydrate through `QR_GENERATORS[type].hydrate`), config validators `validateConfig` and `sanitizeConfig`, protocol parser `identifyProtocol`, `canHydrate`, RFC escaping helpers, and typed generator contracts (`WifiContract`, `EmailContract`, `VCardContract`, etc.).
-  - Bulk CSV payload rules (#1599): the RFC 4180 CSV parser (`parseCsv`, `CsvParseError`, row and size limits), `encodeBulkCell` and the live preview row (`previewRow`, `pickColumn`, `hasPayload`). The `bulk-csv` package builds the batch on top of them.
+  - `core.ts`: Lightweight runtime entry point (`sanitizeConfig`, `getQrTypeLabel`, `getSamplePayload`, `SAMPLE_PAYLOADS`, `parseWifiSummary`, `MAX_BULK_CSV_ROWS`, `describeViolation`, `CONTAINMENT_PROFILES`, and shared payload enums/types) that never imports the full generator registry so startup chunks stay small.
+  - `contracts.ts`: On-demand contract registry (`UrlContract`, `TextContract`, `loadGeneratorContract`, `validateConfigWithRegistry`, `validateConfigAsync`, `getQrTypeDescriptionAsync`) keeping only URL and Text eager and loading every other generator contract via per-type dynamic `import()`.
+  - `protocol.ts`: Scanner protocol parser (`identifyProtocol`, `parseProtocol`, `ParsedProtocol`), kept separate from `core.ts` so generator startup chunks never bundle multi-protocol URI parsing.
+  - `bulkCsv.ts`: Bulk CSV payload rules (#1599): `BulkCsvContract`, the RFC 4180 CSV parser (`parseCsv`, `decodeCsvBytes`, `CsvParseError`, `MAX_BULK_CSV_ROWS`, `MAX_BULK_CSV_CHARS`), `encodeBulkCell`, the live preview helpers (`previewRow`, `pickColumn`, `hasPayload`), and contact mapping helpers (`BULK_CONTACT_FIELDS`, `autoDetectContactMapping`, `synthesizeVCardPayload`). The `bulk-csv` package builds the batch on top of them.
+  - Per-type generator contract entry points (loaded on demand by `contracts.ts` or imported directly by type-specific forms): `email.ts`, `event.ts`, `location.ts`, `meeting.ts`, `payment.ts`, `phone.ts`, `sms.ts`, `social.ts`, `vcard.ts`, and `wifi.ts`.
+  - `youtube.ts`: YouTube profile URL and handle normalization (`parseYouTubeProfile`, `parseYouTubeInput`, `YT_LABEL`, `YT_PLACEHOLDER`).
   - `vcardFile.ts`: the contact file reader (#1558): `readVCardFile` turns a `.vcf` file's first card (vCard 2.1, 3.0 or 4.0) into the vCard form's fields, with `MAX_VCARD_FILE_BYTES` and `VCARD_FILE_ERROR_MESSAGES`. The form loads this entry with `import()` when a file is dropped or chosen, so it stays out of every page's first load.
 
 ### `optical-transfer` (`@/packages/optical-transfer`)
