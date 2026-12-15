@@ -6,22 +6,32 @@ This document outlines the standard Git branching strategy, contribution workflo
 
 ## 1. Branch Hierarchy and Topology
 
-QRCraftly is **trunk-based**. `main` is the only long-lived branch (see [ADR 0020](./adr/0020-trunk-based-releases-on-main.md)):
+QRCraftly is **trunk-based**. `main` is the trunk (see [ADR 0020](./adr/0020-trunk-based-releases-on-main.md)), and `production` is the weekly release branch fast-forwarded by the `Release` workflow (see [ADR 0053](./adr/0053-weekly-production-deploys.md)):
 
 ```
 [ feat/*, fix/*, agent/*, claude/*, release/* ]
              │
              ▼ (Pull Request, squash merge, CI + PR Title required; Workers Builds advisory)
-          [ main ]  (Trunk and Production Branch)
-                    └── Deploys to: https://qrcraftly.fpderuiter.workers.dev/
-                                    https://qrcraftly.com
+          [ main ]  (Trunk and Staging Preview)
+             │      └── Deploys to: https://main-qrcraftly.fpderuiter.workers.dev/
+             │
+             ▼ (Weekly Release PR merged → Release workflow fast-forwards `production`)
+       [ production ]  (Production Branch — never pushed by hand)
+                       └── Deploys to: https://qrcraftly.fpderuiter.workers.dev/
+                                       https://qrcraftly.com
 ```
 
 ### `main`
 
 - **Role**: The trunk. Default branch for clones, forks and new PRs.
-- **Edge Deployment**: Every push is deployed by Cloudflare Workers Builds to the **Production Environment** at `https://qrcraftly.fpderuiter.workers.dev/` and `https://qrcraftly.com`.
+- **Edge Deployment**: Every push is deployed by Cloudflare Workers Builds to the **Staging Preview** at `https://main-qrcraftly.fpderuiter.workers.dev/` (verified by `Verify Staging Deployment`). Changes reach production with the next weekly release when the `Release` workflow fast-forwards `production` ([ADR 0053](./adr/0053-weekly-production-deploys.md)).
 - **Invariants**: Changes land only through squash-merged, up-to-date pull requests that pass the `CI` and `PR Title` checks (`Workers Builds: qrcraftly` runs as an advisory preview check on in-repo branches; see [ADR 0056](./adr/0056-advisory-workers-builds-check.md)). Direct pushes and force pushes are blocked.
+
+### `production`
+
+- **Role**: The weekly production deployment branch ([ADR 0053](./adr/0053-weekly-production-deploys.md)).
+- **Edge Deployment**: Every fast-forward by the `Release` workflow is deployed by Cloudflare Workers Builds to the **Production Environment** at `https://qrcraftly.fpderuiter.workers.dev/` and `https://qrcraftly.com`.
+- **Invariants**: Only the `Release` workflow moves `production` (fast-forward only, after a `chore(release)` PR merges into `main`). Never push `production` by hand; force pushes and deletion are blocked.
 
 ---
 
@@ -130,10 +140,11 @@ The unified `Release` workflow (`.github/workflows/release.yml`) supports three 
 - **Weekly (`mode=weekly`, Tuesdays 10:00 UTC + manual):** checks for releasable commits since the last tag, runs the pre-release CI quality gate (`verify`), opens or updates the `release/vX.Y.Z` pull request with the built-in `GITHUB_TOKEN`, then starts `CI` (full tier) and `PR Title` on the release branch with `workflow_dispatch`, since that token's PRs start no `pull_request` runs ([ADR 0054](adr/0054-release-prs-without-a-personal-token.md)).
 - **Publish (`mode=publish`, pushes to `main` touching `package.json` + manual):** tags `vX.Y.Z`, fast-forwards `production`, attests the release archive, smoke tests production, and publishes the GitHub Release. See [RELEASING.md](../RELEASING.md).
 
-| Environment    | Branch     | Active Domain                                                          | Access & Indexing                       |
-| -------------- | ---------- | ---------------------------------------------------------------------- | --------------------------------------- |
-| **Production** | `main`     | `https://qrcraftly.fpderuiter.workers.dev`<br/>`https://qrcraftly.com` | Public; only `qrcraftly.com` is indexed |
-| **PR Preview** | `<branch>` | `https://<branch>-qrcraftly.fpderuiter.workers.dev`                    | Ephemeral, `X-Robots-Tag: noindex`      |
+| Environment    | Branch       | Active Domain                                                          | Access & Indexing                       |
+| -------------- | ------------ | ---------------------------------------------------------------------- | --------------------------------------- |
+| **Production** | `production` | `https://qrcraftly.fpderuiter.workers.dev`<br/>`https://qrcraftly.com` | Public; only `qrcraftly.com` is indexed |
+| **Staging**    | `main`       | `https://main-qrcraftly.fpderuiter.workers.dev`                        | Preview, `X-Robots-Tag: noindex`        |
+| **PR Preview** | `<branch>`   | `https://<branch>-qrcraftly.fpderuiter.workers.dev`                    | Ephemeral, `X-Robots-Tag: noindex`      |
 
 ---
 

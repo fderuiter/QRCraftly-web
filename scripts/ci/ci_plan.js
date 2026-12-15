@@ -1,7 +1,8 @@
 /**
- * Decides how much of main.yml a run does (ADR 0050). GitHub Actions minutes are
- * metered once the repository is private, so the expensive jobs (E2E on four
- * browsers, Lighthouse on every page) run in full only where they pay off.
+ * Decides how much of main.yml a run does (ADR 0055). Even on a public
+ * repository with unmetered runners, keeping the expensive jobs (E2E on four
+ * browsers, Lighthouse on every page) for release, labelled and weekly runs
+ * keeps PR feedback fast.
  *
  * - pull_request, ready for review: Chromium E2E (with the CSP project) and
  *   Lighthouse on a sample of pages.

@@ -72,7 +72,7 @@ If you discover a security vulnerability or a privacy leak, please report it imm
 
 ### How to Report
 
-Please email [fpderuiter+qrcraftly@gmail.com](mailto:fpderuiter+qrcraftly@gmail.com) to report a vulnerability privately. We will acknowledge your report within 48 hours.
+Please report vulnerabilities privately through [GitHub Security Advisories](https://github.com/fderuiter/QRCraftly-web/security/advisories/new) or by emailing [fpderuiter+qrcraftly@gmail.com](mailto:fpderuiter+qrcraftly@gmail.com). We will acknowledge your report within 48 hours.
 
 ### Scope
 

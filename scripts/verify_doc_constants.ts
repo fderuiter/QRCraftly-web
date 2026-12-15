@@ -15,6 +15,7 @@ import { IMAGE_UPLOAD_LIMITS } from '../src/packages/core/security';
 import {
   MAX_GZIPPED_SIZE_KB,
   MAX_PAGE_FIRST_LOAD_KB,
+  MAX_PAGE_FIRST_LOAD_WITH_WASM_KB,
   WASM_MODULE_BUDGETS_KB,
   checkWasmModuleBudgets,
 } from './check-bundle-size.js';
@@ -75,7 +76,9 @@ export function verifyScalingBundleLimits(scalingContent: string): DocConstantIs
   const file = 'docs/public/SCALING.md';
   const expectedSnippets = [
     `Worst Case First Load:** ${MAX_PAGE_FIRST_LOAD_KB} KB gzipped`,
+    `${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB} KB with the WebAssembly it fetches on open`,
     `CI enforces a **${MAX_PAGE_FIRST_LOAD_KB} KB gzipped first-load budget per page**`,
+    `lowered to **${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB} KB**`,
     `A loose **${MAX_GZIPPED_SIZE_KB} KB** ceiling`,
   ];
 
@@ -84,7 +87,7 @@ export function verifyScalingBundleLimits(scalingContent: string): DocConstantIs
       issues.push({
         file,
         message: `Missing expected bundle budget text "${snippet}".`,
-        hint: `Update ${file} to match MAX_PAGE_FIRST_LOAD_KB (${MAX_PAGE_FIRST_LOAD_KB}) and MAX_GZIPPED_SIZE_KB (${MAX_GZIPPED_SIZE_KB}) in scripts/check-bundle-size.js.`,
+        hint: `Update ${file} to match MAX_PAGE_FIRST_LOAD_KB (${MAX_PAGE_FIRST_LOAD_KB}), MAX_PAGE_FIRST_LOAD_WITH_WASM_KB (${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB}), and MAX_GZIPPED_SIZE_KB (${MAX_GZIPPED_SIZE_KB}) in scripts/check-bundle-size.js.`,
       });
     }
   }
@@ -98,13 +101,17 @@ export function verifyScalingBundleLimits(scalingContent: string): DocConstantIs
 export function verifyReadmeAndProductBundleLimits(readmeContent: string, productContent: string): DocConstantIssue[] {
   const issues: DocConstantIssue[] = [];
 
-  const readmeChecks = [`exceeds ${MAX_PAGE_FIRST_LOAD_KB} KB`, `exceed ${MAX_GZIPPED_SIZE_KB} KB`];
+  const readmeChecks = [
+    `exceeds ${MAX_PAGE_FIRST_LOAD_KB} KB`,
+    `or ${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB} KB once the Rust modules`,
+    `exceed ${MAX_GZIPPED_SIZE_KB} KB`,
+  ];
   for (const snippet of readmeChecks) {
     if (!readmeContent.includes(snippet)) {
       issues.push({
         file: 'README.md',
         message: `Missing expected bundle budget text "${snippet}".`,
-        hint: `Update README.md to match MAX_PAGE_FIRST_LOAD_KB (${MAX_PAGE_FIRST_LOAD_KB}) and MAX_GZIPPED_SIZE_KB (${MAX_GZIPPED_SIZE_KB}) in scripts/check-bundle-size.js.`,
+        hint: `Update README.md to match MAX_PAGE_FIRST_LOAD_KB (${MAX_PAGE_FIRST_LOAD_KB}), MAX_PAGE_FIRST_LOAD_WITH_WASM_KB (${MAX_PAGE_FIRST_LOAD_WITH_WASM_KB}), and MAX_GZIPPED_SIZE_KB (${MAX_GZIPPED_SIZE_KB}) in scripts/check-bundle-size.js.`,
       });
     }
   }
