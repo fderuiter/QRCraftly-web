@@ -224,7 +224,7 @@ describe('QR Helpers', () => {
       expect(constructPaymentString(data)).toBe('bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa');
     });
 
-    it('constructs a crypto URI with amount and label', () => {
+    it('constructs an Ethereum EIP-681 URI with value in wei and omits non-standard label', () => {
       const data: PaymentData = {
         network: CryptoNetwork.ETHEREUM,
         address: '0x123...',
@@ -233,10 +233,10 @@ describe('QR Helpers', () => {
       };
       const result = constructPaymentString(data);
       expect(result).toContain('ethereum:0x123...');
-      // EIP-681: Ethereum amounts are `value=` in wei
+      // EIP-681: Ethereum amounts are `value=` in wei, and non-standard `label=` is omitted
       expect(result).toContain('value=1500000000000000000');
       expect(result).not.toContain('amount=');
-      expect(result).toContain('label=Payment%20for%20Services');
+      expect(result).not.toContain('label=');
     });
 
     it('sanitizes address input to prevent parameter injection', () => {

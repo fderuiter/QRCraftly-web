@@ -37,6 +37,11 @@ const PROFILE_HOSTS: Record<string, SocialPlatform> = {
   'facebook.com': SocialPlatform.FACEBOOK,
   'wa.me': SocialPlatform.WHATSAPP,
   'github.com': SocialPlatform.GITHUB,
+  'threads.net': SocialPlatform.THREADS,
+  'threads.com': SocialPlatform.THREADS,
+  'bsky.app': SocialPlatform.BLUESKY,
+  't.me': SocialPlatform.TELEGRAM,
+  'telegram.me': SocialPlatform.TELEGRAM,
 };
 
 /** First path segments that are pages of the site, not someone's handle. */
@@ -45,6 +50,7 @@ const RESERVED_SEGMENTS: Partial<Record<SocialPlatform, ReadonlySet<string>>> = 
   [SocialPlatform.TWITTER]: new Set(['i', 'intent', 'home', 'search', 'hashtag', 'share', 'explore', 'settings', 'messages', 'notifications', 'compose', 'login']),
   [SocialPlatform.FACEBOOK]: new Set(['share', 'sharer', 'sharer.php', 'groups', 'events', 'watch', 'photo.php', 'story.php', 'profile.php', 'pages', 'marketplace', 'gaming', 'login']),
   [SocialPlatform.GITHUB]: new Set(['orgs', 'settings', 'marketplace', 'explore', 'topics', 'sponsors', 'features', 'login', 'about', 'pricing', 'enterprise']),
+  [SocialPlatform.TELEGRAM]: new Set(['addstickers', 'addemoji', 'addtheme', 'joinchat', 's', 'share', 'proxy', 'socks', 'iv', 'c', 'login']),
 };
 
 const HANDLE_PATTERN = /^[A-Za-z0-9_.-]+$/;
@@ -78,8 +84,12 @@ export const parseSocialProfile = (parsed: ParsedProtocol): SocialProfile | null
     case SocialPlatform.LINKEDIN:
       if (segments.length === 2 && segments[0] === 'in') handle = segments[1];
       break;
+    case SocialPlatform.BLUESKY:
+      if (segments.length === 2 && segments[0] === 'profile') handle = segments[1];
+      break;
     case SocialPlatform.TIKTOK:
     case SocialPlatform.YOUTUBE:
+    case SocialPlatform.THREADS:
       if (segments.length === 1 && segments[0].startsWith('@')) handle = segments[0].substring(1);
       break;
     case SocialPlatform.WHATSAPP:

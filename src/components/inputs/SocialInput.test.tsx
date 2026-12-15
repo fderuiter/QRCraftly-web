@@ -63,6 +63,9 @@ describe('SocialInput', () => {
       SocialPlatform.FACEBOOK,
       SocialPlatform.WHATSAPP,
       SocialPlatform.GITHUB,
+      SocialPlatform.THREADS,
+      SocialPlatform.BLUESKY,
+      SocialPlatform.TELEGRAM,
     ]);
   });
 
@@ -205,5 +208,63 @@ describe('SocialInput', () => {
     const handleInput = screen.getByLabelText('Username / Handle');
     fireEvent.blur(handleInput);
     expect(screen.getByRole('alert')).toHaveTextContent(/unsafe url scheme/i);
+  });
+
+  it.each([
+    ['https://github.com/fderuiter', SocialPlatform.GITHUB],
+    ['https://www.linkedin.com/in/jane-doe', SocialPlatform.LINKEDIN],
+    ['https://threads.net/@jane', SocialPlatform.THREADS],
+    ['https://bsky.app/profile/alice.bsky.social', SocialPlatform.BLUESKY],
+    ['https://t.me/mychannel', SocialPlatform.TELEGRAM],
+    ['wa.me/15551234567', SocialPlatform.WHATSAPP],
+  ] as const)('auto-switches platform on paste for %s without host-mismatch error', (pastedUrl, expectedPlatform) => {
+    let state: SocialData = { platform: SocialPlatform.INSTAGRAM, handle: '' };
+    const onChange = vi.fn((updates: Partial<SocialData>) => {
+      state = { ...state, ...updates };
+    });
+
+    const { rerender } = render(<SocialInput data={state} onChange={onChange} />);
+    const handleInput = screen.getByLabelText('Username / Handle');
+
+    fireEvent.paste(handleInput, {
+      clipboardData: {
+        getData: () => pastedUrl,
+      },
+    });
+
+    expect(onChange).toHaveBeenCalledWith({ platform: expectedPlatform, handle: pastedUrl });
+    rerender(<SocialInput data={state} onChange={onChange} />);
+
+    // Blurring immediately after auto-switch produces zero host-mismatch errors
+    const nextInput = screen.getByLabelText(expectedPlatform === SocialPlatform.WHATSAPP ? 'Phone Number' : 'Username / Handle');
+    fireEvent.blur(nextInput);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not auto-switch on unknown or unsafe pasted URLs', () => {
+    render(<SocialInput data={defaultData} onChange={mockOnChange} />);
+    const handleInput = screen.getByLabelText('Username / Handle');
+
+    fireEvent.paste(handleInput, {
+      clipboardData: { getData: () => 'https://example.com/user' },
+    });
+    expect(mockOnChange).not.toHaveBeenCalled();
+
+    fireEvent.paste(handleInput, {
+      clipboardData: { getData: () => 'javascript:alert(1)' },
+    });
+    expect(mockOnChange).not.toHaveBeenCalled();
+  });
+
+  it('auto-switches platform when a full profile URL is entered via change event', () => {
+    render(<SocialInput data={defaultData} onChange={mockOnChange} />);
+    const handleInput = screen.getByLabelText('Username / Handle');
+
+    fireEvent.change(handleInput, { target: { value: 'https://bsky.app/profile/alice.bsky.social' } });
+
+    expect(mockOnChange).toHaveBeenCalledWith({
+      platform: SocialPlatform.BLUESKY,
+      handle: 'https://bsky.app/profile/alice.bsky.social',
+    });
   });
 });

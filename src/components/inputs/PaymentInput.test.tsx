@@ -48,6 +48,105 @@ describe('PaymentInput', () => {
     fireEvent.blur(screen.getByLabelText('IBAN'));
     expect(screen.queryByText(/IBAN does not pass|needs the beneficiary's IBAN/)).not.toBeInTheDocument();
   });
+
+  it('hides Label / Note for PayPal, Cash App, Ethereum, and Custom, and shows it for Bitcoin, Solana, Litecoin, SEPA, UPI, and Venmo', () => {
+    for (const network of [CryptoNetwork.PAYPAL, CryptoNetwork.CASH_APP, CryptoNetwork.ETHEREUM, CryptoNetwork.CUSTOM]) {
+      const { unmount } = renderPayment({ network });
+      expect(screen.queryByLabelText(/Label \/ Note|Remittance Information/)).not.toBeInTheDocument();
+      unmount();
+    }
+
+    for (const network of [
+      CryptoNetwork.BITCOIN,
+      CryptoNetwork.SOLANA,
+      CryptoNetwork.LITECOIN,
+      CryptoNetwork.EPC_SEPA,
+      CryptoNetwork.UPI,
+      CryptoNetwork.VENMO,
+    ]) {
+      const { unmount } = renderPayment({ network });
+      expect(screen.getByLabelText(/Label \/ Note|Remittance Information/)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('exposes optional SEPA Purpose Code and Remittance Reference fields and reports changes', async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <PaymentInput
+        data={{ network: CryptoNetwork.EPC_SEPA, address: '', iban: 'DE89370400440532013000', name: 'Jane Doe', amount: '', label: '' }}
+        onChange={onChange}
+      />
+    );
+
+    const purposeInput = screen.getByLabelText(/^Purpose Code/);
+    const refInput = screen.getByLabelText(/^Remittance Reference/);
+    expect(purposeInput).toHaveAttribute('maxLength', '4');
+    expect(refInput).toHaveAttribute('maxLength', '35');
+
+    fireEvent.change(purposeInput, { target: { value: 'GDDS' } });
+    expect(onChange).toHaveBeenLastCalledWith({ purpose: 'GDDS' });
+
+    fireEvent.change(refInput, { target: { value: 'RF18539007547034' } });
+    expect(onChange).toHaveBeenLastCalledWith({ remittanceReference: 'RF18539007547034' });
+
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('exposes Venmo Transaction Type selector (Pay / Charge) and reports changes', async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <PaymentInput
+        data={{ network: CryptoNetwork.VENMO, address: '@jane', amount: '10', label: 'Lunch', venmoTxn: 'pay' }}
+        onChange={onChange}
+      />
+    );
+
+    const txnSelect = screen.getByLabelText('Transaction Type');
+    expect(txnSelect).toHaveValue('pay');
+
+    fireEvent.change(txnSelect, { target: { value: 'charge' } });
+    expect(onChange).toHaveBeenLastCalledWith({ venmoTxn: 'charge' });
+
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('isolates SEPA iban from address and resets blur flags when switching from SEPA to Bitcoin', () => {
+    let state: PaymentData = {
+      network: CryptoNetwork.EPC_SEPA,
+      address: '',
+      iban: '',
+      name: 'Jane Doe',
+      amount: '',
+      label: '',
+    };
+    const handleChange = (updates: Partial<PaymentData>) => {
+      state = { ...state, ...updates };
+    };
+    const onChange = vi.fn(handleChange);
+    const { rerender } = render(<PaymentInput data={state} onChange={onChange} />);
+
+    // Enter a bad IBAN and blur to trigger IBAN checksum error
+    fireEvent.change(screen.getByLabelText('IBAN'), { target: { value: 'DE88 3704' } });
+    expect(onChange).toHaveBeenLastCalledWith({ iban: 'DE88 3704' });
+    expect(state.address).toBe('');
+    rerender(<PaymentInput data={state} onChange={onChange} />);
+
+    fireEvent.blur(screen.getByLabelText('IBAN'));
+    expect(screen.getByText(/IBAN does not pass/)).toBeInTheDocument();
+
+    // Switch to Bitcoin: address field must be blank and checksum error must be cleared
+    fireEvent.change(screen.getByLabelText('Currency / Network'), { target: { value: CryptoNetwork.BITCOIN } });
+    rerender(<PaymentInput data={state} onChange={onChange} />);
+
+    expect(screen.getByLabelText('Receiver Address')).toHaveValue('');
+    expect(screen.queryByText(/does not pass its built-in check|IBAN does not pass/)).not.toBeInTheDocument();
+
+    // Typing a half-typed Bitcoin address should not immediately show checksum error because addressLeft was reset
+    fireEvent.change(screen.getByLabelText('Receiver Address'), { target: { value: 'bc1qar0' } });
+    rerender(<PaymentInput data={state} onChange={onChange} />);
+    expect(screen.queryByText(/does not pass its built-in check/)).not.toBeInTheDocument();
+  });
 });
 
 const UPI_ID_ERROR = 'Enter a UPI ID in the form name@bank, such as jane@okaxis.';

@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { identifyProtocol } from '../index';
+import { identifyProtocol, PAYMENT_NETWORK_CAPABILITIES } from '../index';
 import { constructPaymentString, hydratePaymentData, PaymentContract, paymentRefusal } from '../lib/generators/payment';
 import { describeViolation } from '../lib/violations';
 import { type PaymentData } from '../index';
@@ -93,6 +93,84 @@ describe('Payment generator', () => {
 
       const hydrated = hydratePaymentData(str);
       expect(hydrated).toEqual(sepaData);
+    });
+
+    it('serializes and hydrates SEPA Purpose (line 9) and Remittance Reference (line 10)', () => {
+      const sepaData: PaymentData = {
+        network: CryptoNetwork.EPC_SEPA,
+        address: 'DE89370400440532013000',
+        iban: 'DE89370400440532013000',
+        name: 'Jane Doe',
+        bic: 'MIDLGB22',
+        amount: '12.50',
+        purpose: 'gdds',
+        remittanceReference: 'RF18539007547034',
+        label: 'Invoice 123',
+      };
+      const str = constructPaymentString(sepaData);
+      expect(str).toBe(
+        'BCD\n002\n1\nSCT\nMIDLGB22\nJane Doe\nDE89370400440532013000\nEUR12.50\nGDDS\nRF18539007547034\nInvoice 123'
+      );
+
+      const hydrated = hydratePaymentData(str);
+      expect(hydrated).toEqual({
+        ...sepaData,
+        purpose: 'GDDS',
+      });
+    });
+
+    it('truncates SEPA Purpose to 4 chars and Remittance Reference to 35 chars and strips control chars', () => {
+      const str = constructPaymentString({
+        network: CryptoNetwork.EPC_SEPA,
+        address: '',
+        iban: 'DE89370400440532013000',
+        name: 'Jane Doe',
+        amount: '',
+        label: '',
+        purpose: 'gdds999',
+        remittanceReference: `${'R'.repeat(40)}\nINJECT`,
+      });
+      const lines = str.split(/\r?\n/);
+      expect(lines[8]).toBe('GDDS');
+      expect(lines[9]).toBe('R'.repeat(35));
+    });
+
+    it('treats SEPA form with only purpose or remittanceReference as non-blank (refused for missing IBAN)', () => {
+      expect(
+        paymentRefusal({
+          network: CryptoNetwork.EPC_SEPA,
+          address: '',
+          iban: '',
+          name: '',
+          amount: '',
+          label: '',
+          purpose: 'GDDS',
+        })
+      ).toBe('SEPA_IBAN_VIOLATION');
+      expect(
+        paymentRefusal({
+          network: CryptoNetwork.EPC_SEPA,
+          address: '',
+          iban: '',
+          name: '',
+          amount: '',
+          label: '',
+          remittanceReference: 'RF18539007547034',
+        })
+      ).toBe('SEPA_IBAN_VIOLATION');
+    });
+
+    it('isolates defined empty iban from non-SEPA address in SEPA construction and refusal', () => {
+      const switchedFromBitcoin: PaymentData = {
+        network: CryptoNetwork.EPC_SEPA,
+        address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+        iban: '',
+        name: '',
+        amount: '',
+        label: '',
+      };
+      expect(constructPaymentString(switchedFromBitcoin)).toBe('');
+      expect(paymentRefusal(switchedFromBitcoin)).toBeNull();
     });
 
     it('handles SEPA payload without BIC or amount', () => {
@@ -296,6 +374,79 @@ describe('Payment generator', () => {
       expect(hydrated.address).toBe('johndoe');
       expect(hydrated.amount).toBe('15.50');
       expect(hydrated.label).toBe('Lunch');
+      expect(hydrated.venmoTxn).toBe('pay');
+    });
+
+    it('constructs and hydrates Venmo charge mode with and without amount/note', () => {
+      const chargeOnly = constructPaymentString({
+        network: CryptoNetwork.VENMO,
+        address: '@johndoe',
+        amount: '',
+        label: '',
+        venmoTxn: 'charge',
+      });
+      expect(chargeOnly).toBe('https://venmo.com/u/johndoe?txn=charge');
+      expect(hydratePaymentData(chargeOnly)).toEqual({
+        network: CryptoNetwork.VENMO,
+        address: 'johndoe',
+        amount: '',
+        label: '',
+        venmoTxn: 'charge',
+      });
+
+      const chargeFull = constructPaymentString({
+        network: CryptoNetwork.VENMO,
+        address: 'johndoe',
+        amount: '25',
+        label: 'Dinner',
+        venmoTxn: 'charge',
+      });
+      expect(chargeFull).toBe('https://venmo.com/u/johndoe?amount=25&note=Dinner&txn=charge');
+      expect(hydratePaymentData(chargeFull)).toEqual({
+        network: CryptoNetwork.VENMO,
+        address: 'johndoe',
+        amount: '25',
+        label: 'Dinner',
+        venmoTxn: 'charge',
+      });
+    });
+
+    it('omits query parameters on bare Venmo pay link when amount and note are blank', () => {
+      expect(
+        constructPaymentString({
+          network: CryptoNetwork.VENMO,
+          address: 'johndoe',
+          amount: '',
+          label: '',
+          venmoTxn: 'pay',
+        })
+      ).toBe('https://venmo.com/u/johndoe');
+    });
+  });
+
+  describe('PAYMENT_NETWORK_CAPABILITIES and Ethereum EIP-681 parity', () => {
+    it('exports capability descriptors for every CryptoNetwork value', () => {
+      for (const network of Object.values(CryptoNetwork)) {
+        expect(PAYMENT_NETWORK_CAPABILITIES[network]).toBeDefined();
+      }
+      expect(PAYMENT_NETWORK_CAPABILITIES[CryptoNetwork.PAYPAL].supportsLabel).toBe(false);
+      expect(PAYMENT_NETWORK_CAPABILITIES[CryptoNetwork.CASH_APP].supportsLabel).toBe(false);
+      expect(PAYMENT_NETWORK_CAPABILITIES[CryptoNetwork.ETHEREUM].supportsLabel).toBe(false);
+      expect(PAYMENT_NETWORK_CAPABILITIES[CryptoNetwork.BITCOIN].supportsLabel).toBe(true);
+      expect(PAYMENT_NETWORK_CAPABILITIES[CryptoNetwork.EPC_SEPA].supportsPurpose).toBe(true);
+      expect(PAYMENT_NETWORK_CAPABILITIES[CryptoNetwork.EPC_SEPA].supportsRemittanceReference).toBe(true);
+      expect(PAYMENT_NETWORK_CAPABILITIES[CryptoNetwork.VENMO].supportsVenmoTxn).toBe(true);
+    });
+
+    it('omits non-standard ?label= on Ethereum EIP-681 URIs and does not hydrate it', () => {
+      const eth = constructPaymentString({
+        network: CryptoNetwork.ETHEREUM,
+        address: '0x71C7656EC7ab88b098defB751B7401B5f6d8976F',
+        amount: '0.5',
+        label: 'Should be omitted',
+      });
+      expect(eth).toBe('ethereum:0x71C7656EC7ab88b098defB751B7401B5f6d8976F?value=500000000000000000');
+      expect(hydratePaymentData('ethereum:0x71C7656EC7ab88b098defB751B7401B5f6d8976F?value=500000000000000000&label=Legacy').label).toBe('');
     });
   });
 

@@ -243,6 +243,7 @@ export const INPUT_REGISTRY: Registry = {
   [QRType.PAYMENT]: createDeferredEntry(QRType.PAYMENT, LazyPaymentInput, {
     network: CryptoNetwork.BITCOIN,
     address: "",
+    iban: "",
     amount: "",
     label: "",
   }),

@@ -296,7 +296,7 @@ export const contentRegistry: Record<string, ToolContent> = {
     "imageAlt": "Preview of the Social QR Code Generator tool",
     "features": [
       "Opens your profile",
-      "Instagram, X, TikTok, LinkedIn, YouTube, Facebook, WhatsApp and GitHub",
+      "Instagram, X, TikTok, LinkedIn, YouTube, Facebook, WhatsApp, GitHub, Threads, Bluesky and Telegram",
       "Made in your browser"
     ],
     "schemaType": [SchemaType.SoftwareApplication, SchemaType.WebApplication],

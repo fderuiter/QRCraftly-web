@@ -112,6 +112,33 @@ describe('LocationInput component', () => {
       });
       expect(onChange).toHaveBeenCalledWith({ longitude: '-74.0060' });
     });
+
+    it('switches between geo: URI and HTTPS Maps Link output formats and shows optional Place Label only in maps_url mode', async () => {
+      const onChange = vi.fn();
+      const { container, rerender } = render(
+        <LocationInput data={{ latitude: '40.7128', longitude: '-74.006' }} onChange={onChange} />
+      );
+
+      const formatSelect = screen.getByLabelText('Output Format');
+      expect(formatSelect).toHaveValue('geo');
+      expect(screen.queryByLabelText(/^Place Label/)).not.toBeInTheDocument();
+
+      fireEvent.change(formatSelect, { target: { value: 'maps_url' } });
+      expect(onChange).toHaveBeenCalledWith({ format: 'maps_url' });
+
+      rerender(
+        <LocationInput
+          data={{ latitude: '40.7128', longitude: '-74.006', format: 'maps_url', label: '' }}
+          onChange={onChange}
+        />
+      );
+      const labelInput = screen.getByLabelText(/^Place Label/);
+      expect(labelInput).toBeInTheDocument();
+      fireEvent.change(labelInput, { target: { value: 'Main Entrance' } });
+      expect(onChange).toHaveBeenCalledWith({ label: 'Main Entrance' });
+
+      expect(await axe(container)).toHaveNoViolations();
+    });
   });
 
   // ─── Geolocation – success ─────────────────────────────────────────────────

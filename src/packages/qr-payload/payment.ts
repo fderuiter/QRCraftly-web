@@ -17,6 +17,7 @@
 */
 
 export { PaymentContract, paymentRefusal } from './lib/generators/payment';
+export { PAYMENT_NETWORK_CAPABILITIES, type PaymentNetworkCapability } from './lib/paymentCapabilities';
 export { checkCryptoAddress } from './lib/cryptoAddress';
 export { isValidIban } from './lib/iban';
 export { paymentAmountError } from './lib/paymentAmount';

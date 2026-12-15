@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { identifyProtocol, validatePayload } from '../index';
+import { identifyProtocol, socialPlatformForHost, validatePayload } from '../index';
 import { constructSocialString, hydrateSocialData, socialInputError } from '../lib/generators/social';
 import { SocialPlatform } from '../lib/types';
 import { QRType } from '@/packages/core/types';
@@ -300,5 +300,40 @@ describe('Social generator', () => {
   it('leaves an http profile link as a Website code so its scheme survives (#1481)', () => {
     expect(identifyProtocol('http://github.com/fderuiter')).not.toBe(QRType.SOCIAL);
     expect(identifyProtocol('https://github.com/fderuiter')).toBe(QRType.SOCIAL);
+  });
+
+  describe('Threads, Bluesky, and Telegram platforms', () => {
+    it.each([
+      [SocialPlatform.THREADS, '@jane.doe', 'https://threads.net/@jane.doe', 'jane.doe'],
+      [SocialPlatform.THREADS, 'https://www.threads.net/@jane.doe', 'https://www.threads.net/@jane.doe', 'jane.doe'],
+      [SocialPlatform.THREADS, 'https://threads.com/@jane.doe', 'https://threads.com/@jane.doe', 'jane.doe'],
+      [SocialPlatform.BLUESKY, 'alice.bsky.social', 'https://bsky.app/profile/alice.bsky.social', 'alice.bsky.social'],
+      [SocialPlatform.BLUESKY, 'https://bsky.app/profile/alice.bsky.social', 'https://bsky.app/profile/alice.bsky.social', 'alice.bsky.social'],
+      [SocialPlatform.TELEGRAM, '@mychannel', 'https://t.me/mychannel', 'mychannel'],
+      [SocialPlatform.TELEGRAM, 'https://t.me/mychannel', 'https://t.me/mychannel', 'mychannel'],
+      [SocialPlatform.TELEGRAM, 'https://telegram.me/mychannel', 'https://telegram.me/mychannel', 'mychannel'],
+    ] as const)('constructs, identifies, and hydrates %s (%s)', (platform, input, expectedUrl, expectedHandle) => {
+      expect(socialInputError({ platform, handle: input })).toBeUndefined();
+      const constructed = constructSocialString({ platform, handle: input });
+      expect(constructed).toBe(expectedUrl);
+      expect(identifyProtocol(constructed)).toBe(QRType.SOCIAL);
+      expect(hydrateSocialData(constructed)).toEqual({ platform, handle: expectedHandle });
+      expect(validatePayload(constructed, QRType.SOCIAL)).toEqual([]);
+    });
+
+    it('keeps non-profile Telegram links classified as QRType.URL', () => {
+      expect(identifyProtocol('https://t.me/joinchat/abc123')).toBe(QRType.URL);
+      expect(identifyProtocol('https://t.me/share/url?url=https://example.com')).toBe(QRType.URL);
+    });
+
+    it('exports socialPlatformForHost from qr-payload index and resolves all supported hosts', () => {
+      expect(socialPlatformForHost('www.threads.net')).toBe(SocialPlatform.THREADS);
+      expect(socialPlatformForHost('threads.com')).toBe(SocialPlatform.THREADS);
+      expect(socialPlatformForHost('bsky.app')).toBe(SocialPlatform.BLUESKY);
+      expect(socialPlatformForHost('t.me')).toBe(SocialPlatform.TELEGRAM);
+      expect(socialPlatformForHost('telegram.me')).toBe(SocialPlatform.TELEGRAM);
+      expect(socialPlatformForHost('m.github.com')).toBe(SocialPlatform.GITHUB);
+      expect(socialPlatformForHost('example.com')).toBeNull();
+    });
   });
 });

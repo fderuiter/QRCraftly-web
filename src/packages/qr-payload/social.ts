@@ -17,3 +17,4 @@
 */
 
 export { SocialContract, socialInputError } from './lib/generators/social';
+export { socialPlatformForHost } from './lib/vcardSocial';

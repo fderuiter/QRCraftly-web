@@ -185,6 +185,12 @@ export interface PaymentData {
   iban?: string;
   /** BIC / SWIFT code for SEPA transfers (optional). */
   bic?: string;
+  /** ISO 20022 Purpose code (AT-44, max 4 chars) for SEPA transfers (optional). */
+  purpose?: string;
+  /** Structured Creditor Reference (AT-05, max 35 chars) for SEPA transfers (optional). */
+  remittanceReference?: string;
+  /** Venmo transaction mode: 'pay' (default) or 'charge' (optional). */
+  venmoTxn?: 'pay' | 'charge';
 }
 
 /**
@@ -211,6 +217,10 @@ export interface LocationData {
   latitude: string;
   /** The longitude coordinate (decimal degrees, -180 to 180). */
   longitude: string;
+  /** Output payload format: standard `geo:` URI (default) or universal HTTPS Google Maps link. */
+  format?: 'geo' | 'maps_url';
+  /** Optional place label for the location (included in HTTPS Maps URLs). */
+  label?: string;
 }
 
 /**
@@ -225,6 +235,9 @@ export const SocialPlatform = {
   FACEBOOK: 'facebook',
   WHATSAPP: 'whatsapp',
   GITHUB: 'github',
+  THREADS: 'threads',
+  BLUESKY: 'bluesky',
+  TELEGRAM: 'telegram',
 } as const;
 export type SocialPlatform = (typeof SocialPlatform)[keyof typeof SocialPlatform];
 
