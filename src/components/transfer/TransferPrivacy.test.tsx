@@ -30,8 +30,11 @@ const files = [
 ];
 
 describe('BundleComplete', () => {
-  it('lists every file with its size and says all checksums were verified', () => {
+  it('lists every file with its size inside a keyboard-focusable ScrollableRegion and says all checksums were verified', () => {
     render(<BundleComplete files={files} onSaveFile={vi.fn()} onSaveAll={vi.fn()} onReceiveAnother={vi.fn()} />);
+    const region = screen.getByRole('region', { name: 'Received files' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toContainElement(screen.getByTestId('received-file-list'));
     expect(screen.getAllByTestId('received-file-name').map((node) => node.textContent)).toEqual(['photos/a.jpg', 'tools/setup.exe']);
     expect(screen.getByTestId('bundle-summary')).toHaveTextContent('2 files, 6.0 KB');
     expect(screen.getByTestId('bundle-summary')).toHaveTextContent('SHA-256 verified');
@@ -44,13 +47,15 @@ describe('BundleComplete', () => {
     expect(onSaveFile).toHaveBeenCalledWith(files[0].data, 'a.jpg', 'image/jpeg');
   });
 
-  it('asks again before saving a risky file, and only then saves it', () => {
+  it('asks again before saving a risky file with matching Save anyway accessible name, and only then saves it', () => {
     const onSaveFile = vi.fn();
     render(<BundleComplete files={files} onSaveFile={onSaveFile} onSaveAll={vi.fn()} onReceiveAnother={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Save tools/setup.exe' }));
     expect(onSaveFile).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(/can run programs/);
-    fireEvent.click(screen.getByRole('button', { name: 'Save tools/setup.exe' }));
+    const confirmButton = screen.getByRole('button', { name: 'Save anyway tools/setup.exe' });
+    expect(confirmButton).toHaveTextContent('Save anyway');
+    fireEvent.click(confirmButton);
     expect(onSaveFile).toHaveBeenCalledWith(files[1].data, 'setup.exe', 'application/octet-stream');
   });
 

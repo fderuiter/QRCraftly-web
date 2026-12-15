@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { analyseReceivedFile } from '@/packages/core/files';
 import { formatFileSize } from '@/utils/transferSpeed';
 
@@ -74,12 +75,17 @@ export function BcUrComplete({ type, content, onSave, onReceiveAnother }: BcUrCo
       </div>
       <Badge tone="neutral">BC-UR (BCR-2024-001)</Badge>
       {content.kind === 'text' && (
-        <pre
-          className="max-h-48 w-full max-w-sm overflow-auto rounded-lg border border-line bg-surface p-2 text-left font-mono text-xs break-all whitespace-pre-wrap text-fg"
-          data-testid="bcur-text"
+        <ScrollableRegion
+          aria-label="Received BC-UR text payload"
+          className="max-h-48 w-full max-w-sm overflow-auto rounded-lg border border-line bg-surface p-2 text-left"
         >
-          {content.text}
-        </pre>
+          <pre
+            className="font-mono text-xs break-all whitespace-pre-wrap text-fg"
+            data-testid="bcur-text"
+          >
+            {content.text}
+          </pre>
+        </ScrollableRegion>
       )}
       {confirming && (
         <p role="alert" className="text-xs text-fg-muted">

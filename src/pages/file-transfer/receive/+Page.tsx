@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { Activity, Camera } from 'lucide-react';
 import { describeCameraError } from '@/packages/optical-transfer';
 import { SectionHeading } from '@/components/ui/SectionHeading';
@@ -44,6 +44,7 @@ import { ReceiveViewport } from '@/components/transfer/receive/ReceiveViewport';
 import { SwitchOffer } from '@/components/transfer/receive/SwitchOffer';
 import { VideoPanel } from '@/components/transfer/receive/VideoPanel';
 import { useFileDrop } from '@/hooks/useFileDrop';
+import { useRestoreFocus } from '@/hooks/useRestoreFocus';
 import { completionView } from './completionView';
 import { useAnnounced, useArrivalChime, useSaveBundleZip } from './receiveHooks';
 
@@ -80,6 +81,9 @@ function FileTransferReceiveInner() {
     onFiles: ([file]) => receiver.handleFileUpload(file),
     accept: 'video/*',
   });
+
+  const videoDropzoneRef = useRef<HTMLButtonElement | null>(null);
+  useRestoreFocus(videoDropzoneRef, receiverMode === 'file');
 
   const [soundOn, setSoundOn] = useArrivalChime(isComplete || bcur !== null);
 
@@ -131,7 +135,7 @@ function FileTransferReceiveInner() {
                 {receiverMode === 'camera' ? (
                   <CameraPanel scanning={isScanning} canClear={hasProgress} onStart={startCameraSession} onStop={receiver.stopCameraSession} onClear={handleClear} />
                 ) : (
-                  <VideoPanel videoFile={videoFile} drop={drop} canClear={hasProgress} onClear={handleClear} />
+                  <VideoPanel videoFile={videoFile} drop={drop} canClear={hasProgress} onClear={handleClear} dropzoneRef={videoDropzoneRef} />
                 )}
 
               </div>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { axe } from '../../../tests/utils/axe';
 import { BcUrComplete } from './BcUrComplete';
 
 describe('BcUrComplete', () => {
@@ -12,10 +13,16 @@ describe('BcUrComplete', () => {
     expect(onSave).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]), 'received-ur-bytes.bin', expect.any(String));
   });
 
-  it('shows text as plain text, never as markup or a link', () => {
-    render(<BcUrComplete type="crypto-psbt" content={{ kind: 'text', text: '<a href="https://evil.example">x</a>' }} onSave={vi.fn()} onReceiveAnother={vi.fn()} />);
+  it('shows text as plain text inside a keyboard-focusable ScrollableRegion, never as markup or a link', async () => {
+    const { container } = render(
+      <BcUrComplete type="crypto-psbt" content={{ kind: 'text', text: '<a href="https://evil.example">x</a>' }} onSave={vi.fn()} onReceiveAnother={vi.fn()} />
+    );
+    const region = screen.getByRole('region', { name: 'Received BC-UR text payload' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toContainElement(screen.getByTestId('bcur-text'));
     expect(screen.getByTestId('bcur-text')).toHaveTextContent('<a href="https://evil.example">x</a>');
     expect(screen.queryByRole('link')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('saves other types as raw CBOR named after the type, with the type cleaned', () => {

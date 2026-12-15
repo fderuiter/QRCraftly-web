@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import type React from 'react';
 import { Upload } from 'lucide-react';
 import type { useFileDrop } from '@/hooks/useFileDrop';
 import { Button } from '@/components/ui/Button';
@@ -29,34 +30,36 @@ export interface VideoPanelProps {
   /** Something was received or loaded, so Clear is offered. */
   canClear: boolean;
   onClear: () => void;
+  /** Optional ref forwarded to the dropzone button for focus restoration. */
+  dropzoneRef?: React.Ref<HTMLButtonElement>;
 }
 
 /**
  * Video mode's controls: the drop zone, the file picker and clear.
  * @returns The video controls.
  */
-export function VideoPanel({ videoFile, drop, canClear, onClear }: VideoPanelProps) {
+export function VideoPanel({ videoFile, drop, canClear, onClear, dropzoneRef }: VideoPanelProps) {
   const { isDragging, dropProps, browseProps, inputProps, inputRef } = drop;
   return (
     <div className="space-y-3">
-      <div
-        {...browseProps}
+      <Button
+        ref={dropzoneRef}
+        variant="dropzone"
+        fullWidth
+        data-dragover={isDragging || undefined}
         {...dropProps}
-        className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition-colors ${
-          isDragging
-            ? 'border-accent bg-accent-soft'
-            : 'border-line hover:border-accent'
-        }`}
+        onClick={browseProps.onClick}
+        className={`min-w-0 p-4! ${isDragging ? 'cursor-copy' : 'cursor-pointer'}`}
         data-testid="sidebar-dropzone"
       >
-        <Upload className="mb-2 size-6 text-accent" aria-hidden="true" />
-        <p className="text-xs font-semibold text-fg-soft">
+        <Upload className="mb-1 size-6 text-accent" aria-hidden="true" />
+        <span className="max-w-full truncate text-xs font-semibold text-fg-soft">
           {videoFile ? videoFile.name : 'Drop video file here or click to browse'}
-        </p>
-        <p className="mt-1 text-xs text-fg-muted">
+        </span>
+        <span className="text-xs text-fg-muted">
           {videoFile ? formatFileSize(videoFile.size) : 'MP4, WebM, MOV, etc.'}
-        </p>
-      </div>
+        </span>
+      </Button>
       <input
         {...inputProps}
         ref={inputRef}

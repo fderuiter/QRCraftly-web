@@ -47,13 +47,13 @@ describe('File transfer workspaces (#796, #978)', () => {
     expect(within(empty).queryAllByRole('button')).toEqual([]);
     expect(within(empty).getByText(/Pick a file in step 1/)).toBeInTheDocument();
     expect(screen.getAllByLabelText('Choose a file to send')).toHaveLength(1);
-    expect(follows(screen.getByRole('heading', { name: /2\. Transfer Settings/ }), empty)).toBe(true);
+    expect(follows(empty, screen.getByRole('heading', { name: /2\. Transfer Settings/ }))).toBe(true);
     expect(screen.queryByText(/Stream Style Preset/)).not.toBeInTheDocument();
     expect(screen.queryByText('Idle')).not.toBeInTheDocument();
     expect(await axe(empty)).toHaveNoViolations();
   });
 
-  it('sender: descriptive h1, and mobile order file > settings > Start > QR preview', () => {
+  it('sender: descriptive h1, and mobile order file > Start > QR preview > settings', () => {
     render(<ToastProvider><SenderPage /></ToastProvider>);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Send a File by QR Code' })).toBeInTheDocument();
@@ -70,9 +70,9 @@ describe('File transfer workspaces (#796, #978)', () => {
     const start = screen.getByRole('button', { name: 'Start transfer' });
     const canvas = screen.getByRole('img', { name: 'Transfer QR code' });
 
-    expect(follows(choose, settings)).toBe(true);
-    expect(follows(settings, start)).toBe(true);
+    expect(follows(choose, start)).toBe(true);
     expect(follows(start, canvas)).toBe(true);
+    expect(follows(canvas, settings)).toBe(true);
     // Transfer codes have one fixed look, so the page offers no appearance controls (#1307).
     expect(screen.queryByRole('heading', { name: /QR Appearance/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pattern & Colors' })).not.toBeInTheDocument();

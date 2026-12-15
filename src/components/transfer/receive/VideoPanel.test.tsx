@@ -24,20 +24,29 @@ import { axe } from '../../../../tests/utils/axe';
 import { VideoPanel, type VideoPanelProps } from './VideoPanel';
 
 /** A drop zone with no file dragged over it. */
-const drop = () =>
-  ({ isDragging: false, dropProps: {}, browseProps: { role: 'button', tabIndex: 0 }, inputProps: { type: 'file' }, inputRef: createRef<HTMLInputElement>() }) as unknown as VideoPanelProps['drop'];
+const drop = (onClick = vi.fn()) =>
+  ({ isDragging: false, dropProps: {}, browseProps: { role: 'button', tabIndex: 0, onClick }, inputProps: { type: 'file' }, inputRef: createRef<HTMLInputElement>() }) as unknown as VideoPanelProps['drop'];
 
 describe('VideoPanel', () => {
   it('shows only the dropzone while idle, then file info, Replace Video, and Clear once a video is loaded', async () => {
     const onClear = vi.fn();
-    const { container, rerender } = render(<VideoPanel videoFile={null} drop={drop()} canClear={false} onClear={onClear} />);
-    expect(screen.getByTestId('sidebar-dropzone')).toBeInTheDocument();
+    const onBrowse = vi.fn();
+    const dropzoneRef = createRef<HTMLButtonElement>();
+    const { container, rerender } = render(
+      <VideoPanel videoFile={null} drop={drop(onBrowse)} canClear={false} onClear={onClear} dropzoneRef={dropzoneRef} />
+    );
+    const dropzone = screen.getByTestId('sidebar-dropzone');
+    expect(dropzone).toBeInTheDocument();
+    expect(dropzone.tagName).toBe('BUTTON');
+    expect(dropzoneRef.current).toBe(dropzone);
+    fireEvent.click(dropzone);
+    expect(onBrowse).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Select Video File' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Replace Video' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear transfer progress' })).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
 
-    rerender(<VideoPanel videoFile={new File(['mp4'], 'clip.mp4', { type: 'video/mp4' })} drop={drop()} canClear onClear={onClear} />);
+    rerender(<VideoPanel videoFile={new File(['mp4'], 'clip.mp4', { type: 'video/mp4' })} drop={drop()} canClear onClear={onClear} dropzoneRef={dropzoneRef} />);
     expect(screen.getByText('clip.mp4')).toBeInTheDocument();
     expect(screen.getByText('3 B')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Replace Video' })).toBeInTheDocument();

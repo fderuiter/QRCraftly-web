@@ -459,7 +459,7 @@ test.describe('Optical file transfer', () => {
     });
   });
 
-  test('explains a blocked camera and offers the video file route', async ({ page, context }) => {
+  test('explains a blocked camera and offers the video file route with keyboard focus restoration', async ({ page, context }) => {
     await installSyntheticCamera(context, { deny: true });
     await page.goto('/file-transfer/receive');
     await page.waitForSelector('main[data-hydrated="true"]');
@@ -467,8 +467,38 @@ test.describe('Optical file transfer', () => {
 
     const alert = page.getByTestId('camera-error');
     await expect(alert).toContainText('Camera access was blocked');
-    await alert.getByRole('button', { name: 'Use a video file instead' }).click();
-    await expect(page.getByTestId('sidebar-dropzone')).toBeVisible();
+    const useVideoButton = alert.getByRole('button', { name: 'Use a video file instead' });
+    await useVideoButton.focus();
+    await page.keyboard.press('Enter');
+    const dropzone = page.getByTestId('sidebar-dropzone');
+    await expect(dropzone).toBeVisible();
     await expect(alert).toBeHidden();
+    await expect(dropzone).toBeFocused();
+  });
+
+  test('restores keyboard focus across Start transfer, Pause, and Stop transfer', async ({ page }) => {
+    await page.goto('/file-transfer');
+    await page.waitForSelector('main[data-hydrated="true"]');
+    await page.getByLabel('Choose a file to send').setInputFiles({
+      name: 'note.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('hello '.repeat(100)),
+    });
+
+    const startButton = page.getByRole('button', { name: 'Start transfer' });
+    await startButton.focus();
+    await page.keyboard.press('Enter');
+
+    const pauseButton = page.getByRole('button', { name: 'Pause' });
+    await expect(pauseButton).toBeVisible({ timeout: 20_000 });
+    await expect(pauseButton).toBeFocused();
+
+    const stopButton = page.getByRole('button', { name: 'Stop transfer' });
+    await stopButton.focus();
+    await page.keyboard.press('Enter');
+
+    const restoredStart = page.getByRole('button', { name: 'Start transfer' });
+    await expect(restoredStart).toBeVisible();
+    await expect(restoredStart).toBeFocused();
   });
 });
