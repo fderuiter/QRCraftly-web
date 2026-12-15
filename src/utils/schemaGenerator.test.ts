@@ -59,6 +59,8 @@ describe('schemaGenerator', () => {
     expect(aboutPage['mainEntity']).toEqual({
       "@id": "https://qrcraftly.com/#organization"
     });
+    expect(aboutPage.isAccessibleForFree).toBeUndefined();
+    expect(aboutPage.sameAs).toBeUndefined();
     expect(schema['@graph'][1]['@type']).toBe('FAQPage');
   });
 
@@ -76,7 +78,9 @@ describe('schemaGenerator', () => {
     // Real package version, repository and AGPL-3.0 license metadata, no placeholder publish date.
     expect(app.softwareVersion).toBe(__APP_VERSION__);
     expect(app.softwareVersion).not.toBe('0.1.0');
+    expect(app.isAccessibleForFree).toBe(true);
     expect(app.codeRepository).toBe(REPOSITORY_URL);
+    expect(app.sameAs).toEqual([REPOSITORY_URL]);
     expect(app.license).toBe('https://www.gnu.org/licenses/agpl-3.0.html');
     expect(app.datePublished).toBeUndefined();
     
@@ -246,6 +250,8 @@ describe('schemaGenerator', () => {
     // An AboutPage is a page, not an app, so it carries no app properties.
     expect(app1.applicationCategory).toBeUndefined();
     expect(app1.offers).toBeUndefined();
+    expect(app1.isAccessibleForFree).toBeUndefined();
+    expect(app1.sameAs).toBeUndefined();
 
     // 2. Array schemaType override
     const overrideTypeArray: ToolContent = {

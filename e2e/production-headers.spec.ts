@@ -131,6 +131,16 @@ test.describe('Production headers and deployment integrity (#1353)', { tag: '@pr
     expect(manifest.status()).toBe(200);
     expectGlobalHeaders(manifest, '/manifest.json');
 
+    const llmsTxt = await fetchRaw(request, '/llms.txt');
+    expect(llmsTxt.status()).toBe(200);
+    expectGlobalHeaders(llmsTxt, '/llms.txt');
+    expect(await llmsTxt.text()).toContain('# QRCraftly');
+
+    const securityTxt = await fetchRaw(request, '/.well-known/security.txt');
+    expect(securityTxt.status()).toBe(200);
+    expectGlobalHeaders(securityTxt, '/.well-known/security.txt');
+    expect(await securityTxt.text()).toContain('Contact: mailto:');
+
     // A retired route from _redirects, and a trailing slash the host drops (html_handling).
     const retired = await fetchRaw(request, '/game');
     expect(retired.status()).toBe(301);

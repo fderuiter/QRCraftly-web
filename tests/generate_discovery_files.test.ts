@@ -1,0 +1,140 @@
+/*
+    QRCraftly
+    Copyright (C) 2026 fderuiter
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Affero General Public License as published
+    by the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Affero General Public License for more details.
+
+    You should have received a copy of the GNU Affero General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  buildLlmsTxt,
+  buildSecurityTxt,
+  formatSecurityTxtExpires,
+  generateDiscoveryFiles,
+} from '../scripts/generate_discovery_files';
+import { contentRegistry } from '../src/data/contentRegistry';
+import { guides } from '../src/data/guides';
+import { REPOSITORY_URL } from '../src/data/repository';
+import { execBinary } from './utils/execHelper';
+
+const scriptPath = join(import.meta.dirname, '../scripts/generate_discovery_files.ts');
+const registerUrl = pathToFileURL(join(import.meta.dirname, '../scripts/utils/register-ts.js')).href;
+
+describe('generate_discovery_files', () => {
+  let tempDir: string;
+
+  beforeAll(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'discovery-files-'));
+  });
+
+  afterAll(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  describe('security.txt (RFC 9116)', () => {
+    it('formats a deterministic RFC 3339 UTC expiration 180 days after the build date', () => {
+      const fixedDate = new Date('2026-06-01T12:34:56.789Z');
+      expect(formatSecurityTxtExpires(fixedDate)).toBe('2026-11-28T12:34:56Z');
+    });
+
+    it('emits deterministic RFC 9116 fields for a given build date and domain', () => {
+      const fixedDate = new Date('2026-06-01T00:00:00Z');
+      const output = buildSecurityTxt({ buildDate: fixedDate, domain: 'https://qrcraftly.com/' });
+
+      expect(output).toBe(
+        [
+          'Contact: mailto:fpderuiter+qrcraftly@gmail.com',
+          'Expires: 2026-11-28T00:00:00Z',
+          'Preferred-Languages: en',
+          'Canonical: https://qrcraftly.com/.well-known/security.txt',
+          `Policy: ${REPOSITORY_URL}/blob/main/docs/SECURITY.md`,
+          '',
+        ].join('\n'),
+      );
+    });
+
+    it('defaults to an Expires timestamp in the future', () => {
+      const output = buildSecurityTxt();
+      const match = /^Expires:\s+(\S+)$/m.exec(output);
+      expect(match).not.toBeNull();
+      const expiresDate = new Date(match ? match[1] : '');
+      expect(Number.isNaN(expiresDate.getTime())).toBe(false);
+      expect(expiresDate.getTime()).toBeGreaterThan(Date.now());
+    });
+  });
+
+  describe('llms.txt', () => {
+    it('synchronizes project summary, AGPL-3.0 license, repository URL, tools, and guides', () => {
+      const output = buildLlmsTxt({ domain: 'https://qrcraftly.com' });
+
+      expect(output).toContain('# QRCraftly');
+      expect(output).toContain('AGPL-3.0-or-later');
+      expect(output).toContain('https://www.gnu.org/licenses/agpl-3.0.html');
+      expect(output).toContain(REPOSITORY_URL);
+      expect(output).toContain('https://qrcraftly.com/.well-known/security.txt');
+      expect(output).toContain('100% client-side execution');
+
+      for (const entry of Object.values(contentRegistry)) {
+        const expectedUrl = entry.id === 'index' ? 'https://qrcraftly.com' : `https://qrcraftly.com/${entry.id}`;
+        expect(output).toContain(`(${expectedUrl})`);
+      }
+
+      for (const guide of guides) {
+        expect(output).toContain(`(https://qrcraftly.com/guides/${guide.slug})`);
+      }
+    });
+  });
+
+  describe('file emission', () => {
+    it('writes llms.txt and .well-known/security.txt into an isolated output directory', () => {
+      const outDir = join(tempDir, 'direct');
+      const fixedDate = new Date('2026-07-15T08:00:00Z');
+      const { llmsPath, securityTxtPath } = generateDiscoveryFiles({
+        distDir: outDir,
+        buildDate: fixedDate,
+        domain: 'https://qrcraftly.com',
+      });
+
+      expect(existsSync(llmsPath)).toBe(true);
+      expect(existsSync(securityTxtPath)).toBe(true);
+      expect(readFileSync(securityTxtPath, 'utf8')).toContain('Expires: 2027-01-11T08:00:00Z');
+      expect(readFileSync(llmsPath, 'utf8')).toContain(REPOSITORY_URL);
+    });
+
+    it('executes under plain Node with the TS registration hook using DISCOVERY_DIST_DIR', () => {
+      const cliDir = join(tempDir, 'cli');
+      execBinary(process.execPath, ['--import', registerUrl, scriptPath], {
+        env: {
+          ...process.env,
+          VITE_DOMAIN: 'https://qrcraftly.com',
+          NODE_ENV: 'production',
+          DISCOVERY_DIST_DIR: cliDir,
+        },
+      });
+
+      const llmsFile = join(cliDir, 'llms.txt');
+      const securityFile = join(cliDir, '.well-known', 'security.txt');
+      expect(existsSync(llmsFile)).toBe(true);
+      expect(existsSync(securityFile)).toBe(true);
+
+      const securityContent = readFileSync(securityFile, 'utf8');
+      expect(securityContent).toContain('Contact: mailto:fpderuiter+qrcraftly@gmail.com');
+      expect(securityContent).toContain('Canonical: https://qrcraftly.com/.well-known/security.txt');
+    }, 30000);
+  });
+});
