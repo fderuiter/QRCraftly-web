@@ -66,8 +66,9 @@ export default [
       },
       {
         // Runs once on the git index: a code file and the doc it maps to can land in different chunks of a large commit.
+        // --warn-broad keeps broad multi-doc type files advisory locally while security/ruleset files stay blocking; CI enforces all pairs.
         label: 'git lineage auditor',
-        run: ['node', 'scripts/git_lineage_auditor.js', '--staged'],
+        run: ['node', 'scripts/git_lineage_auditor.js', '--staged', '--warn-broad'],
         files: false,
       },
     ],

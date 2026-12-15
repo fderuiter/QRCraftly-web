@@ -36,6 +36,174 @@ const LINEAGE_DIRS = [
 ];
 
 /**
+ * Resolves the list of tracked UI directories for catalog validation.
+ * @param {string|string[]} uiDir
+ * @param {string} root
+ * @returns {string[]}
+ */
+function resolveTrackedDirs(uiDir = DEFAULT_UI_DIR, root = repoRoot) {
+  if (uiDir === DEFAULT_UI_DIR) {
+    return TRACKED_DIRS.map(dir => path.join(root, dir));
+  }
+  return Array.isArray(uiDir) ? uiDir : [uiDir];
+}
+
+/**
+ * Matches a markdown heading line to one of the tracked UI directories.
+ * @param {string} headingLine
+ * @param {string[]} dirs
+ * @param {string} root
+ * @returns {string|null}
+ */
+function findDirForHeading(headingLine, dirs, root) {
+  const cleanHeading = headingLine.replace(/\\/g, '/').toLowerCase();
+
+  // Exact match: a backticked directory path in the heading, e.g. (`src/components/ui/`).
+  const backtickedPaths = Array.from(cleanHeading.matchAll(/`([^`]+)`/g), m => m[1].replace(/\/+$/, ''));
+  for (const candidate of backtickedPaths) {
+    const exact = dirs.find(d => path.relative(root, d).replace(/\\/g, '/').toLowerCase() === candidate);
+    if (exact) {
+      return exact;
+    }
+  }
+  // A heading that names an untracked subdirectory of a tracked directory (e.g. `src/components/arcade/`)
+  // documents that subdirectory, not its tracked parent, so it must not fall through to a looser match.
+  const trackedPaths = dirs.map(d => path.relative(root, d).replace(/\\/g, '/').toLowerCase());
+  if (backtickedPaths.some(candidate => trackedPaths.some(tracked => tracked && candidate.startsWith(`${tracked}/`)))) {
+    return null;
+  }
+
+  // List of key segments we want to check
+  const segments = ['style-controls', 'inputs', 'ui'];
+
+  for (const segment of segments) {
+    if (cleanHeading.includes(segment)) {
+      // Find a directory that contains this segment in its base name or path
+      const matched = dirs.find(d => {
+        const norm = d.replace(/\\/g, '/').toLowerCase();
+        return norm.includes(segment);
+      });
+      if (matched) {
+        return matched;
+      }
+    }
+  }
+
+  // Fallback 1: Try relative path match (case-insensitive)
+  for (const d of dirs) {
+    const relativePath = path.relative(root, d).replace(/\\/g, '/').toLowerCase();
+    if (relativePath && cleanHeading.includes(relativePath)) {
+      return d;
+    }
+  }
+
+  // Fallback 2: Try exact base name match as whole word or path component (case-insensitive)
+  for (const d of dirs) {
+    const baseName = path.basename(d).toLowerCase();
+    const escapedBaseName = baseName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+    const regex = new RegExp(`(?:\\b|\\/|\\\\)${escapedBaseName}(?:\\b|\\/|\\\\)`);
+    if (regex.test(cleanHeading)) {
+      return d;
+    }
+  }
+
+  // Fallback 3: If only one directory, and heading looks like a component section, return it
+  if (dirs.length === 1 && (cleanHeading.includes('component') || cleanHeading.includes('src/'))) {
+    return dirs[0];
+  }
+
+  return null;
+}
+
+/**
+ * Parses a UI catalog markdown file into structured sections mapped to tracked directories.
+ * @param {string} catalogContent
+ * @param {string[]} directories
+ * @param {string} root
+ * @returns {Array<{headingLine: string, headingName: string, dir: string|null, lines: string[]}>}
+ */
+function parseCatalogSections(catalogContent, directories, root) {
+  const catalogLines = catalogContent.split(/\r?\n/);
+  const sections = [];
+  let currentSection = {
+    headingLine: '',
+    headingName: 'Root',
+    dir: null,
+    lines: []
+  };
+
+  for (const line of catalogLines) {
+    if (line.startsWith('##')) {
+      if (currentSection.lines.length > 0 || currentSection.headingLine) {
+        sections.push(currentSection);
+      }
+      const headingName = line.replace(/^#+\s+/, '').trim();
+      const matchedDir = findDirForHeading(line, directories, root);
+      currentSection = {
+        headingLine: line,
+        headingName,
+        dir: matchedDir,
+        lines: []
+      };
+    } else {
+      currentSection.lines.push(line);
+    }
+  }
+  if (currentSection.lines.length > 0 || currentSection.headingLine) {
+    sections.push(currentSection);
+  }
+  return sections;
+}
+
+/**
+ * Extracts all backticked filenames ending in `.tsx` (including `.test.tsx`) from a catalog line.
+ * @param {string} line
+ * @returns {string[]}
+ */
+function extractFileNames(line) {
+  const regex = /`([^`]+)`/g;
+  const files = [];
+  let match;
+  while ((match = regex.exec(line)) !== null) {
+    const val = match[1].trim();
+    if (val.endsWith('.tsx')) {
+      files.push(val);
+    }
+  }
+  return files;
+}
+
+/**
+ * Returns the set of POSIX-relative `.tsx` / `.test.tsx` paths registered in `catalogPath`.
+ * @param {string} catalogPath
+ * @param {string|string[]} uiDir
+ * @param {string} root
+ * @returns {Set<string>}
+ */
+function getRegisteredCatalogFiles(catalogPath = DEFAULT_CATALOG_PATH, uiDir = DEFAULT_UI_DIR, root = repoRoot) {
+  const registered = new Set();
+  if (!fs.existsSync(catalogPath)) {
+    return registered;
+  }
+
+  const directories = resolveTrackedDirs(uiDir, root);
+  const catalogContent = fs.readFileSync(catalogPath, 'utf8');
+  const sections = parseCatalogSections(catalogContent, directories, root);
+
+  for (const section of sections) {
+    if (!section.dir) continue;
+    for (const line of section.lines) {
+      for (const file of extractFileNames(line)) {
+        const relative = path.relative(root, path.join(section.dir, file)).replace(/\\/g, '/');
+        registered.add(relative);
+      }
+    }
+  }
+
+  return registered;
+}
+
+/**
  * Validates that all user-facing UI components (.tsx files in src/components/ui/, src/components/inputs/,
  * src/components/style-controls/ and the shared components directly under src/components/)
  * are documented in docs/public/UI_CATALOG.md with correct file references and descriptions.
@@ -52,109 +220,11 @@ export function validateCatalog(uiDir = DEFAULT_UI_DIR, catalogPath = DEFAULT_CA
     return errors;
   }
 
-  let directories = [];
-  if (uiDir === DEFAULT_UI_DIR) {
-    directories = TRACKED_DIRS.map(dir => path.join(repoRoot, dir));
-  } else if (Array.isArray(uiDir)) {
-    directories = uiDir;
-  } else {
-    directories = [uiDir];
-  }
+  const directories = resolveTrackedDirs(uiDir, repoRoot);
 
-  // Read the catalog file
+  // Read and parse the catalog into structured sections
   const catalogContent = fs.readFileSync(catalogPath, 'utf8');
-  const catalogLines = catalogContent.split(/\r?\n/);
-
-  // Helper: Find directory for heading line
-  function findDirForHeading(headingLine, dirs, root) {
-    const cleanHeading = headingLine.replace(/\\/g, '/').toLowerCase();
-
-    // Exact match: a backticked directory path in the heading, e.g. (`src/components/ui/`).
-    const backtickedPaths = Array.from(cleanHeading.matchAll(/`([^`]+)`/g), m => m[1].replace(/\/+$/, ''));
-    for (const candidate of backtickedPaths) {
-      const exact = dirs.find(d => path.relative(root, d).replace(/\\/g, '/').toLowerCase() === candidate);
-      if (exact) {
-        return exact;
-      }
-    }
-    // A heading that names an untracked subdirectory of a tracked directory (e.g. `src/components/arcade/`)
-    // documents that subdirectory, not its tracked parent, so it must not fall through to a looser match.
-    const trackedPaths = dirs.map(d => path.relative(root, d).replace(/\\/g, '/').toLowerCase());
-    if (backtickedPaths.some(candidate => trackedPaths.some(tracked => tracked && candidate.startsWith(`${tracked}/`)))) {
-      return null;
-    }
-    
-    // List of key segments we want to check
-    const segments = ['style-controls', 'inputs', 'ui'];
-
-    for (const segment of segments) {
-      if (cleanHeading.includes(segment)) {
-        // Find a directory that contains this segment in its base name or path
-        const matched = dirs.find(d => {
-          const norm = d.replace(/\\/g, '/').toLowerCase();
-          return norm.includes(segment);
-        });
-        if (matched) {
-          return matched;
-        }
-      }
-    }
-
-    // Fallback 1: Try relative path match (case-insensitive)
-    for (const d of dirs) {
-      const relativePath = path.relative(root, d).replace(/\\/g, '/').toLowerCase();
-      if (relativePath && cleanHeading.includes(relativePath)) {
-        return d;
-      }
-    }
-
-    // Fallback 2: Try exact base name match as whole word or path component (case-insensitive)
-    for (const d of dirs) {
-      const baseName = path.basename(d).toLowerCase();
-      const escapedBaseName = baseName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
-      const regex = new RegExp(`(?:\\b|\\/|\\\\)${escapedBaseName}(?:\\b|\\/|\\\\)`);
-      if (regex.test(cleanHeading)) {
-        return d;
-      }
-    }
-
-    // Fallback 3: If only one directory, and heading looks like a component section, return it
-    if (dirs.length === 1 && (cleanHeading.includes('component') || cleanHeading.includes('src/'))) {
-      return dirs[0];
-    }
-
-    return null;
-  }
-
-  // Parse the catalog into structured sections
-  const sections = [];
-  let currentSection = {
-    headingLine: '',
-    headingName: 'Root',
-    dir: null,
-    lines: []
-  };
-
-  for (const line of catalogLines) {
-    if (line.startsWith('##')) {
-      if (currentSection.lines.length > 0 || currentSection.headingLine) {
-        sections.push(currentSection);
-      }
-      const headingName = line.replace(/^#+\s+/, '').trim();
-      const matchedDir = findDirForHeading(line, directories, repoRoot);
-      currentSection = {
-        headingLine: line,
-        headingName,
-        dir: matchedDir,
-        lines: []
-      };
-    } else {
-      currentSection.lines.push(line);
-    }
-  }
-  if (currentSection.lines.length > 0 || currentSection.headingLine) {
-    sections.push(currentSection);
-  }
+  const sections = parseCatalogSections(catalogContent, directories, repoRoot);
 
   // Helper: Find if a file exists in any of the tracked directories
   function findFileInDirectories(filename, dirs) {
@@ -164,20 +234,6 @@ export function validateCatalog(uiDir = DEFAULT_UI_DIR, catalogPath = DEFAULT_CA
       }
     }
     return null;
-  }
-
-  // Helper: Extract all filenames ending in .tsx from a line
-  function extractFileNames(line) {
-    const regex = /`([^`]+)`/g;
-    const files = [];
-    let match;
-    while ((match = regex.exec(line)) !== null) {
-      const val = match[1].trim();
-      if (val.endsWith('.tsx')) {
-        files.push(val);
-      }
-    }
-    return files;
   }
 
   // Pass 1: Catalog -> Disk (Reverse Check)
@@ -270,32 +326,46 @@ export function validateCatalog(uiDir = DEFAULT_UI_DIR, catalogPath = DEFAULT_CA
 
 /**
  * Checks for missing catalog updates in the current changed/staged files.
- * If any UI component files under tracked directories are modified,
- * the UI_CATALOG.md file must be modified/updated in the same change set.
+ * In-place edits to already-registered `.tsx` and `.test.tsx` files do not require
+ * a `docs/public/UI_CATALOG.md` diff when `validateCatalog` passes. Unregistered,
+ * removed, or renamed component files still require `docs/public/UI_CATALOG.md` in
+ * the same change set.
  * 
  * @param {Set<string>} modifiedFiles Set of relative or normalized modified file paths
+ * @param {{
+ *   catalogPath?: string,
+ *   uiDir?: string | string[],
+ *   repoRoot?: string,
+ * }} [options]
  * @returns {Array<{codeFile: string, catalogFile: string}>} Array of missing catalog updates
  */
-export function checkLineage(modifiedFiles) {
+export function checkLineage(modifiedFiles, options = {}) {
   const missingUpdates = [];
-  
+  const catalogPath = options.catalogPath || DEFAULT_CATALOG_PATH;
+  const uiDir = options.uiDir || DEFAULT_UI_DIR;
+  const root = options.repoRoot || repoRoot;
+
   // Find modified UI components (.tsx or .test.tsx in tracked directories)
-  const changedUiFiles = Array.from(modifiedFiles).filter(file => {
-    const normalized = file.replace(/\\/g, '/');
-    const isInTrackedDir = LINEAGE_DIRS.some(dir => normalized.startsWith(dir + '/'));
-    return isInTrackedDir && (normalized.endsWith('.tsx') || normalized.endsWith('.test.tsx'));
-  });
+  const changedUiFiles = Array.from(modifiedFiles)
+    .map(file => file.replace(/\\/g, '/'))
+    .filter(normalized => {
+      const isInTrackedDir = LINEAGE_DIRS.some(dir => normalized.startsWith(dir + '/'));
+      return isInTrackedDir && (normalized.endsWith('.tsx') || normalized.endsWith('.test.tsx'));
+    });
 
   if (changedUiFiles.length > 0) {
     const catalogRelative = 'docs/public/UI_CATALOG.md';
     const isCatalogUpdated = Array.from(modifiedFiles).some(file => file.replace(/\\/g, '/') === catalogRelative);
-    
+
     if (!isCatalogUpdated) {
+      const registeredFiles = getRegisteredCatalogFiles(catalogPath, uiDir, root);
       for (const codeFile of changedUiFiles) {
-        missingUpdates.push({
-          codeFile,
-          catalogFile: catalogRelative
-        });
+        if (!registeredFiles.has(codeFile)) {
+          missingUpdates.push({
+            codeFile,
+            catalogFile: catalogRelative
+          });
+        }
       }
     }
   }
@@ -346,6 +416,7 @@ export function runValidator(options = {}) {
         console.error(`  - ${err}`);
       }
       console.error('\nPlease register/update your UI components and companion test files in docs/public/UI_CATALOG.md.');
+      console.error('Fix: run `pnpm run docs:sync` when adding, removing, renaming, or adding tests for tracked UI components, then review and stage docs/public/UI_CATALOG.md.');
       exit(1);
       return;
     }
@@ -373,14 +444,18 @@ export function runValidator(options = {}) {
       return;
     }
 
-    const lineageErrors = checkLineage(resolution.files);
+    const lineageErrors = checkLineage(resolution.files, {
+      catalogPath,
+      uiDir,
+      repoRoot: root,
+    });
     if (lineageErrors.length > 0) {
       console.error('\n❌ [UI Catalog Sync] Missing Concurrent Documentation Update!');
       for (const { codeFile, catalogFile } of lineageErrors) {
-        console.error(`  - UI component file '${codeFile}' was modified, but the central catalog '${catalogFile}' was not in the same change set.`);
+        console.error(`  - UI component file '${codeFile}' was added, removed, or renamed, but the central catalog '${catalogFile}' was not in the same change set.`);
       }
-      console.error(`\nTo resolve this, please update and commit a change to '${catalogPath}' detailing your component changes.`);
-      console.error('Fix: update docs/public/UI_CATALOG.md (or run `pnpm run docs:sync`) and stage it with your component changes.');
+      console.error(`\nTo resolve this, stage the matching update to '${catalogPath}'.`);
+      console.error('Fix: run `pnpm run docs:sync` when adding, removing, renaming, or adding tests for tracked UI components, then stage docs/public/UI_CATALOG.md with your component changes.');
       exit(1);
       return;
     }

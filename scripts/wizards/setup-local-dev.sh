@@ -187,24 +187,84 @@ finish() {
 
 TOTAL_STAGES=3
 
+# Pure-bash semver helpers for Stage 1 (package.json engines: node ^22.22.2 || >=24.15.0, pnpm >=11.1.3).
+_parse_semver() {
+  local raw="${1#v}"
+  raw="${raw%%[-+]*}"
+  if [[ "$raw" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+    printf '%s %s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+    return 0
+  fi
+  return 1
+}
+
+_version_gte() {
+  local cur_maj="$1" cur_min="$2" cur_pat="$3"
+  local req_maj="$4" req_min="$5" req_pat="$6"
+  if (( 10#$cur_maj != 10#$req_maj )); then
+    (( 10#$cur_maj > 10#$req_maj ))
+    return
+  fi
+  if (( 10#$cur_min != 10#$req_min )); then
+    (( 10#$cur_min > 10#$req_min ))
+    return
+  fi
+  (( 10#$cur_pat >= 10#$req_pat ))
+}
+
+_check_node_version() {
+  local parsed maj min pat
+  parsed=$(_parse_semver "$1") || return 1
+  read -r maj min pat <<< "$parsed"
+  if (( 10#$maj == 22 )) && _version_gte "$maj" "$min" "$pat" 22 22 2; then
+    return 0
+  fi
+  if _version_gte "$maj" "$min" "$pat" 24 15 0; then
+    return 0
+  fi
+  return 1
+}
+
+_check_pnpm_version() {
+  local parsed maj min pat
+  parsed=$(_parse_semver "$1") || return 1
+  read -r maj min pat <<< "$parsed"
+  _version_gte "$maj" "$min" "$pat" 11 1 3
+}
+
 banner "Local Development Environment Setup"
 
 # ── Stage 1: Toolchain Validation ───────────────────────────────────────────
 stage "Toolchain: Node.js & pnpm Validation"
-say "Validating required toolchain versions (Node ^22.22.2 or >= 24.15.0, pnpm >= 11)."
+say "Validating required toolchain versions (Node ^22.22.2 || >=24.15.0, pnpm >=11.1.3)."
 
 if command -v node >/dev/null 2>&1; then
   NODE_VER=$(node -v)
-  say "✓ Detected Node.js: $NODE_VER"
+  if _check_node_version "$NODE_VER"; then
+    say "✓ Detected Node.js: $NODE_VER (matches ^22.22.2 || >=24.15.0)"
+  else
+    warn "Detected Node.js $NODE_VER does not satisfy package.json engines (^22.22.2 || >=24.15.0)."
+    step "Run 'nvm use' (reads .nvmrc -> 22.22.2) or install Node.js 22.22.2+ / 24.15.0+."
+    SKIPPED+=("Upgrade Node.js from $NODE_VER to ^22.22.2 || >=24.15.0 (run 'nvm use')")
+  fi
 else
   warn "Node.js is not found on PATH. Please install Node.js 22.22.2+ (or 24.15.0+), as pinned in .nvmrc."
+  step "Run 'nvm use' after installing nvm, or install Node.js 22.22.2+ / 24.15.0+."
+  SKIPPED+=("Install Node.js ^22.22.2 || >=24.15.0 (pinned in .nvmrc)")
 fi
 
 if command -v pnpm >/dev/null 2>&1; then
   PNPM_VER=$(pnpm -v)
-  say "✓ Detected pnpm: $PNPM_VER"
+  if _check_pnpm_version "$PNPM_VER"; then
+    say "✓ Detected pnpm: $PNPM_VER (matches >=11.1.3)"
+  else
+    warn "Detected pnpm $PNPM_VER does not satisfy package.json engines (>=11.1.3)."
+    step "Run 'corepack enable' to activate pnpm@11.1.3 pinned in package.json."
+    SKIPPED+=("Upgrade pnpm from $PNPM_VER to >=11.1.3 (run 'corepack enable')")
+  fi
 else
   warn "pnpm is not found on PATH. Run 'corepack enable' to pick up the pnpm version pinned in package.json."
+  SKIPPED+=("Install pnpm >=11.1.3 (run 'corepack enable')")
 fi
 
 pause "Press Enter to proceed to dependency installation."

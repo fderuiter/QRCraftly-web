@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { execBinary, resolveBash } from './utils/execHelper';
+import { execBinary, execFile, resolveBash } from './utils/execHelper';
 
 const repoRoot = path.join(import.meta.dirname, '..');
 const wizardsDir = path.join(repoRoot, 'scripts', 'wizards');
@@ -29,9 +30,63 @@ describe('Interactive DX Wizards', () => {
     expect(content).not.toContain('You drive the browser');
     expect(content).not.toContain('npm i -g pnpm');
     expect(content).toContain('corepack enable');
+    expect(content).toContain('nvm use');
+    expect(content).toContain('^22.22.2 || >=24.15.0');
+    expect(content).toContain('>=11.1.3');
     expect(content).toContain('pnpm exec vitest run');
     expect(content).not.toMatch(/\bpnpm test\b/);
   });
+
+  it('setup-local-dev.sh validates Node.js and pnpm versions against package.json engines constraints', () => {
+    const bashBinary = resolveBash();
+    const runWithMockTools = (nodeVersion: string, pnpmVersion: string): string => {
+      const tmpBin = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-toolchain-'));
+      try {
+        const nodeShim = path.join(tmpBin, 'node');
+        const pnpmShim = path.join(tmpBin, 'pnpm');
+        fs.writeFileSync(nodeShim, `#!/usr/bin/env bash\necho "${nodeVersion}"\n`, { mode: 0o755 });
+        fs.writeFileSync(
+          pnpmShim,
+          `#!/usr/bin/env bash\nif [[ "\${1:-}" == "-v" ]]; then echo "${pnpmVersion}"; fi\nexit 0\n`,
+          { mode: 0o755 }
+        );
+        return execFile(bashBinary, ['scripts/wizards/setup-local-dev.sh'], {
+          cwd: repoRoot,
+          input: '\n\n\nn\n',
+          env: {
+            ...process.env,
+            PATH: `${tmpBin}${path.delimiter}${process.env.PATH || ''}`,
+          },
+        });
+      } finally {
+        fs.rmSync(tmpBin, { recursive: true, force: true });
+      }
+    };
+
+    const valid22 = runWithMockTools('v22.22.2', '11.1.3');
+    expect(valid22).toContain('✓ Detected Node.js: v22.22.2');
+    expect(valid22).toContain('✓ Detected pnpm: 11.1.3');
+    expect(valid22).not.toContain('does not satisfy package.json engines');
+
+    const valid24 = runWithMockTools('v24.15.0', '12.0.0');
+    expect(valid24).toContain('✓ Detected Node.js: v24.15.0');
+    expect(valid24).toContain('✓ Detected pnpm: 12.0.0');
+    expect(valid24).not.toContain('does not satisfy package.json engines');
+
+    const invalidBoth = runWithMockTools('v22.22.1', '11.1.2');
+    expect(invalidBoth).toContain('Detected Node.js v22.22.1 does not satisfy package.json engines');
+    expect(invalidBoth).toContain("Run 'nvm use'");
+    expect(invalidBoth).toContain('Detected pnpm 11.1.2 does not satisfy package.json engines');
+    expect(invalidBoth).toContain("Run 'corepack enable'");
+
+    const invalidNode23 = runWithMockTools('v23.11.0', '11.1.3');
+    expect(invalidNode23).toContain('Detected Node.js v23.11.0 does not satisfy package.json engines');
+    expect(invalidNode23).toContain('✓ Detected pnpm: 11.1.3');
+
+    const invalidNode24 = runWithMockTools('v24.14.9', '10.30.0');
+    expect(invalidNode24).toContain('Detected Node.js v24.14.9 does not satisfy package.json engines');
+    expect(invalidNode24).toContain('Detected pnpm 10.30.0 does not satisfy package.json engines');
+  }, 30000);
 
   const wizardFiles = ['setup-cloudflare.sh', 'setup-github-ci.sh', 'setup-local-dev.sh'];
 

@@ -72,7 +72,7 @@ jobs:
           if [[ "$PR_TITLE" =~ $pattern ]]; then
             echo "OK: $PR_TITLE"
           else
-            echo "::error::PR title must follow Conventional Commits, e.g. 'fix(scanner): handle empty frames'. See RELEASING.md."
+            echo "::error::PR title must follow Conventional Commits, e.g. 'fix(scanner): handle empty frames'. See CONTRIBUTING.md and RELEASING.md."
             echo "Got: $PR_TITLE"
             exit 1
           fi

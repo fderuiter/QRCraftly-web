@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { execBinary } from './utils/execHelper';
-import { checkLineage, parseGitStatus, MAPPING, parseArgs, runAuditor, parseGitDiff, parseGitDiffNul } from '../scripts/git_lineage_auditor.js';
+import { checkLineage, parseGitStatus, MAPPING, BROAD_ADVISORY_FILES, parseArgs, runAuditor, parseGitDiff, parseGitDiffNul } from '../scripts/git_lineage_auditor.js';
 
 describe('Local Git-Diff Lineage Auditor', () => {
   it('should maintain the correct core mappings', () => {
@@ -70,8 +70,12 @@ describe('Local Git-Diff Lineage Auditor', () => {
 
   describe('Multi-target validation specifications', () => {
     it('should maintain the correct multi-target mappings', () => {
-      expect(MAPPING).toHaveProperty('src/types.ts');
-      expect(MAPPING['src/types.ts']).toEqual([
+      expect(MAPPING).toHaveProperty('src/types.ts', 'src/components/inputs/README.md');
+      expect(MAPPING['src/types.ts']).not.toContain('docs/SECURITY.md');
+      expect(MAPPING['src/types.ts']).not.toContain('docs/public/COMPLIANCE.md');
+
+      expect(MAPPING).toHaveProperty('src/packages/core/types.ts');
+      expect(MAPPING['src/packages/core/types.ts']).toEqual([
         'docs/SECURITY.md',
         'docs/public/COMPLIANCE.md',
         'src/components/inputs/README.md'
@@ -87,30 +91,43 @@ describe('Local Git-Diff Lineage Auditor', () => {
       expect(MAPPING['src/colors.json']).toBe('docs/public/STYLE_GUIDE.md');
     });
 
+    it('should not require SECURITY.md or COMPLIANCE.md when editing src/types.ts', () => {
+      const missing = checkLineage(new Set(['src/types.ts']));
+      expect(missing).toEqual([
+        {
+          codeFile: 'src/types.ts',
+          docFile: 'src/components/inputs/README.md',
+        },
+      ]);
+
+      const resolved = checkLineage(new Set(['src/types.ts', 'src/components/inputs/README.md']));
+      expect(resolved).toHaveLength(0);
+    });
+
     it('should fail multi-target validation when some/all targets are missing for a core schema', () => {
       const modifiedFiles = new Set([
-        'src/types.ts',
+        'src/packages/core/types.ts',
         'docs/SECURITY.md'
       ]);
       const missing = checkLineage(modifiedFiles);
       
       expect(missing).toContainEqual({
-        codeFile: 'src/types.ts',
+        codeFile: 'src/packages/core/types.ts',
         docFile: 'docs/public/COMPLIANCE.md'
       });
       expect(missing).toContainEqual({
-        codeFile: 'src/types.ts',
+        codeFile: 'src/packages/core/types.ts',
         docFile: 'src/components/inputs/README.md'
       });
       expect(missing).not.toContainEqual({
-        codeFile: 'src/types.ts',
+        codeFile: 'src/packages/core/types.ts',
         docFile: 'docs/SECURITY.md'
       });
     });
 
     it('should pass multi-target validation when all targets are present for core schemas', () => {
       const modifiedFiles = new Set([
-        'src/types.ts',
+        'src/packages/core/types.ts',
         'docs/SECURITY.md',
         'docs/public/COMPLIANCE.md',
         'src/components/inputs/README.md'
@@ -738,6 +755,63 @@ describe('Local Git-Diff Lineage Auditor', () => {
       });
       expect(calls).toEqual(['git diff --name-only origin/main...HEAD']);
       expect(exitCode).toBeNull();
+    });
+
+    it('emits non-blocking advisory for broad multi-doc type files when --warn-broad is passed locally', () => {
+      expect(BROAD_ADVISORY_FILES.has('src/packages/core/types.ts')).toBe(true);
+      expect(BROAD_ADVISORY_FILES.has('src/packages/qr-payload/lib/types.ts')).toBe(true);
+      expect(BROAD_ADVISORY_FILES.has('src/packages/core/security.ts')).toBe(false);
+      expect(BROAD_ADVISORY_FILES.has('semgrep.yml')).toBe(false);
+      expect(BROAD_ADVISORY_FILES.has('.github/rulesets/main.json')).toBe(false);
+
+      const warnings: string[] = [];
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'warn').mockImplementation((...args) => warnings.push(args.join(' ')));
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--staged', '--warn-broad'],
+        execSync: () => 'src/packages/core/types.ts\0',
+        existsSync: () => true,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(exitCode).toBeNull();
+      expect(warnings.some((line) => line.includes('src/packages/core/types.ts'))).toBe(true);
+    });
+
+    it('still fails closed for security-critical and ruleset files even when --warn-broad is passed locally', () => {
+      for (const criticalFile of [
+        'src/packages/core/security.ts',
+        'semgrep.yml',
+        '.github/rulesets/main.json',
+      ]) {
+        let exitCode: number | null = null;
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        runAuditor({
+          env: {},
+          argv: ['node', 'scripts/git_lineage_auditor.js', '--staged', '--warn-broad'],
+          execSync: () => `${criticalFile}\0`,
+          existsSync: () => true,
+          exit: (code) => { exitCode = code ?? 0; },
+        });
+        expect(exitCode, `${criticalFile} must remain blocking`).toBe(1);
+      }
+    });
+
+    it('enforces broad multi-doc type files strictly in CI even if --warn-broad is passed', () => {
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runAuditor({
+        env: { CI: 'true', GITHUB_ACTIONS: 'true' },
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--warn-broad'],
+        execSync: () => 'src/packages/core/types.ts\n',
+        existsSync: () => true,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
+      expect(exitCode).toBe(1);
     });
   });
 });

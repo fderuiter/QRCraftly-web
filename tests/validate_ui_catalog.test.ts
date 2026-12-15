@@ -241,59 +241,67 @@ describe('UI Catalog Validator and Lineage Sync Checks', () => {
       expect(validateCatalog([componentsDir], catalog)).toEqual([]);
     });
 
-    it('does not force a catalog edit for behaviour-only edits to shared components', () => {
+    it('does not force a catalog edit for behaviour-only edits to shared or already-registered components', () => {
       expect(checkLineage(new Set(['src/components/QRTool.tsx']))).toEqual([]);
-      expect(checkLineage(new Set(['src/components/ui/Button.tsx']))).toHaveLength(1);
+      expect(checkLineage(new Set(['src/components/ui/Button.tsx']))).toEqual([]);
+      expect(checkLineage(new Set(['src/components/ui/UnregisteredComp.tsx']))).toHaveLength(1);
     });
   });
 
   describe('checkLineage() Git History Checks', () => {
-    it('should fail validation when a UI component file is modified without the catalog file', () => {
-      const modified = new Set(['src/components/ui/Accordion.tsx']);
+    it('should pass validation for in-place edits to already-registered UI component and test files without modifying the catalog', () => {
+      expect(checkLineage(new Set(['src/components/ui/Accordion.tsx']))).toEqual([]);
+      expect(checkLineage(new Set(['src/components/ui/Accordion.test.tsx']))).toEqual([]);
+      expect(checkLineage(new Set(['src/components/inputs/TextInput.tsx']))).toEqual([]);
+      expect(checkLineage(new Set(['src/components/style-controls/BorderControls.tsx']))).toEqual([]);
+    });
+
+    it('should fail validation when an unregistered UI component file is modified without the catalog file', () => {
+      const modified = new Set(['src/components/ui/NewAccordion.tsx']);
       const missing = checkLineage(modified);
 
       expect(missing).toHaveLength(1);
       expect(missing[0]).toEqual({
-        codeFile: 'src/components/ui/Accordion.tsx',
+        codeFile: 'src/components/ui/NewAccordion.tsx',
         catalogFile: 'docs/public/UI_CATALOG.md'
       });
     });
 
-    it('should fail validation when a UI component companion test file is modified without the catalog file', () => {
-      const modified = new Set(['src/components/ui/Accordion.test.tsx']);
+    it('should fail validation when an unreferenced UI component companion test file is modified without the catalog file', () => {
+      const modified = new Set(['src/components/ui/NewAccordion.test.tsx']);
       const missing = checkLineage(modified);
 
       expect(missing).toHaveLength(1);
       expect(missing[0]).toEqual({
-        codeFile: 'src/components/ui/Accordion.test.tsx',
+        codeFile: 'src/components/ui/NewAccordion.test.tsx',
         catalogFile: 'docs/public/UI_CATALOG.md'
       });
     });
 
-    it('should fail validation when an inputs component file is modified without the catalog file', () => {
-      const modified = new Set(['src/components/inputs/TextInput.tsx']);
+    it('should fail validation when an unregistered inputs component file is modified without the catalog file', () => {
+      const modified = new Set(['src/components/inputs/NewTextInput.tsx']);
       const missing = checkLineage(modified);
 
       expect(missing).toHaveLength(1);
       expect(missing[0]).toEqual({
-        codeFile: 'src/components/inputs/TextInput.tsx',
+        codeFile: 'src/components/inputs/NewTextInput.tsx',
         catalogFile: 'docs/public/UI_CATALOG.md'
       });
     });
 
-    it('should fail validation when a style-controls component file is modified without the catalog file', () => {
-      const modified = new Set(['src/components/style-controls/BorderControls.tsx']);
+    it('should fail validation when an unregistered style-controls component file is modified without the catalog file', () => {
+      const modified = new Set(['src/components/style-controls/NewBorderControls.tsx']);
       const missing = checkLineage(modified);
 
       expect(missing).toHaveLength(1);
       expect(missing[0]).toEqual({
-        codeFile: 'src/components/style-controls/BorderControls.tsx',
+        codeFile: 'src/components/style-controls/NewBorderControls.tsx',
         catalogFile: 'docs/public/UI_CATALOG.md'
       });
     });
 
-    it('should pass validation when both a UI component file and the catalog file are modified together', () => {
-      const modified = new Set(['src/components/ui/Accordion.tsx', 'docs/public/UI_CATALOG.md']);
+    it('should pass validation when both an unregistered UI component file and the catalog file are modified together', () => {
+      const modified = new Set(['src/components/ui/NewAccordion.tsx', 'docs/public/UI_CATALOG.md']);
       const missing = checkLineage(modified);
 
       expect(missing).toHaveLength(0);
@@ -381,13 +389,14 @@ describe('UI Catalog Validator and Lineage Sync Checks', () => {
       fs.mkdirSync(path.join(repo, 'src', 'utils'), { recursive: true });
 
       fs.writeFileSync(path.join(uiDir, 'Button.tsx'), 'export const Button = () => null;\n', 'utf8');
+      fs.writeFileSync(path.join(uiDir, 'Button.test.tsx'), '// button test\n', 'utf8');
       fs.writeFileSync(path.join(uiDir, 'OldWidget.tsx'), 'export const OldWidget = () => null;\n', 'utf8');
       fs.writeFileSync(
         catalogPath,
         [
           '# UI Catalog',
           '## 1. Core Shared UI Elements (`src/components/ui/`)',
-          '- **Button** (`Button.tsx`): A reusable button primitive component.',
+          '- **Button** (`Button.tsx` / `Button.test.tsx`): A reusable button primitive component.',
           '- **OldWidget** (`OldWidget.tsx`): A legacy widget component pending removal.',
           '',
         ].join('\n'),
@@ -399,11 +408,11 @@ describe('UI Catalog Validator and Lineage Sync Checks', () => {
       return { repo, uiDir, catalogPath, git };
     }
 
-    it('fails with exit code 1 when a UI component is staged and UI_CATALOG.md is only modified in the working tree', () => {
+    it('passes when an already-registered UI component or its companion test is edited in place without staging UI_CATALOG.md', () => {
       const { repo, uiDir, catalogPath, git } = createTempRepo();
       fs.writeFileSync(path.join(uiDir, 'Button.tsx'), 'export const Button = () => <button />;\n', 'utf8');
-      fs.appendFileSync(catalogPath, '\n<!-- unstaged catalog edit -->\n', 'utf8');
-      git('add', 'src/components/ui/Button.tsx');
+      fs.writeFileSync(path.join(uiDir, 'Button.test.tsx'), '// updated button test\n', 'utf8');
+      git('add', 'src/components/ui/Button.tsx', 'src/components/ui/Button.test.tsx');
 
       let exitCode: number | null = null;
       vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -416,7 +425,29 @@ describe('UI Catalog Validator and Lineage Sync Checks', () => {
         catalogPath,
         exit: (code) => { exitCode = code ?? 0; },
       });
+      expect(exitCode).toBeNull();
+    });
+
+    it('fails with exit code 1 and docs:sync hint when a new unregistered component or unreferenced test is staged', () => {
+      const { repo, uiDir, catalogPath, git } = createTempRepo();
+      fs.writeFileSync(path.join(uiDir, 'NewBadge.tsx'), 'export const NewBadge = () => <span />;\n', 'utf8');
+      git('add', 'src/components/ui/NewBadge.tsx');
+
+      const errors: string[] = [];
+      let exitCode: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.join(' ')));
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runValidator({
+        env: {},
+        argv: ['node', 'scripts/validate_ui_catalog.js', '--staged'],
+        repoRoot: repo,
+        uiDir,
+        catalogPath,
+        exit: (code) => { exitCode = code ?? 0; },
+      });
       expect(exitCode).toBe(1);
+      expect(errors.some((line) => line.includes("NewBadge.tsx") && line.includes('missing from the catalog'))).toBe(true);
+      expect(errors.some((line) => line.includes('pnpm run docs:sync'))).toBe(true);
     });
 
     it('fails with exit code 1 when a UI component is staged for deletion without UI_CATALOG.md staged', () => {
