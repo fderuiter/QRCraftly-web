@@ -37,7 +37,7 @@ const ITEMS = [
   { type: QRType.TEXT, icon: Type, label: "Text" },
   { type: QRType.WIFI, icon: Wifi, label: "WiFi" },
   { type: QRType.EVENT, icon: Calendar, label: "Event" },
-  { type: QRType.VCARD, icon: UserSquare2, label: "Contact" },
+  { type: QRType.VCARD, icon: UserSquare2, label: "Contact (vCard)" },
   { type: QRType.EMAIL, icon: Mail, label: "Email" },
   { type: QRType.PHONE, icon: Phone, label: "Phone" },
   { type: QRType.SMS, icon: MessageSquare, label: "SMS" },

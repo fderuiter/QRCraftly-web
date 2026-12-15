@@ -18,19 +18,31 @@
 
 import { QRType } from '@/packages/core/types';
 
+/** Stable identifiers for the five top-level primary navigation slots. */
+export type PrimaryNavId = 'create' | 'tools' | 'transfer' | 'about' | 'security';
+
 /**
- * One destination in the site-wide primary navigation.
+ * One destination or disclosure group in the site-wide primary navigation.
  */
-export interface PrimaryNavItem {
-  /** Stable identifier. */
-  id: 'create' | 'transfer' | 'arcade' | 'about' | 'security';
-  /** Visible label, identical on every route family. */
-  label: string;
-  /** Destination path. */
-  href: string;
-  /** Pill shown after the label for unfinished features. */
-  tag?: 'Beta';
-}
+export type PrimaryNavItem =
+  | {
+      /** Stable identifier. */
+      id: Exclude<PrimaryNavId, 'tools'>;
+      /** Visible label, identical on every route family. */
+      label: string;
+      /** Destination path. */
+      href: string;
+      /** Pill shown after the label for unfinished features. */
+      tag?: 'Beta';
+    }
+  | {
+      /** Stable identifier. */
+      id: 'tools';
+      /** Visible label, identical on every route family. */
+      label: string;
+      /** Utility links rendered in the desktop Tools menu and mobile Tools section. */
+      children: readonly (readonly [label: string, href: string])[];
+    };
 
 /**
  * Canonical route for each QR type's generator page. The type selector links to these,
@@ -53,14 +65,26 @@ export const QR_TYPE_ROUTES: Record<QRType, string> = {
 };
 
 /**
+ * Shared utility links rendered in both the desktop Tools disclosure menu and the mobile
+ * Site menu's Tools section so both stay synchronized.
+ */
+export const TOOLS_MENU_LINKS: readonly (readonly [label: string, href: string])[] = [
+  ['Scanner', '/qr-code-scanner'],
+  ['Checker', '/qr-code-checker'],
+  ['Size Calculator', '/qr-code-size-calculator'],
+  ['Bulk CSV', QR_TYPE_ROUTES[QRType.BULK_CSV]],
+  ['Arcade', '/arcade'],
+];
+
+/**
  * The single primary-navigation data model rendered by the app shell header on every route.
- * It feeds both the inline desktop links and the narrow-screen menu. Security, the pledge
- * and the generator list live in the app shell footer.
+ * Keeps five top-level slots in the desktop header (`Create QR`, `Tools`, `File Transfer`,
+ * `About`, and `Security`) and feeds the narrow-screen menu.
  */
 export const PRIMARY_NAV_ITEMS: readonly PrimaryNavItem[] = [
   { id: 'create', label: 'Create QR', href: '/' },
+  { id: 'tools', label: 'Tools', children: TOOLS_MENU_LINKS },
   { id: 'transfer', label: 'File Transfer', href: '/file-transfer', tag: 'Beta' },
-  { id: 'arcade', label: 'Arcade', href: '/arcade' },
   { id: 'about', label: 'About', href: '/about' },
   { id: 'security', label: 'Security', href: '/security' },
 ];
@@ -70,7 +94,7 @@ export const GENERATOR_FOOTER_LINKS: readonly (readonly [label: string, href: st
   ['URL QR Code', QR_TYPE_ROUTES[QRType.URL]],
   ['Text QR Code', QR_TYPE_ROUTES[QRType.TEXT]],
   ['WiFi QR Code', QR_TYPE_ROUTES[QRType.WIFI]],
-  ['vCard QR Code', QR_TYPE_ROUTES[QRType.VCARD]],
+  ['Contact (vCard) QR Code', QR_TYPE_ROUTES[QRType.VCARD]],
   ['Email QR Code', QR_TYPE_ROUTES[QRType.EMAIL]],
   ['Phone QR Code', QR_TYPE_ROUTES[QRType.PHONE]],
   ['SMS QR Code', QR_TYPE_ROUTES[QRType.SMS]],
@@ -112,7 +136,14 @@ export const USE_CASE_LINKS: readonly (readonly [label: string, href: string])[]
   ['SVG QR Code', '/svg-qr-code'],
 ];
 
-const GENERATOR_PATHS = new Set<string>(Object.values(QR_TYPE_ROUTES));
+const GENERATOR_PATHS = new Set<string>([
+  ...Object.values(QR_TYPE_ROUTES),
+  ...USE_CASE_LINKS.map(([, href]) => href),
+]);
+
+const TOOLS_PATHS = new Set<string>(
+  TOOLS_MENU_LINKS.map(([, href]) => href).filter((href) => !GENERATOR_PATHS.has(href)),
+);
 
 /**
  * Normalises a pathname: strips query/hash and any trailing slash (except for `/`).
@@ -126,14 +157,16 @@ export function normalizePathname(pathname: string): string {
 
 /**
  * Finds the primary destination that owns a pathname, so it can be marked with
- * `aria-current="page"`. Every generator route belongs to "Create QR", and both
- * `/file-transfer` and `/file-transfer/receive` belong to "File Transfer".
+ * `aria-current="page"`. Every generator and use-case preset route belongs to "Create QR",
+ * standalone utility routes belong to "Tools", and both `/file-transfer` and
+ * `/file-transfer/receive` belong to "File Transfer".
  * @param pathname - The current pathname.
  * @returns The owning item's id, or undefined when no primary destination matches.
  */
 export function getCurrentPrimaryNavId(pathname: string): PrimaryNavItem['id'] | undefined {
   const path = normalizePathname(pathname);
   if (GENERATOR_PATHS.has(path)) return 'create';
+  if (TOOLS_PATHS.has(path)) return 'tools';
   if (path === '/file-transfer' || path === '/file-transfer/receive') return 'transfer';
-  return PRIMARY_NAV_ITEMS.find((item) => item.href === path)?.id;
+  return PRIMARY_NAV_ITEMS.find((item) => 'href' in item && item.href === path)?.id;
 }
