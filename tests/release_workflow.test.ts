@@ -142,7 +142,7 @@ describe('Release Workflow Structural Invariants Audit', () => {
     const downloadIdx = publishJob.indexOf('actions/download-artifact@');
     const verifyIdx = publishJob.indexOf('sha256sum -c SHA256SUMS');
     const attestIdx = publishJob.indexOf('actions/attest-build-provenance@');
-    const uploadIdx = publishJob.indexOf('gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS --clobber');
+    const uploadIdx = publishJob.indexOf('gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS MANIFEST.sha256 --clobber');
 
     expect(downloadIdx).toBeGreaterThan(-1);
     expect(verifyIdx).toBeGreaterThan(downloadIdx);
@@ -330,6 +330,62 @@ describe('Release main branch and ancestry guards', () => {
     const promotePushIdx = promoteStep.indexOf('git_auth push origin "$RELEASE_COMMIT:refs/heads/production"');
     expect(promoteAncestryIdx).toBeGreaterThan(-1);
     expect(promotePushIdx).toBeGreaterThan(promoteAncestryIdx);
+  });
+});
+
+describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
+  const content = fs.readFileSync(workflowPath, 'utf8');
+  const buildJob = getJobBlock(content, 'build');
+  const publishJob = getJobBlock(content, 'publish');
+  const smokeTests = getJobBlock(content, 'smoke-tests');
+  const deployVerifyPath = path.resolve(process.cwd(), '.github/workflows/deploy-verify.yml');
+
+  it('generates MANIFEST.sha256 and exports archive_sha256 and manifest_sha256 from build and publish', () => {
+    expect(buildJob).toContain('node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256');
+    expect(buildJob).toContain('archive_sha256: ${{ steps.package.outputs.archive_sha256 }}');
+    expect(buildJob).toContain('manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}');
+    expect(buildJob).toContain('MANIFEST.sha256');
+
+    expect(publishJob).toContain('archive_sha256: ${{ needs.build.outputs.archive_sha256 }}');
+    expect(publishJob).toContain('manifest_sha256: ${{ needs.build.outputs.manifest_sha256 }}');
+  });
+
+  it('verifies downloaded archive and manifest against build job outputs in publish before tagging, promoting, or attesting', () => {
+    expect(publishJob).toContain('EXPECTED_ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}');
+    expect(publishJob).toContain('EXPECTED_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}');
+    expect(publishJob).toContain('"$ACTUAL_ARCHIVE_SHA256" != "$EXPECTED_ARCHIVE_SHA256"');
+    expect(publishJob).toContain('"$ACTUAL_MANIFEST_SHA256" != "$EXPECTED_MANIFEST_SHA256"');
+
+    const digestCheckIdx = publishJob.indexOf('"$ACTUAL_MANIFEST_SHA256" != "$EXPECTED_MANIFEST_SHA256"');
+    const tagIdx = publishJob.indexOf('Create annotated tag');
+    const promoteIdx = publishJob.indexOf('Promote the release to production');
+    const attestIdx = publishJob.indexOf('actions/attest-build-provenance@');
+
+    expect(digestCheckIdx).toBeGreaterThan(-1);
+    expect(tagIdx).toBeGreaterThan(digestCheckIdx);
+    expect(promoteIdx).toBeGreaterThan(digestCheckIdx);
+    expect(attestIdx).toBeGreaterThan(digestCheckIdx);
+  });
+
+  it('verifies release artifact digests, SLSA provenance, and live-vs-attested manifest parity in smoke-tests', () => {
+    expect(smokeTests).toContain('attestations: read');
+    expect(smokeTests).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}/);
+    expect(smokeTests).toContain('EXPECTED_ARCHIVE_SHA256: ${{ needs.publish.outputs.archive_sha256 }}');
+    expect(smokeTests).toContain('EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}');
+    expect(smokeTests).toContain('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
+    expect(smokeTests).toContain('EXPECTED_MANIFEST_PATH: .release-artifact/MANIFEST.sha256');
+
+    const verifyIdx = smokeTests.indexOf('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
+    const smokeIdx = smokeTests.indexOf('bash scripts/ci/run_smoke_tests.sh');
+    expect(verifyIdx).toBeGreaterThan(-1);
+    expect(smokeIdx).toBeGreaterThan(verifyIdx);
+  });
+
+  it('builds MANIFEST.sha256 and cross-checks live staging responses in deploy-verify.yml', () => {
+    const deployVerify = fs.readFileSync(deployVerifyPath, 'utf8');
+    expect(deployVerify).toContain('pnpm run build');
+    expect(deployVerify).toContain('node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256');
+    expect(deployVerify).toContain('EXPECTED_MANIFEST_PATH: MANIFEST.sha256');
   });
 });
 

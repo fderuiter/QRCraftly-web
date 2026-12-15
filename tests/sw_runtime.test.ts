@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import {
   readWorkerReferences,
   computeBuildHash,
   findDuplicateContent,
+  getFilesRecursively,
 } from '../scripts/generate_sw.js';
 
 type Listener = (event: FakeEvent) => void;
@@ -680,6 +682,64 @@ describe('service worker precache manifest', () => {
       });
       expect(result.status).toBe(0);
       expect(result.wrote).toBe(true);
+    });
+  });
+
+  describe('deterministic traversal and reproducible hashes', () => {
+    it('sorts recursive file traversal lexicographically regardless of creation order', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-sorted-'));
+      try {
+        for (const rel of ['z.txt', 'assets/b.js', 'assets/a.js', 'a.html']) {
+          fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+          fs.writeFileSync(path.join(dir, rel), rel);
+        }
+        const rels = getFilesRecursively(dir).map((f) => path.relative(dir, f).replace(/\\/g, '/'));
+        expect(rels).toEqual(['a.html', 'assets/a.js', 'assets/b.js', 'z.txt']);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('produces byte-identical sw.js and SHA-256 hashes across repeated runs and file creation orders', () => {
+      const entries: Array<[string, string]> = [
+        ['index.html', '<script src="/assets/entries/entry.js"></script><link href="/assets/static/app.css">'],
+        ['assets/entries/entry.js', 'import"../chunks/z.js";import"../chunks/a.js";new URL("/assets/worker-1.js",import.meta.url);'],
+        ['assets/chunks/z.js', 'export const z = 1;'],
+        ['assets/chunks/a.js', 'export const a = 2;'],
+        ['assets/static/app.css', 'body{}'],
+        ['assets/worker-1.js', 'new URL("/assets/static/mod.wasm",self.location.href);'],
+        ['assets/static/mod.wasm', '\0asm\x01\0\0\0'],
+        ['favicon.svg', '<svg/>'],
+        ['manifest.json', '{"name":"QRCraftly"}'],
+        ['index.pageContext.json', '{}'],
+        ['_headers', '/*\n  X-Content-Type-Options: nosniff\n'],
+      ];
+
+      const runOnFixture = (orderedEntries: Array<[string, string]>) => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-repro-'));
+        try {
+          for (const [name, content] of orderedEntries) {
+            fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+            fs.writeFileSync(path.join(dir, name), content);
+          }
+          execFile(process.execPath, [path.join(import.meta.dirname, '../scripts/generate_sw.js')], {
+            env: { ...process.env, SW_DIST_DIR: dir },
+            stdio: 'pipe',
+          });
+          const swBytes = fs.readFileSync(path.join(dir, 'sw.js'));
+          return {
+            content: swBytes.toString('utf8'),
+            sha256: crypto.createHash('sha256').update(swBytes).digest('hex'),
+          };
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      };
+
+      const first = runOnFixture(entries);
+      const second = runOnFixture([...entries].reverse());
+      expect(second.sha256).toBe(first.sha256);
+      expect(second.content).toBe(first.content);
     });
   });
 });

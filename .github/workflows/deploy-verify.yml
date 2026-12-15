@@ -39,6 +39,12 @@ jobs:
           cache-playwright: 'true'
           ensure-wasm: 'true'
 
+      - name: Build expected staging asset manifest
+        run: |
+          set -euo pipefail
+          pnpm run build
+          node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256
+
       - name: Wait for staging to serve this commit
         env:
           BASE_URL: "https://main-qrcraftly.fpderuiter.workers.dev"
@@ -50,4 +56,5 @@ jobs:
           PLAYWRIGHT_TEST_BASE_URL: "https://main-qrcraftly.fpderuiter.workers.dev"
           PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
           EXPECTED_COMMIT: ${{ github.sha }}
+          EXPECTED_MANIFEST_PATH: MANIFEST.sha256
         run: bash scripts/ci/run_smoke_tests.sh
