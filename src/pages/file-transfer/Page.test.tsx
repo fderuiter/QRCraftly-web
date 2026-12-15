@@ -20,6 +20,8 @@
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Page from './+Page';
+import { withPageContent } from '../../../tests/utils/pageContent';
+import { getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
 
 // The first-frame scannability gate runs on the main thread with a passing verdict, so the test
 // does not depend on canvas pixels or the Scannability Worker.
@@ -454,5 +456,24 @@ describe('File Transfer Page & Pipeline', () => {
 
     // File input value should be cleared synchronously
     expect(fileInput.value).toBe('');
+  });
+
+  it('renders SidebarContent, technical FAQs, GuideLinks, and OpticalProtocolSection below the workspace', () => {
+    render(withPageContent('/file-transfer', <Page />));
+
+    expect(screen.getByRole('heading', { level: 2, name: 'About Animated QR File Transfer' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'How to Send a File with Animated QR Codes' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Frequently Asked Questions' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'How does rateless fountain coding recover dropped frames?' })).toBeInTheDocument();
+
+    const guidesHeading = screen.getByRole('heading', { level: 2, name: 'Guides' });
+    expect(guidesHeading).toBeInTheDocument();
+    const guidesSection = guidesHeading.closest('section');
+    expect(guidesSection).not.toBeNull();
+    expect(within(guidesSection!).getByRole('link', { name: 'Developer integration guide' })).toHaveAttribute('href', '/guides/developer-integration-guide');
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Open-Source Protocol & Architecture' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'QRCraftly GitHub repository' })).toHaveAttribute('href', REPOSITORY_URL);
+    expect(screen.getByRole('link', { name: 'Rust workspace (crates/)' })).toHaveAttribute('href', getRepositoryTreeUrl('crates'));
   });
 });

@@ -46,4 +46,16 @@ describe('PAGE_GUIDES', () => {
     });
     expect(getPageGuides('about')).toEqual([]);
   });
+
+  it('exposes the developer integration guide on both file-transfer and file-transfer/receive', () => {
+    const expected = [
+      {
+        id: 'guides/developer-integration-guide',
+        name: 'Developer integration guide',
+        href: '/guides/developer-integration-guide',
+      },
+    ];
+    expect(getPageGuides('file-transfer')).toEqual(expected);
+    expect(getPageGuides('file-transfer/receive')).toEqual(expected);
+  });
 });

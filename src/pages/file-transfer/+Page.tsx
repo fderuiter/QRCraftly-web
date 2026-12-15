@@ -41,6 +41,7 @@ import { ToolWorkspaceLayout, ToolWorkspaceHeader } from '@/components/ToolWorks
 import { TransferModeSwitcher } from '@/components/TransferModeSwitcher';
 import { useOpticalSender } from '@/packages/optical-transfer/client';
 import { SidebarContent } from '@/components/SidebarContent';
+import { OpticalProtocolSection } from '@/components/OpticalProtocolSection';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { copy } from '@/data/copy/file-transfer';
 import { steerMessage } from '@/packages/optical-transfer';
@@ -279,6 +280,7 @@ export default function Page() {
         <PageCopyContext.Provider value={copy}>
           <SidebarContent toolId="file-transfer" />
         </PageCopyContext.Provider>
+        <OpticalProtocolSection />
       </div>
     </>
   );

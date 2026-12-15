@@ -51,6 +51,7 @@ export const PAGE_GUIDES: Readonly<Record<string, readonly string[]>> = {
   'social-qr-code': ['static-vs-dynamic-qr-codes', 'how-to-print-a-qr-code-that-scans'],
   'static-qr-code-generator': ['qr-code-without-subscription', 'static-vs-dynamic-qr-codes', 'why-qr-codes-stop-working'],
   'svg-qr-code': ['how-to-print-a-qr-code-that-scans', 'qr-code-error-correction-explained', 'developer-integration-guide', 'qr-code-customization-parameters', 'qr-code-export-and-wallet-options'],
+  'file-transfer': ['developer-integration-guide'],
 };
 
 /**
@@ -59,7 +60,8 @@ export const PAGE_GUIDES: Readonly<Record<string, readonly string[]>> = {
  * @returns Links to the page's guides, empty for pages without any.
  */
 export function getPageGuides(id: string): RelatedPage[] {
-  return (PAGE_GUIDES[id] ?? []).flatMap((slug) => {
+  const lookupId = id === 'file-transfer/receive' ? 'file-transfer' : id;
+  return (PAGE_GUIDES[lookupId] ?? []).flatMap((slug) => {
     const guide = getGuide(slug);
     return guide ? [{ id: `guides/${slug}`, name: guide.shortTitle, href: `/guides/${slug}` }] : [];
   });

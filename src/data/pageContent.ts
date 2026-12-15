@@ -91,6 +91,34 @@ const SCHEMA_PAGE_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Resolves the {@link ToolContent} shown by `SidebarContent` for a route.
+ * Auxiliary routes normally omit `content.tool`, except `/file-transfer/receive` which shares
+ * sidebar parity with `/file-transfer` while keeping its auxiliary registry and schema contracts.
+ * @param id - Registry key of the page.
+ * @returns The resolved tool metadata, or undefined when the route has no sidebar overview.
+ */
+function resolveToolContent(id: string): ToolContent | undefined {
+  if (contentRegistry[id]) return contentRegistry[id];
+  if (id === 'file-transfer/receive') {
+    const aux = auxiliaryRegistry[id];
+    const sender = contentRegistry['file-transfer'];
+    return {
+      ...aux,
+      url: `${sender.url}/receive`,
+      features: [
+        'Scan animated QR streams via live camera feed or local video file playback',
+        'Join mid-stream with rateless Luby Transform fountain decoding (Prism wire format)',
+        'Automatic detection and decoding of wallet-compatible BC-UR animated QR streams',
+        'Zero-dependency AGPL-3.0-or-later Rust WebAssembly decoding and optional AES-256-GCM decryption with SHA-256 verification',
+      ],
+      schemaType: sender.schemaType,
+      schemaCategory: sender.schemaCategory,
+    };
+  }
+  return undefined;
+}
+
+/**
  * Builds the content one page renders.
  * @param pageContext - The page's path, plus its 404 state for the title.
  * @returns The page's own content.
@@ -102,7 +130,7 @@ export function buildPageContent(pageContext: MetadataPageContext): PageContent 
     title: getMetadataForPageContext(pageContext).title,
     related: getRelatedTypePages(id),
   };
-  const tool = contentRegistry[id];
+  const tool = resolveToolContent(id);
   const guide = typeGuides[id];
   const landing = landingPageContent[id];
   const example = getExampleImage(id);
