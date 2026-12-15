@@ -116,6 +116,9 @@ const CODE_HEADER: usize = 8 + 16 * 4 + 8;
 const SEGMENT_RECORD: usize = 16;
 /// Triples tried per pass, so a frame full of finder-like noise stays cheap.
 const MAX_ATTEMPTS: usize = 64;
+/// Tighter triple cap for fallback passes (`global` and `half`) when no
+/// multi-hit finders appear, avoiding wasted work on pure noise.
+const FALLBACK_NO_MULTI_ATTEMPTS: usize = 8;
 /// Share of timing-pattern modules a placement must read correctly before the
 /// whole grid is sampled. Noise scores about 50.
 const TIMING_MIN_PERCENT: usize = 70;
@@ -265,13 +268,25 @@ fn decode_placement(
 }
 
 /// Finds and decodes up to `max` codes in one binarised frame.
-fn scan(binary: &Binary, luma: LumaView<'_>, dense: bool, max: usize, out: &mut Vec<Decoded>) {
+fn scan(
+    binary: &Binary,
+    luma: LumaView<'_>,
+    dense: bool,
+    max: usize,
+    fallback: bool,
+    out: &mut Vec<Decoded>,
+) {
     let finders = finder::find(binary, dense);
     if finders.len() < 3 {
         return;
     }
+    let attempts = if fallback && finders[0].count <= 1 {
+        FALLBACK_NO_MULTI_ATTEMPTS
+    } else {
+        MAX_ATTEMPTS
+    };
     let mut used = [false; finder::MAX_CANDIDATES];
-    for t in &detect::triples(&finders, MAX_ATTEMPTS) {
+    for t in &detect::triples(&finders, attempts) {
         if out.len() >= max {
             return;
         }
@@ -311,16 +326,16 @@ fn decode_view(luma: LumaView<'_>, options: &Options) -> Vec<Decoded> {
     let mut binary = Binary::hybrid(luma);
     if options.inverted_only {
         binary.invert();
-        scan(&binary, luma, options.dense, max, &mut out);
+        scan(&binary, luma, options.dense, max, false, &mut out);
         for d in &mut out {
             d.inverted = true;
         }
     } else {
-        scan(&binary, luma, options.dense, max, &mut out);
+        scan(&binary, luma, options.dense, max, false, &mut out);
         if out.len() < max && options.inverted {
             binary.invert();
             let before = out.len();
-            scan(&binary, luma, options.dense, max, &mut out);
+            scan(&binary, luma, options.dense, max, false, &mut out);
             for d in &mut out[before..] {
                 d.inverted = true;
             }
@@ -331,15 +346,15 @@ fn decode_view(luma: LumaView<'_>, options: &Options) -> Vec<Decoded> {
         if let Some(mut binary) = Binary::try_global(luma) {
             if options.inverted_only {
                 binary.invert();
-                scan(&binary, luma, options.dense, max, &mut out);
+                scan(&binary, luma, options.dense, max, true, &mut out);
                 for d in &mut out {
                     d.inverted = true;
                 }
             } else {
-                scan(&binary, luma, options.dense, max, &mut out);
+                scan(&binary, luma, options.dense, max, true, &mut out);
                 if out.is_empty() && options.inverted {
                     binary.invert();
-                    scan(&binary, luma, options.dense, max, &mut out);
+                    scan(&binary, luma, options.dense, max, true, &mut out);
                     for d in &mut out {
                         d.inverted = true;
                     }
@@ -353,12 +368,12 @@ fn decode_view(luma: LumaView<'_>, options: &Options) -> Vec<Decoded> {
         let mut binary = Binary::hybrid(half_view);
         if options.inverted_only {
             binary.invert();
-            scan(&binary, half_view, options.dense, max, &mut out);
+            scan(&binary, half_view, options.dense, max, true, &mut out);
             for d in &mut out {
                 d.inverted = true;
             }
         } else {
-            scan(&binary, half_view, options.dense, max, &mut out);
+            scan(&binary, half_view, options.dense, max, true, &mut out);
         }
         for d in &mut out {
             for p in d

@@ -44,24 +44,55 @@ pub struct Triple {
 pub fn triples(finders: &[Finder], limit: usize) -> Vec<Triple> {
     let mut out = Vec::new();
     let n = finders.len();
-    // Every pair's distance once: there are far more triples than pairs.
-    let mut distances = vec![0.0f32; n * n];
+    if limit == 0 || n < 3 {
+        return out;
+    }
+    // Every pair's squared distance once: avoids O(n^2) sqrts up front and lets
+    // the triple loop reject bad pairs/angles before taking any square roots.
+    let mut dist_sq = vec![0.0f32; n * n];
     for i in 0..n {
         for j in i + 1..n {
-            let d = finders[i].distance(&finders[j]);
-            distances[i * n + j] = d;
-            distances[j * n + i] = d;
+            let dx = finders[i].x - finders[j].x;
+            let dy = finders[i].y - finders[j].y;
+            let d2 = dx * dx + dy * dy;
+            dist_sq[i * n + j] = d2;
+            dist_sq[j * n + i] = d2;
         }
     }
-    let distance = |a: usize, b: usize| distances[a * n + b];
     // Kept sorted and cut to `limit` as it fills: a noisy frame can make
     // thousands, and only the best are ever tried. Ties keep scan order.
     for i in 0..n {
+        let mi = finders[i].module;
         for j in i + 1..n {
+            let d2_ij = dist_sq[i * n + j];
+            if d2_ij < 1.0 {
+                continue;
+            }
+            let mj = finders[j].module;
+            let min_ij = mi.min(mj);
+            let max_ij = mi.max(mj);
+            if max_ij > 2.0 * min_ij {
+                continue;
+            }
             for k in j + 1..n {
-                let Some(t) = triple(finders, [i, j, k], &distance) else {
+                let d2_ik = dist_sq[i * n + k];
+                let d2_jk = dist_sq[j * n + k];
+                if d2_ik < 1.0 || d2_jk < 1.0 {
+                    continue;
+                }
+                let mk = finders[k].module;
+                let min_m = min_ij.min(mk);
+                let max_m = max_ij.max(mk);
+                if max_m > 2.0 * min_m {
+                    continue;
+                }
+                let Some(t) = triple(finders, [i, j, k], min_m, max_m, [d2_ij, d2_jk, d2_ik])
+                else {
                     continue;
                 };
+                if out.len() == limit && t.score >= out[limit - 1].score {
+                    continue;
+                }
                 let at = out.partition_point(|o: &Triple| o.score <= t.score);
                 if at < limit {
                     out.insert(at, t);
@@ -73,48 +104,36 @@ pub fn triples(finders: &[Finder], limit: usize) -> Vec<Triple> {
     out
 }
 
-fn triple(
-    finders: &[Finder],
-    idx: [usize; 3],
-    distance: &impl Fn(usize, usize) -> f32,
-) -> Option<Triple> {
+fn triple(finders: &[Finder], idx: [usize; 3], min: f32, max: f32, d2: [f32; 3]) -> Option<Triple> {
     let p = [finders[idx[0]], finders[idx[1]], finders[idx[2]]];
-    let sizes = [p[0].module, p[1].module, p[2].module];
-    let (min, max) = (
-        sizes.iter().cloned().fold(f32::MAX, f32::min),
-        sizes.iter().cloned().fold(0.0, f32::max),
-    );
-    if max > 2.0 * min {
-        return None;
-    }
     // The corner opposite the longest side is the top-left.
-    let d = |a: usize, b: usize| distance(idx[a], idx[b]);
-    let (d01, d12, d02) = (d(0, 1), d(1, 2), d(0, 2));
-    let (tl, a, b, hyp) = if d12 >= d01 && d12 >= d02 {
-        (0, 1, 2, d12)
-    } else if d02 >= d01 && d02 >= d12 {
-        (1, 0, 2, d02)
+    // d2 holds [d2(0,1), d2(1,2), d2(0,2)].
+    let (d2_01, d2_12, d2_02) = (d2[0], d2[1], d2[2]);
+    let (tl, a, b, leg_a_sq, leg_b_sq, hyp_sq) = if d2_12 >= d2_01 && d2_12 >= d2_02 {
+        (0, 1, 2, d2_01, d2_02, d2_12)
+    } else if d2_02 >= d2_01 && d2_02 >= d2_12 {
+        (1, 0, 2, d2_01, d2_12, d2_02)
     } else {
-        (2, 0, 1, d01)
+        (2, 0, 1, d2_02, d2_12, d2_01)
     };
-    let (mut tr, mut bl) = (a, b);
-    let (leg_a, leg_b) = (d(tl, tr), d(tl, bl));
-    if leg_a < 1.0 || leg_b < 1.0 {
+    if leg_a_sq.max(leg_b_sq) > 4.0 * leg_a_sq.min(leg_b_sq) {
         return None;
     }
+    // |cos| > 0.45  <=>  (a^2 + b^2 - c^2)^2 > (2 * 0.45)^2 * a^2 * b^2 = 0.81 * a^2 * b^2.
+    let num = leg_a_sq + leg_b_sq - hyp_sq;
+    if num * num > 0.81 * leg_a_sq * leg_b_sq {
+        return None;
+    }
+    let leg_a = sqrt(leg_a_sq);
+    let leg_b = sqrt(leg_b_sq);
     let ratio = leg_a.max(leg_b) / leg_a.min(leg_b);
-    if ratio > 2.0 {
-        return None;
-    }
-    let cos = (leg_a * leg_a + leg_b * leg_b - hyp * hyp) / (2.0 * leg_a * leg_b);
-    if abs(cos) > 0.45 {
-        return None;
-    }
+    let cos = num / (2.0 * leg_a * leg_b);
     let module = (p[0].module + p[1].module + p[2].module) / 3.0;
     let modules_across = (leg_a + leg_b) / 2.0 / module + 7.0;
     if !(15.0..=200.0).contains(&modules_across) {
         return None;
     }
+    let (mut tr, mut bl) = (a, b);
     // In image coordinates (y down) the top-right lies clockwise of the bottom-left.
     let cross =
         (p[tr].x - p[tl].x) * (p[bl].y - p[tl].y) - (p[tr].y - p[tl].y) * (p[bl].x - p[tl].x);
@@ -592,4 +611,40 @@ pub fn sample(img: &Binary, luma: LumaView<'_>, p: &Placement) -> Option<Grid> {
         bits,
         weak,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn finder(x: f32, y: f32, module: f32, count: u32) -> Finder {
+        Finder {
+            x,
+            y,
+            module,
+            count,
+            tight: count,
+        }
+    }
+
+    #[test]
+    fn triples_prefilters_pairs_and_respects_limit() {
+        // One valid right-angle triple + one candidate with mismatched module size
+        // + one nearly-coincident candidate (d^2 < 1.0).
+        let finders = [
+            finder(20.0, 20.0, 4.0, 3),
+            finder(100.0, 20.0, 4.0, 3),
+            finder(20.0, 100.0, 4.0, 3),
+            finder(20.2, 20.2, 4.0, 1),    // d^2 < 1.0 from finders[0]
+            finder(100.0, 100.0, 12.0, 3), // module ratio 3.0 > 2.0
+        ];
+        assert!(triples(&finders, 0).is_empty());
+        let found = triples(&finders, 10);
+        assert_eq!(found.len(), 2);
+        // The multi-hit triple [0, 1, 2] ranks ahead of [3, 1, 2].
+        assert_eq!(found[0].indexes, [0, 1, 2]);
+        let capped = triples(&finders, 1);
+        assert_eq!(capped.len(), 1);
+        assert_eq!(capped[0].indexes, [0, 1, 2]);
+    }
 }

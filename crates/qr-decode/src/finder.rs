@@ -293,6 +293,17 @@ impl Scanner<'_> {
                 count: 1,
                 tight: u32::from(tight),
             });
+        } else if tight {
+            // Preserve tight hits when loose single-hit noise fills the buffer.
+            if let Some(slot) = self.found.iter_mut().find(|f| f.count == 1 && f.tight == 0) {
+                *slot = Finder {
+                    x: cx,
+                    y: cy,
+                    module,
+                    count: 1,
+                    tight: 1,
+                };
+            }
         }
         true
     }
@@ -342,8 +353,14 @@ pub fn find(image: &Binary, dense: bool) -> Vec<Finder> {
     }
     let mut found = scanner.found;
     found.retain(|f| f.count > 1 || f.module >= 1.5);
-    // Most confirmed first, then the closest fits; ties keep scan order.
-    found.sort_by_key(|f| core::cmp::Reverse((f.count, f.tight)));
+    // Drop loose single-hit noise when multi-hit candidates are already present
+    // or when dense noise fills the buffer with no multi-hit confirmations.
+    let multi = found.iter().filter(|f| f.count > 1).count();
+    if multi >= 3 || (found.len() >= MAX_CANDIDATES && multi == 0) {
+        found.retain(|f| f.count > 1 || f.tight > 0);
+    }
+    // Multi-hit and tight-ratio candidates first, then confirmation counts; ties keep scan order.
+    found.sort_by_key(|f| core::cmp::Reverse((f.count > 1, f.tight > 0, f.count, f.tight)));
     found.truncate(MAX_CANDIDATES);
     found
 }
@@ -401,5 +418,39 @@ mod tests {
             .collect();
         let stripes = Binary::hybrid(LumaView::new(w, h, &stripes_px));
         assert!(find(&stripes, true).is_empty());
+    }
+
+    #[test]
+    fn ranks_multi_hit_ahead_and_prunes_dense_loose_noise() {
+        // Three real finders embedded in deterministic pseudo-random noise.
+        let (w, h) = (320, 240);
+        let mut state = 0x9e37_79b9u32;
+        let mut px: alloc::vec::Vec<u8> = (0..w * h)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                if state & 1 == 0 {
+                    30
+                } else {
+                    225
+                }
+            })
+            .collect();
+        // Clear quiet boxes and draw three 4px-module finders.
+        for (fx, fy) in [(32, 32), (240, 32), (32, 160)] {
+            for r in fy - 8..fy + 36 {
+                for c in fx - 8..fx + 36 {
+                    px[r * w + c] = 240;
+                }
+            }
+            draw_finder(&mut px, w, fx, fy, 4);
+        }
+        let image = Binary::hybrid(LumaView::new(w, h, &px));
+        let found = find(&image, true);
+        assert!(found.len() >= 3, "{found:?}");
+        // Multi-hit finders must appear first and loose single-hit noise must be pruned.
+        assert!(found[0].count > 1 && found[1].count > 1 && found[2].count > 1);
+        assert!(found.iter().all(|f| f.count > 1 || f.tight > 0));
     }
 }
