@@ -77,8 +77,12 @@ export function drawTransferFrame(ctx: CanvasRenderingContext2D, frame: { size: 
   ctx.fillRect(0, 0, size, size);
   if (frame.size <= 0) return;
   const totalModules = frame.size + 2 * TILE_QUIET_MODULES;
-  const moduleSize = size / totalModules;
-  const offset = TILE_QUIET_MODULES * moduleSize;
+  // Integer module pitch (matching paintBeacon) avoids sub-pixel anti-aliasing seams between
+  // adjacent rows on real 2D canvases (e.g. v7 45x45 frames at 512px where 512 / 53 is fractional).
+  const floored = Math.floor(size / totalModules);
+  const moduleSize = floored >= 1 ? floored : size / totalModules;
+  const margin = floored >= 1 ? Math.floor((size - totalModules * moduleSize) / 2) : 0;
+  const offset = margin + TILE_QUIET_MODULES * moduleSize;
   ctx.fillStyle = TRANSFER_DARK;
   fillModules(ctx, frame, offset, offset, moduleSize);
 }

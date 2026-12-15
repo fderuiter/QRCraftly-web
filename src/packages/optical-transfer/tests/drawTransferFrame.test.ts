@@ -73,6 +73,36 @@ describe('drawTransferFrame run-length rendering', () => {
     ]);
   });
 
+  it('snaps module pitch and centered offset to integer pixels when size is not divisible by totalModules', () => {
+    const fillCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const ctx = {
+      fillStyle: '',
+      fillRect: vi.fn((x: number, y: number, w: number, h: number) => {
+        fillCalls.push({ x, y, w, h });
+      }),
+    } as unknown as CanvasRenderingContext2D;
+
+    // Version 7 QR (45x45): 45 + 8 = 53 modules at 512px -> floor(512 / 53) = 9 px/module,
+    // centered margin = floor((512 - 53 * 9) / 2) = 17 px, offset = 17 + 4 * 9 = 53 px.
+    const frameSize = 45;
+    const data = new Uint8Array(frameSize * frameSize);
+    data[0] = 1;
+    data[frameSize * frameSize - 1] = 1;
+    drawTransferFrame(ctx, { size: frameSize, data }, 512);
+
+    expect(fillCalls).toEqual([
+      { x: 0, y: 0, w: 512, h: 512 },
+      { x: 53, y: 53, w: 9, h: 9 },
+      { x: 53 + 44 * 9, y: 53 + 44 * 9, w: 9, h: 9 },
+    ]);
+    for (const call of fillCalls) {
+      expect(Number.isInteger(call.x)).toBe(true);
+      expect(Number.isInteger(call.y)).toBe(true);
+      expect(Number.isInteger(call.w)).toBe(true);
+      expect(Number.isInteger(call.h)).toBe(true);
+    }
+  });
+
   it.each([7, 9, 11, 15])('passes verifyHandshakeFrame on real rendered v%i QR frames', async (version) => {
     const qrEncoder = await loadQrEncoder();
     const payload = `QRCRAFTLY-TRANSFER-V${version}-` + 'A'.repeat(40);
