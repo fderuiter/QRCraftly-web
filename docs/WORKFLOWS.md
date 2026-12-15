@@ -11,7 +11,7 @@ QRCraftly is **trunk-based**. `main` is the only long-lived branch (see [ADR 002
 ```
 [ feat/*, fix/*, agent/*, claude/*, release/* ]
              │
-             ▼ (Pull Request, squash merge, CI + PR Title + Workers Builds required)
+             ▼ (Pull Request, squash merge, CI + PR Title required; Workers Builds advisory)
           [ main ]  (Trunk and Production Branch)
                     └── Deploys to: https://qrcraftly.fpderuiter.workers.dev/
                                     https://qrcraftly.com
@@ -21,7 +21,7 @@ QRCraftly is **trunk-based**. `main` is the only long-lived branch (see [ADR 002
 
 - **Role**: The trunk. Default branch for clones, forks and new PRs.
 - **Edge Deployment**: Every push is deployed by Cloudflare Workers Builds to the **Production Environment** at `https://qrcraftly.fpderuiter.workers.dev/` and `https://qrcraftly.com`.
-- **Invariants**: Changes land only through squash-merged, up-to-date pull requests that pass the `CI`, `PR Title` and `Workers Builds: qrcraftly` checks. Direct pushes and force pushes are blocked.
+- **Invariants**: Changes land only through squash-merged, up-to-date pull requests that pass the `CI` and `PR Title` checks (`Workers Builds: qrcraftly` runs as an advisory preview check on in-repo branches; see [ADR 0056](./adr/0056-advisory-workers-builds-check.md)). Direct pushes and force pushes are blocked.
 
 ---
 
@@ -112,7 +112,7 @@ Reviewers and agents can verify changes live in an edge environment before appro
 
 ### Step 6: Merge into `main`
 
-Once `CI`, `PR Title` and `Workers Builds: qrcraftly` pass and reviews are complete, merge with **Squash and merge**. Cloudflare builds the merge as the staging preview, `https://main-qrcraftly.fpderuiter.workers.dev/`; it reaches production with the next weekly release ([ADR 0053](adr/0053-weekly-production-deploys.md)). The `Verify Staging Deployment` workflow (`.github/workflows/deploy-verify.yml`, which runs on every push to `main`) is the post-merge check. `CI` does not run again on `main`: the ruleset requires PRs to be up to date, so the squashed commit is the tree the PR's CI already tested. The workflow waits up to 15 minutes for `/version.json` on the staging URL to report the merged commit (`scripts/ci/wait_for_deploy.sh`). If staging does not pick the commit up, the job fails with an error annotation and prints the last response's HTTP status, its caching and routing headers (`cf-cache-status`, `age`, `date`, `server`, `cf-ray`, `content-type`, `cache-control`, `location`) and the start of its body. Once staging serves the commit, the job tests it. It runs the E2E tests tagged `@prod` against the deployed site: the page loads, every page sends the security headers, the CSP holds, an SVG downloads under the CSP, and file transfers complete in both outer codes (#1228). Tag a test `@prod` only when it is read-only and needs nothing but the site itself.
+Once `CI` and `PR Title` pass and reviews are complete (with `Workers Builds: qrcraftly` available as an advisory preview check on in-repo branches), merge with **Squash and merge**. Cloudflare builds the merge as the staging preview, `https://main-qrcraftly.fpderuiter.workers.dev/`; it reaches production with the next weekly release ([ADR 0053](adr/0053-weekly-production-deploys.md)). The `Verify Staging Deployment` workflow (`.github/workflows/deploy-verify.yml`, which runs on every push to `main`) is the post-merge check. `CI` does not run again on `main`: the ruleset requires PRs to be up to date, so the squashed commit is the tree the PR's CI already tested. The workflow waits up to 15 minutes for `/version.json` on the staging URL to report the merged commit (`scripts/ci/wait_for_deploy.sh`). If staging does not pick the commit up, the job fails with an error annotation and prints the last response's HTTP status, its caching and routing headers (`cf-cache-status`, `age`, `date`, `server`, `cf-ray`, `content-type`, `cache-control`, `location`) and the start of its body. Once staging serves the commit, the job tests it. It runs the E2E tests tagged `@prod` against the deployed site: the page loads, every page sends the security headers, the CSP holds, an SVG downloads under the CSP, and file transfers complete in both outer codes (#1228). Tag a test `@prod` only when it is read-only and needs nothing but the site itself.
 
 ---
 
