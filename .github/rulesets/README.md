@@ -13,7 +13,7 @@ Applies to the default branch, `main`, the trunk every PR merges into. Since [AD
 - **Required status checks** (`integration_id` 15368 is GitHub Actions):
   - **CI**: the aggregate job in `.github/workflows/main.yml`. It succeeds only when Plan, Dependency Audit, Consolidated Static Validation, Unit Tests, WebAssembly Reproducible Build, E2E Tests, Build and Lighthouse all succeed or were skipped by the plan (for example E2E on a draft PR). Requiring one aggregate check means renaming or adding jobs never leaves a PR waiting on a check that no longer reports.
   - **PR Title**: `.github/workflows/pr-title.yml`, which enforces Conventional Commit titles.
-  - **Workers Builds: qrcraftly**: Cloudflare's build of the PR branch. It has no `integration_id`, so any app reporting that name satisfies it. If Cloudflare ever renames the check, update it here.
+- **Advisory preview check**: **Workers Builds: qrcraftly** (Cloudflare's build of pushed repository branches) runs as an advisory check on in-repo PR branches and posts the preview URL, rather than as a required check ([ADR 0056](../../docs/adr/0056-advisory-workers-builds-check.md)). External fork PRs never receive a Workers Builds status check, while `CI`'s `build` job runs the same `pnpm run build`, bundle size check, and `pnpm run test:build` pre-merge and `.github/workflows/deploy-verify.yml` verifies the `main` staging deployment post-merge.
 - **No code scanning rules.** CodeQL and Code Quality were removed during an earlier private-repository period ([ADR 0050](../../docs/adr/0050-ci-tiers-for-a-private-repository.md)) and remain omitted from `main.json` under [ADR 0055](../../docs/adr/0055-public-repository-ci-tiers.md); Semgrep, the in-repo secret scanner, `pnpm audit` and Dependabot run in `CI` instead.
 - **Branches must be up to date** with `main` before merging (`strict_required_status_checks_policy: true`), so every merge was tested against exactly what it lands on. The project prefers fewer, larger PRs, so re-running CI after a rebase is an acceptable cost.
 - **Deletion and force pushes are blocked.**
@@ -33,7 +33,7 @@ It differs from `main.json` in two places:
 - **Merge queue** (`merge_queue`): squash merges, up to **5 groups built at once**, up to 5 PRs merged in one push, no waiting for a minimum group, **only green PRs merge** (`ALLGREEN`), and a 90-minute timeout for the checks.
 - **Branches need not be up to date** (`strict_required_status_checks_policy: false`). The queue tests each PR on top of the newest `main` and the PRs ahead of it, so updating branches by hand would only re-run CI.
 
-`CI` and `PR Title` report on queue groups because `main.yml` and `pr-title.yml` also run on `merge_group`. `Workers Builds: qrcraftly` only reports if Cloudflare builds the queue's `gh-readonly-queue/main/*` branches. After importing, watch the first queued PR: if that check never appears on its group, remove it from this file's required checks (the `CI` Build job runs the same `pnpm build`) and import again.
+`CI` and `PR Title` report on queue groups because `main.yml` and `pr-title.yml` also run on `merge_group`. `Workers Builds: qrcraftly` is advisory and not required by `main-merge-queue.json` ([ADR 0056](../../docs/adr/0056-advisory-workers-builds-check.md)); the `CI` Build job runs the same `pnpm run build` on every group.
 
 ### `production.json`: Production branch
 
@@ -57,7 +57,7 @@ To bring the live `main` ruleset in line with `main.json`, open **Settings → R
 curl -s https://api.github.com/repos/fderuiter/QRCraftly-web/rules/branches/main
 ```
 
-It should list `required_status_checks` with the three checks above and `"required_approving_review_count": 0`.
+It should list `required_status_checks` with the two checks above (`CI` and `PR Title`) and `"required_approving_review_count": 0`.
 
 ## Format
 

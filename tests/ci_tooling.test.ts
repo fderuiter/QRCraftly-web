@@ -1226,3 +1226,33 @@ describe('Windows shell handling and local lint binary resolution', () => {
     }
   });
 });
+
+describe('main branch rulesets (ADR 0056)', () => {
+  type Ruleset = {
+    bypass_actors: unknown[];
+    rules: Array<{
+      type: string;
+      parameters?: {
+        required_status_checks?: Array<{ context: string; integration_id?: number }>;
+      };
+    }>;
+  };
+
+  it('requires only CI and PR Title (GitHub Actions) with zero bypass actors and excludes Workers Builds', () => {
+    for (const file of ['.github/rulesets/main.json', '.github/rulesets/main-merge-queue.json']) {
+      const ruleset: Ruleset = JSON.parse(read(file));
+      expect(ruleset.bypass_actors).toEqual([]);
+
+      const statusChecksRule = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
+      expect(statusChecksRule).toBeDefined();
+
+      const checks = statusChecksRule?.parameters?.required_status_checks ?? [];
+      expect(checks).toEqual([
+        { context: 'CI', integration_id: 15368 },
+        { context: 'PR Title', integration_id: 15368 },
+      ]);
+      expect(checks.map((check) => check.context)).not.toContain('Workers Builds: qrcraftly');
+    }
+  });
+});
+
