@@ -208,6 +208,52 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(isSlowTestTrigger('src/packages/optical-modemx/a.ts')).toBe(false);
   });
 
+  it('triggers slowTests for every *.slow.test.ts and *.bench.ts file matching vitest.slow.config.ts and for src/packages/qr-matrix/', () => {
+    const repoRoot = path.resolve(import.meta.dirname, '../..');
+    const walkPosix = (dir: string): string[] => {
+      const results: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          results.push(...walkPosix(full));
+        } else if (entry.isFile()) {
+          results.push(path.relative(repoRoot, full).split(path.sep).join('/'));
+        }
+      }
+      return results;
+    };
+
+    const slowTestFiles = [...walkPosix(path.join(repoRoot, 'src')), ...walkPosix(path.join(repoRoot, 'tests'))].filter((file) =>
+      file.endsWith('.slow.test.ts'),
+    );
+    const benchFiles = walkPosix(path.join(repoRoot, 'src')).filter((file) => file.endsWith('.bench.ts'));
+
+    expect(slowTestFiles.length).toBeGreaterThan(0);
+    expect(benchFiles.length).toBeGreaterThan(0);
+
+    for (const file of [...slowTestFiles, ...benchFiles]) {
+      expect(isSlowTestTrigger(file), `isSlowTestTrigger should match ${file}`).toBe(true);
+    }
+
+    expect(isSlowTestTrigger('src/packages/qr-matrix/tests/renderModules.bench.ts')).toBe(true);
+    expect(isSlowTestTrigger('src/packages/qr-matrix/tests/logoCoverage.bench.ts')).toBe(true);
+    expect(isSlowTestTrigger('src/packages/other/newFeature.bench.ts')).toBe(true);
+    expect(isSlowTestTrigger('src/packages/qr-matrix/index.ts')).toBe(true);
+    expect(isSlowTestTrigger('src/App.tsx')).toBe(false);
+
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/packages/qr-matrix/index.ts'] }).slowTests).toBe(true);
+    expect(
+      planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/packages/qr-matrix/tests/renderModules.bench.ts'] })
+        .slowTests,
+    ).toBe(true);
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/packages/qr-matrix/index.ts'] }).slowTests).toBe(true);
+    expect(
+      planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/packages/qr-matrix/tests/logoCoverage.bench.ts'] }).slowTests,
+    ).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/App.tsx'] }).slowTests).toBe(false);
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/App.tsx'] }).slowTests).toBe(false);
+  });
+
   it('runs the PR tier on a manual run unless full is asked for', () => {
     expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'false' }).e2e).toBe('pr');
     expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'true' }).e2e).toBe('full');

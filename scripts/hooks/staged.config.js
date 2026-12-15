@@ -160,12 +160,38 @@ export default [
     ],
   },
   {
-    name: 'Guides data',
-    match: (file) => file === 'src/data/guides.ts',
+    name: 'Guides data, crates and Markdown audit',
+    match: (file) => file === 'src/data/guides.ts' || file.startsWith('crates/') || file === 'scripts/audit_markdown.js',
     commands: [
       {
         label: 'Markdown audit',
         run: ['node', 'scripts/audit_markdown.js'],
+        files: false,
+      },
+    ],
+  },
+  {
+    name: 'README assets',
+    match: (file) => file.startsWith('docs/assets/') || file === 'scripts/readme_audit.js',
+    commands: [
+      {
+        label: 'README audit',
+        run: ['node', 'scripts/readme_audit.js'],
+        files: false,
+      },
+    ],
+  },
+  {
+    name: 'Documented constants',
+    match: (file) =>
+      file.startsWith('src/packages/scannability/') ||
+      file === 'src/packages/core/security.ts' ||
+      file === 'scripts/check-bundle-size.js' ||
+      file === 'scripts/verify_doc_constants.ts',
+    commands: [
+      {
+        label: 'doc constants',
+        run: ['node', '--import', './scripts/utils/register-ts.js', 'scripts/verify_doc_constants.ts'],
         files: false,
       },
     ],
@@ -191,6 +217,11 @@ export default [
       {
         label: 'README audit',
         run: ['node', 'scripts/readme_audit.js'],
+        files: false,
+      },
+      {
+        label: 'doc constants',
+        run: ['node', '--import', './scripts/utils/register-ts.js', 'scripts/verify_doc_constants.ts'],
         files: false,
       },
     ],
