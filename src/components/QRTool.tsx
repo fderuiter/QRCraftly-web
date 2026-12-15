@@ -45,7 +45,7 @@ import { useWarmGeneratorCache } from '@/hooks/useServiceWorkerUpdate';
 const WalletDialog = React.lazy(() => import('./wallet/WalletDialog'));
 
 /** One-line promise under every generator heading. */
-const GENERATOR_SUBTITLE = 'Open source, powered by Rust & WebAssembly. No sign-up, no ads, never expires.';
+const GENERATOR_SUBTITLE = 'Open source, no sign-up, never expires.';
 
 /** Id of the generator preview region (target of the mobile jump link). */
 const PREVIEW_ID = 'qr-preview';
