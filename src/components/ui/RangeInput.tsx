@@ -43,7 +43,7 @@ export const RangeInput: React.FC<RangeInputProps> = ({
         value={value}
         aria-valuetext={formatValue(value)}
         onChange={(e) => onChange(parseFloat(e.target.value))}
-        className="w-full cursor-pointer rounded-lg accent-action"
+        className="min-h-6 w-full cursor-pointer rounded-lg accent-action"
       />
     </div>
   </div>

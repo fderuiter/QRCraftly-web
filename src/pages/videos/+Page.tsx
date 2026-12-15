@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { Button } from '@/components/ui/Button';
+import { Disclosure } from '@/components/ui/Disclosure';
 import { SITE_VIDEOS, videoSrc, type SiteVideo } from '@/data/videos';
 import { REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/security';
@@ -97,12 +98,11 @@ export default function Page() {
                 <VideoPlayer video={video} titleId={titleId} eager={index === 0} />
                 <h2 id={titleId} className="text-xl font-bold text-fg">{video.title}</h2>
                 <p className="text-sm text-fg-soft">{video.description}</p>
-                <details className="text-sm text-fg-muted">
-                  <summary className="cursor-pointer font-medium text-fg">On-screen text</summary>
+                <Disclosure summary="On-screen text" className="text-sm text-fg-muted">
                   <ol className="mt-2 list-decimal space-y-1 pl-5">
                     {video.transcript.map((line) => <li key={line}>{line}</li>)}
                   </ol>
-                </details>
+                </Disclosure>
                 {!isDangerousUrl(video.related.href) && (
                   <a href={video.related.href} className="mt-auto font-medium text-accent underline-offset-2 hover:underline">
                     {video.related.label}

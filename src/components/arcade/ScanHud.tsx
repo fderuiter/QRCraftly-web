@@ -19,6 +19,7 @@
 import { Eyebrow } from '@/components/ui/SectionHeading';
 import { ShieldAlert, ShieldCheck, ScanLine, AlertTriangle } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
+import { Disclosure } from '@/components/ui/Disclosure';
 import { type DamageAnalysis, FALLBACK_PAYLOAD, type FailureCause, healthTone, type HealthTone } from '@/packages/arcade';
 import type { EmpiricalState } from '@/packages/arcade/client';
 
@@ -102,12 +103,11 @@ export function ScanHud({ analysis, empirical, isNative, usedFallback }: ScanHud
         >
           <div className={`h-full rounded-full transition-[width] duration-150 ${BAR_CLASSES[tone]}`} data-tone={tone} style={{ width: `${analysis.healthPercent}%` }} />
         </div>
-        <details className="mt-2 text-xs text-fg-muted">
-          <summary className="cursor-pointer font-semibold text-accent">What is this?</summary>
+        <Disclosure summary="What is this?" className="mt-2 text-xs text-fg-muted" summaryClassName="font-semibold text-accent">
           <p className="mt-1">
             QR codes carry spare check data, so a scanner can rebuild squares that are missing or smudged. This bar shows how much damage is still within that spare allowance. Error correction is the name for this spare data.
           </p>
-        </details>
+        </Disclosure>
         <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-fg-muted">
           <div>
             <dt>Damaged modules</dt>

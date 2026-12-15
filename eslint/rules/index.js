@@ -21,11 +21,15 @@
  *
  * `label-in-name` enforces WCAG 2.2 SC 2.5.3 by flagging static `aria-label` / `ariaLabel`
  * values that omit static visible text.
+ *
+ * `no-raw-summary` rejects raw `<summary>` JSX elements outside `src/components/ui/Disclosure.tsx`
+ * so all native disclosures satisfy WCAG 2.2 SC 2.5.8 target sizing.
  */
 import tseslint from 'typescript-eslint';
 import { findUnsafeRegex } from './regexAnalysis.js';
 import designTokens from './design-tokens.js';
 import labelInName from './label-in-name.js';
+import noRawSummary from './no-raw-summary.js';
 import tailwindClasses from './tailwind-classes.js';
 
 /** The only modules allowed to import `child_process`. */
@@ -272,5 +276,6 @@ export default {
     'design-tokens': designTokens,
     'no-file-url-to-path-import-meta': noFileUrlToPathImportMeta,
     'label-in-name': labelInName,
+    'no-raw-summary': noRawSummary,
   },
 };

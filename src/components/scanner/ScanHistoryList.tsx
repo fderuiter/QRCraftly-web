@@ -1,5 +1,6 @@
 import { Download } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { Disclosure } from '../ui/Disclosure';
 import { scanHeadline, type ScanDescription } from './describeScan';
 
 interface ScanHistoryListProps {
@@ -12,10 +13,11 @@ interface ScanHistoryListProps {
 export function ScanHistoryList({ history, onOpen, onExport }: ScanHistoryListProps) {
   if (history.length === 0) return null;
   return (
-    <details className="border-t border-line-subtle px-4 py-3 text-sm">
-      <summary className="flex cursor-pointer items-center justify-between font-medium text-fg-soft">
-        <span>Recent scans in this tab ({history.length})</span>
-      </summary>
+    <Disclosure
+      summary={<span>Recent scans in this tab ({history.length})</span>}
+      className="border-t border-line-subtle px-4 py-3 text-sm"
+      summaryClassName="text-fg-soft"
+    >
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-fg-muted">Kept in memory only. Reloading the page clears them.</p>
         <Button variant="secondary" size="sm" onClick={onExport}>
@@ -32,6 +34,6 @@ export function ScanHistoryList({ history, onOpen, onExport }: ScanHistoryListPr
           </li>
         ))}
       </ul>
-    </details>
+    </Disclosure>
   );
 }
