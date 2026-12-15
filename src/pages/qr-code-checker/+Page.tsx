@@ -19,6 +19,7 @@
 import { CloudUpload, Gamepad2, ShieldCheck } from 'lucide-react';
 import { QRChecker } from '@/components/QRChecker';
 import { ScannerPageLayout, type ScannerRelatedLink } from '@/components/scanner/ScannerPageLayout';
+import { getRepositoryTreeUrl } from '@/data/repository';
 import { openInGenerator } from '@/utils/scanHandover';
 
 /** The plain promises under the checker, each backed by how it works. */
@@ -32,6 +33,7 @@ const RELATED_LINKS: readonly ScannerRelatedLink[] = [
   { href: '/arcade', label: 'Stress-test a code in the Arcade' },
   { href: '/qr-code-scanner', label: 'Scan a code with your camera' },
   { href: '/', label: 'Make your own QR code' },
+  { href: getRepositoryTreeUrl('src/packages/scannability'), label: 'Inspect scannability audit source on GitHub' },
 ];
 
 /**

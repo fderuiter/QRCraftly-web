@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../tests/utils/axe';
 import { auxiliaryRegistry } from '@/data/contentRegistry';
 import { getGuideArticle, guides, readingMinutes } from '@/data/guides';
-import { REPOSITORY_URL } from '@/data/repository';
+import { getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
 import { PageContentContext } from '@/data/PageContentContext';
 import { generateGuideIndexSchema, generateGuideSchema } from '@/utils/schemaGenerator';
 import { CurrentGuideArticle, GuideArticle, formatGuideDate, renderInline } from './GuideArticle';
@@ -154,6 +154,64 @@ describe('GuideArticle', () => {
     });
     expect(writeText).toHaveBeenCalled();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('renders an open-source footer with source links and issue link across every guide', () => {
+    const issueUrl = getRepositoryIssueUrl();
+    for (const guide of guides) {
+      const { unmount } = render(<GuideArticle article={getGuideArticle(guide.slug)!} />);
+      const issueLink = screen.getByRole('link', { name: 'Report a documentation issue' });
+      expect(issueLink).toHaveAttribute('href', issueUrl);
+      expect(issueLink).toHaveAttribute('target', '_blank');
+      expect(issueLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+      if (guide.sourceLinks && guide.sourceLinks.length > 0) {
+        for (const sourceLink of guide.sourceLinks) {
+          const matches = screen.getAllByRole('link', { name: sourceLink.label });
+          expect(matches.some((el) => el.getAttribute('href') === getRepositoryTreeUrl(sourceLink.subpath))).toBe(true);
+          for (const el of matches) {
+            expect(el).toHaveAttribute('target', '_blank');
+            expect(el).toHaveAttribute('rel', 'noopener noreferrer');
+          }
+        }
+      } else {
+        const repoLink = screen.getByRole('link', { name: 'QRCraftly on GitHub' });
+        expect(repoLink).toHaveAttribute('href', REPOSITORY_URL);
+        expect(repoLink).toHaveAttribute('target', '_blank');
+        expect(repoLink).toHaveAttribute('rel', 'noopener noreferrer');
+      }
+      unmount();
+    }
+  });
+
+  it('links inline crates and packages in error-correction and quishing guides', () => {
+    const ecArticle = getGuideArticle('qr-code-error-correction-explained')!;
+    const { unmount } = render(<GuideArticle article={ecArticle} />);
+    const encodeLinks = screen.getAllByRole('link', { name: 'crates/qr-encode' });
+    const decodeLinks = screen.getAllByRole('link', { name: 'crates/qr-decode' });
+    expect(encodeLinks.length).toBeGreaterThanOrEqual(2);
+    expect(decodeLinks.length).toBeGreaterThanOrEqual(2);
+    for (const link of encodeLinks) {
+      expect(link).toHaveAttribute('href', getRepositoryTreeUrl('crates/qr-encode'));
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    for (const link of decodeLinks) {
+      expect(link).toHaveAttribute('href', getRepositoryTreeUrl('crates/qr-decode'));
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    unmount();
+
+    const quishingArticle = getGuideArticle('qr-code-scams-quishing')!;
+    render(<GuideArticle article={quishingArticle} />);
+    const linkSafetyLinks = screen.getAllByRole('link', { name: 'src/packages/link-safety' });
+    expect(linkSafetyLinks.length).toBeGreaterThanOrEqual(2);
+    for (const link of linkSafetyLinks) {
+      expect(link).toHaveAttribute('href', getRepositoryTreeUrl('src/packages/link-safety'));
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
   });
 });
 

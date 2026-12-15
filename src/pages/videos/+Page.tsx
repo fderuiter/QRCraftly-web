@@ -21,6 +21,7 @@ import { Play } from 'lucide-react';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { Button } from '@/components/ui/Button';
 import { SITE_VIDEOS, videoSrc, type SiteVideo } from '@/data/videos';
+import { REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/security';
 
 /**
@@ -111,6 +112,20 @@ export default function Page() {
             );
           })}
         </ul>
+        <p className="mt-10 border-t border-line-subtle pt-6 text-sm text-fg-muted">
+          QRCraftly is open source (GNU AGPL-3.0) and runs locally with Rust and WebAssembly.{' '}
+          {!isDangerousUrl(REPOSITORY_URL) && (
+            <a
+              href={REPOSITORY_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-6 items-center font-medium text-accent underline-offset-2 hover:underline"
+            >
+              View the source on GitHub
+            </a>
+          )}
+          .
+        </p>
       </div>
     </>
   );

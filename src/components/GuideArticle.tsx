@@ -16,12 +16,13 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { ArticleHeading, ArticleLayout } from '@/components/ArticleLayout';
 import type { GuideArticleContent, GuideBlock } from '@/data/guides';
 import { usePageContent } from '@/data/PageContentContext';
+import { getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/security';
 
 const INLINE_PATTERN = /`([^`\n]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
@@ -230,6 +231,15 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
   const { guide, author, minutes, related } = article;
   const sections = [...guide.sections.map(({ id, heading }) => ({ id, label: heading })), { id: 'sources', label: 'Sources' }];
   const updated = guide.dateModified !== guide.datePublished;
+  const resolvedSourceLinks =
+    guide.sourceLinks && guide.sourceLinks.length > 0
+      ? guide.sourceLinks.map((link) => ({
+          label: link.label,
+          href: getRepositoryTreeUrl(link.subpath),
+        }))
+      : [{ label: 'QRCraftly on GitHub', href: REPOSITORY_URL }];
+  const safeSourceLinks = resolvedSourceLinks.filter((link) => !isDangerousUrl(link.href));
+  const issueHref = getRepositoryIssueUrl();
 
   return (
     <>
@@ -312,6 +322,42 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
                 </li>
               </ul>
             </nav>
+          )}
+
+          {(safeSourceLinks.length > 0 || !isDangerousUrl(issueHref)) && (
+            <div className="mt-8 border-t border-line-subtle pt-4 text-sm text-fg-muted">
+              <p className="leading-relaxed">
+                Open source (GNU AGPL-3.0): inspect{' '}
+                {safeSourceLinks.map((link, index) => (
+                  <Fragment key={link.href}>
+                    {index > 0 && (index === safeSourceLinks.length - 1 ? ' and ' : ', ')}
+                    {!isDangerousUrl(link.href) && (
+                      <a
+                        href={link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={LINK_CLASSES}
+                      >
+                        {link.label}
+                      </a>
+                    )}
+                  </Fragment>
+                ))}
+                {!isDangerousUrl(issueHref) && (
+                  <>
+                    {' · '}
+                    <a
+                      href={issueHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={LINK_CLASSES}
+                    >
+                      Report a documentation issue
+                    </a>
+                  </>
+                )}
+              </p>
+            </div>
           )}
         </div>
       </ArticleLayout>

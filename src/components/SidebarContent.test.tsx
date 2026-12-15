@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SidebarContent, getAboutHeading } from './SidebarContent';
 import { contentRegistry } from '@/data/contentRegistry';
+import { getRepositoryTreeUrl } from '@/data/repository';
 import { getGuideFaqs } from '@/data/guideFaqs';
 import { typeGuides } from '@/data/typeGuides';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
@@ -68,13 +69,34 @@ describe('SidebarContent FAQs and intro', () => {
     }
   });
 
-  it('shows the homepage intro with a link to the pledge', () => {
+  it('shows the homepage intro with a link to the pledge and source attribution', () => {
     renderSidebar('index');
     expect(screen.getByText(contentRegistry['index'].intro ?? '')).toBeInTheDocument();
     const pledge = screen.getByRole('link', { name: 'Read the no-ads pledge' });
     expect(pledge).toHaveAttribute('href', '/free-forever');
     // Standalone links get a 24px minimum target (WCAG 2.2 SC 2.5.8).
     expect(pledge).toHaveClass('min-h-6', 'inline-flex');
+
+    const sourceLink = screen.getByRole('link', { name: 'View source on GitHub' });
+    expect(sourceLink).toHaveAttribute('href', getRepositoryTreeUrl('crates/qr-encode'));
+    expect(sourceLink).toHaveAttribute('target', '_blank');
+    expect(sourceLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(sourceLink).toHaveClass('min-h-6', 'inline-flex');
+  });
+
+  it.each([
+    ['bulk-csv-qr-code', 'View Rust Excel parser source on GitHub', 'crates/excel-parse'],
+    ['arcade', 'View scannability engine source on GitHub', 'src/packages/scannability'],
+    ['qr-code-scanner', 'View Rust QR decoder source on GitHub', 'crates/qr-decode'],
+    ['qr-code-checker', 'View link-safety analyzer source on GitHub', 'src/packages/link-safety'],
+    ['qr-code-size-calculator', 'View Rust QR encoder source on GitHub', 'crates/qr-encode'],
+  ])('renders registry source attribution for %s', (toolId, label, subpath) => {
+    renderSidebar(toolId);
+    const link = screen.getByRole('link', { name: label });
+    expect(link).toHaveAttribute('href', getRepositoryTreeUrl(subpath));
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveClass('min-h-6', 'inline-flex');
   });
 });
 

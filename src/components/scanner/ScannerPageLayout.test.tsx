@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest';
 import { CloudUpload, ShieldCheck } from 'lucide-react';
 import { axe } from '../../../tests/utils/axe';
 import { withPageContent } from '../../../tests/utils/pageContent';
+import { getRepositoryTreeUrl } from '@/data/repository';
 import { ScannerPageLayout } from './ScannerPageLayout';
 
 const MOCK_PROMISES = [
@@ -113,5 +114,32 @@ describe('ScannerPageLayout', () => {
 
     expect(screen.getByRole('link', { name: 'Safe Link' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Malicious Link' })).not.toBeInTheDocument();
+  });
+
+  it('opens external related links in a new tab with rel="noopener noreferrer" while keeping internal links same-tab', () => {
+    const externalUrl = getRepositoryTreeUrl('crates/qr-decode');
+    render(
+      <ScannerPageLayout
+        toolId="qr-code-scanner"
+        description="External link test."
+        promises={MOCK_PROMISES}
+        relatedLinks={[
+          { href: '/security', label: 'Internal Security Link' },
+          { href: externalUrl, label: 'Inspect Rust QR decoder source on GitHub' },
+        ]}
+      >
+        <div>Content</div>
+      </ScannerPageLayout>,
+    );
+
+    const internal = screen.getByRole('link', { name: 'Internal Security Link' });
+    expect(internal).toHaveAttribute('href', '/security');
+    expect(internal).not.toHaveAttribute('target');
+    expect(internal).not.toHaveAttribute('rel');
+
+    const external = screen.getByRole('link', { name: 'Inspect Rust QR decoder source on GitHub' });
+    expect(external).toHaveAttribute('href', externalUrl);
+    expect(external).toHaveAttribute('target', '_blank');
+    expect(external).toHaveAttribute('rel', 'noopener noreferrer');
   });
 });

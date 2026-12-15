@@ -20,9 +20,12 @@ import { QRSizeCalculator } from '@/components/QRSizeCalculator';
 import { SidebarContent } from '@/components/SidebarContent';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { usePageContent } from '@/data/PageContentContext';
+import { getRepositoryTreeUrl } from '@/data/repository';
 import type { ToolCopy } from '@/data/copy/types';
+import { isDangerousUrl } from '@/packages/core/security';
 
-const LINK_CLASSES = 'font-medium text-accent underline-offset-2 hover:underline';
+const LINK_CLASSES = 'inline-flex min-h-6 items-center font-medium text-accent underline-offset-2 hover:underline';
+const ENCODER_SOURCE_URL = getRepositoryTreeUrl('crates/qr-encode');
 
 /** Copy used before the page's content is available. */
 const NO_COPY: ToolCopy = {};
@@ -70,6 +73,18 @@ export default function Page() {
               Check a printed proof
             </a>
           </li>
+          {!isDangerousUrl(ENCODER_SOURCE_URL) && (
+            <li>
+              <a
+                href={ENCODER_SOURCE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={LINK_CLASSES}
+              >
+                Inspect Rust QR encoder source on GitHub
+              </a>
+            </li>
+          )}
         </ul>
       </nav>
     </div>
