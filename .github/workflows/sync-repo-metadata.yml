@@ -23,6 +23,7 @@ concurrency:
 jobs:
   sync:
     name: Sync GitHub metadata
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
