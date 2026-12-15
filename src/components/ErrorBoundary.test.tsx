@@ -56,13 +56,25 @@ describe('Panel error boundaries (#1055)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('a crash outside the panels still reaches the root boundary', () => {
-    render(
+  it('a crash outside the panels still reaches the root boundary', async () => {
+    const { container } = render(
       <ErrorBoundary>
         <Crashing />
       </ErrorBoundary>
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('Application Error');
+    const alert = screen.getByRole('alert');
+    expect(alert.tagName).toBe('DIV');
+    expect(alert).toHaveTextContent('Application Error');
+    const heading = screen.getByRole('heading', { level: 1, name: 'Application Error' });
+    expect(heading).not.toHaveAttribute('role');
     expect(screen.getByRole('button', { name: 'Reload Page' })).toBeInTheDocument();
+    expect(
+      await axe(container, {
+        rules: {
+          'aria-allowed-role': { enabled: true },
+          'page-has-heading-one': { enabled: true },
+        },
+      })
+    ).toHaveNoViolations();
   });
 });

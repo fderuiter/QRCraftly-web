@@ -238,7 +238,8 @@ export default tseslint.config(
     plugins: { qrcraftly },
     rules: {
       "qrcraftly/design-tokens": ["error", { legacyFiles: LEGACY_PALETTE_FILES }],
-      "qrcraftly/label-in-name": "error"
+      "qrcraftly/label-in-name": "error",
+      "qrcraftly/no-raw-summary": "error"
     }
   }
 );

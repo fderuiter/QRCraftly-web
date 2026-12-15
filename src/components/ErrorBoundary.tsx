@@ -31,8 +31,8 @@ export class ErrorBoundary extends Component<Props, State> {
         return this.props.fallback;
       }
       return (
-        <div className="flex min-h-[50vh] flex-col items-center justify-center p-8 text-center text-fg-soft">
-          <h2 role="alert" className="mb-4 text-3xl font-bold text-danger">Application Error</h2>
+        <div role="alert" className="flex min-h-[50vh] flex-col items-center justify-center p-8 text-center text-fg-soft">
+          <h1 className="mb-4 text-3xl font-bold text-danger">Application Error</h1>
           <p className="mb-8 text-lg">This page could not be shown. Reload to try again.</p>
           <Button
             variant="primary"
