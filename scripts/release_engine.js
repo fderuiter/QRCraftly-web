@@ -175,6 +175,28 @@ export function hasReleasableChanges(commits) {
   );
 }
 
+const CONVENTIONAL_SUBJECT_RE =
+  /^(?:feat|fix|perf|refactor|docs|chore|test|ci|build|style|revert)(?:\(([^)]+)\))?!?:\s*(.+)$/i;
+
+/**
+ * Strips Conventional Commit prefixes (`feat:`, `fix(scope):`, etc.), bolds
+ * optional scopes, and capitalizes the description. Non-Conventional commit
+ * subjects and already-formatted descriptions are kept intact.
+ *
+ * @param {string} subject
+ * @returns {string}
+ */
+export function formatCommitSubject(subject) {
+  const trimmed = subject.trim();
+  const match = CONVENTIONAL_SUBJECT_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const scope = match[1]?.trim();
+  const description = match[2].trim();
+  if (!description) return trimmed;
+  const capitalized = description.replace(/^[a-z]/, ch => ch.toUpperCase());
+  return scope ? `**${scope}**: ${capitalized}` : capitalized;
+}
+
 /**
  * Format a changelog section for a single version.
  *
@@ -188,7 +210,7 @@ export function formatChangelogSection(version, date, groups) {
 
   const renderCommit = (c) => {
     const shortHash = c.hash.slice(0, 7);
-    return `- ${c.subject} (\`${shortHash}\`)`;
+    return `- ${formatCommitSubject(c.subject)} (\`${shortHash}\`)`;
   };
 
   if (groups.breaking.length > 0) {
@@ -367,25 +389,195 @@ export function extractReleaseNotes(changelog, version) {
 }
 
 /**
+ * Finds the next `## [X.Y.Z]` heading in CHANGELOG.md after the requested version.
+ *
+ * @param {string} changelog
+ * @param {string} version
+ * @returns {string|null}
+ */
+export function findPreviousVersion(changelog, version) {
+  const cleanVersion = version.replace(/^v/, '');
+  const lines = changelog.split(/\r?\n/);
+  const start = lines.findIndex(line => line.startsWith(`## [${cleanVersion}]`));
+  if (start === -1) return null;
+  for (const line of lines.slice(start + 1)) {
+    const match = /^## \[(\d+\.\d+\.\d+)\]/.exec(line);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+const MAX_HIGHLIGHTS = 5;
+
+/**
+ * Formats a Markdown bullet line by applying formatCommitSubject to its text.
+ *
+ * @param {string} line
+ * @returns {string}
+ */
+function formatBulletLine(line) {
+  const match = /^(\s*-\s+)(.+)$/.exec(line);
+  if (!match) return line;
+  return `${match[1]}${formatCommitSubject(match[2])}`;
+}
+
+/**
+ * Parses a changelog section body into an optional preamble and `### Heading` blocks.
+ *
+ * @param {string} body
+ * @returns {{ preamble: string[]; sections: Array<{ heading: string; lines: string[] }> }}
+ */
+function parseChangelogSections(body) {
+  const preamble = [];
+  const sections = [];
+  let current = null;
+
+  for (const rawLine of body.split(/\r?\n/)) {
+    const headingMatch = /^###\s+(.+?)\s*$/.exec(rawLine);
+    if (headingMatch) {
+      current = { heading: headingMatch[1], lines: [] };
+      sections.push(current);
+      continue;
+    }
+    const line = formatBulletLine(rawLine);
+    if (current) {
+      current.lines.push(line);
+    } else {
+      preamble.push(line);
+    }
+  }
+
+  return { preamble, sections };
+}
+
+/**
+ * Builds a concise list of highlight bullets from Breaking Changes, Security,
+ * and Features sections (balanced across categories up to MAX_HIGHLIGHTS).
+ *
+ * @param {Array<{ heading: string; lines: string[] }>} sections
+ * @returns {string[]}
+ */
+function selectHighlights(sections) {
+  const getBullets = (pattern) =>
+    sections
+      .filter(s => pattern.test(s.heading))
+      .flatMap(s => s.lines.filter(line => /^\s*-\s+/.test(line)));
+
+  const breaking = getBullets(/^breaking changes$/i);
+  const security = getBullets(/^security$/i);
+  const features = getBullets(/^features$/i);
+
+  const selected = [];
+  const seen = new Set();
+  const take = (items, limit) => {
+    for (const item of items) {
+      if (selected.length >= MAX_HIGHLIGHTS || limit <= 0) break;
+      if (seen.has(item)) continue;
+      seen.add(item);
+      selected.push(item);
+      limit -= 1;
+    }
+  };
+
+  take(breaking, 2);
+  take(security, 2);
+  take(features, MAX_HIGHLIGHTS - selected.length);
+  take(breaking, MAX_HIGHLIGHTS - selected.length);
+  take(security, MAX_HIGHLIGHTS - selected.length);
+
+  return selected;
+}
+
+/**
+ * Renders a parsed changelog section, wrapping Maintenance bullets in a
+ * collapsible `<details>` block.
+ *
+ * @param {{ heading: string; lines: string[] }} section
+ * @returns {string}
+ */
+function renderReleaseSection(section) {
+  const trimmedLines = [...section.lines];
+  while (trimmedLines.length > 0 && trimmedLines[0].trim() === '') trimmedLines.shift();
+  while (trimmedLines.length > 0 && trimmedLines[trimmedLines.length - 1].trim() === '') trimmedLines.pop();
+
+  if (/^maintenance$/i.test(section.heading)) {
+    const bulletCount = trimmedLines.filter(line => /^\s*-\s+/.test(line)).length;
+    if (bulletCount > 0) {
+      const label = bulletCount === 1 ? '1 maintenance change' : `${bulletCount} maintenance changes`;
+      return [
+        `### ${section.heading}`,
+        '',
+        '<details>',
+        `<summary>Show ${label}</summary>`,
+        '',
+        ...trimmedLines,
+        '',
+        '</details>',
+      ].join('\n');
+    }
+  }
+
+  return [`### ${section.heading}`, '', ...trimmedLines].join('\n');
+}
+
+/**
  * Wraps extracted CHANGELOG.md entries in a structured GitHub Release body
- * with live app and changelog links plus checksum and SLSA provenance
- * verification commands from RELEASING.md.
+ * with live app, changelog, and optional compare links, highlights, collapsible
+ * maintenance entries, and checksum/SLSA provenance verification commands.
  *
  * @param {string} version
  * @param {string} changelogBody
+ * @param {string|null} [previousVersion]
  * @returns {string}
  */
-export function formatReleaseNotes(version, changelogBody) {
+export function formatReleaseNotes(version, changelogBody, previousVersion = null) {
   const cleanVersion = version.replace(/^v/, '');
   const tag = `v${cleanVersion}`;
+  const cleanPrev = previousVersion ? previousVersion.replace(/^v/, '').trim() : '';
+  const prevTag = cleanPrev ? `v${cleanPrev}` : null;
   const archive = `qrcraftly-${tag}.tar.gz`;
-  const body = changelogBody && changelogBody.trim().length > 0 ? changelogBody.trim() : `Release ${tag}`;
 
-  return [
+  let body;
+  if (!changelogBody || changelogBody.trim().length === 0) {
+    body = `Release ${tag}`;
+  } else {
+    const { preamble, sections } = parseChangelogSections(changelogBody.trim());
+    const parts = [];
+    const preambleText = preamble.join('\n').trim();
+    if (preambleText.length > 0) {
+      parts.push(preambleText);
+    }
+
+    const hasManualHighlights = sections.some(s => /^highlights$/i.test(s.heading));
+    if (!hasManualHighlights) {
+      const highlights = selectHighlights(sections);
+      if (highlights.length > 0) {
+        parts.push(['### Highlights', '', ...highlights].join('\n'));
+      }
+    }
+
+    for (const section of sections) {
+      parts.push(renderReleaseSection(section));
+    }
+
+    body = parts.join('\n\n');
+  }
+
+  const headerLines = [
     `# QRCraftly ${tag}`,
     '',
     '- **Live app:** https://qrcraftly.com',
     `- **Full changelog:** [CHANGELOG.md](https://github.com/fderuiter/QRCraftly-web/blob/${tag}/CHANGELOG.md)`,
+  ];
+
+  if (prevTag) {
+    headerLines.push(
+      `- **Compare changes:** [\`${prevTag}...${tag}\`](https://github.com/fderuiter/QRCraftly-web/compare/${prevTag}...${tag})`
+    );
+  }
+
+  return [
+    ...headerLines,
     '',
     body,
     '',
@@ -457,6 +649,28 @@ function parseBumpFlag(args) {
   return /** @type {'major'|'minor'|'patch'} */ (value);
 }
 
+/**
+ * Parses an optional `--changelog <path>` or `--changelog=<path>` flag.
+ *
+ * @param {string[]} args
+ * @returns {string}
+ */
+function parseChangelogFlag(args) {
+  const eqFlag = args.find(a => a.startsWith('--changelog='));
+  if (eqFlag) {
+    const value = eqFlag.slice('--changelog='.length);
+    ensure(value.length > 0, 'Missing path for --changelog.');
+    return path.resolve(value);
+  }
+  const idx = args.indexOf('--changelog');
+  if (idx !== -1) {
+    const value = args[idx + 1] ?? '';
+    ensure(value.length > 0 && !value.startsWith('--'), 'Missing path for --changelog.');
+    return path.resolve(value);
+  }
+  return path.join(repoRoot, 'CHANGELOG.md');
+}
+
 const isMain =
   process.argv[1] &&
   import.meta.filename.replace(/\\/g, '/') === process.argv[1].replace(/\\/g, '/');
@@ -467,19 +681,21 @@ if (isMain) {
 
   if (!mode) {
     console.error(
-      'Usage: node scripts/release_engine.js [--dry-run | --generate-changelog | --prepare | --notes <version>] [--bump=major|minor|patch]'
+      'Usage: node scripts/release_engine.js [--dry-run | --generate-changelog | --prepare | --notes <version> [--changelog <path>]] [--bump=major|minor|patch]'
     );
     process.exit(1);
   }
 
-  const changelogPath = path.join(repoRoot, 'CHANGELOG.md');
+  const changelogPath = parseChangelogFlag(args);
   const readChangelog = () => (fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, 'utf8') : '');
 
   if (mode === '--notes') {
     const version = (args[args.indexOf('--notes') + 1] ?? '').replace(/^v/, '');
-    const notes = extractReleaseNotes(readChangelog(), version);
+    const changelog = readChangelog();
+    const notes = extractReleaseNotes(changelog, version);
     ensure(notes !== null, `CHANGELOG.md has no section for ${version}.`);
-    process.stdout.write(formatReleaseNotes(version, notes) + '\n');
+    const previousVersion = findPreviousVersion(changelog, version);
+    process.stdout.write(formatReleaseNotes(version, notes, previousVersion) + '\n');
     process.exit(0);
   }
 
