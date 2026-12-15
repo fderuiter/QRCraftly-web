@@ -21,3 +21,30 @@
  * Referenced by the shared app shell, trust pages, guides and structured data.
  */
 export const REPOSITORY_URL = 'https://github.com/fderuiter/QRCraftly-web';
+
+/** A labelled link to a repository subpath (or the repository root when omitted). */
+export interface RepositorySourceLink {
+  /** Short human-readable link label. */
+  label: string;
+  /** Optional repository-relative directory or file path (for example `crates/qr-encode`). */
+  subpath?: string;
+}
+
+/**
+ * Builds a canonical GitHub tree URL on the `main` branch for a repository subpath,
+ * or returns {@link REPOSITORY_URL} when no subpath is given.
+ * @param subpath - Optional repository-relative path (for example `'crates/qr-encode'`).
+ * @returns Canonical GitHub URL.
+ */
+export function getRepositoryTreeUrl(subpath?: string): string {
+  const clean = subpath?.trim().replace(/^\/+|\/+$/g, '');
+  return clean ? `${REPOSITORY_URL}/tree/main/${clean}` : REPOSITORY_URL;
+}
+
+/**
+ * Returns the canonical GitHub new-issue URL for reporting bugs or documentation issues.
+ * @returns Canonical GitHub new-issue URL.
+ */
+export function getRepositoryIssueUrl(): string {
+  return `${REPOSITORY_URL}/issues/new`;
+}

@@ -116,7 +116,7 @@ describe('QRTool Component', () => {
   it('renders without crashing', () => {
     render(withPageContent('/', <ToastProvider><QRTool /></ToastProvider>));
     expect(screen.getByRole('heading', { level: 1, name: 'Free QR Code Generator' })).toBeInTheDocument();
-    expect(screen.getByText('No sign-up, no ads, never expires.')).toBeInTheDocument();
+    expect(screen.getByText('Open source, powered by Rust & WebAssembly. No sign-up, no ads, never expires.')).toBeInTheDocument();
     expect(screen.queryByText('Active')).not.toBeInTheDocument();
   });
 

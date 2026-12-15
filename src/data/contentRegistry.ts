@@ -1,6 +1,7 @@
 import { getSanitizedPath } from "../utils/metadataEngine";
 import { getPublicDomain } from "@/packages/core/site";
 import { landingPageMeta } from "./landingPageMeta";
+import type { RepositorySourceLink } from "./repository";
 
 export const SchemaType = {
   SoftwareApplication: "SoftwareApplication",
@@ -42,6 +43,8 @@ export interface ToolContent {
   heading?: string;
   /** Opening paragraph shown above the how-to steps. */
   intro?: string;
+  /** Optional open-source attribution link to a canonical repository crate or package. */
+  sourceAttribution?: RepositorySourceLink;
   image: string;
   imageAlt: string;
   ogImage?: string;
@@ -70,7 +73,7 @@ export interface AuxiliaryContent {
  * Builds the registry entry of a landing page from its copy (#1035, #1036, #1037). The page's
  * share image, address and schema.org type come from here, so each page needs one copy block.
  */
-function landingEntry(id: string): ToolContent {
+function landingEntry(id: string, overrides?: Pick<ToolContent, "sourceAttribution">): ToolContent {
   const copy = landingPageMeta[id];
   return {
     id,
@@ -86,6 +89,7 @@ function landingEntry(id: string): ToolContent {
     schemaCategory: SchemaCategory.UtilitiesApplication,
     personas: [TargetPersona.HealthcareLegal, TargetPersona.SecurityConsciousEnterprise],
     valueProposition: StrategicValueCategory.ZeroTransitPrivacySovereignty,
+    ...overrides,
   };
 }
 
@@ -168,7 +172,11 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make free QR codes that never expire. No sign-up, no ads, no tracking: every code is made in your browser. Add colors, logos and image mosaics.",
     "seoTitle": "Free QR Code Generator That Never Expires | QRCraftly",
     "heading": "Free QR Code Generator",
-    "intro": "QRCraftly makes static QR codes that keep working: no trial, no account, no watermark and no ads. Codes are made in your browser, so what you type never reaches our servers.",
+    "intro": "QRCraftly is open source and builds static QR codes locally in your browser with Rust and WebAssembly—no trial, account, watermark, or ads, and nothing reaches our servers.",
+    "sourceAttribution": {
+      label: "View source on GitHub",
+      subpath: "crates/qr-encode",
+    },
     "image": "/og/index.png",
     "imageAlt": "Preview of the QRCraftly Free QR Code Generator",
     "features": [
@@ -302,6 +310,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "url": getPublicDomain() + "/bulk-csv-qr-code",
     "description": "Make one QR code per row from a CSV, TXT, or Excel (.xlsx) file in your browser and download the batch as a ZIP.",
     "seoTitle": "Free Bulk QR Code Generator from CSV or Excel | QRCraftly",
+    "sourceAttribution": {
+      label: "View Rust Excel parser source on GitHub",
+      subpath: "crates/excel-parse",
+    },
     "image": "/og/bulk-csv-qr-code.png",
     "imageAlt": "Preview of Bulk CSV Batch QR Code Generator tool",
     "features": [
@@ -396,6 +408,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "url": getPublicDomain() + "/arcade",
     "description": "Blast or strike your QR code in the browser and watch a live scanner show how much damage it takes before it stops reading.",
     "seoTitle": "QR Arcade: See How Much Damage a QR Code Takes | QRCraftly",
+    "sourceAttribution": {
+      label: "View scannability engine source on GitHub",
+      subpath: "src/packages/scannability",
+    },
     "image": "/og/arcade.png",
     "imageAlt": "QR Arcade & Durability Lab: blasting a QR code while a live scanner checks it",
     "features": [
@@ -418,6 +434,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Scan a QR code online with your camera or from a photo or screenshot. No app or sign-up, nothing uploaded, and you see the link before it opens.",
     "seoTitle": "QR Code Scanner Online, from Camera or Image | QRCraftly",
     "heading": "QR Code Scanner Online",
+    "sourceAttribution": {
+      label: "View Rust QR decoder source on GitHub",
+      subpath: "crates/qr-decode",
+    },
     "image": "/og/qr-code-scanner.png",
     "imageAlt": "QRCraftly QR code scanner reading a code with the camera",
     "features": [
@@ -433,8 +453,18 @@ export const contentRegistry: Record<string, ToolContent> = {
     "personas": [TargetPersona.HealthcareLegal, TargetPersona.SecurityConsciousEnterprise],
     "valueProposition": StrategicValueCategory.ZeroTransitPrivacySovereignty,
   },
-  "qr-code-checker": landingEntry("qr-code-checker"),
-  "qr-code-size-calculator": landingEntry("qr-code-size-calculator"),
+  "qr-code-checker": landingEntry("qr-code-checker", {
+    sourceAttribution: {
+      label: "View link-safety analyzer source on GitHub",
+      subpath: "src/packages/link-safety",
+    },
+  }),
+  "qr-code-size-calculator": landingEntry("qr-code-size-calculator", {
+    sourceAttribution: {
+      label: "View Rust QR encoder source on GitHub",
+      subpath: "crates/qr-encode",
+    },
+  }),
   "mosaic-qr-code": landingEntry("mosaic-qr-code"),
   "qr-code-with-logo": landingEntry("qr-code-with-logo"),
   "google-review-qr-code": landingEntry("google-review-qr-code"),

@@ -2,6 +2,7 @@ import { useContext } from 'react';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { usePageContent } from '@/data/PageContentContext';
 import { getGuideFaqs } from '@/data/guideFaqs';
+import { getRepositoryTreeUrl } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/security';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GuideLinks } from './GuideLinks';
@@ -41,6 +42,18 @@ export function SidebarContent({ toolId }: SidebarContentProps) {
   // Background reading lives in the FAQ, below the tool, so it never sits in the way (#1354).
   const guideFaqs = guide ? getGuideFaqs(guide) : [];
   const intro = content.intro ?? guide?.intro;
+  const sourceHref = content.sourceAttribution ? getRepositoryTreeUrl(content.sourceAttribution.subpath) : undefined;
+  const sourceAttributionLink =
+    content.sourceAttribution && sourceHref && !isDangerousUrl(sourceHref) ? (
+      <a
+        href={sourceHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-h-6 items-center text-sm font-semibold text-accent underline-offset-2 hover:underline"
+      >
+        {content.sourceAttribution.label}
+      </a>
+    ) : null;
 
   return (
     <div id="content-section" className="mt-12 border-t border-line-subtle pt-8 text-fg-soft">
@@ -50,9 +63,12 @@ export function SidebarContent({ toolId }: SidebarContentProps) {
         <section className="mb-10">
           <h2 className="mb-3 text-2xl font-bold text-fg">A QR code generator that stays free</h2>
           <p className="mb-3 text-sm leading-relaxed">{intro}</p>
-          <a href="/free-forever" className="inline-flex min-h-6 items-center text-sm font-semibold text-accent underline-offset-2 hover:underline">
-            Read the no-ads pledge
-          </a>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <a href="/free-forever" className="inline-flex min-h-6 items-center text-sm font-semibold text-accent underline-offset-2 hover:underline">
+              Read the no-ads pledge
+            </a>
+            {sourceAttributionLink}
+          </div>
         </section>
       )}
 
@@ -84,6 +100,7 @@ export function SidebarContent({ toolId }: SidebarContentProps) {
               </ul>
             </>
           )}
+          {!intro && sourceAttributionLink && <div className="mt-4">{sourceAttributionLink}</div>}
         </section>
       )}
 

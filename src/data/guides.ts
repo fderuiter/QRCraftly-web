@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { REPOSITORY_URL } from './repository';
+import { getRepositoryTreeUrl, REPOSITORY_URL, type RepositorySourceLink } from './repository';
 
 /**
  * One block of a guide's body. Text may hold `[label](href)` links and single-backtick `` `code` ``
@@ -66,6 +66,8 @@ export interface Guide {
   dateModified: string;
   sections: GuideSection[];
   sources: GuideSource[];
+  /** Optional repository crates or packages referenced by this guide. */
+  sourceLinks?: readonly RepositorySourceLink[];
   /** Slugs of guides to link at the end. */
   related: string[];
 }
@@ -612,6 +614,9 @@ export const guides: Guide[] = [
         supports: 'The specification of the symbol, including its quiet zone and contrast requirements.',
       },
     ],
+    sourceLinks: [
+      { label: 'src/packages/scannability', subpath: 'src/packages/scannability' },
+    ],
     related: ['qr-code-export-and-wallet-options', 'qr-code-error-correction-explained', 'why-qr-codes-stop-working'],
   },
   {
@@ -662,7 +667,7 @@ export const guides: Guide[] = [
         blocks: [
           {
             type: 'p',
-            text: 'The code’s data is split into blocks, and extra blocks of check data are added using a method called Reed–Solomon error correction, which is also used in CDs and satellite links. If some squares are unreadable, the reader uses the check data to work out what they should have been. The more check data, the more it can fix, and the more space the check data takes.',
+            text: `The code’s data is split into blocks, and extra blocks of check data are added using a method called Reed–Solomon error correction, which is also used in CDs and satellite links. If some squares are unreadable, the reader uses the check data to work out what they should have been. The more check data, the more it can fix, and the more space the check data takes. You can inspect QRCraftly’s Reed–Solomon encoder in [\`crates/qr-encode\`](${getRepositoryTreeUrl('crates/qr-encode')}) and decoder in [\`crates/qr-decode\`](${getRepositoryTreeUrl('crates/qr-decode')}).`,
           },
         ],
       },
@@ -718,6 +723,10 @@ export const guides: Guide[] = [
         url: 'https://www.iso.org/standard/62021.html',
         supports: 'The specification of the symbol, including the error correction levels and Reed–Solomon coding.',
       },
+    ],
+    sourceLinks: [
+      { label: 'crates/qr-encode', subpath: 'crates/qr-encode' },
+      { label: 'crates/qr-decode', subpath: 'crates/qr-decode' },
     ],
     related: ['how-to-print-a-qr-code-that-scans', 'why-qr-codes-stop-working'],
   },
@@ -785,7 +794,7 @@ export const guides: Guide[] = [
             type: 'ol',
             items: [
               'Look at the physical code first. If it is a sticker over another code, do not use it.',
-              'Scan, then read the address before you tap it. Your phone camera shows it. The [QR code scanner](/qr-code-scanner) on this site shows you what the code holds and leaves opening any link to you.',
+              `Scan, then read the address before you tap it. Your phone camera shows it. The [QR code scanner](/qr-code-scanner) on this site shows you what the code holds, checks for lookalikes and redirectors offline with [\`src/packages/link-safety\`](${getRepositoryTreeUrl('src/packages/link-safety')}), and leaves opening any link to you.`,
               'Go to the company’s own website or app by typing the address yourself, rather than using a code, for anything involving money or accounts.',
               'Do not log in or pay from a page you reached through an unexpected code.',
               'Turn on two-factor authentication for important accounts, so a stolen password alone is not enough.',
@@ -826,6 +835,9 @@ export const guides: Guide[] = [
         url: 'https://www.ic3.gov/PSA/2022/PSA220118',
         supports: 'Criminals replace legitimate codes with tampered ones that lead to credential and payment theft.',
       },
+    ],
+    sourceLinks: [
+      { label: 'src/packages/link-safety', subpath: 'src/packages/link-safety' },
     ],
     related: ['static-vs-dynamic-qr-codes', 'why-qr-codes-stop-working'],
   },
@@ -1566,6 +1578,11 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
         supports: 'Public source code for the TypeScript packages under src/packages/ and Rust WebAssembly crates under crates/.',
       },
     ],
+    sourceLinks: [
+      { label: 'crates/qr-encode', subpath: 'crates/qr-encode' },
+      { label: 'crates/qr-decode', subpath: 'crates/qr-decode' },
+      { label: 'src/packages/scannability', subpath: 'src/packages/scannability' },
+    ],
     related: ['how-to-print-a-qr-code-that-scans', 'qr-code-error-correction-explained', 'static-vs-dynamic-qr-codes'],
   },
   {
@@ -1950,6 +1967,10 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
         url: 'https://support.google.com/wallet/answer/12060039',
         supports: 'Creating a Google Wallet pass on Android from a saved barcode or QR photo.',
       },
+    ],
+    sourceLinks: [
+      { label: 'src/packages/qr-export', subpath: 'src/packages/qr-export' },
+      { label: 'src/packages/wallet-pass', subpath: 'src/packages/wallet-pass' },
     ],
     related: ['qr-code-customization-parameters', 'how-to-print-a-qr-code-that-scans', 'qr-code-scams-quishing'],
   },

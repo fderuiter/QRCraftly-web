@@ -20,6 +20,7 @@ import { Camera, CloudUpload, ShieldCheck } from 'lucide-react';
 import { QRScanner } from '@/components/QRScanner';
 import { copy } from '@/data/copy/qr-code-scanner';
 import { ScannerPageLayout, type ScannerRelatedLink } from '@/components/scanner/ScannerPageLayout';
+import { getRepositoryTreeUrl } from '@/data/repository';
 import { openInGenerator } from '@/utils/scanHandover';
 
 /** The plain promises under the scanner, each backed by how the scanner works. */
@@ -33,6 +34,7 @@ const RELATED_LINKS: readonly ScannerRelatedLink[] = [
   { href: '/', label: 'Make your own QR code' },
   { href: '/file-transfer/receive', label: 'Receive a file over QR codes' },
   { href: '/security', label: 'How QRCraftly protects your data' },
+  { href: getRepositoryTreeUrl('crates/qr-decode'), label: 'Inspect Rust QR decoder source on GitHub' },
 ];
 
 /**

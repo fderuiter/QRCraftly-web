@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { generateSchema } from './schemaGenerator';
 import type { ToolCopy } from '../data/copy/types';
-import { type ToolContent, SchemaType, SchemaCategory, TargetPersona, StrategicValueCategory } from '../data/contentRegistry';
+import { type ToolContent, contentRegistry, SchemaType, SchemaCategory, TargetPersona, StrategicValueCategory } from '../data/contentRegistry';
+import { copy as indexCopy } from '../data/copy/index';
 import { REPOSITORY_URL } from '../data/repository';
 import { safeJsonLdStringify } from '@/packages/core/security';
 
@@ -319,5 +320,30 @@ describe('schemaGenerator', () => {
       expect(jsonString).not.toContain('<script>');
       expect(jsonString).not.toContain('</script>');
     });
+  });
+
+  it('emits clean plain-text FAQPage JSON-LD for the homepage AGPL-3.0 and Rust/WebAssembly FAQ', () => {
+    const schema = generateSchema({ ...contentRegistry.index, ...indexCopy }, 'https://qrcraftly.com', '/');
+    const graph = schema['@graph'] as Array<Record<string, unknown>>;
+    const faqPage = graph.find((node) => node['@type'] === 'FAQPage');
+    expect(faqPage).toBeDefined();
+
+    const entities = (faqPage?.mainEntity ?? []) as Array<{
+      '@type': string;
+      name: string;
+      acceptedAnswer: { '@type': string; text: string };
+    }>;
+    const openSourceFaq = entities.find((item) => item.name === 'Is QRCraftly open source?');
+    expect(openSourceFaq).toBeDefined();
+    expect(openSourceFaq?.acceptedAnswer.text).toContain('AGPL-3.0');
+    expect(openSourceFaq?.acceptedAnswer.text).toContain('Rust');
+    expect(openSourceFaq?.acceptedAnswer.text).toContain('WebAssembly');
+
+    // Every homepage FAQ answer must stay plain text (no HTML tags or markdown links/code)
+    for (const item of entities) {
+      expect(item.acceptedAnswer.text).not.toMatch(/<[^>]+>/);
+      expect(item.acceptedAnswer.text).not.toMatch(/\[[^\]]+\]\([^)]+\)/);
+      expect(item.acceptedAnswer.text).not.toContain('`');
+    }
   });
 });

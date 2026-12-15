@@ -1,0 +1,37 @@
+/*
+    QRCraftly
+    Copyright (C) 2026 fderuiter
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Affero General Public License as published
+    by the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Affero General Public License for more details.
+
+    You should have received a copy of the GNU Affero General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+import { describe, expect, it } from 'vitest';
+import { getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from './repository';
+
+describe('repository URL helpers', () => {
+  it('builds canonical tree/main URLs for repository subpaths', () => {
+    expect(getRepositoryTreeUrl('crates/qr-encode')).toBe(`${REPOSITORY_URL}/tree/main/crates/qr-encode`);
+    expect(getRepositoryTreeUrl('/src/packages/link-safety/')).toBe(`${REPOSITORY_URL}/tree/main/src/packages/link-safety`);
+  });
+
+  it('falls back to REPOSITORY_URL when subpath is omitted or blank', () => {
+    expect(getRepositoryTreeUrl()).toBe(REPOSITORY_URL);
+    expect(getRepositoryTreeUrl('')).toBe(REPOSITORY_URL);
+    expect(getRepositoryTreeUrl('  /  ')).toBe(REPOSITORY_URL);
+  });
+
+  it('builds the canonical new-issue URL from REPOSITORY_URL', () => {
+    expect(getRepositoryIssueUrl()).toBe(`${REPOSITORY_URL}/issues/new`);
+  });
+});

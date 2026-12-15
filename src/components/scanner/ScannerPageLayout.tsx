@@ -25,7 +25,7 @@ import { PrivacyPromiseGrid, type PrivacyPromiseItem } from '@/components/ui/Pri
 import { SidebarContent } from '@/components/SidebarContent';
 
 const NO_COPY: ToolCopy = {};
-const RELATED_LINK_CLASSES = 'font-medium text-accent underline-offset-2 hover:underline';
+const RELATED_LINK_CLASSES = 'inline-flex min-h-6 items-center font-medium text-accent underline-offset-2 hover:underline';
 
 /** A navigation link displayed in the related tools section. */
 export interface ScannerRelatedLink {
@@ -94,9 +94,15 @@ export function ScannerPageLayout({
         <ul className="space-y-2">
           {relatedLinks.map((link) => {
             if (!isDangerousUrl(link.href)) {
+              const isExternal = /^https?:\/\//i.test(link.href);
               return (
                 <li key={link.href}>
-                  <a href={link.href} className={RELATED_LINK_CLASSES}>
+                  <a
+                    href={link.href}
+                    target={isExternal ? '_blank' : undefined}
+                    rel={isExternal ? 'noopener noreferrer' : undefined}
+                    className={RELATED_LINK_CLASSES}
+                  >
                     {link.label}
                   </a>
                 </li>

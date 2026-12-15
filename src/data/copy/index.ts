@@ -35,5 +35,10 @@ export const copy: ToolCopy = {
         'PNG, JPEG and WebP images for screens, and SVG, EPS and PDF vector files that stay sharp at any print size.',
     },
     staysInBrowser('the link I enter'),
+    {
+      question: 'Is QRCraftly open source?',
+      answer:
+        'Yes. QRCraftly is AGPL-3.0 open source, built with Rust and WebAssembly so everything runs locally in your browser and the code is auditable on GitHub.',
+    },
   ],
 };
