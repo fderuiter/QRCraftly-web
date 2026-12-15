@@ -114,6 +114,7 @@ pub struct Binary {
     pub width: usize,
     pub height: usize,
     pub bits: Vec<u8>,
+    inverted: bool,
     thresholds: Thresholds,
 }
 
@@ -130,7 +131,7 @@ const MIN_CONTRAST: u8 = 24;
 impl Binary {
     #[inline]
     pub fn get(&self, x: usize, y: usize) -> bool {
-        self.bits[y * self.width + x] != 0
+        (self.bits[y * self.width + x] != 0) ^ self.inverted
     }
 
     /// `get` for signed coordinates; anything outside the frame is light.
@@ -154,10 +155,9 @@ impl Binary {
     }
 
     /// Swaps dark and light, for light-on-dark codes.
+    #[inline]
     pub fn invert(&mut self) {
-        for b in &mut self.bits {
-            *b ^= 1;
-        }
+        self.inverted = !self.inverted;
     }
 
     /// Local thresholds, falling back to a global one for frames under 40 pixels a side.
@@ -204,36 +204,96 @@ impl Binary {
         // Each block's threshold is the average level of the 5 x 5 blocks
         // around it, counting only blocks with contrast when there are any: a
         // flat block's guessed level would drag a faint code's edge below its
-        // dark modules.
-        let mut levels = vec![0u8; columns * rows];
-        let mut bits = vec![0u8; w * h];
-        for by in 0..rows {
-            let cy = by.clamp(2, rows.saturating_sub(3).max(2));
-            for bx in 0..columns {
-                let cx = bx.clamp(2, columns.saturating_sub(3).max(2));
-                let (mut sum, mut count, mut flat_sum, mut flat_count) = (0u32, 0u32, 0u32, 0u32);
-                for ny in cy - 2..=(cy + 2).min(rows - 1) {
-                    for nx in cx - 2..=(cx + 2).min(columns - 1) {
-                        let i = ny * columns + nx;
-                        if flat[i] {
-                            flat_sum += black[i] as u32;
-                            flat_count += 1;
-                        } else {
-                            sum += black[i] as u32;
-                            count += 1;
-                        }
-                    }
+        // dark modules. Computed via a separable 5-wide horizontal + 5-tall
+        // vertical sliding window (columns >= 5 and rows >= 5, so every clamped
+        // window covers exactly 25 blocks).
+        let win_cols = columns - 4;
+        let win_rows = rows - 4;
+        let mut horiz = vec![[0u16; 3]; rows * win_cols];
+        for r in 0..rows {
+            let row_black = &black[r * columns..r * columns + columns];
+            let row_flat = &flat[r * columns..r * columns + columns];
+            let out = &mut horiz[r * win_cols..(r + 1) * win_cols];
+            let (mut s, mut c, mut fs) = (0u16, 0u16, 0u16);
+            for x in 0..5 {
+                if row_flat[x] {
+                    fs += row_black[x] as u16;
+                } else {
+                    s += row_black[x] as u16;
+                    c += 1;
                 }
-                let t = sum
-                    .checked_div(count)
-                    .unwrap_or(flat_sum / flat_count.max(1)) as u8;
-                levels[by * columns + bx] = t;
-                let y0 = by * BLOCK;
-                let x0 = bx * BLOCK;
-                for y in y0..(y0 + BLOCK).min(h) {
-                    for x in x0..(x0 + BLOCK).min(w) {
-                        bits[y * w + x] = u8::from(luma.data[y * w + x] <= t);
-                    }
+            }
+            out[0] = [s, c, fs];
+            for (wx, slot) in out.iter_mut().enumerate().skip(1) {
+                let old = wx - 1;
+                if row_flat[old] {
+                    fs -= row_black[old] as u16;
+                } else {
+                    s -= row_black[old] as u16;
+                    c -= 1;
+                }
+                let add = wx + 4;
+                if row_flat[add] {
+                    fs += row_black[add] as u16;
+                } else {
+                    s += row_black[add] as u16;
+                    c += 1;
+                }
+                *slot = [s, c, fs];
+            }
+        }
+        let mut levels = vec![0u8; columns * rows];
+        let mut vert = vec![[0u16; 3]; win_cols];
+        for r in 0..5 {
+            let row_h = &horiz[r * win_cols..(r + 1) * win_cols];
+            for wx in 0..win_cols {
+                vert[wx][0] += row_h[wx][0];
+                vert[wx][1] += row_h[wx][1];
+                vert[wx][2] += row_h[wx][2];
+            }
+        }
+        let mut row_levels = vec![0u8; columns];
+        for wy in 0..win_rows {
+            if wy > 0 {
+                let old_h = &horiz[(wy - 1) * win_cols..wy * win_cols];
+                let new_h = &horiz[(wy + 4) * win_cols..(wy + 5) * win_cols];
+                for wx in 0..win_cols {
+                    vert[wx][0] = vert[wx][0] - old_h[wx][0] + new_h[wx][0];
+                    vert[wx][1] = vert[wx][1] - old_h[wx][1] + new_h[wx][1];
+                    vert[wx][2] = vert[wx][2] - old_h[wx][2] + new_h[wx][2];
+                }
+            }
+            for (wx, &[s, c, fs]) in vert.iter().enumerate() {
+                row_levels[wx + 2] = if c > 0 {
+                    (s as u32 / c as u32) as u8
+                } else {
+                    (fs as u32 / 25) as u8
+                };
+            }
+            row_levels[0] = row_levels[2];
+            row_levels[1] = row_levels[2];
+            let last = row_levels[columns - 3];
+            row_levels[columns - 2] = last;
+            row_levels[columns - 1] = last;
+            let y_start = if wy == 0 { 0 } else { wy + 2 };
+            let y_end = if wy + 1 == win_rows { rows } else { wy + 3 };
+            for by in y_start..y_end {
+                levels[by * columns..(by + 1) * columns].copy_from_slice(&row_levels);
+            }
+        }
+        // Write thresholded bits in row-major order across each row.
+        let mut bits = vec![0u8; w * h];
+        for y in 0..h {
+            let row_t = &levels[(y >> BLOCK_SHIFT) * columns..][..columns];
+            let luma_row = &luma.data[y * w..y * w + w];
+            let bits_row = &mut bits[y * w..y * w + w];
+            for ((b_chunk, l_chunk), &t) in bits_row
+                .chunks_mut(BLOCK)
+                .zip(luma_row.chunks(BLOCK))
+                .zip(row_t)
+            {
+                for (b, &v) in b_chunk.iter_mut().zip(l_chunk) {
+                    *b = u8::from(v <= t);
                 }
             }
         }
@@ -241,6 +301,7 @@ impl Binary {
             width: w,
             height: h,
             bits,
+            inverted: false,
             thresholds: Thresholds::Blocks { columns, levels },
         }
     }
@@ -276,6 +337,7 @@ fn threshold_global(luma: LumaView<'_>, t: u8) -> Binary {
         width: luma.width,
         height: luma.height,
         bits,
+        inverted: false,
         thresholds: Thresholds::Global(t),
     }
 }
@@ -391,5 +453,127 @@ mod tests {
         let half = luma.half();
         assert_eq!((half.width, half.height), (2, 1));
         assert_eq!(half.data, vec![5, 25]);
+    }
+
+    #[test]
+    fn hybrid_matches_reference_5x5_formula() {
+        fn reference_hybrid(luma: LumaView<'_>) -> (Vec<u8>, Vec<u8>) {
+            let (w, h) = (luma.width, luma.height);
+            let columns = w.div_ceil(BLOCK);
+            let rows = h.div_ceil(BLOCK);
+            let mut black = vec![0u8; columns * rows];
+            let mut flat = vec![false; columns * rows];
+            for by in 0..rows {
+                let y0 = (by * BLOCK).min(h - BLOCK);
+                for bx in 0..columns {
+                    let x0 = (bx * BLOCK).min(w - BLOCK);
+                    let (mut sum, mut min, mut max) = (0u32, 255u8, 0u8);
+                    for y in y0..y0 + BLOCK {
+                        for &v in &luma.data[y * w + x0..y * w + x0 + BLOCK] {
+                            sum += v as u32;
+                            min = min.min(v);
+                            max = max.max(v);
+                        }
+                    }
+                    let mut level = (sum >> (2 * BLOCK_SHIFT)) as u8;
+                    if max - min <= MIN_CONTRAST {
+                        flat[by * columns + bx] = true;
+                        level = min / 2;
+                        if by > 0 && bx > 0 {
+                            let neighbours = (black[(by - 1) * columns + bx] as u32
+                                + 2 * black[by * columns + bx - 1] as u32
+                                + black[(by - 1) * columns + bx - 1] as u32)
+                                / 4;
+                            if (min as u32) < neighbours {
+                                level = neighbours as u8;
+                            }
+                        }
+                    }
+                    black[by * columns + bx] = level;
+                }
+            }
+            let mut levels = vec![0u8; columns * rows];
+            let mut bits = vec![0u8; w * h];
+            for by in 0..rows {
+                let cy = by.clamp(2, rows.saturating_sub(3).max(2));
+                for bx in 0..columns {
+                    let cx = bx.clamp(2, columns.saturating_sub(3).max(2));
+                    let (mut sum, mut count, mut flat_sum, mut flat_count) =
+                        (0u32, 0u32, 0u32, 0u32);
+                    for ny in cy - 2..=(cy + 2).min(rows - 1) {
+                        for nx in cx - 2..=(cx + 2).min(columns - 1) {
+                            let i = ny * columns + nx;
+                            if flat[i] {
+                                flat_sum += black[i] as u32;
+                                flat_count += 1;
+                            } else {
+                                sum += black[i] as u32;
+                                count += 1;
+                            }
+                        }
+                    }
+                    let t = sum
+                        .checked_div(count)
+                        .unwrap_or(flat_sum / flat_count.max(1)) as u8;
+                    levels[by * columns + bx] = t;
+                    let y0 = by * BLOCK;
+                    let x0 = bx * BLOCK;
+                    for y in y0..(y0 + BLOCK).min(h) {
+                        for x in x0..(x0 + BLOCK).min(w) {
+                            bits[y * w + x] = u8::from(luma.data[y * w + x] <= t);
+                        }
+                    }
+                }
+            }
+            (levels, bits)
+        }
+
+        for &(w, h) in &[(40, 40), (45, 53), (96, 72), (168, 84)] {
+            let luma = frame(w, h, |x, y| {
+                // Mix flat regions, a gradient, and high-contrast patterns.
+                if x < w / 3 && y < h / 2 {
+                    180
+                } else if (x / 6 + y / 6) % 2 == 0 {
+                    ((x * 13 + y * 7) % 90) as u8
+                } else {
+                    150 + ((x * 5 + y * 11) % 105) as u8
+                }
+            });
+            let (ref_levels, ref_bits) = reference_hybrid(luma.as_view());
+            let bin = Binary::hybrid(luma.as_view());
+            assert_eq!(bin.bits, ref_bits, "bits mismatch for {w}x{h}");
+            let columns = w.div_ceil(BLOCK);
+            for y in 0..h {
+                for x in 0..w {
+                    let expected_t = ref_levels[(y >> BLOCK_SHIFT) * columns + (x >> BLOCK_SHIFT)];
+                    assert_eq!(
+                        bin.threshold(x, y),
+                        expected_t,
+                        "threshold mismatch at {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invert_toggles_polarity_without_mutating_bits() {
+        let luma = frame(48, 48, |x, _| if x < 24 { 20 } else { 230 });
+        let mut bin = Binary::hybrid(luma.as_view());
+        let before_bits = bin.bits.clone();
+        let dark_left = bin.get(4, 4);
+        let light_right = bin.get(40, 4);
+        assert!(dark_left);
+        assert!(!light_right);
+
+        bin.invert();
+        assert_eq!(bin.bits, before_bits, "invert must not mutate bits");
+        assert_eq!(bin.get(4, 4), !dark_left);
+        assert_eq!(bin.get(40, 4), !light_right);
+
+        bin.invert();
+        assert_eq!(bin.bits, before_bits);
+        assert_eq!(bin.get(4, 4), dark_left);
+        assert_eq!(bin.get(40, 4), light_right);
     }
 }
