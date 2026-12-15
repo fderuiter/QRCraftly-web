@@ -384,11 +384,29 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$WORKFLOW_REF" != "refs/heads/main" ]; then
+            echo "::error::Manual publish runs must be dispatched from refs/heads/main (got ${WORKFLOW_REF}). Switch the workflow branch selector to main and re-run."
+            exit 1
+          fi
+
           VERSION=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
           TAG="v$VERSION"
           COMMIT=$(git rev-parse HEAD)
+
+          # The token is used for fetching origin/main only and never written to git config.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git_auth() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"; }
+          git_auth fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main"
+          if ! git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main; then
+            echo "::error::Commit $COMMIT is not an ancestor of origin/main. Only commits merged into main may be published."
+            exit 1
+          fi
+
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
@@ -534,6 +552,29 @@ jobs:
           test -f "$ARCHIVE_NAME"
           sha256sum -c SHA256SUMS
 
+      - name: Verify release commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$WORKFLOW_REF" != "refs/heads/main" ]; then
+            echo "::error::Manual publish runs must be dispatched from refs/heads/main (got ${WORKFLOW_REF}). Switch the workflow branch selector to main and re-run."
+            exit 1
+          fi
+
+          COMMIT=$(git rev-parse HEAD)
+          # The token is used for fetching origin/main only and never written to git config.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git_auth() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"; }
+          git_auth fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main"
+          if ! git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main; then
+            echo "::error::Commit $COMMIT is not an ancestor of origin/main. Only commits merged into main may be tagged or promoted to production."
+            exit 1
+          fi
+
       - name: Create annotated tag
         if: inputs.tag == ''
         env:
@@ -568,6 +609,11 @@ jobs:
           git_auth() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"; }
 
           RELEASE_COMMIT=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
+          git_auth fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main"
+          if ! git merge-base --is-ancestor "$RELEASE_COMMIT" refs/remotes/origin/main; then
+            echo "::error::Release commit $RELEASE_COMMIT for $RELEASE_TAG is not an ancestor of origin/main; refusing to promote to production."
+            exit 1
+          fi
           set +e
           git_auth ls-remote --exit-code --heads origin production >/dev/null
           LS_STATUS=$?

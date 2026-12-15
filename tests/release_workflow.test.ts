@@ -264,3 +264,72 @@ describe('Release tag-commit pinning', () => {
     expect(customDomainSmoke).toContain('EXPECTED_VERSION: ${{ needs.publish.outputs.version }}');
   });
 });
+
+describe('Release main branch and ancestry guards', () => {
+  const content = fs.readFileSync(workflowPath, 'utf8');
+  const buildJob = getJobBlock(content, 'build');
+  const publishJob = getJobBlock(content, 'publish');
+
+  it('enforces refs/heads/main for workflow_dispatch and origin/main ancestry in build resolve', () => {
+    const resolveStepMatch = buildJob.match(/id:\s*resolve[\s\S]*?(?=\n\s*-\s*name:|$)/);
+    expect(resolveStepMatch).not.toBeNull();
+    const resolveStep = resolveStepMatch![0];
+
+    expect(resolveStep).toContain('EVENT_NAME: ${{ github.event_name }}');
+    expect(resolveStep).toContain('WORKFLOW_REF: ${{ github.ref }}');
+    expect(resolveStep).toContain('"$EVENT_NAME" = "workflow_dispatch"');
+    expect(resolveStep).toContain('"$WORKFLOW_REF" != "refs/heads/main"');
+    expect(resolveStep).toContain('::error::');
+
+    expect(resolveStep).toContain('echo "::add-mask::$auth"');
+    expect(resolveStep).toContain('http.https://github.com/.extraheader=');
+    expect(resolveStep).not.toMatch(/git config[^\n]*extraheader/);
+    expect(resolveStep).toContain('fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main"');
+    expect(resolveStep).toContain('git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main');
+
+    const refGuardIdx = resolveStep.indexOf('"$WORKFLOW_REF" != "refs/heads/main"');
+    const fetchMainIdx = resolveStep.indexOf('+refs/heads/main:refs/remotes/origin/main');
+    const ancestryIdx = resolveStep.indexOf('git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main');
+    const publishedTrueIdx = resolveStep.indexOf('published=true');
+
+    expect(refGuardIdx).toBeGreaterThan(-1);
+    expect(fetchMainIdx).toBeGreaterThan(refGuardIdx);
+    expect(ancestryIdx).toBeGreaterThan(fetchMainIdx);
+    expect(publishedTrueIdx).toBeGreaterThan(ancestryIdx);
+  });
+
+  it('enforces refs/heads/main and origin/main ancestry in publish before tagging or promoting production', () => {
+    const guardStepMatch = publishJob.match(/name:\s*Verify release commit is on main[\s\S]*?(?=\n\s*-\s*name:|$)/);
+    expect(guardStepMatch).not.toBeNull();
+    const guardStep = guardStepMatch![0];
+
+    expect(guardStep).toContain('GH_TOKEN: ${{ github.token }}');
+    expect(guardStep).toContain('EVENT_NAME: ${{ github.event_name }}');
+    expect(guardStep).toContain('WORKFLOW_REF: ${{ github.ref }}');
+    expect(guardStep).toContain('"$EVENT_NAME" = "workflow_dispatch"');
+    expect(guardStep).toContain('"$WORKFLOW_REF" != "refs/heads/main"');
+    expect(guardStep).toContain('::error::');
+    expect(guardStep).toContain('echo "::add-mask::$auth"');
+    expect(guardStep).toContain('http.https://github.com/.extraheader=');
+    expect(guardStep).not.toMatch(/git config[^\n]*extraheader/);
+    expect(guardStep).toContain('fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main"');
+    expect(guardStep).toContain('git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main');
+
+    const guardIdx = publishJob.indexOf('name: Verify release commit is on main');
+    const tagIdx = publishJob.indexOf('git tag -a');
+    const promoteIdx = publishJob.indexOf('git_auth push origin "$RELEASE_COMMIT:refs/heads/production"');
+
+    expect(guardIdx).toBeGreaterThan(-1);
+    expect(tagIdx).toBeGreaterThan(guardIdx);
+    expect(promoteIdx).toBeGreaterThan(tagIdx);
+
+    const promoteStepMatch = publishJob.match(/name:\s*Promote the release to production[\s\S]*?(?=\n\s*-\s*name:|$)/);
+    expect(promoteStepMatch).not.toBeNull();
+    const promoteStep = promoteStepMatch![0];
+    const promoteAncestryIdx = promoteStep.indexOf('git merge-base --is-ancestor "$RELEASE_COMMIT" refs/remotes/origin/main');
+    const promotePushIdx = promoteStep.indexOf('git_auth push origin "$RELEASE_COMMIT:refs/heads/production"');
+    expect(promoteAncestryIdx).toBeGreaterThan(-1);
+    expect(promotePushIdx).toBeGreaterThan(promoteAncestryIdx);
+  });
+});
+
