@@ -42,6 +42,17 @@ describe('secret-scanner', () => {
       expect(isFalsePositive('evaluateExpression', 'key')).toBe(true);
       expect(isFalsePositive('resolveExpression', 'cf_token')).toBe(true);
       expect(isFalsePositive('evaluateNode', 'api_key')).toBe(true);
+      expect(isFalsePositive('getRegistryKeyForPath', 'key')).toBe(true);
+      expect(isFalsePositive('setup-cloudflare', 'cloudflare')).toBe(true);
+      expect(isFalsePositive('handleInputEvent', 'token')).toBe(true);
+    });
+
+    it('should NOT suppress arbitrary credential strings containing codeSubstring words', () => {
+      expect(isFalsePositive('myevalsecret1234', 'SMTP_PASS')).toBe(false);
+      expect(isFalsePositive('x9path2k7m8n4p1q2r3s', 'CF_API_TOKEN')).toBe(false);
+      expect(isFalsePositive('tok_9876543210input98', 'API_TOKEN')).toBe(false);
+      expect(isFalsePositive('sec_1234567890event12', 'API_SECRET')).toBe(false);
+      expect(isFalsePositive('supersecretpathvalue', 'CF_API_TOKEN')).toBe(false);
     });
 
     it('should identify extremely short strings as false positives', () => {
@@ -155,13 +166,33 @@ describe('secret-scanner', () => {
       expect(ecKey.match(PRIVATE_KEY_REGEX)).not.toBeNull();
       expect(certificate.match(PRIVATE_KEY_REGEX)).toBeNull();
     });
+    it('should export stateless non-global regex constants', () => {
+      const exportedRegexes = [
+        SMTP_URI_REGEX,
+        SMTP_PASS_REGEX,
+        CLOUDFLARE_REGEX,
+        AWS_REGEX,
+        STRIPE_REGEX,
+        GITHUB_REGEX,
+        GCP_REGEX,
+        PRIVATE_KEY_REGEX,
+      ];
+      for (const regex of exportedRegexes) {
+        expect(regex.global).toBe(false);
+      }
+    });
   });
 
   describe('scanFile', () => {
-    const tempFileWithSecret = path.resolve('tests/temp-test-secret.ts');
-    const tempFileClean = path.resolve('tests/temp-test-clean.ts');
+    let fixtureDir = '';
+    let tempFileWithSecret = '';
+    let tempFileClean = '';
 
     beforeAll(() => {
+      fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-secret-scanner-fixtures-'));
+      tempFileWithSecret = path.join(fixtureDir, 'secret-fixture.ts');
+      tempFileClean = path.join(fixtureDir, 'clean-fixture.ts');
+
       const livePrefix = 'sk_l' + 'ive_';
       const stripeSecret = livePrefix + '123456789012345678901234';
 
@@ -203,8 +234,9 @@ describe('secret-scanner', () => {
     });
 
     afterAll(() => {
-      if (fs.existsSync(tempFileWithSecret)) fs.unlinkSync(tempFileWithSecret);
-      if (fs.existsSync(tempFileClean)) fs.unlinkSync(tempFileClean);
+      if (fixtureDir && fs.existsSync(fixtureDir)) {
+        fs.rmSync(fixtureDir, { recursive: true, force: true });
+      }
     });
 
     it('should successfully detect all secrets in a file with secrets', () => {
@@ -274,6 +306,181 @@ describe('secret-scanner', () => {
         }
       } finally {
         cwdSpy.mockRestore();
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('should detect high-confidence keys even when they contain codeSubstrings and exit 1 via runSecretScan', () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-secret-scanner-hc-'));
+      const livePrefix = 'sk_l' + 'ive_';
+      const cases = [
+        {
+          name: 'aws-eval.ts',
+          content: 'const k = "AKIAEVALPATH12345678";\n',
+          expectedType: 'AWS Access Key ID',
+        },
+        {
+          name: 'stripe-input.ts',
+          content: `const k = "${livePrefix}evalpathinputevent123456";\n`,
+          expectedType: 'Stripe API Key',
+        },
+        {
+          name: 'github-event.ts',
+          content: 'const k = "ghp_evalpathinputevent123456789012345678";\n',
+          expectedType: 'GitHub Personal Access Token',
+        },
+        {
+          name: 'gcp-path.ts',
+          content: 'const k = "AIzaSy_eval_path_input_event_1234567890";\n',
+          expectedType: 'Google Cloud or Firebase API Key',
+        },
+        {
+          name: 'pem-eval.ts',
+          content: 'const k = "-----BEGIN EVAL PRIVATE KEY-----";\n',
+          expectedType: 'Private Key',
+        },
+      ];
+
+      try {
+        for (const testCase of cases) {
+          const fixturePath = path.join(tmpDir, testCase.name);
+          fs.writeFileSync(fixturePath, testCase.content, 'utf8');
+
+          const findings = scanFile(fixturePath);
+          expect(findings.map((f) => f.type)).toContain(testCase.expectedType);
+
+          const exitCodes: number[] = [];
+          const stderrLines: string[] = [];
+          const code = runSecretScan({
+            files: [fixturePath],
+            exit: (c?: number) => {
+              exitCodes.push(c ?? 0);
+            },
+            writeError: (line: string) => stderrLines.push(line),
+          });
+          expect(code).toBe(1);
+          expect(exitCodes).toEqual([1]);
+        }
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('should evaluate every match on a line so an earlier placeholder cannot hide a later credential', () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-secret-scanner-multi-'));
+      const livePrefix = 'sk_l' + 'ive_';
+      const stripeSecret = livePrefix + '123456789012345678901234';
+      const fixturePath = path.join(tmpDir, 'multi-match.ts');
+
+      fs.writeFileSync(
+        fixturePath,
+        [
+          'const a = "smtp://u:placeholder@host.local"; const b = "smtp://u:realSmtpSecret99@prod.local";',
+          'const c = { smtp_password: "placeholder", mail_pass: "realMailSecret42" };',
+          'const d = { cf_token: "placeholder_token_value", api_token: "9f8e7d6c5b4a3210fedcba9876543210" };',
+          'const e = ["AKIA1111111111111111", "AKIA2222222222222222"];',
+          `const f = ["${livePrefix}placeholder_short", "${stripeSecret}"];`,
+          'const g = ["ghp_placeholder", "ghp_123456789012345678901234567890123456"];',
+          'const h = ["AIzaSy_placeholder", "AIzaSyAz1234567890abcdefghijklmnopqrstu"];',
+          'const i = ["-----BEGIN CERTIFICATE-----", "-----BEGIN RSA PRIVATE KEY-----"];',
+        ].join('\n'),
+        'utf8'
+      );
+
+      try {
+        const findings = scanFile(fixturePath);
+        const byType = (type: string) => findings.filter((f) => f.type === type).map((f) => f.secret);
+
+        expect(byType('SMTP URI Connection String')).toEqual(['realSmtpSecret99']);
+        expect(byType('SMTP Password/Credential Assignment')).toEqual(['realMailSecret42']);
+        expect(byType('Cloudflare API Secret/Token')).toEqual(['9f8e7d6c5b4a3210fedcba9876543210']);
+        expect(byType('AWS Access Key ID')).toEqual(['AKIA1111111111111111', 'AKIA2222222222222222']);
+        expect(byType('Stripe API Key')).toEqual([stripeSecret]);
+        expect(byType('GitHub Personal Access Token')).toEqual(['ghp_123456789012345678901234567890123456']);
+        expect(byType('Google Cloud or Firebase API Key')).toEqual(['AIzaSyAz1234567890abcdefghijklmnopqrstu']);
+        expect(byType('Private Key')).toEqual(['-----BEGIN RSA PRIVATE KEY-----']);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('should scan *.test.* and *.spec.* files for high-confidence keys while skipping generic assignment rules', () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-secret-scanner-tests-'));
+      const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
+
+      try {
+        const testFileWithAws = path.join(tmpDir, 'src', 'feature.test.ts');
+        const specFileWithPem = path.join(tmpDir, 'e2e', 'auth.spec.ts');
+        const testFileWithGenericOnly = path.join(tmpDir, 'src', 'form.test.tsx');
+
+        fs.mkdirSync(path.dirname(testFileWithAws), { recursive: true });
+        fs.mkdirSync(path.dirname(specFileWithPem), { recursive: true });
+
+        fs.writeFileSync(
+          testFileWithAws,
+          [
+            'const password = "short";',
+            'const api_token = "9f8e7d6c5b4a3210fedcba9876543210";',
+            'const aws = "AKIA1234567890123456";',
+          ].join('\n'),
+          'utf8'
+        );
+        fs.writeFileSync(specFileWithPem, 'const pem = "-----BEGIN PRIVATE KEY-----";\n', 'utf8');
+        fs.writeFileSync(
+          testFileWithGenericOnly,
+          [
+            'const smtp_password = "mySecretSmtpPass123";',
+            'const cf_token = "9f8e7d6c5b4a3210fedcba9876543210";',
+            'const uri = "smtp://user:superSecretPassword@smtp.example.com";',
+          ].join('\n'),
+          'utf8'
+        );
+
+        const awsFindings = scanFile(testFileWithAws);
+        expect(awsFindings).toHaveLength(1);
+        expect(awsFindings[0].type).toBe('AWS Access Key ID');
+
+        const pemFindings = scanFile(specFileWithPem);
+        expect(pemFindings).toHaveLength(1);
+        expect(pemFindings[0].type).toBe('Private Key');
+
+        expect(scanFile(testFileWithGenericOnly)).toEqual([]);
+      } finally {
+        cwdSpy.mockRestore();
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('should support audited single-line inline allowlist comments only when a non-empty reason is present', () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-secret-scanner-allow-'));
+      const fixturePath = path.join(tmpDir, 'allowlist.test.ts');
+
+      fs.writeFileSync(
+        fixturePath,
+        [
+          'const allowedLine = "AKIA1111111111111111"; // secret-scanner: allow -- synthetic fixture',
+          'const nextLineNotAllowed = "AKIA2222222222222222";',
+          'const allowedBlock = "AKIA3333333333333333"; /* secret-scanner: allow -- synthetic block fixture */',
+          'const allowedHtml = "AKIA4444444444444444"; <!-- secret-scanner: allow -- synthetic html fixture -->',
+          'const allowedHash = "AKIA5555555555555555"; # secret-scanner: allow -- synthetic yaml fixture',
+          'const missingReason1 = "AKIA6666666666666666"; // secret-scanner: allow',
+          'const missingReason2 = "AKIA7777777777777777"; // secret-scanner: allow --',
+          'const missingReason3 = "AKIA8888888888888888"; // secret-scanner: allow --    ',
+          'const missingReason4 = "AKIA9999999999999999"; /* secret-scanner: allow --    */',
+        ].join('\n'),
+        'utf8'
+      );
+
+      try {
+        const findings = scanFile(fixturePath);
+        expect(findings.map((f) => f.secret)).toEqual([
+          'AKIA2222222222222222',
+          'AKIA6666666666666666',
+          'AKIA7777777777777777',
+          'AKIA8888888888888888',
+          'AKIA9999999999999999',
+        ]);
+      } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
     });

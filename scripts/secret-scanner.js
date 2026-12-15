@@ -26,6 +26,7 @@ export const EXCLUDE_FILES = [
 export const BINARY_EXTENSIONS = /\.(png|jpg|jpeg|gif|ico|woff|woff2|eot|ttf|otf|mp4|webm|zip|tar\.gz|pdf|svg|exe|dll|so|dylib)$/i;
 
 // Regex patterns for standard high-risk credentials
+// Generic assignment tier (filtered through isFalsePositive, skipped in *.test.* / *.spec.* files)
 // 1. SMTP Connection Strings (with password)
 export const SMTP_URI_REGEX = /smtps?:\/\/[^:]+:([^@\s]+)@[^\s/]+/i;
 
@@ -35,6 +36,7 @@ export const SMTP_PASS_REGEX = /(smtp|mail|email|password|pass)[_-]?(password|pa
 // 3. Cloudflare API Key or Token assignment
 export const CLOUDFLARE_REGEX = /(cloudflare|cf|api|token|key|secret)[_-]?(api)?[_-]?(token|key|secret)?\s*[:=]\s*['"]?([a-zA-Z0-9_@-]{16,})['"]?/i;
 
+// High-confidence tier (never suppressed by isFalsePositive, scanned on all non-binary tracked files including tests)
 // 4. AWS Access Key ID
 export const AWS_REGEX = /\b((?:AKIA|ASCA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16})\b/i;
 
@@ -49,6 +51,118 @@ export const GCP_REGEX = /\b(AIzaSy[a-zA-Z0-9_-]{33})\b/i;
 
 // 8. Cryptographic Private Key
 export const PRIVATE_KEY_REGEX = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
+
+const GENERIC_ASSIGNMENT_RULES = [
+  {
+    type: 'SMTP URI Connection String',
+    regex: SMTP_URI_REGEX,
+    extractSecret: (match) => match[1],
+    extractVarName: () => '',
+  },
+  {
+    type: 'SMTP Password/Credential Assignment',
+    regex: SMTP_PASS_REGEX,
+    extractSecret: (match) => match[3],
+    extractVarName: (match) => match[1] + (match[2] ? '_' + match[2] : ''),
+  },
+  {
+    type: 'Cloudflare API Secret/Token',
+    regex: CLOUDFLARE_REGEX,
+    extractSecret: (match) => match[4],
+    extractVarName: (match) => [match[1], match[2], match[3]].filter(Boolean).join('_'),
+  },
+];
+
+const HIGH_CONFIDENCE_RULES = [
+  {
+    type: 'AWS Access Key ID',
+    regex: AWS_REGEX,
+    extractSecret: (match) => match[1],
+  },
+  {
+    type: 'Stripe API Key',
+    regex: STRIPE_REGEX,
+    extractSecret: (match) => match[1],
+  },
+  {
+    type: 'GitHub Personal Access Token',
+    regex: GITHUB_REGEX,
+    extractSecret: (match) => match[1],
+  },
+  {
+    type: 'Google Cloud or Firebase API Key',
+    regex: GCP_REGEX,
+    extractSecret: (match) => match[1],
+  },
+  {
+    type: 'Private Key',
+    regex: PRIVATE_KEY_REGEX,
+    extractSecret: (match) => match[0],
+  },
+];
+
+const TEST_FILE_REGEX = /\.(test|spec)\.[jt]sx?$/i;
+
+// Audited single-line inline allowlist comments: `secret-scanner: allow -- <non-empty reason>`
+const INLINE_ALLOW_LINE_COMMENT_REGEX = /(?:^|[^:])\/\/\s*secret-scanner:\s*allow\s+--\s+(\S.*)$/;
+const INLINE_ALLOW_HASH_COMMENT_REGEX = /(?:^|\s)#\s*secret-scanner:\s*allow\s+--\s+(\S.*)$/;
+const INLINE_ALLOW_BLOCK_COMMENT_REGEX = /\/\*\s*secret-scanner:\s*allow\s+--\s+([\s\S]*?)\*\//;
+const INLINE_ALLOW_HTML_COMMENT_REGEX = /<!--\s*secret-scanner:\s*allow\s+--\s+([\s\S]*?)-->/;
+
+const CODE_IDENTIFIER_SHAPE_REGEX = /^[a-zA-Z]+(?:[._-][a-zA-Z]+)*$/;
+
+const CODE_IDENTIFIER_WORDS = new Set([
+  'target',
+  'value',
+  'params',
+  'input',
+  'element',
+  'unexpected',
+  'field',
+  'unescape',
+  'escape',
+  'parsed',
+  'path',
+  'parse',
+  'format',
+  'action',
+  'event',
+  'expression',
+  'evaluate',
+  'eval',
+  'resolve',
+  'setup',
+  'wizard',
+]);
+
+function splitIdentifierWords(value) {
+  return value
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[._\-\s]+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+}
+
+function hasInlineAllowComment(line) {
+  if (INLINE_ALLOW_LINE_COMMENT_REGEX.test(line) || INLINE_ALLOW_HASH_COMMENT_REGEX.test(line)) {
+    return true;
+  }
+  const blockMatch = line.match(INLINE_ALLOW_BLOCK_COMMENT_REGEX);
+  if (blockMatch && blockMatch[1].trim().length > 0) {
+    return true;
+  }
+  const htmlMatch = line.match(INLINE_ALLOW_HTML_COMMENT_REGEX);
+  if (htmlMatch && htmlMatch[1].trim().length > 0) {
+    return true;
+  }
+  return false;
+}
+
+function toGlobalRegex(regex) {
+  const flags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
+  return new RegExp(regex.source, flags);
+}
 
 // Helper to check if a value is a false positive
 export function isFalsePositive(secret, varName = '') {
@@ -166,32 +280,13 @@ export function isFalsePositive(secret, varName = '') {
     return true;
   }
 
-  const codeSubstrings = [
-    'target',
-    'value',
-    'params',
-    'input',
-    'element',
-    'unexpected',
-    'field',
-    'unescape',
-    'escape',
-    'parsed',
-    'path',
-    'parse',
-    'format',
-    'action',
-    'event',
-    'expression',
-    'evaluate',
-    'eval',
-    'resolve',
-    'setup',
-    'wizard',
-  ];
-
-  if (codeSubstrings.some(s => lowerSecret.includes(s))) {
-    return true;
+  // Only suppress code-like identifier shapes containing known code words as discrete tokens,
+  // so arbitrary credential strings (e.g. containing digits or embedded substrings) are not hidden.
+  if (CODE_IDENTIFIER_SHAPE_REGEX.test(secret)) {
+    const words = splitIdentifierWords(secret);
+    if (words.some((word) => CODE_IDENTIFIER_WORDS.has(word))) {
+      return true;
+    }
   }
 
   // If secret value is identical/similar to the variable name (e.g. SMTP_PASSWORD = "SMTP_PASSWORD")
@@ -260,13 +355,7 @@ export function scanFile(filePath) {
   
   const relativePath = path.relative(process.cwd(), absolutePath);
   const normalizedPath = relativePath.replace(/\\/g, '/');
-  if (
-    (/\.(test|spec)\.[jt]sx?$/i.test(normalizedPath) ||
-    normalizedPath.includes('temp-test-')) &&
-    !normalizedPath.includes('temp-test-secret.ts')
-  ) {
-    return [];
-  }
+  const isTestFile = TEST_FILE_REGEX.test(normalizedPath);
 
   if (EXCLUDE_FILES.some(f => relativePath === f || normalizedPath === f)) {
     return [];
@@ -294,127 +383,52 @@ export function scanFile(filePath) {
   const lines = content.split(/\r?\n/);
   const findings = [];
 
+  // Construct global RegExp instances per scanFile() call so exported regex constants remain stateless
+  const genericRules = isTestFile
+    ? []
+    : GENERIC_ASSIGNMENT_RULES.map((rule) => ({
+        ...rule,
+        globalRegex: toGlobalRegex(rule.regex),
+      }));
+  const highConfidenceRules = HIGH_CONFIDENCE_RULES.map((rule) => ({
+    ...rule,
+    globalRegex: toGlobalRegex(rule.regex),
+  }));
+
   lines.forEach((line, index) => {
+    if (hasInlineAllowComment(line)) {
+      return;
+    }
+
     const lineNumber = index + 1;
 
-    // Check SMTP URI
-    const smtpUriMatch = line.match(SMTP_URI_REGEX);
-    if (smtpUriMatch) {
-      const secret = smtpUriMatch[1];
-      if (!isFalsePositive(secret)) {
-        findings.push({
-          file: relativePath,
-          line: lineNumber,
-          type: 'SMTP URI Connection String',
-          match: smtpUriMatch[0],
-          secret: secret,
-        });
+    // Generic assignment tier (filtered through isFalsePositive, skipped on test/spec files)
+    for (const rule of genericRules) {
+      for (const match of line.matchAll(rule.globalRegex)) {
+        const secret = rule.extractSecret(match);
+        const varName = rule.extractVarName(match);
+        if (!isFalsePositive(secret, varName)) {
+          findings.push({
+            file: relativePath,
+            line: lineNumber,
+            type: rule.type,
+            match: match[0],
+            secret,
+          });
+        }
       }
     }
 
-    // Check SMTP password/key assignment
-    const smtpPassMatch = line.match(SMTP_PASS_REGEX);
-    if (smtpPassMatch) {
-      const varName = smtpPassMatch[1] + (smtpPassMatch[2] ? '_' + smtpPassMatch[2] : '');
-      const secret = smtpPassMatch[3];
-      if (!isFalsePositive(secret, varName)) {
+    // High-confidence tier (bypasses isFalsePositive, runs on all non-binary tracked files including tests)
+    for (const rule of highConfidenceRules) {
+      for (const match of line.matchAll(rule.globalRegex)) {
+        const secret = rule.extractSecret(match);
         findings.push({
           file: relativePath,
           line: lineNumber,
-          type: 'SMTP Password/Credential Assignment',
-          match: smtpPassMatch[0],
-          secret: secret,
-        });
-      }
-    }
-
-    // Check Cloudflare secrets
-    const cfMatch = line.match(CLOUDFLARE_REGEX);
-    if (cfMatch) {
-      const varName = [cfMatch[1], cfMatch[2], cfMatch[3]].filter(Boolean).join('_');
-      const secret = cfMatch[4];
-      if (!isFalsePositive(secret, varName)) {
-        findings.push({
-          file: relativePath,
-          line: lineNumber,
-          type: 'Cloudflare API Secret/Token',
-          match: cfMatch[0],
-          secret: secret,
-        });
-      }
-    }
-
-    // Check AWS Keys
-    const awsMatch = line.match(AWS_REGEX);
-    if (awsMatch) {
-      const secret = awsMatch[1];
-      if (!isFalsePositive(secret)) {
-        findings.push({
-          file: relativePath,
-          line: lineNumber,
-          type: 'AWS Access Key ID',
-          match: awsMatch[0],
-          secret: secret,
-        });
-      }
-    }
-
-    // Check Stripe Keys
-    const stripeMatch = line.match(STRIPE_REGEX);
-    if (stripeMatch) {
-      const secret = stripeMatch[1];
-      if (!isFalsePositive(secret)) {
-        findings.push({
-          file: relativePath,
-          line: lineNumber,
-          type: 'Stripe API Key',
-          match: stripeMatch[0],
-          secret: secret,
-        });
-      }
-    }
-
-    // Check GitHub Tokens
-    const githubMatch = line.match(GITHUB_REGEX);
-    if (githubMatch) {
-      const secret = githubMatch[1];
-      if (!isFalsePositive(secret)) {
-        findings.push({
-          file: relativePath,
-          line: lineNumber,
-          type: 'GitHub Personal Access Token',
-          match: githubMatch[0],
-          secret: secret,
-        });
-      }
-    }
-
-    // Check GCP API Keys
-    const gcpMatch = line.match(GCP_REGEX);
-    if (gcpMatch) {
-      const secret = gcpMatch[1];
-      if (!isFalsePositive(secret)) {
-        findings.push({
-          file: relativePath,
-          line: lineNumber,
-          type: 'Google Cloud or Firebase API Key',
-          match: gcpMatch[0],
-          secret: secret,
-        });
-      }
-    }
-
-    // Check Private Keys
-    const privateKeyMatch = line.match(PRIVATE_KEY_REGEX);
-    if (privateKeyMatch) {
-      const secret = privateKeyMatch[0];
-      if (!isFalsePositive(secret)) {
-        findings.push({
-          file: relativePath,
-          line: lineNumber,
-          type: 'Private Key',
-          match: privateKeyMatch[0],
-          secret: secret,
+          type: rule.type,
+          match: match[0],
+          secret,
         });
       }
     }

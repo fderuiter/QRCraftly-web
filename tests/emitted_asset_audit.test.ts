@@ -54,8 +54,10 @@ describe('emitted asset audit (#1351)', () => {
   });
 
   it('finds credentials and private keys', () => {
-    expect(auditSecrets('const k="AKIAABCDEFGHIJKLMNOP"', 'a.js').map((v) => v.detail)).toEqual(['AWS access key']);
-    expect(auditSecrets('-----BEGIN RSA PRIVATE KEY-----', 'a.txt').map((v) => v.detail)).toEqual(['Private key']);
+    const awsFixture = 'const k="AKIAABCDEFGHIJKLMNOP"'; // secret-scanner: allow -- synthetic AWS key fixture for auditSecrets test
+    const pemFixture = '-----BEGIN RSA PRIVATE KEY-----'; // secret-scanner: allow -- synthetic PEM private key fixture for auditSecrets test
+    expect(auditSecrets(awsFixture, 'a.js').map((v) => v.detail)).toEqual(['AWS access key']);
+    expect(auditSecrets(pemFixture, 'a.txt').map((v) => v.detail)).toEqual(['Private key']);
     expect(auditSecrets('const a=1', 'a.js')).toEqual([]);
   });
 
