@@ -17,7 +17,9 @@
 */
 
 import React, { Suspense, useState, useEffect } from 'react';
-import type { QRConfig } from '@/packages/core/types';
+import { QRType, type QRConfig } from '@/packages/core/types';
+import { isDangerousUrl } from '@/packages/core/security';
+import { QR_TYPE_ROUTES } from '@/data/navigation';
 import { TypeSelector } from './inputs/TypeSelector';
 import { useInputLogic } from './inputs/useInputLogic';
 import { acceptIncomingContent } from './inputs/retainedDrafts';
@@ -120,19 +122,30 @@ const InputPanel: React.FC<InputPanelProps> = ({ config, onChange, onRefusedChan
         {announcement}
       </div>
 
-      {/* Type Selector */}
-      <TypeSelector currentType={config.type} />
-
-      {/* Inputs or Scanner Container */}
-      <div
-        id="qr-content-input"
-        className="space-y-4"
-        ref={containerRef}
-        // Commit a pending debounced edit as soon as focus leaves the inputs, so a button
-        // pressed right after typing acts on what was typed.
-        onBlur={flush}
-      >
-        {InputComponent && <InputComponent {...inputProps} />}
+      {/* Type Selector and Inputs */}
+      <div>
+        <TypeSelector currentType={config.type} />
+        {config.type !== QRType.BULK_CSV && !isDangerousUrl(QR_TYPE_ROUTES[QRType.BULK_CSV]) && (
+          <p className="mt-1 text-xs leading-4 text-fg-muted">
+            Need multiple codes at once?{' '}
+            <a
+              href={QR_TYPE_ROUTES[QRType.BULK_CSV]}
+              className="font-medium text-accent underline underline-offset-2 transition-colors hover:text-accent-strong"
+            >
+              Generate from Bulk CSV
+            </a>
+          </p>
+        )}
+        <div
+          id="qr-content-input"
+          className="mt-1 space-y-4"
+          ref={containerRef}
+          // Commit a pending debounced edit as soon as focus leaves the inputs, so a button
+          // pressed right after typing acts on what was typed.
+          onBlur={flush}
+        >
+          {InputComponent && <InputComponent {...inputProps} />}
+        </div>
       </div>
 
       {/* Scanner: a dialog that returns focus to this button when it closes (#1102). */}

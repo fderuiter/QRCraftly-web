@@ -68,8 +68,12 @@ test.describe('Primary navigation at 320px', () => {
       await menuButton.click();
       await expect(menuButton).toHaveAttribute('aria-expanded', 'true');
       const menu = page.getByRole('dialog', { name: 'Menu' });
-      for (const label of ['Create QR', 'File Transfer', 'Arcade', 'About', 'Security']) {
+      for (const label of ['Create QR', 'File Transfer', 'About', 'Security']) {
         await expect(menu.getByRole('link', { name: new RegExp(`^${label}`) })).toBeVisible();
+      }
+      const toolsGroup = menu.getByRole('group', { name: 'Tools' });
+      for (const label of ['Scanner', 'Checker', 'Size Calculator', 'Bulk CSV', 'Arcade']) {
+        await expect(toolsGroup.getByRole('link', { name: label })).toBeVisible();
       }
 
       // Escape closes and restores focus
@@ -89,6 +93,52 @@ test.describe('Primary navigation at 320px', () => {
     await page.waitForSelector('main[data-hydrated="true"]');
     await page.getByRole('button', { name: 'Site menu' }).click();
     await expect(page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Security' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
+test.describe('Desktop Tools menu and active route matching', () => {
+  test.use({ viewport: { width: 1024, height: 768 } });
+
+  test('keeps five non-wrapping header slots at 1024px and supports Tools menu keyboard dismissal', async ({ page }) => {
+    await page.goto('/qr-code-scanner');
+    await page.waitForSelector('main[data-hydrated="true"]');
+
+    const nav = page.getByRole('navigation', { name: 'Primary navigation' });
+    const toolsButton = nav.getByRole('button', { name: 'Tools' });
+    await expect(toolsButton).toBeVisible();
+    await expect(toolsButton).toHaveAttribute('aria-current', 'page');
+
+    // All five top-level header slots stay on a single line at the 1024px lg breakpoint.
+    const tops = await nav.locator('> ul > li').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(tops).toHaveLength(5);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+
+    await toolsButton.click();
+    await expect(toolsButton).toHaveAttribute('aria-expanded', 'true');
+    const menuId = await toolsButton.getAttribute('aria-controls');
+    expect(menuId).toBeTruthy();
+    const menu = page.locator(`#${menuId}`);
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'Scanner' })).toHaveAttribute('aria-current', 'page');
+    for (const label of ['Scanner', 'Checker', 'Size Calculator', 'Bulk CSV', 'Arcade']) {
+      await expect(menu.getByRole('link', { name: label })).toBeVisible();
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(toolsButton).toBeFocused();
+
+    await toolsButton.click();
+    await expect(menu).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(menu).toHaveCount(0);
+  });
+
+  test('marks Create QR active on use-case landing pages such as /mosaic-qr-code', async ({ page }) => {
+    await page.goto('/mosaic-qr-code');
+    await page.waitForSelector('main[data-hydrated="true"]');
+    const nav = page.getByRole('navigation', { name: 'Primary navigation' });
+    await expect(nav.getByRole('link', { name: 'Create QR' })).toHaveAttribute('aria-current', 'page');
   });
 });
 

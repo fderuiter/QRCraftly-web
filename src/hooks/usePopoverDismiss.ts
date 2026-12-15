@@ -30,16 +30,24 @@ interface PopoverDismissOptions {
   triggerRef: RefObject<HTMLElement | null>;
   /** Closes the popup. */
   onClose: () => void;
+  /** When true, clicking a non-interactive area outside also returns focus to the trigger. */
+  restoreFocusOnOutsideClick?: boolean;
 }
 
 /**
  * Shared dismissal behaviour for popups (menus and disclosure navigation):
  * - Escape closes the popup and returns focus to its trigger;
- * - a pointer press outside the container closes it without moving focus;
+ * - a pointer press outside the container closes it (optionally returning focus when clicking non-interactive space);
  * - focus leaving the container (for example with Tab) closes it.
  * @param options - Popup state, refs and close callback.
  */
-export function usePopoverDismiss({ open, containerRef, triggerRef, onClose }: PopoverDismissOptions): void {
+export function usePopoverDismiss({
+  open,
+  containerRef,
+  triggerRef,
+  onClose,
+  restoreFocusOnOutsideClick = false,
+}: PopoverDismissOptions): void {
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -60,6 +68,12 @@ export function usePopoverDismiss({ open, containerRef, triggerRef, onClose }: P
       const target = event.target;
       if (target instanceof Node && container?.contains(target)) return;
       onCloseRef.current();
+      if (
+        restoreFocusOnOutsideClick &&
+        !(target instanceof Element && target.closest('a,button,input,select,textarea,summary,[tabindex]'))
+      ) {
+        triggerRef.current?.focus();
+      }
     };
 
     const onFocusOut = (event: FocusEvent) => {
@@ -82,5 +96,5 @@ export function usePopoverDismiss({ open, containerRef, triggerRef, onClose }: P
       document.removeEventListener('touchstart', onPointerDown);
       container?.removeEventListener('focusout', onFocusOut);
     };
-  }, [open, containerRef, triggerRef]);
+  }, [open, containerRef, triggerRef, restoreFocusOnOutsideClick]);
 }

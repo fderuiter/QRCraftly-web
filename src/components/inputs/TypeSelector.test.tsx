@@ -26,7 +26,7 @@ describe("TypeSelector link navigation", () => {
     render(<TypeSelector currentType={QRType.URL} />);
     expect(screen.getByRole("link", { name: "URL" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "Text" })).toHaveAttribute("href", "/text-qr-code");
-    expect(screen.getByRole("link", { name: "Contact" })).toHaveAttribute("href", "/vcard-qr-code");
+    expect(screen.getByRole("link", { name: "Contact (vCard)" })).toHaveAttribute("href", "/vcard-qr-code");
     expect(screen.getByRole("link", { name: "Social" })).toHaveAttribute("href", QR_TYPE_ROUTES[QRType.SOCIAL]);
   });
 

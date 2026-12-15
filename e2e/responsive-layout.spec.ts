@@ -172,8 +172,8 @@ test.describe('File transfer workspaces on phones (#796)', () => {
   });
 });
 
-/** Primary destinations every page must reach, as visible link names. */
-const PRIMARY_LINKS = [/^Create QR$/, /^File Transfer/, /^Arcade$/, /^About$/, /^Security$/];
+/** Direct primary link destinations every page must reach, as visible link names. */
+const PRIMARY_LINKS = [/^Create QR$/, /^File Transfer/, /^About$/, /^Security$/];
 
 test.describe('One app shell on every route (#1049)', () => {
   test.describe('desktop 1440px', () => {
@@ -191,6 +191,7 @@ test.describe('One app shell on every route (#1049)', () => {
         for (const name of PRIMARY_LINKS) {
           await expect(nav.getByRole('link', { name })).toBeVisible();
         }
+        await expect(nav.getByRole('button', { name: 'Tools' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Site menu' })).toBeHidden();
       });
     }

@@ -837,4 +837,13 @@ describe('InputPanel scanner dialog (#978, #1101, #1102)', () => {
     expect(probe.store?.getState().config.value).toContain('Ada Lovelace');
     expect(probe.store?.getState().config.value).not.toContain('Old');
   });
+
+  it('renders a compact inline Bulk CSV link directly below TypeSelector while keeping 12 single-code tiles', () => {
+    renderPanel({ type: QRType.URL });
+    const nav = screen.getByRole('navigation', { name: 'QR code types' });
+    expect(nav.querySelectorAll('a')).toHaveLength(12);
+    const bulkLink = screen.getByRole('link', { name: /Generate from Bulk CSV/i });
+    expect(bulkLink).toHaveAttribute('href', '/bulk-csv-qr-code');
+    expect(nav.contains(bulkLink)).toBe(false);
+  });
 });

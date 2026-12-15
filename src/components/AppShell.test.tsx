@@ -42,7 +42,11 @@ describe('AppShell', () => {
     expect(within(header).getByRole('link', { name: 'QRCraftly Home' })).toHaveAttribute('href', '/');
     const nav = within(header).getByRole('navigation', { name: 'Primary navigation' });
     for (const item of PRIMARY_NAV_ITEMS) {
-      expect(within(nav).getByRole('link', { name: new RegExp(`^${item.label}`) })).toHaveAttribute('href', item.href);
+      if ('href' in item) {
+        expect(within(nav).getByRole('link', { name: new RegExp(`^${item.label}`) })).toHaveAttribute('href', item.href);
+      } else {
+        expect(within(nav).getByRole('button', { name: item.label })).toBeInTheDocument();
+      }
     }
     const githubLink = within(header).getByRole('link', { name: 'View QRCraftly source on GitHub' });
     expect(githubLink).toHaveAttribute('href', REPOSITORY_URL);

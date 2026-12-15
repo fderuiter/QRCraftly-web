@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import LayoutDefault from '@/layouts/LayoutDefault';
 import Page from './+Page';
@@ -37,6 +37,9 @@ describe('/arcade page', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'QR Arcade & Durability Lab' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Theme: / }).length).toBeGreaterThan(0);
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    const toolsTrigger = within(nav).getByRole('button', { name: 'Tools' });
+    expect(toolsTrigger).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(toolsTrigger);
     expect(nav.querySelector('a[href="/arcade"]')).toHaveAttribute('aria-current', 'page');
     // No forced dark wrapper: theming comes from the global ThemeProvider.
     expect(document.querySelector('.dark')).toBeNull();
