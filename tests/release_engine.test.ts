@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { execFile } from './utils/execHelper';
 
@@ -9,11 +11,13 @@ import {
   computeNextBump,
   groupCommits,
   hasReleasableChanges,
+  formatCommitSubject,
   formatChangelogSection,
   compareVersions,
   parseGitLog,
   insertChangelogSection,
   extractReleaseNotes,
+  findPreviousVersion,
   formatReleaseNotes,
 } from '../scripts/release_engine.js';
 
@@ -216,36 +220,70 @@ describe('hasReleasableChanges', () => {
 });
 
 // ---------------------------------------------------------------------------
+// formatCommitSubject
+// ---------------------------------------------------------------------------
+describe('formatCommitSubject', () => {
+  it('strips Conventional Commit prefixes, bolds scopes, and capitalizes descriptions', () => {
+    expect(formatCommitSubject('feat: add logo support')).toBe('Add logo support');
+    expect(formatCommitSubject('fix(qr): center logo backing')).toBe('**qr**: Center logo backing');
+    expect(formatCommitSubject('feat!: remove legacy URL param support')).toBe('Remove legacy URL param support');
+    expect(formatCommitSubject('fix(a11y)!: drop deprecated dialog role')).toBe('**a11y**: Drop deprecated dialog role');
+    expect(formatCommitSubject('chore(deps): bump vite to 6')).toBe('**deps**: Bump vite to 6');
+  });
+
+  it('keeps non-Conventional commit subjects intact without stripping text', () => {
+    expect(formatCommitSubject('Merge pull request #123 from user/branch')).toBe(
+      'Merge pull request #123 from user/branch'
+    );
+    expect(formatCommitSubject('Update README with new screenshots')).toBe('Update README with new screenshots');
+    expect(formatCommitSubject('WIP: experimenting with shaders')).toBe('WIP: experimenting with shaders');
+    expect(formatCommitSubject('BREAKING CHANGE: storage key renamed')).toBe('BREAKING CHANGE: storage key renamed');
+  });
+
+  it('is idempotent on already-formatted descriptions', () => {
+    expect(formatCommitSubject('**qr**: Center logo backing')).toBe('**qr**: Center logo backing');
+    expect(formatCommitSubject('Add logo support')).toBe('Add logo support');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // formatChangelogSection
 // ---------------------------------------------------------------------------
 describe('formatChangelogSection', () => {
-  const mkCommit = (subject) => ({ subject, hash: 'a1b2c3d4e5f6', author: 'alice', body: '' });
+  const mkCommit = (subject: string) => ({ subject, hash: 'a1b2c3d4e5f6', author: 'alice', body: '' });
 
   it('should produce a section header with version and date', () => {
     const result = formatChangelogSection('0.8.0', '2026-09-03', { breaking: [], features: [], fixes: [], performance: [], other: [] });
     expect(result).toContain('## [0.8.0] - 2026-09-03');
   });
 
-  it('should include Features section for feat commits', () => {
+  it('should include Features section with formatted feat commits', () => {
     const groups = { breaking: [], features: [mkCommit('feat(qr): add logo')], fixes: [], performance: [], other: [] };
     const result = formatChangelogSection('0.8.0', '2026-09-03', groups);
     expect(result).toContain('### Features');
-    expect(result).toContain('feat(qr): add logo');
-    expect(result).toContain('`a1b2c3d`');
+    expect(result).toContain('- **qr**: Add logo (`a1b2c3d`)');
+    expect(result).not.toContain('feat(qr):');
   });
 
-  it('should include Bug Fixes section for fix commits', () => {
-    const groups = { breaking: [], features: [], fixes: [mkCommit('fix(auth): token')], performance: [], other: [] };
+  it('should include Bug Fixes section with formatted fix commits', () => {
+    const groups = { breaking: [], features: [], fixes: [mkCommit('fix(auth): token refresh')], performance: [], other: [] };
     const result = formatChangelogSection('0.8.0', '2026-09-03', groups);
     expect(result).toContain('### Bug Fixes');
-    expect(result).toContain('fix(auth): token');
+    expect(result).toContain('- **auth**: Token refresh (`a1b2c3d`)');
   });
 
-  it('should include Breaking Changes section for breaking commits', () => {
+  it('should include Breaking Changes section with formatted breaking commits', () => {
     const groups = { breaking: [mkCommit('feat!: remove old API')], features: [], fixes: [], performance: [], other: [] };
     const result = formatChangelogSection('0.8.0', '2026-09-03', groups);
     expect(result).toContain('### Breaking Changes');
-    expect(result).toContain('feat!: remove old API');
+    expect(result).toContain('- Remove old API (`a1b2c3d`)');
+  });
+
+  it('should preserve non-Conventional commit subjects intact', () => {
+    const groups = { breaking: [], features: [], fixes: [], performance: [], other: [mkCommit('Update release checklist')] };
+    const result = formatChangelogSection('0.8.0', '2026-09-03', groups);
+    expect(result).toContain('### Maintenance');
+    expect(result).toContain('- Update release checklist (`a1b2c3d`)');
   });
 
   it('should not include empty sections', () => {
@@ -369,21 +407,110 @@ describe('extractReleaseNotes', () => {
   });
 });
 
+describe('findPreviousVersion', () => {
+  const changelog = [
+    '# Changelog',
+    '',
+    '## [Unreleased]',
+    '',
+    '## [0.16.0] - 2026-12-11',
+    '- feat: latest',
+    '',
+    '---',
+    '',
+    '## [0.15.0] - 2026-11-10',
+    '- feat: older',
+    '',
+    '## [0.14.0] - 2026-10-01',
+    '- feat: oldest',
+  ].join('\r\n');
+
+  it('finds the next X.Y.Z heading after the requested version', () => {
+    expect(findPreviousVersion(changelog, '0.16.0')).toBe('0.15.0');
+    expect(findPreviousVersion(changelog, 'v0.15.0')).toBe('0.14.0');
+  });
+
+  it('returns null when no prior version exists or the version is missing', () => {
+    expect(findPreviousVersion(changelog, '0.14.0')).toBeNull();
+    expect(findPreviousVersion(changelog, '9.9.9')).toBeNull();
+  });
+});
+
 describe('formatReleaseNotes and CLI --notes mode', () => {
-  it('wraps changelog body with live app link, changelog link, and verification commands', () => {
-    const formatted = formatReleaseNotes('0.16.0', '### Features\n\n- feat: example (`abc1234`)');
+  it('strips prefixes, generates highlights, collapses maintenance, and renders compare link', () => {
+    const body = [
+      '### Breaking Changes',
+      '',
+      '- feat!: drop legacy query params (`aaa1111`)',
+      '',
+      '### Security',
+      '',
+      '- fix(security): harden SVG sanitizer (`bbb2222`)',
+      '',
+      '### Features',
+      '',
+      '- feat(qr): add logo backing (`ccc3333`)',
+      '- Plain non-conventional entry (`ddd4444`)',
+      '',
+      '### Maintenance',
+      '',
+      '- ci(release): pin checkout SHA (`eee5555`)',
+      '- chore(deps): bump vitest (`fff6666`)',
+    ].join('\n');
+
+    const formatted = formatReleaseNotes('0.16.0', body, '0.15.0');
     expect(formatted).toContain('# QRCraftly v0.16.0');
     expect(formatted).toContain('https://qrcraftly.com');
     expect(formatted).toContain('[CHANGELOG.md](https://github.com/fderuiter/QRCraftly-web/blob/v0.16.0/CHANGELOG.md)');
-    expect(formatted).toContain('### Features\n\n- feat: example (`abc1234`)');
+    expect(formatted).toContain(
+      'https://github.com/fderuiter/QRCraftly-web/compare/v0.15.0...v0.16.0'
+    );
+    expect(formatted).toContain('### Highlights');
+    expect(formatted).toContain('- Drop legacy query params (`aaa1111`)');
+    expect(formatted).toContain('- **security**: Harden SVG sanitizer (`bbb2222`)');
+    expect(formatted).toContain('- **qr**: Add logo backing (`ccc3333`)');
+    expect(formatted).toContain('- Plain non-conventional entry (`ddd4444`)');
+    expect(formatted).not.toContain('feat(qr):');
+    expect(formatted).not.toContain('fix(security):');
+    expect(formatted).toContain('<details>\n<summary>Show 2 maintenance changes</summary>');
+    expect(formatted).toContain('- **release**: Pin checkout SHA (`eee5555`)');
+    expect(formatted).toContain('</details>');
     expect(formatted).toContain('sha256sum -c SHA256SUMS');
     expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
+  });
+
+  it('omits the compare link when no previous version is provided', () => {
+    const formatted = formatReleaseNotes('0.1.0', '### Features\n\n- feat: initial release (`abc1234`)');
+    expect(formatted).not.toContain('/compare/');
+    expect(formatted).toContain('- Initial release (`abc1234`)');
+  });
+
+  it('preserves hand-written Highlights without duplicating bullets', () => {
+    const body = [
+      '### Highlights',
+      '',
+      '- Custom curated summary for this release.',
+      '',
+      '### Features',
+      '',
+      '- feat(qr): add logo backing (`ccc3333`)',
+    ].join('\n');
+
+    const formatted = formatReleaseNotes('0.17.0', body, '0.16.0');
+    expect(formatted.match(/### Highlights/g)).toHaveLength(1);
+    expect(formatted).toContain('- Custom curated summary for this release.');
+    const highlightsIdx = formatted.indexOf('### Highlights');
+    const featuresIdx = formatted.indexOf('### Features');
+    const highlightsBlock = formatted.slice(highlightsIdx, featuresIdx);
+    expect(highlightsBlock).not.toContain('Add logo backing');
   });
 
   it('normalises a leading v prefix and falls back when changelog body is empty', () => {
     const formatted = formatReleaseNotes('v0.16.0', '   ');
     expect(formatted).toContain('# QRCraftly v0.16.0');
     expect(formatted).toContain('Release v0.16.0');
+    expect(formatted).not.toContain('### Highlights');
+    expect(formatted).not.toContain('/compare/');
     expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
   });
 
@@ -393,10 +520,54 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(stdout).toContain('# QRCraftly v0.16.0');
     expect(stdout).toContain('https://qrcraftly.com');
     expect(stdout).toContain('CHANGELOG.md');
+    expect(stdout).toContain('https://github.com/fderuiter/QRCraftly-web/compare/v0.15.0...v0.16.0');
+    expect(stdout).toContain('### Highlights');
     expect(stdout).toContain('### Security');
     expect(stdout).toContain('### Features');
     expect(stdout).toContain('### Bug Fixes');
+    expect(stdout).toContain('<details>\n<summary>Show 39 maintenance changes</summary>');
+    expect(stdout).not.toContain('- feat(');
+    expect(stdout).not.toContain('- fix(');
     expect(stdout).toContain('sha256sum -c SHA256SUMS');
     expect(stdout).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
+  });
+
+  it('supports --changelog <path> in CLI --notes mode', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-engine-notes-'));
+    try {
+      const customChangelog = path.join(tmpDir, 'CHANGELOG.md');
+      fs.writeFileSync(
+        customChangelog,
+        [
+          '# Changelog',
+          '',
+          '## [0.2.0] - 2026-12-15',
+          '',
+          '### Features',
+          '',
+          '- feat(ui): add dark theme (`1111111`)',
+          '',
+          '### Maintenance',
+          '',
+          '- chore: clean up scripts (`2222222`)',
+        ].join('\n'),
+        'utf8'
+      );
+      const scriptPath = path.join(import.meta.dirname, '../scripts/release_engine.js');
+      const stdout = execFile(process.execPath, [
+        scriptPath,
+        '--notes',
+        '0.2.0',
+        '--changelog',
+        customChangelog,
+      ]);
+      expect(stdout).toContain('# QRCraftly v0.2.0');
+      expect(stdout).not.toContain('/compare/');
+      expect(stdout).toContain('### Highlights');
+      expect(stdout).toContain('- **ui**: Add dark theme (`1111111`)');
+      expect(stdout).toContain('<details>\n<summary>Show 1 maintenance change</summary>');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
