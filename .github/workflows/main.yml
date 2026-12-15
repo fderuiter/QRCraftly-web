@@ -150,16 +150,8 @@ jobs:
       - name: Audit Python Dependencies
         id: python-audit
         continue-on-error: true
-        # Upstream Semgrep 1.188.0 pins mcp==1.29.0 and wcmatch~=8.3 (see .github/dependabot.yml);
-        # ignore known CVEs in those pinned versions until Semgrep upgrades them upstream.
-        run: |
-          pip-audit -r requirements.txt \
-            --ignore-vuln CVE-2026-59951 \
-            --ignore-vuln CVE-2026-116685 \
-            --ignore-vuln CVE-2026-116684 \
-            --ignore-vuln CVE-2026-116686 \
-            --ignore-vuln CVE-2026-115563 \
-            --ignore-vuln CVE-2026-132276
+        # Uses centralized CVE suppressions in scripts/ci/python_audit_ignores.json.
+        run: node scripts/ci/python_audit.js
 
       - name: Fail When Dependency Audit Failed
         if: steps.node-audit.outcome == 'failure' || steps.python-audit.outcome == 'failure'

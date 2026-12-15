@@ -60,9 +60,11 @@ describe('supply chain policy (#1351)', () => {
       expect(dependabot).toContain(`package-ecosystem: "${ecosystem}"`);
     }
     expect(read('.github/workflows/main.yml')).toMatch(/pnpm audit --audit-level=high/);
-    expect(read('.github/workflows/main.yml')).toMatch(/pip-audit -r requirements\.txt/);
+    expect(read('.github/workflows/main.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
     expect(read('.github/workflows/audit-moderate.yml')).toMatch(/pnpm audit --audit-level=moderate/);
-    expect(read('.github/workflows/audit-moderate.yml')).toMatch(/pip-audit -r requirements\.txt/);
+    expect(read('.github/workflows/audit-moderate.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
+    expect(read('scripts/ci/python_audit.js')).toContain("execBinary('pip-audit'");
+    expect(read('scripts/ci/python_audit.js')).toContain("'requirements.txt'");
   });
 
   it('audits the emitted assets as the last step of every build', () => {

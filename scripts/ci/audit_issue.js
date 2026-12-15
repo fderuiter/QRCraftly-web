@@ -3,14 +3,15 @@
  * SMTP failure email (GitHub issue #1184).
  *
  * - Audit failed, no alert open: opens "Dependency audit failing", assigned to
- *   the owner, with a summary of `pnpm audit --json` and the run link.
+ *   the owner, with a summary of the failing ecosystem(s) (`pnpm audit --json`,
+ *   `pip-audit --format json`, or both) and the run link.
  * - Audit failed, alert already open: comments on it with the new summary.
  * - Audit passed, alert open: comments "Audit passing again" and closes it.
  * - Anything else (passed with no alert, cancelled, skipped): does nothing.
  *
  * The alert is found by a hidden marker in its body, so renaming the issue is safe.
  * Inputs come from the step's `env:` block: AUDIT_OUTCOME (`success` or
- * `failure`), RUN_URL, and GH_TOKEN for the gh CLI.
+ * `failure`), PYTHON_AUDIT_OUTCOME, PYTHON_AUDIT_REPORT, RUN_URL, and GH_TOKEN.
  */
 
 import fs from 'node:fs';
@@ -28,6 +29,8 @@ const SEVERITY_ORDER = ['critical', 'high', 'moderate', 'low', 'info'];
 /**
  * @typedef {{ module_name?: string, severity?: string, title?: string, url?: string,
  *   vulnerable_versions?: string, patched_versions?: string }} Advisory
+ * @typedef {{ id?: string, fix_versions?: string[] }} PipAuditVuln
+ * @typedef {{ name?: string, version?: string, vulns?: PipAuditVuln[] }} PipAuditDependency
  */
 
 /**
@@ -88,6 +91,62 @@ export function summarizeAudit(reportJson) {
 }
 
 /**
+ * Builds the Markdown summary of a `pip-audit --format json` report.
+ * @param {string | null} reportJson
+ * @returns {string}
+ */
+export function summarizePythonAudit(reportJson) {
+  /** @type {{ dependencies?: PipAuditDependency[] }} */
+  let report;
+  try {
+    report = JSON.parse(reportJson ?? '');
+  } catch {
+    return 'The Python audit report could not be read. The run log has the details.';
+  }
+
+  if (!report || !Array.isArray(report.dependencies)) {
+    return 'The Python audit report could not be read. The run log has the details.';
+  }
+
+  /** @type {Array<{ pkg: string, version: string, id: string, fixVersions: string }>} */
+  const vulns = [];
+  for (const dep of report.dependencies) {
+    if (!Array.isArray(dep?.vulns)) continue;
+    for (const vuln of dep.vulns) {
+      const fixList = Array.isArray(vuln?.fix_versions)
+        ? vuln.fix_versions.filter(v => typeof v === 'string' && v.trim().length > 0)
+        : [];
+      vulns.push({
+        pkg: String(dep.name ?? ''),
+        version: String(dep.version ?? ''),
+        id: String(vuln?.id ?? ''),
+        fixVersions: fixList.length > 0 ? fixList.join(', ') : 'none',
+      });
+    }
+  }
+
+  if (vulns.length === 0) {
+    return 'The Python audit failed without listing any vulnerabilities. The run log has the details.';
+  }
+
+  const rows = vulns
+    .slice(0, MAX_ROWS)
+    .map(v => `| ${cell(v.pkg)} | ${cell(v.version)} | ${cell(v.id)} | ${cell(v.fixVersions)} |`);
+  const more =
+    vulns.length > MAX_ROWS ? `\n\n${vulns.length - MAX_ROWS} more vulnerabilities are in the run log.` : '';
+
+  return (
+    [
+      `Python vulnerabilities: ${vulns.length}.`,
+      '',
+      '| Package | Installed | CVE | Fix versions |',
+      '| --- | --- | --- | --- |',
+      ...rows,
+    ].join('\n') + more
+  );
+}
+
+/**
  * Runs `pnpm audit --json` and returns its stdout, even when it exits non-zero.
  * @returns {string | null}
  */
@@ -97,6 +156,20 @@ function readAuditReport() {
   } catch (error) {
     const stdout = /** @type {{ stdout?: unknown }} */ (error).stdout;
     return typeof stdout === 'string' ? stdout : null;
+  }
+}
+
+/**
+ * Reads a `pip-audit --format json` report from disk, returning null if unavailable.
+ * @param {string | undefined} reportPath
+ * @returns {string | null}
+ */
+function readPythonAuditReport(reportPath = process.env.PYTHON_AUDIT_REPORT) {
+  if (!reportPath) return null;
+  try {
+    return fs.readFileSync(reportPath, 'utf8');
+  } catch {
+    return null;
   }
 }
 
@@ -135,14 +208,59 @@ export function findOpenAlert(gh, marker = MARKER) {
 /**
  * Opens, updates or closes the alert issue for one audit outcome.
  * @param {{ outcome?: string, pythonOutcome?: string, runUrl: string, gh?: (args: string[]) => string,
- *   readReport?: () => string | null, log?: (message: string) => void }} options
+ *   readReport?: () => string | null, readPythonReport?: () => string | null,
+ *   log?: (message: string) => void }} options
  * @returns {'opened' | 'commented' | 'closed' | 'none'}
  */
-export function syncAuditIssue({ outcome, pythonOutcome, runUrl, gh = runGh, readReport = readAuditReport, log = console.log }) {
+export function syncAuditIssue({
+  outcome,
+  pythonOutcome,
+  runUrl,
+  gh = runGh,
+  readReport = readAuditReport,
+  readPythonReport = readPythonAuditReport,
+  log = console.log,
+}) {
   const resolvedOutcome = resolveAuditOutcome(outcome, pythonOutcome);
-  // Read the report only for a failure, and only once.
+  const nodeFailed = outcome === 'failure';
+  const pythonFailed = pythonOutcome === 'failure';
+
+  // Read only the failing ecosystem report(s), and only once.
   let summary = null;
-  const failureSummary = () => (summary ??= summarizeAudit(readReport()));
+  const failureSummary = () => {
+    if (summary !== null) return summary;
+    if (nodeFailed && pythonFailed) {
+      summary = [
+        '### Node (`pnpm audit`)',
+        '',
+        summarizeAudit(readReport()),
+        '',
+        '### Python (`pip-audit`)',
+        '',
+        summarizePythonAudit(readPythonReport()),
+      ].join('\n');
+    } else if (pythonFailed) {
+      summary = summarizePythonAudit(readPythonReport());
+    } else {
+      summary = summarizeAudit(readReport());
+    }
+    return summary;
+  };
+
+  const openLead =
+    nodeFailed && pythonFailed
+      ? 'The nightly `pnpm audit --audit-level=moderate` and `pip-audit` checks both found vulnerabilities.'
+      : pythonFailed
+        ? 'The nightly `pip-audit` check found at least one Python dependency vulnerability.'
+        : 'The nightly `pnpm audit --audit-level=moderate` found at least one moderate or higher vulnerability.';
+
+  const commentLead =
+    nodeFailed && pythonFailed
+      ? 'The nightly `pnpm audit` and `pip-audit` dependency audits are still failing.'
+      : pythonFailed
+        ? 'The nightly `pip-audit` dependency audit is still failing.'
+        : 'The nightly `pnpm audit` dependency audit is still failing.';
+
   return syncAlertIssue({
     outcome: resolvedOutcome,
     runUrl,
@@ -154,10 +272,10 @@ export function syncAuditIssue({ outcome, pythonOutcome, runUrl, gh = runGh, rea
       title: TITLE,
       labels: LABELS,
       closeBody: runLine => `Audit passing again.\n\n${runLine}`,
-      commentBody: runLine => `The nightly dependency audit is still failing.\n\n${failureSummary()}\n\n${runLine}`,
+      commentBody: runLine => `${commentLead}\n\n${failureSummary()}\n\n${runLine}`,
       openBody: runLine =>
         [
-          'The nightly `pnpm audit --audit-level=moderate` found at least one moderate or higher vulnerability.',
+          openLead,
           '',
           failureSummary(),
           '',

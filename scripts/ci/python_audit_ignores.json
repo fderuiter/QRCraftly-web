@@ -1,0 +1,40 @@
+{
+  "ignores": [
+    {
+      "id": "CVE-2026-59951",
+      "package": "mcp",
+      "upstreamBlocker": "semgrep==1.189.0 pins mcp==1.29.0 (fixed in mcp>=1.30.0)",
+      "reason": "Temporary suppression while upstream Semgrep pins mcp==1.29.0; Semgrep is CI-only SAST tooling and never ships in the app bundle."
+    },
+    {
+      "id": "CVE-2026-116685",
+      "package": "mcp",
+      "upstreamBlocker": "semgrep==1.189.0 pins mcp==1.29.0 (fixed in mcp>=1.30.0)",
+      "reason": "Temporary suppression while upstream Semgrep pins mcp==1.29.0; Semgrep is CI-only SAST tooling and never ships in the app bundle."
+    },
+    {
+      "id": "CVE-2026-116684",
+      "package": "mcp",
+      "upstreamBlocker": "semgrep==1.189.0 pins mcp==1.29.0 (fixed in mcp>=1.30.0)",
+      "reason": "Temporary suppression while upstream Semgrep pins mcp==1.29.0; Semgrep is CI-only SAST tooling and never ships in the app bundle."
+    },
+    {
+      "id": "CVE-2026-116686",
+      "package": "mcp",
+      "upstreamBlocker": "semgrep==1.189.0 pins mcp==1.29.0 (fixed in mcp>=1.30.0)",
+      "reason": "Temporary suppression while upstream Semgrep pins mcp==1.29.0; Semgrep is CI-only SAST tooling and never ships in the app bundle."
+    },
+    {
+      "id": "CVE-2026-115563",
+      "package": "mcp",
+      "upstreamBlocker": "semgrep==1.189.0 pins mcp==1.29.0 (fixed in mcp>=1.30.0)",
+      "reason": "Temporary suppression while upstream Semgrep pins mcp==1.29.0; Semgrep is CI-only SAST tooling and never ships in the app bundle."
+    },
+    {
+      "id": "CVE-2026-132276",
+      "package": "wcmatch",
+      "upstreamBlocker": "semgrep==1.189.0 pins wcmatch~=8.3 (fixed in wcmatch>=11.2)",
+      "reason": "Temporary suppression while upstream Semgrep pins wcmatch~=8.3; Semgrep is CI-only SAST tooling and never ships in the app bundle."
+    }
+  ]
+}

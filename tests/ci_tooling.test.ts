@@ -55,7 +55,9 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
   it('folds dependency audits into static-validation after static checks and deduplicates pip install', () => {
     const staticVal = jobBlock('static-validation');
     expect(staticVal).toContain('run: pnpm audit --audit-level=high');
-    expect(staticVal).toContain('pip-audit -r requirements.txt');
+    expect(staticVal).toContain('run: node scripts/ci/python_audit.js');
+    expect(staticVal).not.toContain('--ignore-vuln');
+    expect(staticVal).not.toContain('Semgrep 1.188.0');
     const pipInstallMatches = staticVal.match(/pip install --require-hashes -r requirements\.txt/g) ?? [];
     expect(pipInstallMatches).toHaveLength(1);
     expect(workflow).not.toMatch(/^ {2}dependency-audit:/m);
@@ -248,7 +250,9 @@ describe('dependency audits in static-validation and audit-moderate.yml', () => 
   it('runs Node and Python dependency audits inside main.yml without SMTP email', () => {
     const staticVal = jobBlock('static-validation');
     expect(staticVal).toContain('pnpm audit --audit-level=high');
-    expect(staticVal).toContain('pip-audit -r requirements.txt');
+    expect(staticVal).toContain('node scripts/ci/python_audit.js');
+    expect(staticVal).not.toContain('--ignore-vuln');
+    expect(staticVal).not.toContain('Semgrep 1.188.0');
     expect(staticVal).not.toMatch(/action-send-mail|SMTP_|MAIL_TO|MAIL_FROM/);
   });
 
@@ -256,7 +260,10 @@ describe('dependency audits in static-validation and audit-moderate.yml', () => 
     const auditModerate = read('.github/workflows/audit-moderate.yml');
     expect(auditModerate).toMatch(/schedule:\n\s+- cron: '0 4 \* \* \*'/);
     expect(auditModerate).toContain('pnpm audit --audit-level=moderate');
-    expect(auditModerate).toContain('pip-audit -r requirements.txt');
+    expect(auditModerate).toContain('node scripts/ci/python_audit.js --output "$PYTHON_AUDIT_REPORT"');
+    expect(auditModerate).toContain('PYTHON_AUDIT_REPORT:');
+    expect(auditModerate).not.toContain('--ignore-vuln');
+    expect(auditModerate).not.toContain('Semgrep 1.188.0');
     expect(auditModerate).toContain('run: node scripts/ci/audit_issue.js');
     expect(auditModerate).not.toMatch(/action-send-mail|SMTP_|MAIL_TO|MAIL_FROM/);
   });
