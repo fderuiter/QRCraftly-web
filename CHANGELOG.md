@@ -9,6 +9,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-15
+
+### Features
+- feat(file-transfer): add optical protocol architecture section and receiver sidebar parity (#1924) (`f6ff55a`)
+- feat: add registry-driven source attribution across tools, FAQs, and guides (#1923) (`2a64d14`)
+- feat(deploy): add self-hosting guide and build-time config generator (#1922) (`95a988d`)
+- feat(seo): add build-time discovery endpoints and unified open-source JSON-LD (#1920) (`bed3cb8`)
+- feat(core): add SupervisedWorker and unify Scannability worker clients (#1909) (`94436fd`)
+- feat(security): add live build provenance card, auditor table, and JSON-LD links (#1907) (`448fc3e`)
+- feat: restore GNU AGPL v3.0 open-source attribution and GitHub links (#1880) (`f8d7c74`)
+- feat(a11y): add useRestoreFocus hook and ScrollableRegion primitive (#1847) (`688eeac`)
+- feat(transfer): consolidate receive actions in sidebar and collapse preview toggles (#1845) (`3d73200`)
+- feat(file-transfer): viewport-first preview layout and 2 fps Safe preset (#1841) (`d0c72f8`)
+
+### Bug Fixes
+- fix(wasm): gate modem WASM builds on VITE_OPTICAL_MODEM or CI (#1881) (`7816710`)
+- fix(site): remove the native app pages and App Store copy (#1873) (`9aa6de6`)
+- fix(security): harden storage privacy AST auditor against qualified and bracketed bypasses (#1871) (`b910d08`)
+- fix(scanner): box-average pixels in downscaleRgbaToLuma (#1868) (`c8260c9`)
+- fix(security): migrate bundle_ast_audit to fail-closed runFileAudit and postbuild guardrails (#1870) (`5c9ef5e`)
+- fix(qr-export): count nested SVG depth from embedded logo during export (#1869) (`26ee66b`)
+- fix(excel-parse): enforce cell and CSV output budgets and deduplicate zip collector (#1867) (`2cd06b1`)
+- fix(security): recursively sanitize nested SVG URIs and root element (#1866) (`ae3c894`)
+- fix(optical-transfer): enforce fountain decoder bounds and receiver OOM recovery (#1860) (`e188311`)
+- fix(arcade): keep the arena board painted and sharp across the 1024px layout switch (#1850) (`1a7ad55`)
+- fix(perf): prerender the forms on every generator landing page (#1854) (`9df1efa`)
+- fix(a11y): align labels and enforce Label in Name across controls and tests (#1848) (`2c4aa3c`)
+- fix(a11y): standardize interactive controls on line-strong and shared primitives (#1846) (`0f8c0d1`)
+- fix(tooling): limit runBinary Windows shell default to .cmd shims (#1844) (`4f7e99e`)
+- fix(ci): restore daily moderate audit and isolate static-validation audits (#1843) (`ed1733e`)
+
+### Performance
+- perf(qr-decode): optimize hybrid binarization and prune noisy finder triples (#1919) (`d52eb90`)
+- perf(qr-matrix): optimize fluid contour extraction and unit-space path cache (#1918) (`420f77d`)
+- perf(qr-export): emit SvgScene directly, compress PDF streams, and optimize path hot paths (#1917) (`47e7514`)
+- perf(optical-transfer): optimize sender canvas, telemetry store, and wallet worker (#1916) (`80eaff2`)
+- perf(wasm): remove XML format! and enable per-crate opt-level z (#1915) (`6a4ed20`)
+- perf: split protocol parser, SocialInput, and scannability evaluator from generator startup (#1914) (`bf532ae`)
+- perf(qr-decode): guard global fallback and reuse WASM luma buffers (#1865) (`a57d1f3`)
+- perf(scanner): resize camera frames once and use luma fallback (#1864) (`18f970b`)
+- perf(scannability): short-circuit startup checks for default URL baseline (#1863) (`7174147`)
+- perf(qr-payload): split entry points for on-demand contracts (#1862) (`cfc6ca1`)
+- perf(fountain-bcur): replace B-trees with flat collections and indexed peeling (#1861) (`81d9595`)
+- perf(qr-matrix): use flat arrays and O(1) DSU in generateMaze (#1859) (`0119016`)
+- perf(qr-encode): fuse mask lookup and four-rule penalty scoring into one pass (#1853) (`37a7461`)
+- perf: import code-split input forms eagerly on their own landing pages (#1855) (`0322730`)
+- perf(sw): defer uncontrolled registration and split precache tiers (#1851) (`b908694`)
+- perf: guard Logo accordion and lazy-load non-URL input forms (#1849) (`1cbf58a`)
+
+### Maintenance
+- ci(rulesets): make Workers Builds check advisory for fork PRs (#1925) (`882e363`)
+- docs(rust): link integration guide and expand Rust crate docs (#1921) (`cb837bf`)
+- refactor: consolidate clones into leaf modules and lower jscpd threshold to 0.5 (#1913) (`c3c5de8`)
+- refactor: enforce non-null lint and ratchet legacy assertion budgets (#1912) (`bc79e17`)
+- refactor: allow own-package internal test imports and prune barrels (#1911) (`329a7f8`)
+- refactor: remove obsolete shims and modernize test seams (#1910) (`8eaa830`)
+- docs: add engineering showcase above the fold and crate doc coverage guard (#1906) (`c4526ea`)
+- docs: refresh contributor docs, community health, and templates (#1885) (`4a72548`)
+- ci(metadata): automate GitHub metadata sync, enrich release notes, and refresh social preview (#1884) (`4fb6e7a`)
+- ci: pass MERGE_GROUP_BASE_SHA to static-validation changed-files step (#1882) (`8f0e0b6`)
+- docs: align private-repo docs and about copy with public repository status (#1883) (`08892fe`)
+- chore(hooks): split fast pre-commit and heavy pre-push checks (#1879) (`faef698`)
+- ci: enable diff-aware merge_group planning and static doc-constants check (#1878) (`c9aab35`)
+- ci(release): pin verified main revision and use explicit ls-remote lease (#1877) (`12d96f2`)
+- ci: add workflow concurrency blocks and hardening tests (#1875) (`246303e`)
+- test(ci): tighten production branch scanner guards and add git/refs API coverage (#1876) (`1b1bad2`)
+- ci: guard protected branches in workflows and tests (#1874) (`1897742`)
+- chore(deps): bump semgrep from 1.188.0 to 1.189.0 (#1858) (`eb18f02`)
+- chore(deps): bump actions/setup-node from 4.4.0 to 7.2.0 (#1857) (`9082c7d`)
+
+---
+
 ## [0.16.0] - 2026-12-11
 
 ### Security
