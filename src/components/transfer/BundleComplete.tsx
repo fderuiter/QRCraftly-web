@@ -21,6 +21,7 @@ import { useMemo, useState } from 'react';
 import { Check, File as FileIcon, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { analyseReceivedFile } from '@/packages/core/files';
 import { formatFileSize } from '@/utils/transferSpeed';
 
@@ -101,27 +102,37 @@ export function BundleComplete({ files, onSaveFile, onSaveAll, onReceiveAnother 
         <ShieldCheck className="size-3.5" aria-hidden="true" />
         Checksums verified
       </Badge>
-      <ul className="max-h-64 w-full max-w-sm space-y-2 overflow-y-auto text-left" data-testid="received-file-list">
-        {files.map((file, index) => (
-          <li key={file.name} className="rounded-lg border border-line bg-surface p-2 text-xs">
-            <div className="flex items-center gap-2">
-              <FileIcon className="size-4 shrink-0 text-accent" aria-hidden="true" />
-              <span className="min-w-0 flex-1 font-semibold break-all text-fg" data-testid="received-file-name">
-                {file.name}
-              </span>
-              <span className="shrink-0 font-mono text-fg-muted">{formatFileSize(file.size)}</span>
-              <Button variant="outline" size="xs" onClick={() => save(index)} aria-label={`Save ${file.name}`}>
-                {confirming === index ? 'Save anyway' : 'Save'}
-              </Button>
-            </div>
-            {confirming === index && (
-              <p role="alert" className="mt-2 text-fg-muted">
-                This kind of file can run programs on your device. Only save it if you trust the sender.
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
+      <ScrollableRegion
+        aria-label="Received files"
+        className="max-h-64 w-full max-w-sm overflow-y-auto rounded-lg text-left"
+      >
+        <ul className="space-y-2" data-testid="received-file-list">
+          {files.map((file, index) => (
+            <li key={file.name} className="rounded-lg border border-line bg-surface p-2 text-xs">
+              <div className="flex items-center gap-2">
+                <FileIcon className="size-4 shrink-0 text-accent" aria-hidden="true" />
+                <span className="min-w-0 flex-1 font-semibold break-all text-fg" data-testid="received-file-name">
+                  {file.name}
+                </span>
+                <span className="shrink-0 font-mono text-fg-muted">{formatFileSize(file.size)}</span>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => save(index)}
+                  aria-label={confirming === index ? `Save anyway ${file.name}` : `Save ${file.name}`}
+                >
+                  {confirming === index ? 'Save anyway' : 'Save'}
+                </Button>
+              </div>
+              {confirming === index && (
+                <p role="alert" className="mt-2 text-fg-muted">
+                  This kind of file can run programs on your device. Only save it if you trust the sender.
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </ScrollableRegion>
       {confirming === 'all' && (
         <p id="bundle-risky-note" role="alert" className="max-w-sm text-xs text-fg-muted">
           The archive holds files that can run programs on your device: {riskyNames.join(', ')}. Only save it if you trust the sender.

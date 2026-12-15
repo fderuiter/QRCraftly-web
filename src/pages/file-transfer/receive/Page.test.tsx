@@ -608,6 +608,34 @@ describe('File Transfer Receive Page & Pipeline', () => {
       await waitFor(() => expect(screen.getByTestId('inline-complete-panel')).toBeInTheDocument());
       expect(screen.getByText('Transfer Complete')).toBeInTheDocument();
     });
+
+    it('moves focus to the VideoPanel dropzone button when switching from camera error via Use a video file instead', async () => {
+      vi.spyOn(navigator.mediaDevices, 'getUserMedia').mockRejectedValueOnce(
+        new DOMException('Permission denied', 'NotAllowedError')
+      );
+
+      render(
+        <ToastProvider>
+          <Page />
+        </ToastProvider>
+      );
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+      });
+
+      const useVideoButton = await screen.findByRole('button', { name: 'Use a video file instead' });
+      useVideoButton.focus();
+      expect(document.activeElement).toBe(useVideoButton);
+
+      await act(async () => {
+        fireEvent.click(useVideoButton);
+      });
+
+      const dropzone = screen.getByTestId('sidebar-dropzone');
+      expect(dropzone.tagName).toBe('BUTTON');
+      expect(document.activeElement).toBe(dropzone);
+    });
   });
 
   it('renders SidebarContent with receive steps, FAQs, GuideLinks, and OpticalProtocolSection below the workspace', () => {

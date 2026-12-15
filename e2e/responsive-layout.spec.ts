@@ -129,9 +129,15 @@ test.describe('File transfer workspaces on phones (#796)', () => {
       await page.getByLabel('Choose a file to send').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
       const start = await page.getByRole('button', { name: 'Start transfer' }).boundingBox();
       const readyPlaceholder = await page.getByTestId('send-ready-placeholder').boundingBox();
+      const settingsHeading = await page.getByRole('heading', { name: /2\. Transfer Settings/ }).boundingBox();
       expect(start).not.toBeNull();
       expect(readyPlaceholder).not.toBeNull();
+      expect(settingsHeading).not.toBeNull();
       expect(start!.y).toBeLessThan(readyPlaceholder!.y);
+      expect(readyPlaceholder!.y).toBeLessThan(settingsHeading!.y);
+      if (viewport.height >= 844) {
+        expect(start!.y).toBeLessThan(844);
+      }
 
       await page.getByRole('button', { name: 'Start transfer' }).click();
       const stopButton = page.getByRole('button', { name: 'Stop transfer' });

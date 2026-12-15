@@ -145,28 +145,26 @@ function FileTransferToolInner() {
           />
         }
         controls={
+          <section className="space-y-4">
+            <SectionHeading icon={<Upload className="size-4 text-accent" aria-hidden="true" />} eyebrow="1. Choose a File" />
+            <SendDropZone
+              dropProps={dropProps}
+              isDragging={isDraggingFile}
+              inputRef={fileInputRef}
+              disabled={settingsLocked}
+              selectedLabel={selectedLabel}
+              selectedSize={selectedFile ? selectedSize : null}
+              several={selectedFiles.length > 1}
+              folderSupported={folderSupported}
+              onBrowse={browseProps.onClick}
+              onChange={sender.handleFileChange}
+            >
+              <DevSimulateButton onSimulate={sender.simulate50MBFile} disabled={settingsLocked} />
+            </SendDropZone>
+          </section>
+        }
+        secondary={
           <>
-            {/* File Selection & Pacing Section */}
-            <section className="space-y-4">
-              <SectionHeading icon={<Upload className="size-4 text-accent" aria-hidden="true" />} eyebrow="1. Choose a File" />
-              <SendDropZone
-                dropProps={dropProps}
-                isDragging={isDraggingFile}
-                inputRef={fileInputRef}
-                disabled={settingsLocked}
-                selectedLabel={selectedLabel}
-                selectedSize={selectedFile ? selectedSize : null}
-                several={selectedFiles.length > 1}
-                folderSupported={folderSupported}
-                onBrowse={browseProps.onClick}
-                onChange={sender.handleFileChange}
-              >
-                <DevSimulateButton onSimulate={sender.simulate50MBFile} disabled={settingsLocked} />
-              </SendDropZone>
-            </section>
-
-            <div className="h-px bg-surface-hover" />
-
             <SendSettings
               {...sender}
               locked={settingsLocked}

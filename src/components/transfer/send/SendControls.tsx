@@ -19,6 +19,7 @@
 import React from 'react';
 import { Play, Square, Pause } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { useRestoreFocus } from '@/hooks/useRestoreFocus';
 
 export interface SendControlsProps {
   /** A stream plays or is paused. */
@@ -44,6 +45,12 @@ export interface SendControlsProps {
  * @returns The transfer buttons.
  */
 export function SendControls({ running, paused, checking, hidden, describedBy, compact = false, onStart, onPause, onResume, onStop }: SendControlsProps) {
+  const startButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const pauseButtonRef = React.useRef<HTMLButtonElement | null>(null);
+
+  useRestoreFocus(pauseButtonRef, running);
+  useRestoreFocus(startButtonRef, !running);
+
   // Escape stops the flashing at once, wherever focus is.
   React.useEffect(() => {
     if (!running || paused) return undefined;
@@ -64,6 +71,7 @@ export function SendControls({ running, paused, checking, hidden, describedBy, c
     <div className={containerClass}>
       {!running ? (
         <Button
+          ref={startButtonRef}
           variant="primary"
           size={buttonSize}
           fullWidth={!compact}
@@ -78,6 +86,7 @@ export function SendControls({ running, paused, checking, hidden, describedBy, c
       ) : (
         <>
           <Button
+            ref={pauseButtonRef}
             variant="secondary"
             size={buttonSize}
             fullWidth={!compact}

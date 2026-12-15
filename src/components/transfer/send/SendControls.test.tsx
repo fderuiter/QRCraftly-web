@@ -96,4 +96,22 @@ describe('SendControls', () => {
     expect(props.onPause).toHaveBeenCalledTimes(1);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('restores focus to Pause when starting a transfer and back to Start transfer when stopping', () => {
+    const { props, rerender } = renderControls({ running: false });
+    const startButton = screen.getByRole('button', { name: 'Start transfer' });
+    startButton.focus();
+    expect(document.activeElement).toBe(startButton);
+
+    rerender(<SendControls {...props} running />);
+    const pauseButton = screen.getByRole('button', { name: 'Pause' });
+    expect(document.activeElement).toBe(pauseButton);
+
+    const stopButton = screen.getByRole('button', { name: 'Stop transfer' });
+    stopButton.focus();
+    expect(document.activeElement).toBe(stopButton);
+
+    rerender(<SendControls {...props} running={false} />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start transfer' }));
+  });
 });
