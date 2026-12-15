@@ -355,6 +355,9 @@ describe('generator copy parity with shipped inputs and payload validators', () 
       [SocialPlatform.FACEBOOK]: 'Facebook',
       [SocialPlatform.WHATSAPP]: 'WhatsApp',
       [SocialPlatform.GITHUB]: 'GitHub',
+      [SocialPlatform.THREADS]: 'Threads',
+      [SocialPlatform.BLUESKY]: 'Bluesky',
+      [SocialPlatform.TELEGRAM]: 'Telegram',
     };
     for (const platform of Object.values(SocialPlatform)) {
       expect(socialCopy, `social copy missing ${platform}`).toContain(platformLabels[platform]);

@@ -312,7 +312,7 @@ export const typeGuides: Record<string, TypeGuide> = {
   },
   'social-qr-code': {
     intro:
-      'Make a QR code for Instagram, X, TikTok, LinkedIn, YouTube, Facebook, WhatsApp, or GitHub. Enter your username—or your WhatsApp phone number and greeting—to open directly.',
+      'Make a QR code for Instagram, X, TikTok, LinkedIn, YouTube, Facebook, WhatsApp, GitHub, Threads, Bluesky, or Telegram. Enter your username—or your WhatsApp phone number and greeting—to open directly.',
     scanned: [
       'Profile codes hold your direct web address and open in the app if installed, otherwise in the browser. WhatsApp codes open a wa.me chat with your number and any Pre-filled Message ready to send.',
     ],

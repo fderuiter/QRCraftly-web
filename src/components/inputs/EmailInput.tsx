@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { QRType } from "@/packages/core/types";
 import type { EmailData } from "@/packages/qr-payload/core";
 import { TextField, TextAreaField } from "../ui/FormFields";
@@ -26,13 +26,19 @@ interface EmailInputProps {
 }
 
 export const EmailInput: React.FC<EmailInputProps> = ({ data, onChange }) => {
+  const [emailBlurred, setEmailBlurred] = useState(false);
+  const [ccBlurred, setCcBlurred] = useState(false);
+  const [bccBlurred, setBccBlurred] = useState(false);
+
   const hasOtherContent = Boolean(
     data.cc?.trim() || data.bcc?.trim() || data.subject?.trim() || data.body?.trim()
   );
 
-  const emailError = emailListError(data.email, { required: hasOtherContent }) ?? undefined;
-  const ccError = emailListError(data.cc) ?? undefined;
-  const bccError = emailListError(data.bcc) ?? undefined;
+  const emailError = emailBlurred
+    ? (emailListError(data.email, { required: hasOtherContent }) ?? undefined)
+    : undefined;
+  const ccError = ccBlurred ? (emailListError(data.cc) ?? undefined) : undefined;
+  const bccError = bccBlurred ? (emailListError(data.bcc) ?? undefined) : undefined;
 
   return (
     <div className={CONTAINER_SPACING_CLASSES}>
@@ -42,10 +48,12 @@ export const EmailInput: React.FC<EmailInputProps> = ({ data, onChange }) => {
         label="Email Address"
         autoComplete="email"
         type="email"
+        multiple
         placeholder="name@example.com"
         maxLength={254}
         value={data.email}
         onChange={(e) => onChange({ email: e.target.value })}
+        onBlur={() => setEmailBlurred(true)}
         error={emailError}
       />
       <TextField
@@ -57,6 +65,7 @@ export const EmailInput: React.FC<EmailInputProps> = ({ data, onChange }) => {
         maxLength={254}
         value={data.cc || ""}
         onChange={(e) => onChange({ cc: e.target.value })}
+        onBlur={() => setCcBlurred(true)}
         error={ccError}
       />
       <TextField
@@ -68,6 +77,7 @@ export const EmailInput: React.FC<EmailInputProps> = ({ data, onChange }) => {
         maxLength={254}
         value={data.bcc || ""}
         onChange={(e) => onChange({ bcc: e.target.value })}
+        onBlur={() => setBccBlurred(true)}
         error={bccError}
       />
       <TextField

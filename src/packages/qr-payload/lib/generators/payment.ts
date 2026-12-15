@@ -21,6 +21,7 @@ import { QRType } from '@/packages/core/types';
 import { isDangerousUrl, sanitizeInput, REGEX_STRICT_CONTROL_CHARS } from '@/packages/core/security';
 import { safeDecodeURIComponent } from '../uriParser';
 import { paymentAmountError, WEI_DECIMALS } from '../paymentAmount';
+import { PAYMENT_NETWORK_CAPABILITIES } from '../paymentCapabilities';
 import { buildUpiPayload, isRebuildableUpiPayload, parseUpiPayload, upiRefusal } from '../upi';
 
 
@@ -121,12 +122,19 @@ export const constructPaymentString = (data: PaymentData): string => {
     return buildUpiPayload(data);
   }
 
+  const capabilities = PAYMENT_NETWORK_CAPABILITIES[data.network];
+  if (!capabilities) return '';
+
   if (data.network === CryptoNetwork.EPC_SEPA) {
-    const iban = cleanIban(data.iban || data.address || '');
+    const iban = cleanIban(data.iban !== undefined ? data.iban : data.address || '');
     // EPC fields are plain lines, so `?` and `&` are ordinary text here (`A? B & Co`).
     const name = epcText(data.name, 70);
     const bic = epcText(data.bic, 11).toUpperCase();
-    const label = epcText(data.label, 140);
+    const purpose = capabilities.supportsPurpose ? epcText(data.purpose, 4).toUpperCase() : '';
+    const remittanceReference = capabilities.supportsRemittanceReference
+      ? epcText(data.remittanceReference, 35)
+      : '';
+    const label = capabilities.supportsLabel ? epcText(data.label, 140) : '';
     const amount = (data.amount || '').trim().replace(/^EUR/i, '');
     if (!iban || !name) return '';
     const amountStr = amount ? `EUR${Number(amount).toFixed(2)}` : '';
@@ -140,8 +148,8 @@ export const constructPaymentString = (data: PaymentData): string => {
       name,
       iban,
       amountStr,
-      '', // Purpose
-      '', // Remittance Reference
+      purpose, // Purpose (AT-44)
+      remittanceReference, // Remittance Reference (AT-05)
       label, // Remittance Text
       '', // Information
     ];
@@ -174,11 +182,12 @@ export const constructPaymentString = (data: PaymentData): string => {
     if (data.amount) {
       params.push(`amount=${encodeURIComponent(data.amount.trim())}`);
     }
-    if (data.label) {
+    if (capabilities.supportsLabel && data.label) {
       params.push(`note=${encodeURIComponent(data.label.trim())}`);
     }
-    if (params.length > 0) {
-      params.push('txn=pay');
+    const txn = capabilities.supportsVenmoTxn && data.venmoTxn === 'charge' ? 'charge' : 'pay';
+    if (params.length > 0 || txn === 'charge') {
+      params.push(`txn=${txn}`);
       url += `?${params.join('&')}`;
     }
     if (isDangerousUrl(url)) return '';
@@ -196,15 +205,7 @@ export const constructPaymentString = (data: PaymentData): string => {
     return url;
   }
 
-  // Known crypto networks
-  const validCryptoNetworks = [
-    CryptoNetwork.BITCOIN,
-    CryptoNetwork.ETHEREUM,
-    CryptoNetwork.SOLANA,
-    CryptoNetwork.LITECOIN,
-  ];
-
-  if (!validCryptoNetworks.includes(data.network)) {
+  if (!capabilities.isCrypto) {
     return '';
   }
 
@@ -227,7 +228,7 @@ export const constructPaymentString = (data: PaymentData): string => {
     }
   }
 
-  if (data.label) {
+  if (capabilities.supportsLabel && data.label) {
     params.push(`label=${encodeURIComponent(data.label)}`);
   }
 
@@ -261,6 +262,8 @@ export const hydratePaymentData = (raw: string): PaymentData => {
       const iban = lines[6] || '';
       const rawAmount = lines[7] || '';
       const amount = rawAmount.toUpperCase().startsWith('EUR') ? rawAmount.slice(3) : rawAmount;
+      const purpose = lines[8] || '';
+      const remittanceReference = lines[9] || '';
       const label = lines[10] || '';
       return {
         network: CryptoNetwork.EPC_SEPA,
@@ -270,6 +273,8 @@ export const hydratePaymentData = (raw: string): PaymentData => {
         bic,
         amount,
         label,
+        ...(purpose ? { purpose } : {}),
+        ...(remittanceReference ? { remittanceReference } : {}),
       };
     }
   }
@@ -301,11 +306,14 @@ export const hydratePaymentData = (raw: string): PaymentData => {
     const searchParams = new URLSearchParams(query || '');
     const amount = searchParams.get('amount') || '';
     const label = searchParams.get('note') || searchParams.get('label') || '';
+    const rawTxn = searchParams.get('txn')?.toLowerCase();
+    const venmoTxn = rawTxn === 'charge' ? 'charge' : rawTxn === 'pay' ? 'pay' : undefined;
     return {
       network: CryptoNetwork.VENMO,
       address,
       amount,
       label,
+      ...(venmoTxn ? { venmoTxn } : {}),
     };
   }
 
@@ -355,7 +363,7 @@ export const hydratePaymentData = (raw: string): PaymentData => {
         const ether =
           networkPart === CryptoNetwork.ETHEREUM && weiValue ? weiToEther(weiValue) : null;
         result.amount = ether ?? (params.get('amount') || '');
-        result.label = params.get('label') || '';
+        result.label = PAYMENT_NETWORK_CAPABILITIES[networkPart].supportsLabel ? (params.get('label') || '') : '';
       } else {
         result.address = safeDecodeURIComponent(rest);
       }
@@ -388,14 +396,16 @@ const sepaRefusal = (data: PaymentData): string | null => {
   if (!data || data.network !== CryptoNetwork.EPC_SEPA) {
     return null;
   }
-  const iban = cleanIban(data.iban || data.address || '');
+  const iban = cleanIban(data.iban !== undefined ? data.iban : data.address || '');
   const name = epcText(data.name, 70);
   const amount = (data.amount || '').trim().replace(/^EUR/i, '');
   const bic = epcText(data.bic, 11);
+  const purpose = epcText(data.purpose, 4);
+  const remittanceReference = epcText(data.remittanceReference, 35);
   const label = epcText(data.label, 140);
 
-  // An all-blank form (no IBAN, name, amount, BIC, or label) is empty, not refused.
-  if (!iban && !name && !amount && !bic && !label) {
+  // An all-blank form (no IBAN, name, amount, BIC, purpose, reference, or label) is empty, not refused.
+  if (!iban && !name && !amount && !bic && !purpose && !remittanceReference && !label) {
     return null;
   }
 

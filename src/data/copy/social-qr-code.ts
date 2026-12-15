@@ -19,7 +19,7 @@ export const copy: ToolCopy = {
     {
       question: 'Which social networks and inputs are supported?',
       answer:
-        'Instagram, Twitter / X, TikTok, LinkedIn, YouTube (username, channel ID, video, or playlist link), Facebook, WhatsApp, and GitHub. Selecting WhatsApp shows Phone Number (country code and digits only, with no plus sign, spaces, or leading zeros) and an optional Pre-filled Message whose spaces and punctuation are encoded automatically.',
+        'Instagram, Twitter / X, TikTok, LinkedIn, YouTube (username, channel ID, video, or playlist link), Facebook, WhatsApp, GitHub, Threads, Bluesky, and Telegram. Selecting WhatsApp shows Phone Number (country code and digits only, with no plus sign, spaces, or leading zeros) and an optional Pre-filled Message whose spaces and punctuation are encoded automatically.',
     },
     {
       question: 'What if I change my username or phone number?',

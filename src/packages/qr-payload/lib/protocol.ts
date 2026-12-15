@@ -18,7 +18,7 @@
 
 import { QRType } from '@/packages/core/types';
 import { isRebuildableUpiPayload } from './upi';
-import { PLAIN_GEO_URI, parseProtocol } from './uriParser';
+import { PLAIN_GEO_URI, parseMapsCoordinateUrl, parseProtocol } from './uriParser';
 import { parseSocialProfile } from './socialProfile';
 import { calendarLinkProvider } from './calendarLink';
 
@@ -83,6 +83,10 @@ export const identifyProtocol = (raw: string): QRType | null => {
 
       if (isDomain('zoom.us') || isDomain('teams.microsoft.com') || isDomain('meet.google.com')) {
         return QRType.MEETING;
+      }
+
+      if (parseMapsCoordinateUrl(trimmed)) {
+        return QRType.LOCATION;
       }
 
       return QRType.URL;

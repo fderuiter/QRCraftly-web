@@ -40,7 +40,12 @@ export { identifyProtocol } from './lib/protocol';
 export type { EmailListErrorOptions } from './lib/generators/email';
 /** @publicApi */
 export { VCardContract } from './lib/generators/vcard';
+/** @publicApi */
+export { socialPlatformForHost } from './lib/vcardSocial';
 export type { VCardSocialField } from './lib/vcardSocial';
+/** @publicApi */
+export { PAYMENT_NETWORK_CAPABILITIES } from './lib/paymentCapabilities';
+export type { PaymentNetworkCapability } from './lib/paymentCapabilities';
 export type { GoogleDateConfig, OutlookDateConfig, YahooDateConfig } from './lib/generators/event';
 // The Bulk CSV payload rules (#1599): the CSV parser, how a cell becomes a payload and the row the
 // live preview encodes. The bulk-csv package builds the batch on top of them.

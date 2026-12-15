@@ -91,6 +91,21 @@ const SOCIAL_PLATFORM_NETWORKS: Readonly<Record<SocialPlatform, SocialNetworkSpe
     profileUrl: (digits) => `https://wa.me/${digits}`,
   },
   [SocialPlatform.GITHUB]: VCARD_SOCIAL_NETWORKS.github,
+  [SocialPlatform.THREADS]: {
+    name: 'Threads',
+    hosts: ['threads.net', 'threads.com'],
+    profileUrl: (h) => `https://threads.net/@${h}`,
+  },
+  [SocialPlatform.BLUESKY]: {
+    name: 'Bluesky',
+    hosts: ['bsky.app'],
+    profileUrl: (h) => `https://bsky.app/profile/${h}`,
+  },
+  [SocialPlatform.TELEGRAM]: {
+    name: 'Telegram',
+    hosts: ['t.me', 'telegram.me'],
+    profileUrl: (h) => `https://t.me/${h}`,
+  },
 };
 
 /**

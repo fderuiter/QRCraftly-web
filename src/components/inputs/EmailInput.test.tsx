@@ -38,11 +38,12 @@ describe('EmailInput', () => {
     vi.clearAllMocks();
   });
 
-  it('renders correctly with default data and passes accessibility check', async () => {
+  it('renders correctly with default data, sets multiple on #email-address, and passes accessibility check', async () => {
     const { container } = render(<EmailInput data={defaultData} onChange={mockOnChange} />);
 
     const emailInput = screen.getByLabelText('Email Address') as HTMLInputElement;
     expect(emailInput).toBeInTheDocument();
+    expect(emailInput).toHaveAttribute('multiple');
     expect(emailInput.value).toBe('');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -62,32 +63,48 @@ describe('EmailInput', () => {
     expect(mockOnChange).toHaveBeenCalledWith({ bcc: 'bcc@example.com' });
   });
 
-  it('displays validation error naming bad entry for invalid recipient email', () => {
-    const data: EmailData = { ...defaultData, email: 'invalid-email' };
-    render(<EmailInput data={data} onChange={mockOnChange} />);
+  it('gates recipient email validation error behind blur and clears immediately when fixed', () => {
+    const { rerender } = render(
+      <EmailInput data={{ ...defaultData, email: 'invalid-email' }} onChange={mockOnChange} />
+    );
 
+    // No error while typing before blur
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Error appears on blur
+    fireEvent.blur(screen.getByLabelText('Email Address'));
     const alerts = screen.getAllByRole('alert');
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent('"invalid-email" is not an email address. Separate several addresses with commas.');
+
+    // Error clears immediately once fixed
+    rerender(<EmailInput data={{ ...defaultData, email: 'a@example.com, b@example.com' }} onChange={mockOnChange} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('displays validation error for invalid CC email', () => {
+  it('displays validation error for invalid CC email only after CC blur', () => {
     const data: EmailData = { ...defaultData, email: 'valid@example.com', cc: 'invalid-cc' };
     render(<EmailInput data={data} onChange={mockOnChange} />);
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.blur(screen.getByLabelText('CC'));
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('"invalid-cc" is not an email address. Separate several addresses with commas.');
   });
 
-  it('displays validation error for invalid BCC email in address list', () => {
+  it('displays validation error for invalid BCC email in address list only after BCC blur', () => {
     const data: EmailData = { ...defaultData, email: 'valid@example.com', bcc: 'valid@example.com, invalid-bcc' };
     render(<EmailInput data={data} onChange={mockOnChange} />);
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.blur(screen.getByLabelText('BCC'));
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('"invalid-bcc" is not an email address. Separate several addresses with commas.');
   });
 
-  it('does not display errors for valid single and comma-separated email lists', () => {
+  it('does not display errors for valid single and comma-separated email lists even after blur', () => {
     const data: EmailData = {
       email: 'user1@example.com, user2@example.com',
       cc: 'cc1@example.com, cc2@example.com',
@@ -97,11 +114,16 @@ describe('EmailInput', () => {
     };
     render(<EmailInput data={data} onChange={mockOnChange} />);
 
+    fireEvent.blur(screen.getByLabelText('Email Address'));
+    fireEvent.blur(screen.getByLabelText('CC'));
+    fireEvent.blur(screen.getByLabelText('BCC'));
+
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('clears error messages when inputs become empty or are cleared', () => {
     const { rerender } = render(<EmailInput data={{ ...defaultData, email: 'bad' }} onChange={mockOnChange} />);
+    fireEvent.blur(screen.getByLabelText('Email Address'));
     expect(screen.getByRole('alert')).toBeInTheDocument();
 
     rerender(<EmailInput data={{ ...defaultData, email: '' }} onChange={mockOnChange} />);
@@ -117,10 +139,11 @@ describe('EmailInput', () => {
       body: '   ',
     };
     render(<EmailInput data={data} onChange={mockOnChange} />);
+    fireEvent.blur(screen.getByLabelText('Email Address'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows an error on To field when To is blank but Subject or Body is filled', () => {
+  it('shows an error on To field after blur when To is blank but Subject or Body is filled', () => {
     const data: EmailData = {
       email: '   ',
       cc: '',
@@ -129,6 +152,9 @@ describe('EmailInput', () => {
       body: '',
     };
     render(<EmailInput data={data} onChange={mockOnChange} />);
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.blur(screen.getByLabelText('Email Address'));
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Add at least one recipient address.');
@@ -143,10 +169,12 @@ describe('EmailInput', () => {
       body: '',
     };
     render(<EmailInput data={data} onChange={mockOnChange} />);
+    fireEvent.blur(screen.getByLabelText('Email Address'));
+    fireEvent.blur(screen.getByLabelText('CC'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows error for semicolon-separated lists', () => {
+  it('shows error for semicolon-separated lists after blur', () => {
     const data: EmailData = {
       email: 'a@b.co; c@d.co',
       cc: '',
@@ -155,6 +183,7 @@ describe('EmailInput', () => {
       body: '',
     };
     render(<EmailInput data={data} onChange={mockOnChange} />);
+    fireEvent.blur(screen.getByLabelText('Email Address'));
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('"a@b.co; c@d.co" is not an email address. Separate several addresses with commas.');
@@ -177,6 +206,7 @@ describe('EmailInput', () => {
     const { container } = render(<EmailInput data={data} onChange={mockOnChange} />);
 
     const emailInput = screen.getByLabelText('Email Address') as HTMLInputElement;
+    fireEvent.blur(emailInput);
     expect(emailInput).toHaveAttribute('aria-invalid', 'true');
 
     const alert = screen.getByRole('alert');

@@ -18,7 +18,7 @@
 
 import type { LocationData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { PLAIN_GEO_URI } from '../uriParser';
+import { PLAIN_GEO_URI, parseMapsCoordinateUrl } from '../uriParser';
 
 /** Which coordinate a value is: latitude takes N/S, longitude takes E/W. */
 export type CoordinateAxis = 'latitude' | 'longitude';
@@ -79,13 +79,13 @@ export const coordinateError = (value: string, axis: CoordinateAxis): string | n
 };
 
 /**
- * Constructs a `geo:` URI from latitude and longitude.
+ * Constructs a `geo:` URI or universal HTTPS Google Maps coordinate URL from latitude and longitude.
  *
  * Both coordinates must read as numbers (see {@link normalizeCoordinate}); they are written as
  * plain decimals, never in exponent form.
  *
- * @param data - The location data containing latitude and longitude strings.
- * @returns A `geo:LAT,LONG` URI string, or an empty string on invalid input.
+ * @param data - The location data containing latitude, longitude, optional format, and optional label.
+ * @returns A `geo:LAT,LONG` URI or `https://maps.google.com/?q=LAT,LONG` link, or an empty string on invalid input.
  */
 export const constructLocationString = (data: LocationData): string => {
   if (!data) return '';
@@ -93,6 +93,17 @@ export const constructLocationString = (data: LocationData): string => {
   const lng = normalizeCoordinate(data.longitude ?? '', 'longitude');
 
   if (lat === null || lng === null) return '';
+
+  if (data.format === 'maps_url') {
+    const trimmedLabel = (data.label ?? '').trim();
+    if (trimmedLabel) {
+      const encodedLabel = encodeURIComponent(trimmedLabel)
+        .replace(/\(/g, '%28')
+        .replace(/\)/g, '%29');
+      return `https://maps.google.com/?q=${lat},${lng}(${encodedLabel})`;
+    }
+    return `https://maps.google.com/?q=${lat},${lng}`;
+  }
 
   return `geo:${lat},${lng}`;
 };
@@ -107,10 +118,22 @@ export const hydrateLocationData = (raw: string): LocationData => {
   };
 
   if (!raw || typeof raw !== 'string') return result;
-  const match = PLAIN_GEO_URI.exec(raw.trim());
+  const trimmed = raw.trim();
+  const match = PLAIN_GEO_URI.exec(trimmed);
   if (match) {
     result.latitude = match[1];
     result.longitude = match[2];
+    return result;
+  }
+
+  const mapsCoords = parseMapsCoordinateUrl(trimmed);
+  if (mapsCoords) {
+    result.latitude = mapsCoords.latitude;
+    result.longitude = mapsCoords.longitude;
+    result.format = 'maps_url';
+    if (mapsCoords.label) {
+      result.label = mapsCoords.label;
+    }
   }
 
   return result;
@@ -120,7 +143,12 @@ export const LocationContract: QRGeneratorContract<LocationData> = {
   type: QRType.LOCATION,
   construct: constructLocationString,
   hydrate: hydrateLocationData,
-  matches: (raw: string) => Boolean(raw && typeof raw === 'string' && PLAIN_GEO_URI.test(raw.trim())),
+  matches: (raw: string) =>
+    Boolean(
+      raw &&
+        typeof raw === 'string' &&
+        (PLAIN_GEO_URI.test(raw.trim()) || parseMapsCoordinateUrl(raw.trim()) !== null)
+    ),
   validate: (raw: string) => {
     const violations: string[] = [];
     const { latitude, longitude } = hydrateLocationData(raw);

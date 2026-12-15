@@ -8,7 +8,9 @@ import type { InputRuntime } from './inputRuntimes';
 const validatePayment = (payment: PaymentData): string | null => {
   const address =
     payment.network === CryptoNetwork.EPC_SEPA
-      ? payment.iban || payment.address || ''
+      ? payment.iban !== undefined
+        ? payment.iban
+        : payment.address || ''
       : payment.address || '';
   if (address && isDangerousUrl(address)) return 'URI_INJECTION_VIOLATION';
   return paymentRefusal(payment);

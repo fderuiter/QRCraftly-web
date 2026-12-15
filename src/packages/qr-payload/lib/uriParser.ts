@@ -24,6 +24,66 @@ import { splitCompoundField } from './rfcHelper';
  */
 export const PLAIN_GEO_URI = /^geo:([-+]?\d{1,3}(?:\.\d+)?),([-+]?\d{1,3}(?:\.\d+)?)$/i;
 
+/** Parsed coordinates and optional place label from a generated HTTPS Google Maps coordinate URL. */
+export interface ParsedMapsCoordinateUrl {
+  latitude: string;
+  longitude: string;
+  label?: string;
+}
+
+const MAPS_COORDINATE_QUERY = /^([-+]?\d{1,3}(?:\.\d+)?),([-+]?\d{1,3}(?:\.\d+)?)(?:\((.+)\))?$/;
+
+/**
+ * Conservatively parses a generated `https://maps.google.com/?q=LAT,LNG` or
+ * `https://maps.google.com/?q=LAT,LNG(Label)` coordinate link.
+ * Rejects HTTP links, extra query parameters, fragments, credentials, non-root paths,
+ * and arbitrary text queries so ordinary Google Maps links stay Website QR codes.
+ * @param raw - The raw URL string to inspect.
+ * @returns Parsed coordinates (and optional label) or `null`.
+ */
+export const parseMapsCoordinateUrl = (raw: string): ParsedMapsCoordinateUrl | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^https:\/\/maps\.google\.com\/\?q=/i.test(trimmed)) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname.toLowerCase() !== 'maps.google.com' ||
+    parsed.port !== '' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    parsed.pathname !== '/' ||
+    parsed.hash !== ''
+  ) {
+    return null;
+  }
+
+  const keys = Array.from(parsed.searchParams.keys());
+  if (keys.length !== 1 || keys[0] !== 'q') return null;
+
+  const q = parsed.searchParams.get('q');
+  if (!q) return null;
+
+  const match = MAPS_COORDINATE_QUERY.exec(q);
+  if (!match) return null;
+
+  const [, latitude, longitude, rawLabel] = match;
+  if (rawLabel !== undefined) {
+    const trimmedLabel = rawLabel.trim();
+    if (!trimmedLabel || trimmedLabel !== rawLabel) return null;
+    return { latitude, longitude, label: trimmedLabel };
+  }
+
+  return { latitude, longitude };
+};
+
 export interface ParsedProtocol {
   scheme: string; // The protocol scheme without colon, e.g., 'mailto', 'sms', 'matmsg', 'http'
   path: string; // The target (email, phone, domain, etc.)

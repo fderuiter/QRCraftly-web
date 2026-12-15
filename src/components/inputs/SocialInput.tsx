@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { QRType } from '@/packages/core/types';
 import { type SocialData, SocialPlatform } from '@/packages/qr-payload/core';
-import { SocialContract, socialInputError } from '@/packages/qr-payload/social';
+import { SocialContract, socialInputError, socialPlatformForHost } from '@/packages/qr-payload/social';
 import type { InputRuntime } from './inputRuntimes';
 import { TextField, SelectField, TextAreaField } from '../ui/FormFields';
 import { FormBlock } from '../ui/FormBlock';
@@ -19,6 +19,24 @@ interface SocialInputProps {
 }
 
 let yt: typeof import('@/packages/qr-payload/youtube') | null = null;
+
+const URL_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:/i;
+
+const detectPlatformFromPastedUrl = (raw: string): SocialPlatform | null => {
+  const trimmed = raw.trim();
+  if (!trimmed || (!URL_SCHEME_PATTERN.test(trimmed) && !trimmed.includes('/'))) {
+    return null;
+  }
+  try {
+    const parsed = new URL(URL_SCHEME_PATTERN.test(trimmed) ? trimmed : `https://${trimmed}`);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    return socialPlatformForHost(parsed.hostname);
+  } catch {
+    return null;
+  }
+};
 
 export const SocialInput: React.FC<SocialInputProps> = ({ data, onChange }) => {
   const isYt = data.platform === SocialPlatform.YOUTUBE;
@@ -67,6 +85,9 @@ export const SocialInput: React.FC<SocialInputProps> = ({ data, onChange }) => {
         <option value={SocialPlatform.FACEBOOK}>Facebook</option>
         <option value={SocialPlatform.WHATSAPP}>WhatsApp</option>
         <option value={SocialPlatform.GITHUB}>GitHub</option>
+        <option value={SocialPlatform.THREADS}>Threads</option>
+        <option value={SocialPlatform.BLUESKY}>Bluesky</option>
+        <option value={SocialPlatform.TELEGRAM}>Telegram</option>
       </SelectField>
       <TextField
         id="social-handle"
@@ -78,7 +99,28 @@ export const SocialInput: React.FC<SocialInputProps> = ({ data, onChange }) => {
         value={data.handle}
         onChange={(e) => {
           const v = e.target.value;
+          const detected = detectPlatformFromPastedUrl(v);
+          if (detected && detected !== data.platform) {
+            const nextHandle =
+              detected === SocialPlatform.YOUTUBE && yt ? yt.parseYouTubeInput(v) || v : v;
+            setBlurred(false);
+            onChange({ platform: detected, handle: nextHandle });
+            return;
+          }
           onChange({ handle: isYt && yt ? yt.parseYouTubeInput(v) || v : v });
+        }}
+        onPaste={(e) => {
+          const pasted = e.clipboardData.getData('text');
+          const detected = detectPlatformFromPastedUrl(pasted);
+          if (detected && detected !== data.platform) {
+            e.preventDefault();
+            const nextHandle =
+              detected === SocialPlatform.YOUTUBE && yt
+                ? yt.parseYouTubeInput(pasted) || pasted
+                : pasted;
+            setBlurred(false);
+            onChange({ platform: detected, handle: nextHandle });
+          }
         }}
         onBlur={() => setBlurred(true)}
         error={handleError}

@@ -3,7 +3,7 @@ import { QRType } from "@/packages/core/types";
 import { Button } from "../ui/Button";
 import { Alert } from "../ui/Alert";
 import type { LocationData } from "@/packages/qr-payload/core";
-import { TextField } from "../ui/FormFields";
+import { SelectField, TextField } from "../ui/FormFields";
 import { FormBlock } from "../ui/FormBlock";
 import { announcePolitely } from "../../utils/a11y";
 import { LocationContract, coordinateError } from "@/packages/qr-payload/location";
@@ -196,6 +196,17 @@ export const LocationInput: React.FC<LocationInputProps> = ({
 
   return (
     <FormBlock legend="Geo-Location">
+      <SelectField
+        id="location-format"
+        label="Output Format"
+        value={data.format === "maps_url" ? "maps_url" : "geo"}
+        onChange={(e) =>
+          onChange({ format: e.target.value === "maps_url" ? "maps_url" : "geo" })
+        }
+      >
+        <option value="geo">Standard geo: URI (Android / GPS apps)</option>
+        <option value="maps_url">Universal HTTPS Maps Link (iOS &amp; Android)</option>
+      </SelectField>
       <TextField
         id="location-url"
         label="Google Maps Link or Coordinates"
@@ -235,6 +246,18 @@ export const LocationInput: React.FC<LocationInputProps> = ({
         onBlur={() => setLongitudeLeft(true)}
         error={shownCoordinateError(data.longitude, "longitude", longitudeLeft)}
       />
+      {data.format === "maps_url" && (
+        <TextField
+          id="location-label"
+          label="Place Label"
+          contextualLabel="Optional"
+          type="text"
+          placeholder="e.g. Main Entrance"
+          maxLength={100}
+          value={data.label || ""}
+          onChange={(e) => onChange({ label: e.target.value })}
+        />
+      )}
       <Button
         ref={locationButtonRef}
         type="button"
