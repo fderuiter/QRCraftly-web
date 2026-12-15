@@ -91,6 +91,18 @@ export default function HeadDefault() {
       "slogan": "Free. Private. No ads.",
       "sameAs": [REPOSITORY_URL],
       "foundingDate": "2025"
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": `${resolvedDomain}/#source-code`,
+      "name": "QRCraftly",
+      "codeRepository": REPOSITORY_URL,
+      "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+      "programmingLanguage": ["TypeScript", "Rust"],
+      "runtimePlatform": "WebAssembly, Modern Web Browsers",
+      "author": {
+        "@id": `${resolvedDomain}/#organization`
+      }
     }
   ];
 

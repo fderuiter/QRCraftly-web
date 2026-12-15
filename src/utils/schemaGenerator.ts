@@ -113,8 +113,10 @@ export function generateSchema(
     "url": publicUrl,
     "applicationCategory": categoryValue,
     "operatingSystem": "All",
+    "isAccessibleForFree": true,
     "softwareVersion": APP_VERSION,
     "codeRepository": REPOSITORY_URL,
+    "sameAs": [REPOSITORY_URL],
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "image": imageUrl(content.image, domain),
     "author": {

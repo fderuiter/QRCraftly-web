@@ -145,6 +145,35 @@ describe('HeadDefault', () => {
     expect(org.foundingDate).toBe('2025');
   });
 
+  it('includes a site-wide SoftwareSourceCode node on homepage, inner pages, and 404 pages', () => {
+    const scenarios = [
+      { urlPathname: '/', is404: false },
+      { urlPathname: '/wifi-qr-code', is404: false },
+      { urlPathname: '/about', is404: false },
+      { urlPathname: '/not-found', is404: true },
+    ];
+
+    for (const scenario of scenarios) {
+      cleanup();
+      document.head.innerHTML = '';
+      mockUsePageContext.mockReturnValue({ ...scenario, config: {} });
+      render(<HeadDefault />, { container: document.head });
+
+      const scripts = document.head.querySelectorAll('script[type="application/ld+json"]');
+      expect(scripts.length).toBeGreaterThanOrEqual(1);
+      const data = JSON.parse(scripts[0].textContent ?? '{}') as { '@graph': Array<Record<string, unknown>> };
+      const sourceNode = data['@graph'].find((item) => item['@type'] === 'SoftwareSourceCode');
+
+      expect(sourceNode).toBeDefined();
+      expect(sourceNode?.['@id']).toBe('https://qrcraftly.com/#source-code');
+      expect(sourceNode?.codeRepository).toBe(REPOSITORY_URL);
+      expect(sourceNode?.license).toBe('https://www.gnu.org/licenses/agpl-3.0.html');
+      expect(sourceNode?.programmingLanguage).toEqual(['TypeScript', 'Rust']);
+      expect(sourceNode?.runtimePlatform).toBe('WebAssembly, Modern Web Browsers');
+      expect(sourceNode?.author).toEqual({ '@id': 'https://qrcraftly.com/#organization' });
+    }
+  });
+
   it('declares the real size of a generated share image', () => {
     const { container } = render(<HeadDefault />, { container: document.head });
 
