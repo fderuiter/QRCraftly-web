@@ -6,9 +6,13 @@ import crypto from 'node:crypto';
 const DIST_DIR = process.env.SW_DIST_DIR ? path.resolve(process.env.SW_DIST_DIR) : path.join(import.meta.dirname, '../dist/client');
 const OUTPUT_FILE = path.join(DIST_DIR, 'sw.js');
 
+function compareLex(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function getFilesRecursively(dir) {
   let results = [];
-  const list = fs.readdirSync(dir);
+  const list = fs.readdirSync(dir).sort(compareLex);
   list.forEach(file => {
     const fullPath = path.join(dir, file);
     const stat = fs.statSync(fullPath);
@@ -515,6 +519,9 @@ function generateSW() {
     else warmManifest.push(entry);
   });
 
+  coreManifest.sort((a, b) => compareLex(a.url, b.url));
+  warmManifest.sort((a, b) => compareLex(a.url, b.url));
+
   const combinedManifest = [...coreManifest, ...warmManifest];
   const duplicates = findDuplicateContent(combinedManifest);
   if (duplicates.length > 0) {
@@ -551,4 +558,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   generateSW();
 }
 
-export { buildSwContent, toPrecacheUrl, readRedirectSources, isRuntimeCached, selectShell, readAssetReferences, readWorkerReferences, computeBuildHash, findDuplicateContent };
+export { buildSwContent, toPrecacheUrl, readRedirectSources, isRuntimeCached, selectShell, readAssetReferences, readWorkerReferences, computeBuildHash, findDuplicateContent, getFilesRecursively };

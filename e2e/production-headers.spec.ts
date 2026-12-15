@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { APIRequestContext, APIResponse } from '@playwright/test';
 import { test, expect } from '@playwright/test';
+import { parseAssetManifest } from '../scripts/ci/generate_asset_manifest.js';
 
 /**
  * What the deployed host really sends (#1353), checked over HTTP rather than in the checked-in
@@ -176,18 +177,42 @@ test.describe('Production headers and deployment integrity (#1353)', { tag: '@pr
   });
 
   test('serves the build it reports, with the shell the service worker precaches unchanged', async ({ request }) => {
+    const manifestPathEnv = process.env.EXPECTED_MANIFEST_PATH?.trim();
+    const expectedDigests = manifestPathEnv
+      ? (() => {
+          const resolvedManifestPath = path.resolve(manifestPathEnv);
+          expect(fs.existsSync(resolvedManifestPath), `Expected manifest at ${resolvedManifestPath}`).toBe(true);
+          return parseAssetManifest(fs.readFileSync(resolvedManifestPath, 'utf8')).byUrl;
+        })()
+      : null;
+
     const versionResponse = await fetchRaw(request, '/version.json');
+    expect(versionResponse.status(), '/version.json status').toBe(200);
     // The deploy checks poll this file, so no cache may hold an old copy (#1217).
     expect(versionResponse.headers()['cache-control'], '/version.json Cache-Control').toBe('no-store');
-    const info = (await versionResponse.json()) as { commit?: string; version?: string };
+    const versionBytes = await versionResponse.body();
+    if (expectedDigests) {
+      const expectedVersionSha = expectedDigests.get('/version.json');
+      expect(expectedVersionSha, 'MANIFEST.sha256 must include /version.json').toMatch(/^[0-9a-f]{64}$/);
+      const actualVersionSha = crypto.createHash('sha256').update(versionBytes).digest('hex');
+      expect(actualVersionSha, '/version.json full SHA-256 vs attested manifest').toBe(expectedVersionSha);
+    }
+    const info = JSON.parse(versionBytes.toString('utf8')) as { commit?: string; version?: string };
     expect(info.version).toMatch(/^\d+\.\d+\.\d+/);
     if (process.env.EXPECTED_COMMIT) expect(info.commit).toBe(process.env.EXPECTED_COMMIT);
     if (process.env.EXPECTED_VERSION) expect(info.version).toBe(process.env.EXPECTED_VERSION);
 
-    // sw.js lists every precached file with the first 8 hex digits of its SHA-256 at build time
-    // (#1261). Each one must still be served byte for byte; anything else means production has
-    // drifted from the build Workers Builds deployed.
-    const worker = await (await fetchRaw(request, '/sw.js')).text();
+    const swResponse = await fetchRaw(request, '/sw.js');
+    expect(swResponse.status(), '/sw.js status').toBe(200);
+    const swBytes = await swResponse.body();
+    if (expectedDigests) {
+      const expectedSwSha = expectedDigests.get('/sw.js');
+      expect(expectedSwSha, 'MANIFEST.sha256 must include /sw.js').toMatch(/^[0-9a-f]{64}$/);
+      const actualSwSha = crypto.createHash('sha256').update(swBytes).digest('hex');
+      expect(actualSwSha, '/sw.js full SHA-256 vs attested manifest').toBe(expectedSwSha);
+    }
+
+    const worker = swBytes.toString('utf8');
     const parseManifest = (name: string) => {
       const start = worker.indexOf(`const ${name} = `);
       expect(start, `sw.js ${name} manifest`).toBeGreaterThan(-1);
@@ -199,11 +224,31 @@ test.describe('Production headers and deployment integrity (#1353)', { tag: '@pr
     expect(assets.length).toBeGreaterThan(10);
 
     const drifted: string[] = [];
-    for (const asset of assets) {
-      const response = await fetchRaw(request, asset.url);
-      const digest = crypto.createHash('sha256').update(await response.body()).digest('hex').slice(0, 8);
-      if (response.status() !== 200 || digest !== asset.revision) {
-        drifted.push(`${asset.url}: status ${response.status()}, sha256 ${digest}, expected ${asset.revision}`);
+    if (expectedDigests) {
+      // Cross-check every precached shell asset and core route against the attested 64-char
+      // SHA-256 manifest from CI rather than trusting revisions declared by live /sw.js.
+      const urlsToVerify = new Set<string>([...assets.map((asset) => asset.url), ...PAGES]);
+      for (const url of urlsToVerify) {
+        const expectedSha = expectedDigests.get(url);
+        if (!expectedSha) {
+          drifted.push(`${url}: missing from attested MANIFEST.sha256`);
+          continue;
+        }
+        const response = await fetchRaw(request, url);
+        const digest = crypto.createHash('sha256').update(await response.body()).digest('hex');
+        if (response.status() !== 200 || digest !== expectedSha) {
+          drifted.push(`${url}: status ${response.status()}, sha256 ${digest}, expected ${expectedSha}`);
+        }
+      }
+    } else {
+      // Advisory / ad-hoc fallback when no attested MANIFEST.sha256 is provided:
+      // compare each precached file against the 8-hex revision recorded in /sw.js (#1261).
+      for (const asset of assets) {
+        const response = await fetchRaw(request, asset.url);
+        const digest = crypto.createHash('sha256').update(await response.body()).digest('hex').slice(0, 8);
+        if (response.status() !== 200 || digest !== asset.revision) {
+          drifted.push(`${asset.url}: status ${response.status()}, sha256 ${digest}, expected ${asset.revision}`);
+        }
       }
     }
     expect(drifted).toEqual([]);

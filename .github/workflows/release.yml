@@ -371,6 +371,8 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
       latest: ${{ steps.resolve.outputs.latest }}
       commit: ${{ steps.resolve.outputs.commit }}
+      archive_sha256: ${{ steps.package.outputs.archive_sha256 }}
+      manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -493,14 +495,20 @@ jobs:
         run: pnpm run build
 
       - name: Package client archive and checksum
+        id: package
         if: steps.resolve.outputs.published == 'true'
         env:
           VERSION: ${{ steps.resolve.outputs.version }}
         run: |
           set -euo pipefail
           ARCHIVE_NAME="qrcraftly-v${VERSION}.tar.gz"
+          node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256
           tar -czf "$ARCHIVE_NAME" --exclude='*.map' --exclude='.vite' -C dist client
           sha256sum "$ARCHIVE_NAME" > SHA256SUMS
+          ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_NAME" | awk '{ print $1 }')
+          MANIFEST_SHA256=$(sha256sum MANIFEST.sha256 | awk '{ print $1 }')
+          echo "archive_sha256=${ARCHIVE_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "manifest_sha256=${MANIFEST_SHA256}" >> "$GITHUB_OUTPUT"
 
       - name: Upload release artifact
         if: steps.resolve.outputs.published == 'true'
@@ -510,6 +518,7 @@ jobs:
           path: |
             qrcraftly-v${{ steps.resolve.outputs.version }}.tar.gz
             SHA256SUMS
+            MANIFEST.sha256
             release_notes.md
           if-no-files-found: error
           retention-days: 1
@@ -530,6 +539,8 @@ jobs:
       tag: ${{ needs.build.outputs.tag }}
       latest: ${{ needs.build.outputs.latest }}
       commit: ${{ needs.build.outputs.commit }}
+      archive_sha256: ${{ needs.build.outputs.archive_sha256 }}
+      manifest_sha256: ${{ needs.build.outputs.manifest_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -546,11 +557,32 @@ jobs:
       - name: Verify artifact checksum
         env:
           ARCHIVE_NAME: qrcraftly-v${{ needs.build.outputs.version }}.tar.gz
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}
+          EXPECTED_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
         run: |
           set -euo pipefail
           test -s release_notes.md
           test -f "$ARCHIVE_NAME"
+          test -s MANIFEST.sha256
+          if [[ ! "$EXPECTED_ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid or missing expected archive_sha256 from build job: ${EXPECTED_ARCHIVE_SHA256}"
+            exit 1
+          fi
+          if [[ ! "$EXPECTED_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid or missing expected manifest_sha256 from build job: ${EXPECTED_MANIFEST_SHA256}"
+            exit 1
+          fi
           sha256sum -c SHA256SUMS
+          ACTUAL_ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_NAME" | awk '{ print $1 }')
+          ACTUAL_MANIFEST_SHA256=$(sha256sum MANIFEST.sha256 | awk '{ print $1 }')
+          if [ "$ACTUAL_ARCHIVE_SHA256" != "$EXPECTED_ARCHIVE_SHA256" ]; then
+            echo "::error::Archive SHA-256 mismatch: expected ${EXPECTED_ARCHIVE_SHA256}, got ${ACTUAL_ARCHIVE_SHA256}"
+            exit 1
+          fi
+          if [ "$ACTUAL_MANIFEST_SHA256" != "$EXPECTED_MANIFEST_SHA256" ]; then
+            echo "::error::Manifest SHA-256 mismatch: expected ${EXPECTED_MANIFEST_SHA256}, got ${ACTUAL_MANIFEST_SHA256}"
+            exit 1
+          fi
 
       - name: Verify release commit is on main
         env:
@@ -655,7 +687,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file release_notes.md
           fi
-          gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS --clobber
+          gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS MANIFEST.sha256 --clobber
 
   # The release gate. workers.dev serves exactly what Workers Builds deployed, with no zone
   # features in front of it, so the full smoke suite (CSP, Trusted Types, no outbound data,
@@ -666,6 +698,9 @@ jobs:
     if: needs.publish.outputs.published == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
     env:
       BASE_URL: https://qrcraftly.fpderuiter.workers.dev
     steps:
@@ -674,6 +709,46 @@ jobs:
         with:
           ref: refs/tags/${{ needs.publish.outputs.tag }}
           persist-credentials: false
+
+      - name: Download release artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-v${{ needs.publish.outputs.version }}
+          path: .release-artifact
+
+      - name: Verify attested release artifact and provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARCHIVE_PATH: .release-artifact/qrcraftly-v${{ needs.publish.outputs.version }}.tar.gz
+          MANIFEST_PATH: .release-artifact/MANIFEST.sha256
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.publish.outputs.archive_sha256 }}
+          EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$EXPECTED_ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid or missing expected archive_sha256 from publish job: ${EXPECTED_ARCHIVE_SHA256}"
+            exit 1
+          fi
+          if [[ ! "$EXPECTED_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid or missing expected manifest_sha256 from publish job: ${EXPECTED_MANIFEST_SHA256}"
+            exit 1
+          fi
+          ACTUAL_ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_PATH" | awk '{ print $1 }')
+          ACTUAL_MANIFEST_SHA256=$(sha256sum "$MANIFEST_PATH" | awk '{ print $1 }')
+          if [ "$ACTUAL_ARCHIVE_SHA256" != "$EXPECTED_ARCHIVE_SHA256" ]; then
+            echo "::error::Archive SHA-256 mismatch in smoke-tests: expected ${EXPECTED_ARCHIVE_SHA256}, got ${ACTUAL_ARCHIVE_SHA256}"
+            exit 1
+          fi
+          if [ "$ACTUAL_MANIFEST_SHA256" != "$EXPECTED_MANIFEST_SHA256" ]; then
+            echo "::error::Manifest SHA-256 mismatch in smoke-tests: expected ${EXPECTED_MANIFEST_SHA256}, got ${ACTUAL_MANIFEST_SHA256}"
+            exit 1
+          fi
+          gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"
+          mkdir -p .release-artifact/extracted
+          tar -xzf "$ARCHIVE_PATH" -C .release-artifact/extracted
+          MANIFEST_ABS=$(realpath "$MANIFEST_PATH")
+          (cd .release-artifact/extracted/client && sha256sum -c "$MANIFEST_ABS" >/dev/null)
 
       - name: Setup Environment
         uses: ./.github/actions/setup
@@ -696,6 +771,7 @@ jobs:
           PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
           EXPECTED_VERSION: ${{ needs.publish.outputs.version }}
           EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}
+          EXPECTED_MANIFEST_PATH: .release-artifact/MANIFEST.sha256
         run: bash scripts/ci/run_smoke_tests.sh
 
   # Also part of the gate: the custom domain must serve this version too, so the release
