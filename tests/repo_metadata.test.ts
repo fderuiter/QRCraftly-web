@@ -112,6 +112,11 @@ describe('sync-repo-metadata.yml workflow invariants', () => {
     expect(workflow).toContain('workflow_dispatch:');
   });
 
+  it('guards jobs.sync to refs/heads/main', () => {
+    const syncJob = workflow.match(/^jobs:\r?\n {2}sync:\r?\n((?:(?: {4}[^\r\n]*|)\r?\n)*)/m)?.[1] ?? '';
+    expect(syncJob).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  });
+
   it('declares least-privilege permissions, concurrency, timeout, SHA-pinned checkout, and explicit token check', () => {
     expect(workflow).toMatch(/^permissions:\n {2}contents: read/m);
     expect(workflow).toMatch(/^concurrency:\n {2}group: sync-repo-metadata-/m);
