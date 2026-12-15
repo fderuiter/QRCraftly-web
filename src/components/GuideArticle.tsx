@@ -331,14 +331,16 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
                 {safeSourceLinks.map((link, index) => (
                   <Fragment key={link.href}>
                     {index > 0 && (index === safeSourceLinks.length - 1 ? ' and ' : ', ')}
-                    <a
-                      href={link.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={LINK_CLASSES}
-                    >
-                      {link.label}
-                    </a>
+                    {!isDangerousUrl(link.href) && (
+                      <a
+                        href={link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={LINK_CLASSES}
+                      >
+                        {link.label}
+                      </a>
+                    )}
                   </Fragment>
                 ))}
                 {!isDangerousUrl(issueHref) && (

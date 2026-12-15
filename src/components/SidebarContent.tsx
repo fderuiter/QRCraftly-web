@@ -42,18 +42,22 @@ export function SidebarContent({ toolId }: SidebarContentProps) {
   // Background reading lives in the FAQ, below the tool, so it never sits in the way (#1354).
   const guideFaqs = guide ? getGuideFaqs(guide) : [];
   const intro = content.intro ?? guide?.intro;
-  const sourceHref = content.sourceAttribution ? getRepositoryTreeUrl(content.sourceAttribution.subpath) : undefined;
-  const sourceAttributionLink =
-    content.sourceAttribution && sourceHref && !isDangerousUrl(sourceHref) ? (
-      <a
-        href={sourceHref}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex min-h-6 items-center text-sm font-semibold text-accent underline-offset-2 hover:underline"
-      >
-        {content.sourceAttribution.label}
-      </a>
-    ) : null;
+  let sourceAttributionLink = null;
+  if (content.sourceAttribution) {
+    const sourceHref = getRepositoryTreeUrl(content.sourceAttribution.subpath);
+    if (!isDangerousUrl(sourceHref)) {
+      sourceAttributionLink = (
+        <a
+          href={sourceHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-6 items-center text-sm font-semibold text-accent underline-offset-2 hover:underline"
+        >
+          {content.sourceAttribution.label}
+        </a>
+      );
+    }
+  }
 
   return (
     <div id="content-section" className="mt-12 border-t border-line-subtle pt-8 text-fg-soft">
