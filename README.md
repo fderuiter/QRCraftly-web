@@ -170,6 +170,8 @@ pnpm run lint             # the static checks CI runs, minus a few CI-only scann
 
 </details>
 
+To deploy your own static copy on Cloudflare Workers, Nginx, Caddy or an air-gapped intranet with matching security headers and CSP hashes, see [SELF_HOSTING.md](docs/public/SELF_HOSTING.md).
+
 <details>
 <summary><strong>Every everyday command</strong></summary>
 
@@ -345,6 +347,7 @@ Cloudflare Workers Builds does every deploy. A merge to `main` updates the stagi
 | Integration and packages  | [INTEGRATION.md](docs/public/INTEGRATION.md), [src/packages/README.md](src/packages/README.md)                                                                                                                                      |
 | File transfer             | [Optical Transfer design](docs/optical-transfer/README.md), [TRANSFER_BENCHMARK.md](docs/TRANSFER_BENCHMARK.md), [TRANSFER_DEVICE_CHECKLIST.md](docs/TRANSFER_DEVICE_CHECKLIST.md), [OPTICAL_RESEARCH.md](docs/OPTICAL_RESEARCH.md) |
 | Workflow and releases     | [CONTRIBUTING.md](CONTRIBUTING.md), [WORKFLOWS.md](docs/WORKFLOWS.md), [RELEASING.md](RELEASING.md), [CHANGELOG.md](CHANGELOG.md), [FOUNDRY.md](docs/FOUNDRY.md)                                                                    |
+| Self-hosting              | [SELF_HOSTING.md](docs/public/SELF_HOSTING.md)                                                                                                                                                                                      |
 | SEO                       | [SEO_MEASUREMENT.md](docs/SEO_MEASUREMENT.md)                                                                                                                                                                                       |
 | Agents                    | [docs/agents](docs/agents/)                                                                                                                                                                                                         |
 

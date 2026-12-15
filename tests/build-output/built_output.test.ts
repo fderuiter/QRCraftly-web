@@ -123,3 +123,27 @@ describe('Pre-rendered pages', () => {
     expect(html).toContain('<main');
   });
 });
+
+describe('Generated self-hosting configs', () => {
+  it('emits dist/deploy/nginx.conf and dist/deploy/Caddyfile outside dist/client with the built CSP', () => {
+    const deployDir = path.join(ROOT, 'dist', 'deploy');
+    const nginxPath = path.join(deployDir, 'nginx.conf');
+    const caddyPath = path.join(deployDir, 'Caddyfile');
+
+    expect(fs.existsSync(nginxPath)).toBe(true);
+    expect(fs.existsSync(caddyPath)).toBe(true);
+    expect(fs.existsSync(path.join(DIST_DIR, 'nginx.conf'))).toBe(false);
+    expect(fs.existsSync(path.join(DIST_DIR, 'Caddyfile'))).toBe(false);
+
+    const headersLine = readBuilt('_headers')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.startsWith('Content-Security-Policy:'));
+    expect(headersLine).toBeDefined();
+    const cspValue = (headersLine ?? '').replace(/^Content-Security-Policy:\s*/, '');
+    expect(cspValue).toContain("frame-ancestors 'none'");
+
+    expect(fs.readFileSync(nginxPath, 'utf8')).toContain(cspValue);
+    expect(fs.readFileSync(caddyPath, 'utf8')).toContain(cspValue);
+  });
+});
