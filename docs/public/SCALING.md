@@ -70,7 +70,7 @@ _Status:_ Cloudflare absorbs this bandwidth cost completely on the CDN layer.
 
 ### C. Operational Constraints (Builds)
 
-Cloudflare Workers Builds builds every push: pushes to `main` deploy production and pushes to any other branch deploy a preview. Workers Builds meters **build minutes per month**, with plan limits on CPU, memory and build timeout; see Cloudflare's [Workers Builds limits and pricing](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/) for the current numbers. (The "500 builds per month" figure often quoted is the Cloudflare Pages limit and does not apply to Workers Builds.)
+Cloudflare Workers Builds builds every push: pushes to `production` deploy production (moved weekly by the Release workflow, [ADR 0053](../adr/0053-weekly-production-deploys.md)) and pushes to `main` (staging) or any other branch deploy a preview. Workers Builds meters **build minutes per month**, with plan limits on CPU, memory and build timeout; see Cloudflare's [Workers Builds limits and pricing](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/) for the current numbers. (The "500 builds per month" figure often quoted is the Cloudflare Pages limit and does not apply to Workers Builds.)
 
 The account's plan is not recorded in this repository, so both plans are listed. Checked 2026-10-26 against Cloudflare's [Workers Builds limits page](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/) (last updated 2026-05-29):
 

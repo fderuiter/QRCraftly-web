@@ -172,7 +172,7 @@ describe('evaluateWeeklyRelease (scripts/ci/weekly_release_plan.js)', () => {
     expect(dryRunSummary).toContain('## Weekly Release Plan: `v0.16.0` (Dry Run)');
     expect(dryRunSummary).toContain('| Mode | Dry run (no PR) |');
     expect(dryRunSummary).toContain('### Proposed Changelog');
-    expect(dryRunSummary).toContain('feat(export): add vector presets');
+    expect(dryRunSummary).toContain('- **export**: Add vector presets (`a1b2c3d`)');
 
     const releaseSummary = formatWeeklyReleaseSummary(plan);
     expect(releaseSummary).toContain('## Weekly Release Plan: `v0.16.0`');

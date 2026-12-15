@@ -437,11 +437,28 @@ jobs:
           fi
           echo "published=true" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout release note formatter
+        if: steps.resolve.outputs.published == 'true' && github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts
+          path: .release-tools
+          persist-credentials: false
+
       - name: Extract release notes from CHANGELOG.md
         if: steps.resolve.outputs.published == 'true'
         env:
           RELEASE_VERSION: ${{ steps.resolve.outputs.version }}
-        run: node scripts/release_engine.js --notes "$RELEASE_VERSION" > release_notes.md
+          USE_UPDATED_FORMATTER: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$USE_UPDATED_FORMATTER" = "true" ]; then
+            node .release-tools/scripts/release_engine.js --notes "$RELEASE_VERSION" --changelog CHANGELOG.md > release_notes.md
+            rm -rf .release-tools
+          else
+            node scripts/release_engine.js --notes "$RELEASE_VERSION" > release_notes.md
+          fi
 
       - name: Setup Environment
         if: steps.resolve.outputs.published == 'true'

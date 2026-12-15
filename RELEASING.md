@@ -82,11 +82,13 @@ Auto-merge lets a PR merge itself the moment it is green, so nobody has to come 
 
 ### How titles map to versions
 
-| Title                                                                             | Bump            |
-| --------------------------------------------------------------------------------- | --------------- |
-| `feat!: …`, `fix!: …`, or a `BREAKING CHANGE:` footer                             | major (`X.0.0`) |
-| `feat: …`                                                                         | minor (`0.X.0`) |
-| anything else (`fix`, `perf`, `refactor`, `docs`, `chore`, `ci`, `build`, `test`) | patch (`0.0.X`) |
+`.github/workflows/pr-title.yml` enforces Conventional Commit titles using the 11 allowed types (`feat`, `fix`, `perf`, `refactor`, `docs`, `chore`, `test`, `ci`, `build`, `style`, `revert`), an optional lowercase scope matching `[a-z0-9._/-]+`, an optional `!` for breaking changes, and `: <summary>` (for example, `fix(scanner): handle empty frames`).
+
+| Title                                                                                                | Bump            |
+| ---------------------------------------------------------------------------------------------------- | --------------- |
+| `feat!: …`, `fix!: …`, or a `BREAKING CHANGE:` footer                                                | major (`X.0.0`) |
+| `feat: …`                                                                                            | minor (`0.X.0`) |
+| anything else (`fix`, `perf`, `refactor`, `docs`, `chore`, `test`, `ci`, `build`, `style`, `revert`) | patch (`0.0.X`) |
 
 While the version is `0.x`, breaking changes still bump the major version. Pass `--bump=minor` to `release:prepare` to stay on `0.x`.
 

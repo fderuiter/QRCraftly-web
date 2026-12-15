@@ -5,6 +5,7 @@ import {
   parseGitDiff,
   parseGitDiffNul,
   parseArgs as parseSharedArgs,
+  classifyCiEnvironment,
   FIX_NO_GIT,
   resolveChangedFiles,
 } from './utils/gitChanges.js';
@@ -16,7 +17,8 @@ const repoRoot = path.join(import.meta.dirname, '..');
 export const MAPPING = {
   'src/packages/scannability/lib/sharedContract.ts': 'docs/public/SCALING.md',
   'src/components/InputPanel.tsx': 'src/components/inputs/README.md',
-  'src/types.ts': ['docs/SECURITY.md', 'docs/public/COMPLIANCE.md', 'src/components/inputs/README.md'],
+  // src/types.ts only defines visual BrandTemplate interfaces, not security or compliance contracts.
+  'src/types.ts': 'src/components/inputs/README.md',
   'src/packages/core/types.ts': ['docs/SECURITY.md', 'docs/public/COMPLIANCE.md', 'src/components/inputs/README.md'],
   'src/packages/qr-payload/lib/types.ts': ['docs/SECURITY.md', 'src/components/inputs/README.md'],
   'semgrep.yml': ['docs/SECURITY.md', 'docs/public/COMPLIANCE.md'],
@@ -28,6 +30,17 @@ export const MAPPING = {
   '.github/rulesets/main-merge-queue.json': '.github/rulesets/README.md',
   '.github/rulesets/production.json': '.github/rulesets/README.md'
 };
+
+/**
+ * Broad multi-doc type/contract files that emit non-blocking advisories when
+ * `--warn-broad` is passed during local pre-commit runs. Security-critical files
+ * (`src/packages/core/security.ts`, `semgrep.yml`) and ruleset files
+ * (`.github/rulesets/*.json`) are never advisory.
+ */
+export const BROAD_ADVISORY_FILES = new Set([
+  'src/packages/core/types.ts',
+  'src/packages/qr-payload/lib/types.ts',
+]);
 
 /**
  * Checks whether a normalized path is a tracked key in `MAPPING`.
@@ -95,10 +108,29 @@ export function runAuditor(options = {}) {
     }
 
     const missing = checkLineage(resolution.files);
+    const args = (options.argv || process.argv).slice(2);
+    const { isCI } = classifyCiEnvironment(options.env);
+    const warnBroad = args.includes('--warn-broad') && !isCI;
 
-    if (missing.length > 0) {
+    const advisory = warnBroad
+      ? missing.filter(({ codeFile }) => BROAD_ADVISORY_FILES.has(codeFile))
+      : [];
+    const blocking = warnBroad
+      ? missing.filter(({ codeFile }) => !BROAD_ADVISORY_FILES.has(codeFile))
+      : missing;
+
+    if (advisory.length > 0) {
+      console.warn('\n⚠️ [Lineage Auditor] Advisory Documentation Reminder (--warn-broad):');
+      for (const { codeFile, docFile } of advisory) {
+        console.warn(`  - '${codeFile}' changed without '${docFile}'.`);
+      }
+      console.warn('Note: `pnpm run lint` and CI still enforce these doc pairs before merge.');
+      console.warn('');
+    }
+
+    if (blocking.length > 0) {
       console.error(`\n❌ [Lineage Auditor] Missing Documentation Update!`);
-      for (const { codeFile, docFile } of missing) {
+      for (const { codeFile, docFile } of blocking) {
         console.error(`The core contract file '${codeFile}' was modified, but its mapped documentation guide '${docFile}' was not.`);
         console.error(`To resolve this block, please update: ${docFile}`);
       }
@@ -106,7 +138,9 @@ export function runAuditor(options = {}) {
       console.error('');
       exit(1);
       return;
-    } else {
+    }
+
+    if (advisory.length === 0) {
       console.log('[Lineage Auditor] Lineage check passed successfully.');
     }
   } catch (error) {

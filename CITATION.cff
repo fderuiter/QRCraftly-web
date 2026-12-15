@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+title: 'QRCraftly'
+type: software
+message: 'If you use QRCraftly or reference its optical-transfer research, please cite it using the metadata in this file.'
+authors:
+  - alias: 'fderuiter'
+license: AGPL-3.0-or-later
+repository-code: 'https://github.com/fderuiter/QRCraftly-web'
+url: 'https://qrcraftly.com'
+abstract: >-
+  QRCraftly is a privacy-first, offline-capable React web application powered by
+  Rust and WebAssembly for client-side QR code generation, QR scanning, and
+  screen-to-camera optical file transfer. The repository includes optical
+  transfer research and channel simulation benchmarks covering rateless fountain
+  codes, LDPC outer codes, WebGL 2 GPU per-cell decoding, adaptive profile
+  ladders, and rolling-shutter modulation (documented in docs/OPTICAL_RESEARCH.md).
+keywords:
+  - qr-code
+  - generator
+  - qr-scanner
+  - react
+  - typescript
+  - rust
+  - webassembly
+  - optical-file-transfer
+  - offline-first
+  - privacy-focused
+  - pwa
+  - customizable

@@ -15,20 +15,20 @@ Use the terms in [CONTEXT.md](CONTEXT.md), check [INTEGRATION.md](docs/public/IN
 
 ## Making a change
 
-Focused, well-tested pull requests from external contributors are welcome. Look for open issues tagged `good first issue` or `help wanted` on GitHub Issues, or start a thread in GitHub Discussions if you want to check an idea first.
+Focused, well-tested pull requests from external contributors are welcome. Look for open issues tagged [`good first issue`](https://github.com/fderuiter/QRCraftly-web/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/fderuiter/QRCraftly-web/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) on [GitHub Issues](https://github.com/fderuiter/QRCraftly-web/issues), or start a thread in [GitHub Discussions](https://github.com/fderuiter/QRCraftly-web/discussions) if you want to check an idea first.
 
 1. **Branch from `main`** with a prefix: `feat/`, `fix/`, `docs/`, `refactor/`, `chore/` or `agent/`. A Claude session keeps the `claude/` branch it's given. `main` is the only long-lived branch ([ADR 0020](docs/adr/0020-trunk-based-releases-on-main.md)).
 2. **Write the test first** when you can. Test behaviour, not class names, and cover blank, whitespace and boundary input.
-3. **Keep docs in step.** Run `pnpm run docs:sync` after changing a shared UI component, and record a new architectural decision as an ADR ([docs-maintenance.md](docs/agents/docs-maintenance.md)).
+3. **Keep docs in step.** Run `pnpm run docs:sync` when adding, removing, renaming, or adding tests for a tracked shared UI component (in-place edits to already-registered components do not require a catalog change), and record a new architectural decision as an ADR ([docs-maintenance.md](docs/agents/docs-maintenance.md)).
 4. **Check locally.** `pnpm run lint` and `pnpm exec vitest run` cover most changes. Add `pnpm build` and `pnpm test:e2e` when you touch the build, routing, rendering or input flows. CI runs in tiers to keep PR feedback fast ([ADR 0055](docs/adr/0055-public-repository-ci-tiers.md)), so running these locally catches issues before you open a ready PR.
-5. **Open a pull request against `main`** with a [Conventional Commits](https://www.conventionalcommits.org/) title, such as `fix(scanner): ignore blank frames`. The title becomes the squash commit and decides the next version. Fill in the PR template, and keep the PR in draft until it's ready, because drafts skip the slower CI jobs.
+5. **Open a pull request against `main`** with a [Conventional Commits](https://www.conventionalcommits.org/) title, such as `fix(scanner): ignore blank frames`. `.github/workflows/pr-title.yml` enforces 11 types (`feat`, `fix`, `perf`, `refactor`, `docs`, `chore`, `test`, `ci`, `build`, `style`, `revert`) with an optional lowercase scope matching `[a-z0-9._/-]+`, an optional `!` for breaking changes, and `: <summary>`. The title becomes the squash commit and decides the next version. Fill in the PR template, and keep the PR in draft until it's ready, because drafts skip the slower CI jobs.
 6. **Merge on green.** The required checks are `CI` and `PR Title`, on a branch that's up to date with `main`. On in-repo branches, `Workers Builds: qrcraftly` also runs as an advisory preview check ([ADR 0056](docs/adr/0056-advisory-workers-builds-check.md)). The maintainer merges. Merges deploy to staging right away and reach production with the next weekly release ([ADR 0053](docs/adr/0053-weekly-production-deploys.md)), so each PR should be focused, complete and fully tested.
 
 ## Local workflow and troubleshooting
 
 `pnpm install` installs the repository's own git hooks by setting `core.hooksPath` to `.githooks` ([ADR 0044](docs/adr/0044-own-git-hooks-and-staged-file-runner.md)). The hooks split fast per-commit checks from slower whole-repository checks:
 
-- **Pre-commit (`.githooks/pre-commit`)**: runs the staged-file checks in `scripts/hooks/staged.config.js` (secret scanner, storage privacy auditor, UI catalog validator, static path tracker, `scripts/git_lineage_auditor.js --staged`, ESLint, Prettier, path-gated static checks and Markdown/ADR/README audits). On code commits it also runs `pnpm run typecheck` and related unit tests (`vitest related --run`); on docs-only commits (Markdown outside `docs/public/` and `docs/SECURITY.md`) it skips both.
+- **Pre-commit (`.githooks/pre-commit`)**: runs the staged-file checks in `scripts/hooks/staged.config.js` (secret scanner, storage privacy auditor, UI catalog validator, static path tracker, `scripts/git_lineage_auditor.js --staged --warn-broad`, ESLint, Prettier, path-gated static checks and Markdown/ADR/README audits). On code commits it also runs `pnpm run typecheck` and related unit tests (`vitest related --run`); on docs-only commits (Markdown outside `docs/public/` and `docs/SECURITY.md`) it skips both.
 - **Pre-push (`.githooks/pre-push`)**: runs `pnpm exec knip`, `pnpm exec knip --production --include files`, `pnpm run validate:duplication`, `pnpm run typecheck` and the full `pnpm test --run` suite (typically 4 to 6 minutes) before non-doc pushes reach GitHub. Docs-only pushes skip these heavy checks.
 - **Fast local test loop**: while iterating, run targeted test files directly instead of the full suite:
 
@@ -36,7 +36,7 @@ Focused, well-tested pull requests from external contributors are welcome. Look 
   pnpm exec vitest run path/to/file.test.ts
   ```
 
-- **Lineage audit failures (`scripts/git_lineage_auditor.js --staged`)**: certain core files (listed in `MAPPING` in `scripts/git_lineage_auditor.js`, such as `src/packages/core/security.ts` or `src/components/InputPanel.tsx`) require their paired documentation file to be updated and staged in the same commit. Stage the paired doc update to clear the failure.
+- **Lineage audit failures (`scripts/git_lineage_auditor.js --staged --warn-broad`)**: certain core files (listed in `MAPPING` in `scripts/git_lineage_auditor.js`, such as `src/packages/core/security.ts`, `semgrep.yml`, `.github/rulesets/*.json`, or `src/components/InputPanel.tsx`) require their paired documentation file to be updated and staged in the same commit. Broad multi-doc type files (`src/packages/core/types.ts`, `src/packages/qr-payload/lib/types.ts`) print a non-blocking advisory locally during pre-commit, while `pnpm run lint` and CI still enforce all mapped doc pairs before merge. Stage the paired doc update to clear a blocking failure.
 - **Work-in-progress commits**: pass `git commit --no-verify` (or `git push --no-verify` for a draft checkpoint) to bypass local hooks while iterating. CI still runs the full lint and test gates before a PR can merge.
 
 ## Changing the README

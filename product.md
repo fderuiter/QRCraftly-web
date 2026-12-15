@@ -1,6 +1,6 @@
 # QRCraftly — Product Specification
 
-> **Version**: aligned with `v0.14.0`
+> **Version**: aligned with `v0.16.0`
 > **Status**: Living document — update alongside every minor release.
 > **Audience**: Engineering team, stakeholders, and open-source contributors.
 
@@ -134,7 +134,7 @@ User-facing at `/file-transfer` (send) and `/file-transfer/receive` (receive), l
 
 - WCAG 2.1 SC 1.4.11 Non-Text Contrast enforcement on all generated codes and UI states.
 - Full keyboard navigation and screen reader support.
-- Vitest-axe automated accessibility assertions on all components.
+- Automated accessibility assertions on all components and pages using `axe-core` and `@axe-core/playwright`.
 
 ### 6.6 Progressive Web App `[STABLE]`
 
@@ -142,7 +142,7 @@ User-facing at `/file-transfer` (send) and `/file-transfer/receive` (receive), l
 - Dark mode supported.
 - Core generation works offline once static assets are cached.
 
-### 6.7 QR Arcade `[BETA]`
+### 6.7 QR Arcade `[STABLE]`
 
 - At `/arcade` (the old `/game` and `/destroy-the-qr` links redirect here): damage a QR design in the Blaster or the Damage Simulator while Reed-Solomon analytics and a real scanner report whether it still decodes.
 

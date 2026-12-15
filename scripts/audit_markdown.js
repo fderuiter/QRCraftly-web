@@ -62,6 +62,7 @@ export const AUDITED_DOC_FILES = [
   'README.md',
   'CONTRIBUTING.md',
   'CODE_OF_CONDUCT.md',
+  'ACCESSIBILITY.md',
   'CONTEXT.md',
   'AGENTS.md',
   'crates/README.md',
