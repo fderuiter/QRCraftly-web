@@ -5,6 +5,7 @@ import path from 'path';
 import { execBinary } from '../utils/execHelper';
 import { chunkFiles, splitNul } from '../../scripts/hooks/staged.js';
 import stagedRules from '../../scripts/hooks/staged.config.js';
+import { LINT_GROUPS } from '../../scripts/lint.js';
 
 const STAGED_SCRIPT = path.join(process.cwd(), 'scripts', 'hooks', 'staged.js');
 
@@ -467,11 +468,100 @@ describe('scripts/hooks/staged.config.js', () => {
       ['node scripts/audit_markdown.js', false],
       ['node scripts/validate_adrs.js', false],
       ['node scripts/readme_audit.js', false],
+      ['node --import ./scripts/utils/register-ts.js scripts/verify_doc_constants.ts', false],
     ]);
 
     const everyStaged = stagedRules.find((rule) => rule.name === 'every staged file');
     const uiCatalog = everyStaged?.commands.find((command) => command.label === 'UI catalog validator');
     expect(uiCatalog?.files).toBe(false);
+  });
+
+  it('triggers verify_doc_constants, readme_audit, and audit_markdown on their non-Markdown inputs without running on unrelated src/ edits', () => {
+    const commandsWithFilesFlag = (file: string) =>
+      stagedRules
+        .filter((rule) => rule.match(file))
+        .flatMap((rule) => rule.commands.map((command) => ({ run: command.run.join(' '), files: command.files })));
+
+    const verifyDocCmd = 'node --import ./scripts/utils/register-ts.js scripts/verify_doc_constants.ts';
+    for (const file of [
+      'README.md',
+      'product.md',
+      'docs/public/SCALING.md',
+      'scripts/check-bundle-size.js',
+      'src/packages/scannability/index.ts',
+      'src/packages/core/security.ts',
+      'scripts/verify_doc_constants.ts',
+    ]) {
+      expect(commandsWithFilesFlag(file), `${file} should run verify_doc_constants.ts with files: false`).toContainEqual({
+        run: verifyDocCmd,
+        files: false,
+      });
+    }
+
+    const readmeAuditCmd = 'node scripts/readme_audit.js';
+    for (const file of ['docs/assets/social-preview.png', 'docs/assets/diagram.svg', 'scripts/readme_audit.js']) {
+      expect(commandsWithFilesFlag(file), `${file} should run readme_audit.js with files: false`).toContainEqual({
+        run: readmeAuditCmd,
+        files: false,
+      });
+    }
+
+    const auditMarkdownCmd = 'node scripts/audit_markdown.js';
+    for (const file of ['crates/Cargo.toml', 'crates/core/Cargo.toml', 'scripts/audit_markdown.js', 'src/data/guides.ts']) {
+      expect(commandsWithFilesFlag(file), `${file} should run audit_markdown.js with files: false`).toContainEqual({
+        run: auditMarkdownCmd,
+        files: false,
+      });
+    }
+
+    const appCommands = commandsFor('src/App.tsx');
+    expect(appCommands).not.toContain(readmeAuditCmd);
+    expect(appCommands).not.toContain(auditMarkdownCmd);
+    expect(appCommands).not.toContain(verifyDocCmd);
+  });
+
+  it('covers every CI static check in LINT_GROUPS and docs:lint via staged.config.js or the pre-push allowlist', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8')) as {
+      scripts?: Record<string, string>;
+    };
+    const scripts = pkg.scripts ?? {};
+
+    const extractCheckId = (tokens: string[]): string => {
+      const [bin, ...rest] = tokens;
+      if (bin === 'node') {
+        for (let i = 0; i < rest.length; i += 1) {
+          const token = rest[i];
+          if (token === '--import') {
+            i += 1;
+            continue;
+          }
+          if (!token.startsWith('-')) return token;
+        }
+      }
+      if (bin === 'tsc' && rest.includes('--noEmit')) return 'tsc --noEmit';
+      return bin;
+    };
+
+    const expandCiCommand = (tokens: string[]): string[][] => {
+      if (tokens[0] === 'pnpm' && tokens[1] === 'run' && tokens[2]) {
+        const scriptDef = scripts[tokens[2]];
+        expect(scriptDef, `package.json script "${tokens[2]}" must exist`).toBeTruthy();
+        return scriptDef
+          .split('&&')
+          .map((part) => part.trim().split(/\s+/).filter(Boolean))
+          .flatMap(expandCiCommand);
+      }
+      return [tokens];
+    };
+
+    const ciCheckIds = LINT_GROUPS.flat().flatMap(expandCiCommand).map(extractCheckId);
+    expect(ciCheckIds.length).toBeGreaterThan(0);
+
+    const stagedCheckIds = new Set(stagedRules.flatMap((rule) => rule.commands.map((command) => extractCheckId(command.run))));
+    const prePushAllowlist = new Set(['knip', 'scripts/check-duplication.js', 'tsc --noEmit']);
+
+    const uncovered = ciCheckIds.filter((checkId) => !stagedCheckIds.has(checkId) && !prePushAllowlist.has(checkId));
+    expect(uncovered).toEqual([]);
   });
 
   it('gives every fixer a read-only check form for partly staged files', () => {

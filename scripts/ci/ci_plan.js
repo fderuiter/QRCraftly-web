@@ -79,12 +79,14 @@ export function isWasmTrigger(file) {
 }
 
 /**
- * Paths whose changes the slow tests (`*.slow.test.ts`, run by `pnpm run test:slow`) cover, so a
- * pull request that touches one runs them before it merges instead of waiting for the scheduled run.
+ * Paths whose changes the slow tests and benchmarks (`*.slow.test.ts`, `*.bench.ts`, run by
+ * `pnpm run test:slow`) cover, so a pull request that touches one runs them before it merges
+ * instead of waiting for the scheduled run.
  */
 export const SLOW_TEST_PATHS = [
   'src/packages/optical-modem/',
   'src/packages/optical-transfer/',
+  'src/packages/qr-matrix/',
   'src/packages/wasm-runtime/',
   'src/wasm/modem.wasm.sha256',
   'src/wasm/qr-decode.wasm',
@@ -100,12 +102,16 @@ export const SLOW_TEST_PATHS = [
 ];
 
 /**
- * Whether a change to this file can change what a slow test sees.
+ * Whether a change to this file can change what a slow test or benchmark sees.
  * @param {string} file POSIX path relative to the repository root.
  * @returns {boolean}
  */
 export function isSlowTestTrigger(file) {
-  return file.endsWith('.slow.test.ts') || SLOW_TEST_PATHS.some((prefix) => file === prefix || (prefix.endsWith('/') && file.startsWith(prefix)));
+  return (
+    file.endsWith('.slow.test.ts') ||
+    file.endsWith('.bench.ts') ||
+    SLOW_TEST_PATHS.some((prefix) => file === prefix || (prefix.endsWith('/') && file.startsWith(prefix)))
+  );
 }
 
 /**
