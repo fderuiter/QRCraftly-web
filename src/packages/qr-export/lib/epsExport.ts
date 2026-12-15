@@ -17,8 +17,7 @@
 */
 
 import type { QRConfig } from '@/packages/core/types';
-import { generateQRSvg } from './svgExport';
-import { type ModuleRenderOptions } from '@/packages/qr-matrix';
+import { generateQRScene, type GenerateQROptions } from './svgExport';
 import {
   formatCmyk,
   formatMatrix,
@@ -33,6 +32,7 @@ import {
   type SceneImage,
   type ScenePath,
   type SceneText,
+  type SvgScene,
   winAnsiExtraPuts,
 } from './vectorScene';
 import { alphaToMask, decodeSceneImages, deflate, MissingImageError, rgbToCmykBytes, type RasterImage, type VectorExportOptions } from './vectorImages';
@@ -81,7 +81,7 @@ function clipAndTransform(el: SceneElement, out: string[]): void {
 }
 
 function drawPath(el: ScenePath, out: string[], colorSpace: 'rgb' | 'cmyk' = 'rgb'): void {
-  const path = pathOperators(el.d, PS_PATH);
+  const path = pathOperators(el.commands ? '' : el.d, PS_PATH, el.commands);
   if (el.fill && 'color' in el.fill) {
     const colorCmd = colorSpace === 'cmyk'
       ? `${formatCmyk(rgbToCmyk(el.fill.color))} setcmykcolor`
@@ -143,15 +143,15 @@ async function drawImage(el: SceneImage, image: RasterImage, id: number, out: st
 }
 
 /**
- * Converts the export SVG into Encapsulated PostScript. Paths, gradients and text stay
+ * Renders an {@link SvgScene} into Encapsulated PostScript. Paths, gradients and text stay
  * vector; logos are embedded as images, with transparency as a hard mask.
- * @param svgString - SVG built by `generateQRSvg`.
- * @param options - Image decoder override.
+ * @param scene - Scene produced by `generateQRScene` or `readSvgScene`.
+ * @param options - Image decoder and colour space options.
  * @returns The EPS file text (ASCII).
  * @throws {MissingImageError} When a logo cannot be decoded, rather than leave it out.
+ * @publicApi
  */
-export async function convertSvgToEps(svgString: string, options: VectorExportOptions = {}): Promise<string> {
-  const scene = readSvgScene(svgString);
+export async function renderSceneToEps(scene: SvgScene, options: VectorExportOptions = {}): Promise<string> {
   const images = await decodeSceneImages(scene, options.decodeImage);
   const colorSpace = options.colorSpace ?? 'rgb';
 
@@ -198,13 +198,26 @@ export async function convertSvgToEps(svgString: string, options: VectorExportOp
 }
 
 /**
+ * Converts the export SVG into Encapsulated PostScript. Paths, gradients and text stay
+ * vector; logos are embedded as images, with transparency as a hard mask.
+ * @param svgString - SVG built by `generateQRSvg`.
+ * @param options - Image decoder override.
+ * @returns The EPS file text (ASCII).
+ * @throws {MissingImageError} When a logo cannot be decoded, rather than leave it out.
+ * @publicApi
+ */
+export async function convertSvgToEps(svgString: string, options: VectorExportOptions = {}): Promise<string> {
+  return renderSceneToEps(readSvgScene(svgString), options);
+}
+
+/**
  * Generates an Encapsulated PostScript (.eps) file for a QR configuration.
  * @publicApi
  */
 export async function generateQREps(
   config: QRConfig,
-  options?: { onLogoOmitted?: () => void; renderOptions?: ModuleRenderOptions; skipPayloadValidation?: boolean } & VectorExportOptions
+  options?: GenerateQROptions & VectorExportOptions
 ): Promise<string> {
-  const svg = await generateQRSvg(config, options);
-  return convertSvgToEps(svg, options);
+  const scene = await generateQRScene(config, options);
+  return renderSceneToEps(scene, options);
 }

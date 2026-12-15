@@ -22,9 +22,35 @@
  */
 
 import { normalizeHex } from '@/packages/core/encoding';
-import type { Matrix, RgbColor } from './sceneTypes';
+import type { GradientStop, Matrix, RgbColor } from './sceneTypes';
 
 export const BLACK: RgbColor = { r: 0, g: 0, b: 0 };
+
+/** Helvetica ascender, descender and the em-box middle, in em (Adobe core font metrics). */
+const ASCENDER = 0.718;
+const DESCENDER = -0.207;
+
+/** How far below the SVG `y` the baseline sits for each `dominant-baseline`, in em. */
+export const BASELINE_SHIFT: Readonly<Record<string, number>> = {
+  middle: (ASCENDER + DESCENDER) / 2,
+  central: (ASCENDER + DESCENDER) / 2,
+  hanging: ASCENDER,
+  'text-before-edge': ASCENDER,
+  ideographic: DESCENDER,
+  'text-after-edge': DESCENDER,
+};
+
+/** Pads stops to run from 0 to 1, so every writer can build one function over [0 1]. */
+export function normalizeStops(stops: GradientStop[]): GradientStop[] {
+  const sorted = stops
+    .map((stop) => ({ ...stop, offset: Math.min(1, Math.max(0, stop.offset)) }))
+    .sort((a, b) => a.offset - b.offset);
+  if (sorted.length === 0) return sorted;
+  if (sorted[0].offset > 0) sorted.unshift({ offset: 0, color: sorted[0].color });
+  const last = sorted[sorted.length - 1];
+  if (last.offset < 1) sorted.push({ offset: 1, color: last.color });
+  return sorted;
+}
 
 /**
  * Reads a CSS colour as written by the SVG builder.

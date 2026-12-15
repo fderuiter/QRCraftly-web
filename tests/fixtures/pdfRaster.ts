@@ -21,6 +21,7 @@
  * decode the code a PDF download holds. It understands exactly the operators pdfExport.ts writes
  * and throws on any other, so a writer change cannot slip past it unread.
  */
+import { inflateSync } from 'node:zlib';
 import { RasterContext } from './rasterContext';
 
 type Matrix = [number, number, number, number, number, number];
@@ -84,10 +85,21 @@ function readPage(pdf: Uint8Array): { content: string; width: number; height: nu
   if (!box) throw new Error('The PDF has no MediaBox');
   const contents = /\/Contents (\d+) 0 R/.exec(text);
   if (!contents) throw new Error('The PDF page has no content stream');
-  const object = new RegExp(`(?:^|\\n)${contents[1]} 0 obj\\n<<[^>]*>>\\nstream\\n`).exec(text);
+  const object = new RegExp(`(?:^|\\n)${contents[1]} 0 obj\\n(<<[^>]*>>)\\nstream\\n`).exec(text);
   if (!object) throw new Error('The content stream object is missing');
+  const dict = object[1];
   const start = object.index + object[0].length;
-  return { content: text.slice(start, text.indexOf('\nendstream', start)), width: Number(box[1]), height: Number(box[2]) };
+  const lenMatch = /\/Length (\d+)/.exec(dict);
+  const end = lenMatch ? start + Number(lenMatch[1]) : text.indexOf('\nendstream', start);
+  const content = /\/Filter\s+\/FlateDecode/.test(dict)
+    ? new TextDecoder('latin1').decode(inflateSync(pdf.subarray(start, end)))
+    : text.slice(start, end);
+  return { content, width: Number(box[1]), height: Number(box[2]) };
+}
+
+/** Extracts and inflates (if FlateDecode) the page content stream of a single-page PDF. */
+export function readPdfContentStream(pdf: Uint8Array): string {
+  return readPage(pdf).content;
 }
 
 const hex = (r: number, g: number, b: number) =>

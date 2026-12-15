@@ -23,21 +23,9 @@
  */
 
 import { parseInertMarkup } from '@/packages/core/security';
-import type { GradientStop, Matrix, RgbColor, SceneClip, SceneElement, SceneGradient, ScenePaint, SceneText, SvgScene } from './sceneTypes';
-import { apply, BLACK, compose, num, numbers, parseColor, parseTransform } from './svgValues';
+import type { Matrix, RgbColor, SceneClip, SceneElement, SceneGradient, ScenePaint, SceneText, SvgScene } from './sceneTypes';
+import { apply, BASELINE_SHIFT, BLACK, compose, normalizeStops, num, numbers, parseColor, parseTransform } from './svgValues';
 import { toLatin1Codes } from './winAnsi';
-
-/** Pads stops to run from 0 to 1, so every writer can build one function over [0 1]. */
-function normalizeStops(stops: GradientStop[]): GradientStop[] {
-  const sorted = stops
-    .map((stop) => ({ ...stop, offset: Math.min(1, Math.max(0, stop.offset)) }))
-    .sort((a, b) => a.offset - b.offset);
-  if (sorted.length === 0) return sorted;
-  if (sorted[0].offset > 0) sorted.unshift({ offset: 0, color: sorted[0].color });
-  const last = sorted[sorted.length - 1];
-  if (last.offset < 1) sorted.push({ offset: 1, color: last.color });
-  return sorted;
-}
 
 function readGradients(doc: Document): Map<string, SceneGradient> {
   const gradients = new Map<string, SceneGradient>();
@@ -80,22 +68,6 @@ function readPaint(value: string | null, gradients: Map<string, SceneGradient>):
   if (gradient.stops.every((stop) => same(stop.color))) return { color: first.color };
   return { gradient };
 }
-
-// --- text --------------------------------------------------------------------------------
-
-/** Helvetica ascender, descender and the em-box middle, in em (Adobe core font metrics). */
-const ASCENDER = 0.718;
-const DESCENDER = -0.207;
-
-/** How far below the SVG `y` the baseline sits for each `dominant-baseline`, in em. */
-const BASELINE_SHIFT: Record<string, number> = {
-  middle: (ASCENDER + DESCENDER) / 2,
-  central: (ASCENDER + DESCENDER) / 2,
-  hanging: ASCENDER,
-  'text-before-edge': ASCENDER,
-  ideographic: DESCENDER,
-  'text-after-edge': DESCENDER,
-};
 
 // --- walk --------------------------------------------------------------------------------
 

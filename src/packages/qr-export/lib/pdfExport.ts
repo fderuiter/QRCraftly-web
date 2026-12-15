@@ -18,8 +18,7 @@
 
 import { concatBytes } from '@/packages/core/encoding';
 import type { QRConfig } from '@/packages/core/types';
-import { generateQRSvg } from './svgExport';
-import { type ModuleRenderOptions } from '@/packages/qr-matrix';
+import { generateQRScene, type GenerateQROptions } from './svgExport';
 import {
   formatCmyk,
   formatMatrix,
@@ -35,6 +34,7 @@ import {
   type SceneGradient,
   type ScenePath,
   type SceneText,
+  type SvgScene,
 } from './vectorScene';
 import { decodeSceneImages, deflate, MissingImageError, rgbToCmykBytes, type RasterImage, type VectorExportOptions } from './vectorImages';
 
@@ -73,7 +73,7 @@ class Resources {
 }
 
 function drawPath(el: ScenePath, res: Resources, out: string[], colorSpace: 'rgb' | 'cmyk' = 'rgb'): void {
-  const path = pathOperators(el.d, PDF_PATH);
+  const path = pathOperators(el.commands ? '' : el.d, PDF_PATH, el.commands);
   if (el.fill && 'color' in el.fill) {
     const fillCmd = colorSpace === 'cmyk' ? `${formatCmyk(rgbToCmyk(el.fill.color))} k` : `${formatRgb(el.fill.color)} rg`;
     out.push(fillCmd, path, el.evenOdd ? 'f*' : 'f');
@@ -175,22 +175,24 @@ async function imageObjects(pdf: PdfWriter, image: RasterImage, colorSpace: 'rgb
 }
 
 /**
- * Converts the export SVG into a one-page vector PDF. Paths, gradients and text stay vector;
- * logos are embedded as images with their transparency.
- * @param svgString - SVG built by `generateQRSvg`.
- * @param options - Image decoder override.
+ * Renders an {@link SvgScene} into a one-page vector PDF. Paths, gradients and text stay vector;
+ * logos are embedded as images with their transparency, and the page content stream is compressed
+ * with FlateDecode when `CompressionStream` is available.
+ * @param scene - Scene produced by `generateQRScene` or `readSvgScene`.
+ * @param options - Image decoder and colour space options.
  * @returns The PDF file bytes.
  * @throws {MissingImageError} When a logo cannot be decoded, rather than leave it out.
+ * @publicApi
  */
-export async function convertSvgToPdf(svgString: string, options: VectorExportOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const scene = readSvgScene(svgString);
+export async function renderSceneToPdf(scene: SvgScene, options: VectorExportOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   const images = await decodeSceneImages(scene, options.decodeImage);
   const colorSpace = options.colorSpace ?? 'rgb';
 
   const res = new Resources();
   const ops: string[] = [`1 0 0 -1 0 ${formatNum(scene.height)} cm`];
   for (const el of scene.elements) drawElement(el, res, images, ops, colorSpace);
-  const content = new TextEncoder().encode(ops.join('\n'));
+  const rawContent = new TextEncoder().encode(ops.join('\n'));
+  const packedContent = await deflate(rawContent);
 
   const pdf = new PdfWriter();
   // The comment line of high bytes marks the file as binary for transfer tools.
@@ -230,9 +232,22 @@ export async function convertSvgToPdf(svgString: string, options: VectorExportOp
     page,
     `<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${formatNum(scene.width)} ${formatNum(scene.height)}] /Resources << ${resources} >> /Contents ${contents} 0 R >>`
   );
-  pdf.object(contents, '<< >>', content);
+  pdf.object(contents, packedContent ? '<< /Filter /FlateDecode >>' : '<< >>', packedContent ?? rawContent);
   pdf.object(info, `<< /Title ${textString(scene.title)} /Producer (QRCraftly) >>`);
   return pdf.finish(catalog, info);
+}
+
+/**
+ * Converts the export SVG into a one-page vector PDF. Paths, gradients and text stay vector;
+ * logos are embedded as images with their transparency.
+ * @param svgString - SVG built by `generateQRSvg`.
+ * @param options - Image decoder override.
+ * @returns The PDF file bytes.
+ * @throws {MissingImageError} When a logo cannot be decoded, rather than leave it out.
+ * @publicApi
+ */
+export async function convertSvgToPdf(svgString: string, options: VectorExportOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+  return renderSceneToPdf(readSvgScene(svgString), options);
 }
 
 /**
@@ -241,8 +256,8 @@ export async function convertSvgToPdf(svgString: string, options: VectorExportOp
  */
 export async function generateQRPdf(
   config: QRConfig,
-  options?: { onLogoOmitted?: () => void; renderOptions?: ModuleRenderOptions; skipPayloadValidation?: boolean } & VectorExportOptions
+  options?: GenerateQROptions & VectorExportOptions
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const svg = await generateQRSvg(config, options);
-  return convertSvgToPdf(svg, options);
+  const scene = await generateQRScene(config, options);
+  return renderSceneToPdf(scene, options);
 }

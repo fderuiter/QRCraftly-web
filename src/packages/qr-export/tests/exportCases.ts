@@ -21,7 +21,7 @@
  * over the centre at error correction H, and a vCard with non-ASCII text.
  */
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import { QRErrorCorrectionLevel, QRStyle, QRType, type QRConfig } from '@/packages/core/types';
+import { QRErrorCorrectionLevel, QRStyle, QRType, TemplateStyle, type QRConfig } from '@/packages/core/types';
 import { VCardContract } from '@/packages/qr-payload/vcard';
 const constructVCardString = VCardContract.construct;
 
@@ -41,6 +41,69 @@ const base: QRConfig = {
 
 /** A 1 x 1 PNG; the tests' image loaders stand in for its pixels. */
 const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+export const PARITY_CASES: { name: string; config: QRConfig; colorSpace?: 'rgb' | 'cmyk' }[] = [
+  { name: 'solid standard QR', config: base },
+  {
+    name: 'linear gradient QR',
+    config: {
+      ...base,
+      style: QRStyle.SWISS,
+      gradientType: 'linear',
+      gradientAngle: 45,
+      gradientColorStops: [
+        { offset: 0, color: '#0f172a' },
+        { offset: 0.5, color: '#0ea5e9' },
+        { offset: 1, color: '#2563eb' },
+      ],
+    },
+  },
+  {
+    name: 'radial gradient QR',
+    config: {
+      ...base,
+      gradientType: 'radial',
+      gradientColorStops: [
+        { offset: 0, color: '#111827' },
+        { offset: 1, color: '#4f46e5' },
+      ],
+    },
+  },
+  { name: 'CMYK solid QR', config: base, colorSpace: 'cmyk' },
+  {
+    name: 'template with text',
+    config: {
+      ...base,
+      templateStyle: TemplateStyle.SOLID_FRAME,
+      templateHeadline: 'SCAN ME',
+      templateSubtext: 'Café – 100%',
+    },
+  },
+  {
+    name: 'dashed border',
+    config: {
+      ...base,
+      isBorderEnabled: true,
+      borderStyle: 'dashed',
+      borderColor: '#1d4ed8',
+    },
+  },
+  {
+    name: 'Mosaic QR',
+    config: {
+      ...base,
+      mosaicImageUrl: LOGO,
+    },
+  },
+  {
+    name: 'PNG logo',
+    config: {
+      ...base,
+      logoUrl: LOGO,
+      errorCorrectionLevel: QRErrorCorrectionLevel.H,
+    },
+  },
+];
 
 export const EXPORT_CASES: { name: string; config: QRConfig }[] = [
   { name: 'the default style', config: base },

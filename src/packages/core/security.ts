@@ -506,6 +506,49 @@ const removeElementAttr = (element: Element, attr: Attr): void => {
 };
 
 /**
+ * Fast-path check for SVG path `d` attributes containing only valid SVG path
+ * command letters, numeric characters, commas, and ASCII whitespace.
+ * Cannot contain CSS escapes, comments, colons, parentheses, or `url(...)`.
+ */
+const isValidSvgPathData = (value: string): boolean => {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (
+      (code >= 48 && code <= 57) || // 0-9
+      code === 32 || // ' '
+      code === 44 || // ','
+      code === 45 || // '-'
+      code === 46 || // '.'
+      code === 43 || // '+'
+      code === 9 || // '\t'
+      code === 10 || // '\n'
+      code === 13 || // '\r'
+      code === 12 // '\f'
+    ) {
+      continue;
+    }
+    const lower = code | 32;
+    if (
+      lower === 109 || // m
+      lower === 108 || // l
+      lower === 99 || // c
+      lower === 122 || // z
+      lower === 113 || // q
+      lower === 104 || // h
+      lower === 118 || // v
+      lower === 115 || // s
+      lower === 116 || // t
+      lower === 97 || // a
+      lower === 101 // e
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+};
+
+/**
  * Internal depth-tracked SVG sanitizer. Returns `null` when the input does not parse into a
  * valid `<svg>` root element without `parsererror`.
  * @param svgText - The raw SVG markup to sanitize.
@@ -596,6 +639,11 @@ const sanitizeSvgInternal = (svgText: string, depth: number, maxDepth: number): 
             }
           }
           removeElementAttr(element, attr);
+        }
+        // 5b. Fast-path valid SVG path `d` geometry attributes to avoid running CSS security
+        // regexes over multi-megabyte paths while still sanitizing any injected CSS or url().
+        else if (attrName === 'd' && isValidSvgPathData(attr.value)) {
+          continue;
         }
         // 6. Any other attribute that takes url() (fill, stroke, filter, mask, clip-path,
         // marker-*...) gets the same rule as style, checked by value rather than by name (#1591).

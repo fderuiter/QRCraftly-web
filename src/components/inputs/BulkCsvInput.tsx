@@ -63,13 +63,13 @@ import { useRestoreFocus } from '@/hooks/useRestoreFocus';
 import { useQRStoreSelector } from '@/context/QRContext';
 import {
   generateQRSvg,
+  generateQREps,
+  generateQRPdf,
   renderQRRaster,
   preloadRasterAssets,
   preflightLogoCheck,
   SOCIAL_DIMENSIONS,
   MissingImageError,
-  convertSvgToEps,
-  convertSvgToPdf,
 } from '@/packages/qr-export';
 import { QrEncodeError } from '@/packages/qr-matrix';
 import { describeViolation } from '@/packages/qr-payload/core';
@@ -591,14 +591,12 @@ export const BulkCsvInput: React.FC<BulkCsvInputProps> = ({ data, onChange }) =>
         });
         return canvasToPngBytes(canvas);
       }
-      const svgString = await generateQRSvg(rowConfig, {
-        onLogoOmitted: () => {
-          remoteLogoOmitted = true;
-        },
-      });
-      if (exportFormat === 'eps') return convertSvgToEps(svgString);
-      if (exportFormat === 'pdf') return convertSvgToPdf(svgString);
-      return svgString;
+      const onLogoOmitted = () => {
+        remoteLogoOmitted = true;
+      };
+      if (exportFormat === 'eps') return generateQREps(rowConfig, { onLogoOmitted });
+      if (exportFormat === 'pdf') return generateQRPdf(rowConfig, { onLogoOmitted });
+      return generateQRSvg(rowConfig, { onLogoOmitted });
     };
 
     try {
