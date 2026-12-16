@@ -155,6 +155,9 @@ export const validateImageUpload = (file: File): string | null => {
 /** Prefix of the violation code for a link scheme that is not on the allowlist; the scheme follows it. */
 export const UNSUPPORTED_SCHEME_PREFIX = 'UNSUPPORTED_SCHEME_VIOLATION:';
 
+/** Schemes whose full URL structure is validated against `urlContainmentProfile`. */
+const CONTAINED_URL_SCHEMES = new Set(['http', 'https', 'ftp']);
+
 /**
  * Common URL validation logic for both meeting and URL generators.
  *
@@ -165,11 +168,15 @@ export const UNSUPPORTED_SCHEME_PREFIX = 'UNSUPPORTED_SCHEME_VIOLATION:';
 export const validateUrlAndInject = (raw: string, urlContainmentProfile: RegExp): string[] => {
   const violations: string[] = [];
   const scheme = SafeUrlPipeline.getScheme(raw);
+  const trimmedNoControl = raw.replace(SafeUrlPipeline.REGEX_CONTROL_CHARS, '').trim();
   if (isDangerousUrl(raw)) {
     violations.push('URI_INJECTION_VIOLATION');
   } else if (scheme && !SafeUrlPipeline.LINK_SCHEME_ALLOWLIST.has(scheme)) {
     violations.push(`${UNSUPPORTED_SCHEME_PREFIX}${scheme}`);
-  } else if (!urlContainmentProfile.test(raw) && raw.startsWith('http')) {
+  } else if (
+    trimmedNoControl.startsWith('//') ||
+    (scheme !== null && CONTAINED_URL_SCHEMES.has(scheme) && !urlContainmentProfile.test(raw))
+  ) {
     violations.push('URL_STRUCTURE_VIOLATION');
   }
   return violations;

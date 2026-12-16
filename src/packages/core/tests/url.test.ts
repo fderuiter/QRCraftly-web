@@ -64,6 +64,34 @@ describe('SafeUrlPipeline', () => {
     });
   });
 
+  describe('hasExplicitScheme and getScheme', () => {
+    it('treats non-allowlisted and allowlisted schemes with numeric payloads as explicit schemes', () => {
+      expect(SafeUrlPipeline.hasExplicitScheme('custom:1234')).toBe(true);
+      expect(SafeUrlPipeline.getScheme('custom:1234')).toBe('custom');
+      expect(SafeUrlPipeline.hasExplicitScheme('tel:12345')).toBe(true);
+      expect(SafeUrlPipeline.getScheme('tel:12345')).toBe('tel');
+      expect(SafeUrlPipeline.hasExplicitScheme('sms:99999')).toBe(true);
+      expect(SafeUrlPipeline.getScheme('sms:99999')).toBe('sms');
+    });
+
+    it('treats valid localhost and multi-label host:port forms as scheme-less', () => {
+      expect(SafeUrlPipeline.hasExplicitScheme('localhost:3000')).toBe(false);
+      expect(SafeUrlPipeline.getScheme('localhost:3000')).toBeNull();
+      expect(SafeUrlPipeline.hasExplicitScheme('LOCALHOST:3000/path')).toBe(false);
+      expect(SafeUrlPipeline.hasExplicitScheme('example.com:8080/path')).toBe(false);
+      expect(SafeUrlPipeline.getScheme('example.com:8080/path')).toBeNull();
+      expect(SafeUrlPipeline.hasExplicitScheme('sub.example.com:65535?q=1')).toBe(false);
+    });
+
+    it('rejects out-of-range ports and invalid host labels as host:port', () => {
+      expect(SafeUrlPipeline.hasExplicitScheme('localhost:0')).toBe(true);
+      expect(SafeUrlPipeline.hasExplicitScheme('localhost:65536')).toBe(true);
+      expect(SafeUrlPipeline.hasExplicitScheme('example.com:99999')).toBe(true);
+      expect(SafeUrlPipeline.hasExplicitScheme('a+b.com:8080')).toBe(true);
+      expect(SafeUrlPipeline.hasExplicitScheme('foo..bar:8080')).toBe(true);
+    });
+  });
+
   describe('normalize', () => {
     it('strips control characters', () => {
       const urlWithControl = 'https://google.com/\u0000\u001Ftest';
@@ -73,6 +101,19 @@ describe('SafeUrlPipeline', () => {
     it('handles root or relative query fallback path', () => {
       expect(SafeUrlPipeline.normalize('/path')).toBe('/path');
       expect(SafeUrlPipeline.normalize('?query')).toBe('?query');
+    });
+
+    it('normalizes valid protocol-relative URLs to explicit https:// URLs', () => {
+      expect(SafeUrlPipeline.normalize('//host/path')).toBe('https://host/path');
+      expect(SafeUrlPipeline.normalize('//example.com/foo bar?q=1')).toBe('https://example.com/foo%20bar?q=1');
+      expect(SafeUrlPipeline.normalize('//')).toBe('//');
+    });
+
+    it('preserves explicit numeric-payload schemes while normalizing host:port inputs', () => {
+      expect(SafeUrlPipeline.normalize('tel:12345')).toBe('tel:12345');
+      expect(SafeUrlPipeline.normalize('sms:99999')).toBe('sms:99999');
+      expect(SafeUrlPipeline.normalize('localhost:3000')).toBe('https://localhost:3000/');
+      expect(SafeUrlPipeline.normalize('example.com:8080/path')).toBe('https://example.com:8080/path');
     });
   });
 });
