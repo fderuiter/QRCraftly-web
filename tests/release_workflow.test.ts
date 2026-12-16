@@ -342,6 +342,7 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
 
   it('generates MANIFEST.sha256 and exports archive_sha256 and manifest_sha256 from build and publish', () => {
     expect(buildJob).toContain('node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256');
+    expect(buildJob).toContain("tar -czf \"$ARCHIVE_NAME\" --exclude='*.map' --exclude='.vite' -C dist client deploy");
     expect(buildJob).toContain('archive_sha256: ${{ steps.package.outputs.archive_sha256 }}');
     expect(buildJob).toContain('manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}');
     expect(buildJob).toContain('MANIFEST.sha256');
@@ -367,18 +368,26 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
     expect(attestIdx).toBeGreaterThan(digestCheckIdx);
   });
 
-  it('verifies release artifact digests, SLSA provenance, and live-vs-attested manifest parity in smoke-tests', () => {
+  it('verifies release artifact digests, SLSA provenance, deploy config CSP parity, and live-vs-attested manifest parity in smoke-tests', () => {
     expect(smokeTests).toContain('attestations: read');
     expect(smokeTests).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}/);
     expect(smokeTests).toContain('EXPECTED_ARCHIVE_SHA256: ${{ needs.publish.outputs.archive_sha256 }}');
     expect(smokeTests).toContain('EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}');
     expect(smokeTests).toContain('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
     expect(smokeTests).toContain('EXPECTED_MANIFEST_PATH: .release-artifact/MANIFEST.sha256');
+    expect(smokeTests).toContain('test -f "$EXTRACTED_DIR/client/_headers"');
+    expect(smokeTests).toContain('test -f "$EXTRACTED_DIR/deploy/nginx.conf"');
+    expect(smokeTests).toContain('test -f "$EXTRACTED_DIR/deploy/Caddyfile"');
+    expect(smokeTests).toContain('Content-Security-Policy');
+    expect(smokeTests).toContain('add_header Content-Security-Policy \\"${EXPECTED_CSP}\\" always;');
+    expect(smokeTests).toContain('Content-Security-Policy \\"${EXPECTED_CSP}\\"');
 
     const verifyIdx = smokeTests.indexOf('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
+    const deployCheckIdx = smokeTests.indexOf('test -f "$EXTRACTED_DIR/deploy/Caddyfile"');
     const smokeIdx = smokeTests.indexOf('bash scripts/ci/run_smoke_tests.sh');
     expect(verifyIdx).toBeGreaterThan(-1);
-    expect(smokeIdx).toBeGreaterThan(verifyIdx);
+    expect(deployCheckIdx).toBeGreaterThan(verifyIdx);
+    expect(smokeIdx).toBeGreaterThan(deployCheckIdx);
   });
 
   it('builds MANIFEST.sha256 and cross-checks live staging responses in deploy-verify.yml', () => {

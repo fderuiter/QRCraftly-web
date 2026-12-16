@@ -170,7 +170,7 @@ pnpm run lint             # the static checks CI runs, minus a few CI-only scann
 
 </details>
 
-To deploy your own static copy on Cloudflare Workers, Nginx, Caddy or an air-gapped intranet with matching security headers and CSP hashes, see [SELF_HOSTING.md](docs/public/SELF_HOSTING.md).
+To deploy your own static copy on Nginx, Caddy, an air-gapped intranet or Cloudflare Workers using the verified GitHub Release archive (bundling the static client assets and generated Nginx and Caddy configs with matching security headers and CSP hashes) or a source build, see [SELF_HOSTING.md](docs/public/SELF_HOSTING.md).
 
 <details>
 <summary><strong>Every everyday command</strong></summary>
