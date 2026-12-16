@@ -19,19 +19,20 @@ const BANNED_APIS = new Set([
   'sendBeacon',
   'EventSource',
   'RTCPeerConnection',
+  'WebTransport',
 ]);
 
 // `fetch` is allowed only at call sites that are individually authorized. A chunk
 // is never authorized as a whole, and only real string literals in the compiled
 // AST count as evidence, so a comment or an unrelated string elsewhere in the
 // chunk cannot unlock network access. WebSocket, XMLHttpRequest, sendBeacon,
-// EventSource and RTCPeerConnection have no exemption anywhere.
+// EventSource, RTCPeerConnection and WebTransport have no exemption anywhere.
 
 // A fetch call is authorized when the nearest enclosing
 // function contains one of these exact string literals, which identify the
 // audited source function after minification.
 export const AUTHORIZED_FETCH_SCOPE_LITERALS = [
-  'FileReader error', // Logo/image URL loading that is routed through sanitizeSvg (svgExport)
+  'qr-export: same-origin logo FileReader failed', // Logo/image URL loading that is routed through sanitizeSvg (svgExport)
   "pageContext couldn't be fetched because an error occurred on the server-side", // Vike client router pageContext.json requests
   'wasm-runtime: same-origin module fetch failed with HTTP ', // src/packages/wasm-runtime: same-origin fetch of our own Rust modules (ADR 0033)
   'security: same-origin /version.json fetch failed' // src/pages/security/+Page.tsx: same-origin build provenance read
@@ -273,7 +274,7 @@ export function runBundleComplianceAudit({
 
     writeError('💡 How to resolve:');
     writeError(
-      '   1. Ensure no Web Workers or client bundles perform any network/fetch/WebSocket/XMLHttpRequest/sendBeacon/EventSource/RTCPeerConnection calls.'
+      '   1. Ensure no Web Workers or client bundles perform any network/fetch/WebSocket/XMLHttpRequest/sendBeacon/EventSource/RTCPeerConnection/WebTransport calls.'
     );
     writeError('   2. Do not introduce unauthorized third-party libraries that make network requests.');
     writeError('   3. Keep client-side data privacy boundaries intact.\n');

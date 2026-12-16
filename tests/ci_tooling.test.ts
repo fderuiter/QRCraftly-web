@@ -50,6 +50,11 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
     expect(jobBlock('lighthouse')).toContain("if: needs.plan.outputs.lighthouse != 'none'");
     expect(jobBlock('lighthouse')).toContain('run: node scripts/ci/lighthouse_sample.js dist/lighthouserc.json');
     expect(jobBlock('lighthouse')).toContain('temporaryPublicStorage: false');
+    expect(jobBlock('lighthouse')).toContain('runs: 3');
+    expect(jobBlock('lighthouse')).toContain('if: always() && !cancelled()');
+    const lhciBase = JSON.parse(read('lighthouserc.json'));
+    expect(lhciBase.ci.collect.numberOfRuns).toBeGreaterThanOrEqual(3);
+    expect(lhciBase.ci.collect.numberOfRuns % 2).toBe(1);
   });
 
   it('folds dependency audits into static-validation after static checks and deduplicates pip install', () => {

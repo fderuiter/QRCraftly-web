@@ -109,7 +109,8 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
     const result = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-      reader.onerror = () => reject(new Error('FileReader error'));
+      // This literal also authorizes the fetch above in scripts/bundle_ast_audit.js.
+      reader.onerror = () => reject(new Error('qr-export: same-origin logo FileReader failed'));
       reader.readAsDataURL(blob);
     });
     if (signal?.aborted) return null;
