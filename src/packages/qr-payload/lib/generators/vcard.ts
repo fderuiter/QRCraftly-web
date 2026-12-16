@@ -18,9 +18,10 @@
 
 import type { VCardData, QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { normalizeUrl } from '@/packages/core/url';
-import { isDangerousUrl } from '@/packages/core/security';
+import { normalizeUrl, SafeUrlPipeline } from '@/packages/core/url';
+import { validateUrlSchemePolicy } from '@/packages/core/security';
 import { CONTAINMENT_PROFILES } from '../containment';
+import { describeViolation } from '../violations';
 import {
   escapeVCardEvent,
   unescapeVCardEvent,
@@ -246,9 +247,12 @@ export const cardFieldsFor = (version: VCardData['version']): readonly (typeof C
 const isSocialField = (field: keyof VCardData): field is (typeof VCARD_SOCIAL_FIELDS)[number] =>
   VCARD_SOCIAL_FIELDS.some((social) => social === field);
 
+/** Photo avatar URLs only permit web HTTP(S) schemes when an explicit scheme is present. */
+const PHOTO_SCHEME_ALLOWLIST: ReadonlySet<string> = new Set(['http', 'https']);
+
 /**
  * Validates an individual vCard field for user input errors.
- * Scheme validation (`isDangerousUrl`) is applied ONLY to the `website`, `photo`, and social profile fields.
+ * Scheme allowlist validation (`validateUrlSchemePolicy`) is applied ONLY to the `website`, `photo`, and social profile fields.
  * All other plain text fields are checked only for control/hidden characters.
  */
 export const vCardFieldError = (
@@ -259,11 +263,15 @@ export const vCardFieldError = (
   if (isSocialField(field)) {
     return socialProfileUrl(field, value)?.error;
   }
-  if ((field === 'website' || field === 'photo') && isDangerousUrl(value)) {
-    return 'Unsafe URL scheme or malicious protocol detected.';
-  }
   if (CONTAINMENT_PROFILES.TEXT_NO_CONTROL.test(value)) {
     return 'Contains invalid control or zero-width characters.';
+  }
+  if (field === 'website' || field === 'photo') {
+    const allowlist = field === 'photo' ? PHOTO_SCHEME_ALLOWLIST : SafeUrlPipeline.LINK_SCHEME_ALLOWLIST;
+    const schemeViolation = validateUrlSchemePolicy(value, allowlist);
+    if (schemeViolation) {
+      return describeViolation(schemeViolation);
+    }
   }
   return undefined;
 };
@@ -391,8 +399,9 @@ export const VCardContract: QRGeneratorContract<VCardData> = {
           const key = part.substring(0, colonIdx).toUpperCase();
           if (key === 'URL') {
             const val = unescapeMECard(part.substring(colonIdx + 1)).trim();
-            if (isDangerousUrl(val)) {
-              violations.push('URI_INJECTION_VIOLATION');
+            const schemeViolation = validateUrlSchemePolicy(val, SafeUrlPipeline.LINK_SCHEME_ALLOWLIST);
+            if (schemeViolation) {
+              violations.push(schemeViolation);
               break;
             }
           }
@@ -402,14 +411,16 @@ export const VCardContract: QRGeneratorContract<VCardData> = {
       const properties = parseRFCProperties(raw);
       for (const { key, value } of properties) {
         if (key === 'URL' || key === 'PHOTO') {
-          let vcardUrl = value.trim();
+          let vcardUrl = unescapeVCardEvent(value).trim();
           vcardUrl = vcardUrl
             .replace(/^VALUE=uri:/i, '')
             .replace(/^VALUE=URL:/i, '')
             .replace(/^uri:/i, '')
             .replace(/^URL:/i, '');
-          if (isDangerousUrl(vcardUrl)) {
-            violations.push('URI_INJECTION_VIOLATION');
+          const allowlist = key === 'PHOTO' ? PHOTO_SCHEME_ALLOWLIST : SafeUrlPipeline.LINK_SCHEME_ALLOWLIST;
+          const schemeViolation = validateUrlSchemePolicy(vcardUrl, allowlist);
+          if (schemeViolation) {
+            violations.push(schemeViolation);
             break;
           }
         }

@@ -20,8 +20,10 @@ import type { CsvRow } from './csv';
 import type { BulkContentType } from './cell';
 import type { BulkContactMapping, VCardData } from '../types';
 import { constructVCardString } from '../generators/vcard';
-import { isDangerousUrl } from '@/packages/core/security';
+import { SafeUrlPipeline } from '@/packages/core/url';
+import { isDangerousUrl, validateUrlSchemePolicy } from '@/packages/core/security';
 import { CONTAINMENT_PROFILES } from '../containment';
+import { describeViolation } from '../violations';
 
 const REGEX_STRICT_CONTROL_NO_G = /[\x00-\x1F\x7F-\x9F]/;
 
@@ -541,12 +543,17 @@ export function synthesizeVCardPayload(
     }
   }
 
-  // 2. Dangerous URL checks
+  // 2. Dangerous URL & website scheme allowlist checks
   const emailValue = values.email;
   const website = values.website;
   const phone = values.phone;
-  if (website && isDangerousUrl(website)) {
-    violations.push('Website contains unsafe URL scheme or dangerous payload');
+  if (website) {
+    const websiteSchemeViolation = validateUrlSchemePolicy(website, SafeUrlPipeline.LINK_SCHEME_ALLOWLIST);
+    if (websiteSchemeViolation === 'URI_INJECTION_VIOLATION') {
+      violations.push('Website contains unsafe URL scheme or dangerous payload');
+    } else if (websiteSchemeViolation) {
+      violations.push(describeViolation(websiteSchemeViolation));
+    }
   }
   if (emailValue && isDangerousUrl(emailValue)) {
     violations.push('Email contains unsafe URL scheme or dangerous payload');

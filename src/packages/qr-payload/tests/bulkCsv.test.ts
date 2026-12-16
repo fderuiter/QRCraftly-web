@@ -257,6 +257,32 @@ describe('BulkCsvContract', () => {
       expect(result.violations.some((v) => v.includes('Postal Code contains invalid control'))).toBe(true);
       expect(result.violations.some((v) => v.includes('Country contains hidden text-direction'))).toBe(true);
     });
+
+    it('rejects non-allowlisted OS-handler schemes in mapped website while accepting scheme-less domains and prose with colons', () => {
+      const mapping: BulkContactMapping = {
+        firstName: 'name',
+        title: 'role',
+        website: 'web',
+      };
+
+      const smbResult = synthesizeVCardPayload(
+        { name: 'Jane', role: 'Javascript: The Good Parts', web: 'smb://files.example.invalid/share' },
+        mapping
+      );
+      expect(smbResult.violations.some((v) => v.includes('"smb:"'))).toBe(true);
+
+      const wordResult = synthesizeVCardPayload(
+        { name: 'Jane', role: 'Javascript: The Good Parts', web: 'ms-word:ofe|u|https://evil.example/doc.docx' },
+        mapping
+      );
+      expect(wordResult.violations.some((v) => v.includes('"ms-word:"'))).toBe(true);
+
+      const safeResult = synthesizeVCardPayload(
+        { name: 'Jane', role: 'Javascript: The Good Parts', web: 'example.com' },
+        mapping
+      );
+      expect(safeResult.violations).toEqual([]);
+    });
   });
 
   describe('contact mode live preview', () => {
