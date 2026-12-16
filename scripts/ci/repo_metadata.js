@@ -10,7 +10,9 @@
 
 import fs from 'fs';
 import path from 'path';
+import { execBinary } from '../utils/execHelper.js';
 
+export const DEFAULT_REPO = 'fderuiter/QRCraftly-web';
 export const MAX_DESCRIPTION_LENGTH = 350;
 export const MIN_TOPICS = 15;
 export const MAX_TOPICS = 20;
@@ -18,6 +20,24 @@ export const MAX_TOPIC_LENGTH = 50;
 export const TOPIC_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
 
 const ALLOWED_FIELDS = new Set(['description', 'homepage', 'topics']);
+const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const GITHUB_API_HEADERS = ['-H', 'Accept: application/vnd.github+json', '-H', 'X-GitHub-Api-Version: 2022-11-28'];
+const LIVE_METADATA_QUERY = [
+  'query($owner: String!, $name: String!) {',
+  '  repository(owner: $owner, name: $name) {',
+  '    description',
+  '    homepageUrl',
+  '    usesCustomOpenGraphImage',
+  '    repositoryTopics(first: 100) {',
+  '      nodes {',
+  '        topic {',
+  '          name',
+  '        }',
+  '      }',
+  '    }',
+  '  }',
+  '}',
+].join('\n');
 
 /**
  * Validates a parsed `.github/repo-metadata.json` object against schema and GitHub API limits.
@@ -134,6 +154,320 @@ export function buildGitHubPayloads(metadata) {
   };
 }
 
+/**
+ * Runs the `gh` CLI and returns normalized stdout.
+ *
+ * @param {string[]} args
+ * @param {{ input?: string }} [options]
+ * @returns {string}
+ */
+export function runGh(args, options = {}) {
+  const hasInput = options.input !== undefined;
+  return execBinary('gh', args, {
+    stdio: hasInput ? ['pipe', 'pipe', 'inherit'] : ['ignore', 'pipe', 'inherit'],
+    ...(hasInput ? { input: options.input } : {}),
+  });
+}
+
+/**
+ * Resolves the `owner/repo` slug from CLI flag, environment, `gh repo view`, or default.
+ *
+ * @param {{
+ *   repoArg?: string | null;
+ *   env?: Record<string, string | undefined>;
+ *   gh?: (args: string[], options?: { input?: string }) => string;
+ * }} [options]
+ * @returns {string}
+ */
+export function resolveRepoSlug({ repoArg = null, env = process.env, gh = runGh } = {}) {
+  const candidate = repoArg || env.GITHUB_REPOSITORY || '';
+  if (candidate) {
+    if (!REPO_SLUG_PATTERN.test(candidate)) {
+      throw new Error(`Invalid repository slug "${candidate}". Expected "owner/repo".`);
+    }
+    return candidate;
+  }
+
+  try {
+    const detected = gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
+    if (REPO_SLUG_PATTERN.test(detected)) {
+      return detected;
+    }
+  } catch {
+    // Fall back to the canonical repository slug when `gh repo view` is unavailable.
+  }
+
+  return DEFAULT_REPO;
+}
+
+/**
+ * Queries live repository description, homepage, topics, and `usesCustomOpenGraphImage`
+ * via read-only GitHub GraphQL API.
+ *
+ * @param {{ repo: string; gh?: (args: string[], options?: { input?: string }) => string }} options
+ * @returns {{ description: string; homepage: string; topics: string[]; usesCustomOpenGraphImage: boolean }}
+ */
+export function fetchLiveRepoMetadata({ repo, gh = runGh }) {
+  if (!REPO_SLUG_PATTERN.test(repo)) {
+    throw new Error(`Invalid repository slug "${repo}". Expected "owner/repo".`);
+  }
+  const [owner, name] = repo.split('/');
+  const raw = gh([
+    'api',
+    'graphql',
+    '-f',
+    `query=${LIVE_METADATA_QUERY}`,
+    '-F',
+    `owner=${owner}`,
+    '-F',
+    `name=${name}`,
+  ]);
+
+  /** @type {{ data?: { repository?: { description?: string | null; homepageUrl?: string | null; usesCustomOpenGraphImage?: boolean; repositoryTopics?: { nodes?: Array<{ topic?: { name?: string } | null } | null> } } | null }; errors?: Array<{ message?: string }> }} */
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`Failed to parse GitHub GraphQL response for ${repo}.`);
+  }
+
+  if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+    const messages = parsed.errors.map((e) => e?.message || 'Unknown GraphQL error').join('; ');
+    throw new Error(`GitHub GraphQL query failed for ${repo}: ${messages}`);
+  }
+
+  const repository = parsed.data?.repository;
+  if (!repository) {
+    throw new Error(`GitHub GraphQL response did not include repository "${repo}".`);
+  }
+
+  const nodes = Array.isArray(repository.repositoryTopics?.nodes) ? repository.repositoryTopics.nodes : [];
+  const topics = nodes
+    .map((node) => node?.topic?.name)
+    .filter((topicName) => typeof topicName === 'string' && topicName.length > 0);
+
+  return {
+    description: typeof repository.description === 'string' ? repository.description : '',
+    homepage: typeof repository.homepageUrl === 'string' ? repository.homepageUrl : '',
+    topics: /** @type {string[]} */ (topics),
+    usesCustomOpenGraphImage: repository.usesCustomOpenGraphImage === true,
+  };
+}
+
+/**
+ * Compares committed `.github/repo-metadata.json` values against live GitHub repository state.
+ *
+ * @param {{ description: string; homepage: string; topics: string[] }} expected
+ * @param {{ description: string | null; homepage: string | null; topics: string[]; usesCustomOpenGraphImage: boolean }} live
+ * @returns {{
+ *   inSync: boolean;
+ *   description: { expected: string; actual: string } | null;
+ *   homepage: { expected: string; actual: string } | null;
+ *   topics: { missing: string[]; extra: string[] };
+ *   socialPreviewMissing: boolean;
+ * }}
+ */
+export function diffRepoMetadata(expected, live) {
+  const actualDescription = typeof live.description === 'string' ? live.description : '';
+  const actualHomepage = typeof live.homepage === 'string' ? live.homepage : '';
+  const actualTopics = Array.isArray(live.topics) ? live.topics : [];
+
+  const expectedTopicSet = new Set(expected.topics);
+  const liveTopicSet = new Set(actualTopics);
+
+  const missing = expected.topics.filter((topic) => !liveTopicSet.has(topic));
+  const extra = actualTopics.filter((topic) => !expectedTopicSet.has(topic));
+
+  const description =
+    actualDescription !== expected.description ? { expected: expected.description, actual: actualDescription } : null;
+  const homepage =
+    actualHomepage !== expected.homepage ? { expected: expected.homepage, actual: actualHomepage } : null;
+  const socialPreviewMissing = live.usesCustomOpenGraphImage !== true;
+
+  return {
+    inSync:
+      description === null &&
+      homepage === null &&
+      missing.length === 0 &&
+      extra.length === 0 &&
+      !socialPreviewMissing,
+    description,
+    homepage,
+    topics: { missing, extra },
+    socialPreviewMissing,
+  };
+}
+
+/**
+ * Formats a metadata parity diff as a human-readable Markdown report.
+ *
+ * @param {{
+ *   inSync: boolean;
+ *   description: { expected: string; actual: string } | null;
+ *   homepage: { expected: string; actual: string } | null;
+ *   topics: { missing: string[]; extra: string[] };
+ *   socialPreviewMissing: boolean;
+ * }} diff
+ * @param {string} [repo]
+ * @returns {string}
+ */
+export function formatMetadataDrift(diff, repo = DEFAULT_REPO) {
+  if (diff.inSync) {
+    return `Live metadata and custom Social preview for \`${repo}\` match \`.github/repo-metadata.json\`.`;
+  }
+
+  const lines = [`### Metadata drift for \`${repo}\``, ''];
+
+  if (diff.description) {
+    lines.push(
+      `- **Description mismatch** (live: ${diff.description.actual.length} chars, expected: ${diff.description.expected.length} chars):`,
+      `  - Live: \`${diff.description.actual || '(empty)'}\``,
+      `  - Expected: \`${diff.description.expected}\``
+    );
+  }
+
+  if (diff.homepage) {
+    lines.push(
+      '- **Homepage mismatch**:',
+      `  - Live: \`${diff.homepage.actual || '(empty)'}\``,
+      `  - Expected: \`${diff.homepage.expected}\``
+    );
+  }
+
+  if (diff.topics.missing.length > 0) {
+    lines.push(
+      `- **Missing topics (${diff.topics.missing.length})**: ${diff.topics.missing.map((t) => `\`${t}\``).join(', ')}`
+    );
+  }
+
+  if (diff.topics.extra.length > 0) {
+    lines.push(
+      `- **Extra topics (${diff.topics.extra.length})**: ${diff.topics.extra.map((t) => `\`${t}\``).join(', ')}`
+    );
+  }
+
+  if (diff.socialPreviewMissing) {
+    lines.push(
+      `- **Social preview image**: GitHub is serving the default Open Graph card (\`usesCustomOpenGraphImage: false\`). Upload \`docs/assets/social-preview.png\` at https://github.com/${repo}/settings (**Settings -> General -> Social preview -> Edit -> Upload an image**).`
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Checks live GitHub metadata parity against committed metadata and optionally writes a Markdown drift report.
+ *
+ * @param {{
+ *   metadata: { description: string; homepage: string; topics: string[] };
+ *   repo: string;
+ *   gh?: (args: string[], options?: { input?: string }) => string;
+ *   reportPath?: string | null;
+ *   log?: (message: string) => void;
+ *   errorLog?: (message: string) => void;
+ * }} options
+ * @returns {{
+ *   live: { description: string; homepage: string; topics: string[]; usesCustomOpenGraphImage: boolean };
+ *   diff: ReturnType<typeof diffRepoMetadata>;
+ *   report: string | null;
+ * }}
+ */
+export function checkLiveRepoMetadata({
+  metadata,
+  repo,
+  gh = runGh,
+  reportPath = null,
+  log = console.log,
+  errorLog = console.error,
+}) {
+  const live = fetchLiveRepoMetadata({ repo, gh });
+  const diff = diffRepoMetadata(metadata, live);
+
+  if (diff.inSync) {
+    if (reportPath && fs.existsSync(reportPath)) {
+      fs.unlinkSync(reportPath);
+    }
+    log(`[repo-metadata] Live metadata and custom Social preview for ${repo} match .github/repo-metadata.json.`);
+    return { live, diff, report: null };
+  }
+
+  const report = formatMetadataDrift(diff, repo);
+  if (reportPath) {
+    fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+    fs.writeFileSync(reportPath, `${report}\n`, 'utf8');
+  }
+  errorLog(`[repo-metadata] Live metadata drift detected for ${repo}:\n${report}`);
+  return { live, diff, report };
+}
+
+/**
+ * Applies committed metadata (`description`, `homepage`, `topics`) to GitHub via REST API,
+ * then checks live parity and prints the Social preview upload URL when needed.
+ *
+ * @param {{
+ *   metadata: { description: string; homepage: string; topics: string[] };
+ *   repo: string;
+ *   gh?: (args: string[], options?: { input?: string }) => string;
+ *   log?: (message: string) => void;
+ * }} options
+ * @returns {{
+ *   live: { description: string; homepage: string; topics: string[]; usesCustomOpenGraphImage: boolean };
+ *   diff: ReturnType<typeof diffRepoMetadata>;
+ *   settingsUrl: string;
+ * }}
+ */
+export function applyRepoMetadata({ metadata, repo, gh = runGh, log = console.log }) {
+  if (!REPO_SLUG_PATTERN.test(repo)) {
+    throw new Error(`Invalid repository slug "${repo}". Expected "owner/repo".`);
+  }
+
+  const { repoPatch, topicsPut } = buildGitHubPayloads(metadata);
+
+  gh(['api', '--method', 'PATCH', `repos/${repo}`, ...GITHUB_API_HEADERS, '--input', '-', '--silent'], {
+    input: JSON.stringify(repoPatch),
+  });
+
+  gh(['api', '--method', 'PUT', `repos/${repo}/topics`, ...GITHUB_API_HEADERS, '--input', '-', '--silent'], {
+    input: JSON.stringify(topicsPut),
+  });
+
+  log(
+    `[repo-metadata] Applied description, homepage (${metadata.homepage}), and ${metadata.topics.length} topics to ${repo}.`
+  );
+
+  const live = fetchLiveRepoMetadata({ repo, gh });
+  const diff = diffRepoMetadata(metadata, live);
+  const settingsUrl = `https://github.com/${repo}/settings`;
+
+  if (!live.usesCustomOpenGraphImage) {
+    log('[repo-metadata] Custom Social preview image is not set (usesCustomOpenGraphImage=false).');
+    log(
+      `[repo-metadata] Upload docs/assets/social-preview.png manually at: ${settingsUrl} (Settings -> General -> Social preview -> Edit -> Upload an image)`
+    );
+  } else {
+    log('[repo-metadata] Custom Social preview image is configured (usesCustomOpenGraphImage=true).');
+  }
+
+  return { live, diff, settingsUrl };
+}
+
+/**
+ * Reads a CLI option value (`--flag value`) or returns null.
+ *
+ * @param {string[]} args
+ * @param {string} flag
+ * @returns {string | null}
+ */
+function readFlagValue(args, flag) {
+  const index = args.indexOf(flag);
+  if (index === -1) return null;
+  const value = args[index + 1];
+  if (!value || value.startsWith('--')) {
+    throw new Error(`Missing value for ${flag}.`);
+  }
+  return value;
+}
+
 const isMain =
   process.argv[1] &&
   import.meta.filename.replace(/\\/g, '/') === path.resolve(process.argv[1]).replace(/\\/g, '/');
@@ -141,26 +475,43 @@ const isMain =
 if (isMain) {
   const args = process.argv.slice(2);
   const repoRoot = path.join(import.meta.dirname, '..', '..');
-  const fileFlagIndex = args.indexOf('--file');
-  const metadataPath =
-    fileFlagIndex !== -1 && args[fileFlagIndex + 1]
-      ? path.resolve(args[fileFlagIndex + 1])
-      : path.join(repoRoot, '.github', 'repo-metadata.json');
-
-  const outDirFlagIndex = args.indexOf('--write-payloads');
-  const outDir = outDirFlagIndex !== -1 ? args[outDirFlagIndex + 1] : null;
 
   try {
+    const fileFlag = readFlagValue(args, '--file');
+    const metadataPath = fileFlag ? path.resolve(fileFlag) : path.join(repoRoot, '.github', 'repo-metadata.json');
+    const outDir = readFlagValue(args, '--write-payloads');
+    const repoArg = readFlagValue(args, '--repo');
+    const reportPath = readFlagValue(args, '--report');
+    const checkLive = args.includes('--check-live');
+    const apply = args.includes('--apply');
+
+    if (checkLive && apply) {
+      throw new Error('Cannot combine --check-live and --apply in the same invocation.');
+    }
+
     const metadata = loadRepoMetadata(metadataPath);
+
     if (outDir) {
       fs.mkdirSync(outDir, { recursive: true });
       const { repoPatch, topicsPut } = buildGitHubPayloads(metadata);
       fs.writeFileSync(path.join(outDir, 'repo-patch.json'), JSON.stringify(repoPatch) + '\n', 'utf8');
       fs.writeFileSync(path.join(outDir, 'repo-topics.json'), JSON.stringify(topicsPut) + '\n', 'utf8');
     }
-    console.log(
-      `[repo-metadata] Validated ${metadata.topics.length} topics and ${metadata.description.length}-char description (${metadata.homepage}).`
-    );
+
+    if (checkLive) {
+      const repo = resolveRepoSlug({ repoArg });
+      const { diff } = checkLiveRepoMetadata({ metadata, repo, reportPath });
+      if (!diff.inSync) {
+        process.exit(1);
+      }
+    } else if (apply) {
+      const repo = resolveRepoSlug({ repoArg });
+      applyRepoMetadata({ metadata, repo });
+    } else {
+      console.log(
+        `[repo-metadata] Validated ${metadata.topics.length} topics and ${metadata.description.length}-char description (${metadata.homepage}).`
+      );
+    }
   } catch (error) {
     console.error(`[repo-metadata] ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
