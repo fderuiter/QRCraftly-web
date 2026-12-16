@@ -28,7 +28,16 @@ if (typeof globalThis.DOMParser === 'undefined') {
 }
 
 import { base64ToUtf8, utf8ToBase64 } from '../encoding';
-import { isDangerousUrl, safeJsonLdStringify, cleanPhoneNumber, sanitizeInput, validateImageUpload, sanitizeSvg } from '../security';
+import {
+  isDangerousUrl,
+  safeJsonLdStringify,
+  cleanPhoneNumber,
+  sanitizeInput,
+  validateImageUpload,
+  sanitizeSvg,
+  validateUrlAndInject,
+  UNSUPPORTED_SCHEME_PREFIX,
+} from '../security';
 
 describe('Security Utils', () => {
   describe('isDangerousUrl', () => {
@@ -151,6 +160,39 @@ describe('Security Utils', () => {
 
       it('returns empty string if input is empty', () => {
           expect(sanitizeInput('')).toBe('');
+      });
+  });
+
+  describe('validateUrlAndInject', () => {
+      const urlContainmentProfile = /^(?:https?|ftp):\/\/[^\s\x00-\x1F\x7F-\x9F\u200B-\u200D\u2060\uFEFF]+$/i;
+
+      it('rejects non-allowlisted schemes with numeric payloads', () => {
+          expect(validateUrlAndInject('custom:1234', urlContainmentProfile)).toEqual([
+              `${UNSUPPORTED_SCHEME_PREFIX}custom`,
+          ]);
+      });
+
+      it('accepts allowlisted schemes with numeric payloads and valid host:port forms', () => {
+          for (const value of ['tel:12345', 'sms:99999', 'localhost:3000', 'example.com:8080/path', 'httpbin.org']) {
+              expect(validateUrlAndInject(value, urlContainmentProfile)).toEqual([]);
+          }
+      });
+
+      it('enforces containment profile for uppercase HTTP, HTTPS, and FTP schemes', () => {
+          for (const invalid of ['HTTP://invalid url', 'HTTPS://invalid url', 'FTP://invalid url']) {
+              expect(validateUrlAndInject(invalid, urlContainmentProfile)).toEqual(['URL_STRUCTURE_VIOLATION']);
+          }
+          for (const valid of ['HTTP://example.com', 'HTTPS://example.com/path', 'FTP://example.com/file']) {
+              expect(validateUrlAndInject(valid, urlContainmentProfile)).toEqual([]);
+          }
+      });
+
+      it('rejects raw protocol-relative URLs while preserving single-slash and query inputs', () => {
+          for (const protocolRelative of ['//host/path', '//', ' \u0000 //host/path']) {
+              expect(validateUrlAndInject(protocolRelative, urlContainmentProfile)).toEqual(['URL_STRUCTURE_VIOLATION']);
+          }
+          expect(validateUrlAndInject('/path', urlContainmentProfile)).toEqual([]);
+          expect(validateUrlAndInject('?query', urlContainmentProfile)).toEqual([]);
       });
   });
 });
