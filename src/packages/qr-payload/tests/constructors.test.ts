@@ -264,15 +264,38 @@ describe('QR Helpers', () => {
         expect(result).toBe('');
     });
 
-    it('returns raw address for custom network', () => {
-         const data: PaymentData = {
-            network: CryptoNetwork.CUSTOM,
-            address: 'myprotocol://addr',
-            amount: '10', // Should be ignored or handled by the user in the address field
-            label: 'label'
+    it('returns raw address and allowlisted payment URIs for custom network', () => {
+      const rawAddress: PaymentData = {
+        network: CryptoNetwork.CUSTOM,
+        address: '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa',
+        amount: '10',
+        label: 'label',
+      };
+      expect(constructPaymentString(rawAddress)).toBe('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa');
+
+      const lightningUri: PaymentData = {
+        network: CryptoNetwork.CUSTOM,
+        address: 'lightning:lnbc10u1p0test',
+        amount: '10',
+        label: 'label',
+      };
+      expect(constructPaymentString(lightningUri)).toBe('lightning:lnbc10u1p0test');
+    });
+
+    it('returns empty string for non-allowlisted custom network schemes', () => {
+      for (const blocked of [
+        'myprotocol://addr',
+        'smb://files.example.invalid/share',
+        'ms-word:ofe|u|https://evil.example/doc.docx',
+      ]) {
+        const data: PaymentData = {
+          network: CryptoNetwork.CUSTOM,
+          address: blocked,
+          amount: '10',
+          label: 'label',
         };
-        // For custom, it just returns the address field as is
-        expect(constructPaymentString(data)).toBe('myprotocol://addr');
+        expect(constructPaymentString(data), blocked).toBe('');
+      }
     });
 
     it('returns empty string for dangerous custom network address', () => {

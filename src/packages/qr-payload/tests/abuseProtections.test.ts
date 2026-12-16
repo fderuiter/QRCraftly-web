@@ -81,6 +81,41 @@ describe('URL and Meeting use a scheme allowlist (#1153)', () => {
   });
 });
 
+describe('Contact and Payment use unified scheme allowlists', () => {
+  it('rejects escaped dangerous schemes and OS handlers in vCard and MECard payloads', () => {
+    expect(validatePayload('BEGIN:VCARD\nURL:java\\nscript:void(0)\nEND:VCARD', QRType.VCARD)).toContain(
+      'URI_INJECTION_VIOLATION',
+    );
+    expect(validatePayload('BEGIN:VCARD\nPHOTO:data\\n:text/plain,test\nEND:VCARD', QRType.VCARD)).toContain(
+      'URI_INJECTION_VIOLATION',
+    );
+    expect(validatePayload('BEGIN:VCARD\nURL:smb://files.example.invalid/share\nEND:VCARD', QRType.VCARD)).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}smb`,
+    ]);
+    expect(
+      validatePayload('MECARD:N:Doe,Jane;URL:ms-word:ofe|u|https://evil.example/doc.docx;;', QRType.VCARD),
+    ).toEqual([`${UNSUPPORTED_SCHEME_PREFIX}ms-word`]);
+    expect(
+      validatePayload('BEGIN:VCARD\nTITLE:Javascript: The Good Parts\nURL:https://example.com/\nEND:VCARD', QRType.VCARD),
+    ).toEqual([]);
+  });
+
+  it('rejects OS handlers in Payment payloads while permitting raw addresses, SEPA, and allowlisted payment URIs', () => {
+    expect(validatePayload('smb://files.example.invalid/share', QRType.PAYMENT)).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}smb`,
+    ]);
+    expect(validatePayload('ms-word:ofe|u|https://evil.example/doc.docx', QRType.PAYMENT)).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}ms-word`,
+    ]);
+    expect(validatePayload('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa', QRType.PAYMENT)).toEqual([]);
+    expect(
+      validatePayload('BCD\n002\n1\nSCT\n\nJane Doe\nDE89370400440532013000\nEUR10.00', QRType.PAYMENT),
+    ).toEqual([]);
+    expect(validatePayload('lightning:lnbc10u1p0test', QRType.PAYMENT)).toEqual([]);
+    expect(validatePayload('payto://iban/DE75512108001245126199', QRType.PAYMENT)).toEqual([]);
+  });
+});
+
 describe('describeViolation', () => {
   it('maps known codes and passes unknown ones through', () => {
     expect(describeViolation('URI_INJECTION_VIOLATION')).toMatch(/Unsafe URL scheme/);

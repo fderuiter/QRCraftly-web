@@ -28,7 +28,18 @@ if (typeof globalThis.DOMParser === 'undefined') {
 }
 
 import { base64ToUtf8, utf8ToBase64 } from '../encoding';
-import { isDangerousUrl, safeJsonLdStringify, cleanPhoneNumber, sanitizeInput, validateImageUpload, sanitizeSvg } from '../security';
+import { SafeUrlPipeline } from '../url';
+import {
+  isDangerousUrl,
+  safeJsonLdStringify,
+  cleanPhoneNumber,
+  sanitizeInput,
+  validateImageUpload,
+  sanitizeSvg,
+  validateUrlAndInject,
+  validateUrlSchemePolicy,
+  UNSUPPORTED_SCHEME_PREFIX,
+} from '../security';
 
 describe('Security Utils', () => {
   describe('isDangerousUrl', () => {
@@ -151,6 +162,72 @@ describe('Security Utils', () => {
 
       it('returns empty string if input is empty', () => {
           expect(sanitizeInput('')).toBe('');
+      });
+  });
+
+  describe('validateUrlAndInject', () => {
+      const urlContainmentProfile = /^(?:https?|ftp):\/\/[^\s\x00-\x1F\x7F-\x9F\u200B-\u200D\u2060\uFEFF]+$/i;
+
+      it('rejects non-allowlisted schemes with numeric payloads', () => {
+          expect(validateUrlAndInject('custom:1234', urlContainmentProfile)).toEqual([
+              `${UNSUPPORTED_SCHEME_PREFIX}custom`,
+          ]);
+      });
+
+      it('accepts allowlisted schemes with numeric payloads and valid host:port forms', () => {
+          for (const value of ['tel:12345', 'sms:99999', 'localhost:3000', 'example.com:8080/path', 'httpbin.org']) {
+              expect(validateUrlAndInject(value, urlContainmentProfile)).toEqual([]);
+          }
+      });
+
+      it('enforces containment profile for uppercase HTTP, HTTPS, and FTP schemes', () => {
+          for (const invalid of ['HTTP://invalid url', 'HTTPS://invalid url', 'FTP://invalid url']) {
+              expect(validateUrlAndInject(invalid, urlContainmentProfile)).toEqual(['URL_STRUCTURE_VIOLATION']);
+          }
+          for (const valid of ['HTTP://example.com', 'HTTPS://example.com/path', 'FTP://example.com/file']) {
+              expect(validateUrlAndInject(valid, urlContainmentProfile)).toEqual([]);
+          }
+      });
+
+      it('rejects raw protocol-relative URLs while preserving single-slash and query inputs', () => {
+          for (const protocolRelative of ['//host/path', '//', ' \u0000 //host/path']) {
+              expect(validateUrlAndInject(protocolRelative, urlContainmentProfile)).toEqual(['URL_STRUCTURE_VIOLATION']);
+          }
+          expect(validateUrlAndInject('/path', urlContainmentProfile)).toEqual([]);
+          expect(validateUrlAndInject('?query', urlContainmentProfile)).toEqual([]);
+      });
+  });
+
+  describe('validateUrlSchemePolicy', () => {
+      it('returns URI_INJECTION_VIOLATION for dangerous schemes including control-character obfuscation', () => {
+          expect(validateUrlSchemePolicy('javascript:void(0)', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBe(
+              'URI_INJECTION_VIOLATION'
+          );
+          expect(validateUrlSchemePolicy('java\nscript:void(0)', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBe(
+              'URI_INJECTION_VIOLATION'
+          );
+          expect(validateUrlSchemePolicy('data\n:text/plain,test', SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST)).toBe(
+              'URI_INJECTION_VIOLATION'
+          );
+      });
+
+      it('returns UNSUPPORTED_SCHEME_VIOLATION:<scheme> for non-allowlisted OS handlers', () => {
+          expect(validateUrlSchemePolicy('smb://files.example.invalid/share', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBe(
+              `${UNSUPPORTED_SCHEME_PREFIX}smb`
+          );
+          expect(validateUrlSchemePolicy('ms-word:ofe|u|https://evil.example/a.docx', SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST)).toBe(
+              `${UNSUPPORTED_SCHEME_PREFIX}ms-word`
+          );
+      });
+
+      it('permits empty, scheme-less, and allowlisted values', () => {
+          expect(validateUrlSchemePolicy(undefined, SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('example.com', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('localhost:3000', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('https://example.com', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('lightning:lnbc10u1p0test', SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa', SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST)).toBeNull();
       });
   });
 });

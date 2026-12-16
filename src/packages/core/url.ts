@@ -67,6 +67,25 @@ export const SafeUrlPipeline = {
     'whatsapp',
   ]),
 
+  /**
+   * Schemes the Payment type accepts when a custom or raw payment payload carries an explicit
+   * URI scheme: built-in networks/links plus standard open payment URI schemes.
+   */
+  PAYMENT_SCHEME_ALLOWLIST: new Set([
+    'bitcoin',
+    'ethereum',
+    'solana',
+    'litecoin',
+    'upi',
+    'http',
+    'https',
+    'lightning',
+    'monero',
+    'dogecoin',
+    'bitcoincash',
+    'payto',
+  ]),
+
   decodeHtmlEntities(str: string): string {
     return str.replace(/&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?/g, (_match, hex, dec) => {
       return String.fromCharCode(hex ? parseInt(hex, 16) : parseInt(dec, 10));
@@ -127,14 +146,29 @@ export const SafeUrlPipeline = {
   },
 
   /**
+   * Matches a valid multi-label DNS hostname (at least two RFC 1123 labels separated by dots).
+   */
+  REGEX_MULTI_LABEL_HOST: /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i,
+
+  /**
    * Returns true when the input starts with a URI scheme (RFC 3986 §3.1), with or without a
    * following `//`. A `host:port` prefix such as `localhost:3000` or `example.com:8080/path`
-   * is not a scheme (#1276).
+   * is not a scheme (#1276); single-label prefixes other than `localhost` (such as `custom:1234`,
+   * `tel:12345`, or `sms:99999`) and out-of-range ports remain explicit schemes.
    */
   hasExplicitScheme(url: string): boolean {
     const match = /^([a-z][a-z0-9+.-]*):/i.exec(url);
     if (!match) return false;
-    return !/^\d{1,5}(?:[/?#]|$)/.test(url.slice(match[0].length));
+    const prefix = match[1];
+    const portMatch = /^(\d{1,5})(?:[/?#]|$)/.exec(url.slice(match[0].length));
+    if (portMatch) {
+      const port = Number(portMatch[1]);
+      const isHost = prefix.toLowerCase() === 'localhost' || this.REGEX_MULTI_LABEL_HOST.test(prefix);
+      if (isHost && port >= 1 && port <= 65535) {
+        return false;
+      }
+    }
+    return true;
   },
 
   /**
@@ -164,7 +198,9 @@ export const SafeUrlPipeline = {
 
     if (!parsed && !this.hasExplicitScheme(noControl)) {
       try {
-        if (!noControl.startsWith('/') && !noControl.startsWith('?')) {
+        if (noControl.startsWith('//')) {
+          parsed = new URL(`https:${noControl}`).href;
+        } else if (!noControl.startsWith('/') && !noControl.startsWith('?')) {
           parsed = new URL(`https://${noControl}`).href;
         }
       } catch {}

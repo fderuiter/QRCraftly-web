@@ -22,6 +22,7 @@ import { constructVCardString, hydrateVCardData, vCardFieldError, CARD_FIELDS, c
 import { VCARD_SOCIAL_FIELDS, socialProfileUrl } from '../lib/vcardSocial';
 import type { VCardData } from '../index';
 import { QRType } from '@/packages/core/types';
+import { UNSUPPORTED_SCHEME_PREFIX } from '@/packages/core/security';
 
 describe('VCard generator', () => {
   it('constructs and hydrates successfully', () => {
@@ -227,15 +228,45 @@ describe('VCard generator', () => {
     expect(VCardContract.validate?.('MECARD:N:Doe,John;URL:javascript:alert(1);')).toEqual([
       'URI_INJECTION_VIOLATION',
     ]);
+    expect(VCardContract.validate?.('MECARD:N:Doe,John;URL:java\\nscript:void(0);')).toEqual([
+      'URI_INJECTION_VIOLATION',
+    ]);
+    expect(VCardContract.validate?.('MECARD:N:Doe,John;URL:smb://files.example.invalid/share;')).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}smb`,
+    ]);
     expect(VCardContract.validate?.('MECARD:N:Doe,John;URL:https://example.com;')).toEqual([]);
+
+    // Escaped dangerous schemes and non-allowlisted OS handlers in vCard URL/PHOTO
+    expect(VCardContract.validate?.('BEGIN:VCARD\nURL:java\\nscript:void(0)\nEND:VCARD')).toEqual([
+      'URI_INJECTION_VIOLATION',
+    ]);
+    expect(VCardContract.validate?.('BEGIN:VCARD\nPHOTO:data\\n:text/plain,test\nEND:VCARD')).toEqual([
+      'URI_INJECTION_VIOLATION',
+    ]);
+    expect(VCardContract.validate?.('BEGIN:VCARD\nURL:smb://files.example.invalid/share\nEND:VCARD')).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}smb`,
+    ]);
+    expect(VCardContract.validate?.('BEGIN:VCARD\nURL:ms-word:ofe|u|https://evil.example/doc.docx\nEND:VCARD')).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}ms-word`,
+    ]);
+    expect(VCardContract.validate?.('BEGIN:VCARD\nPHOTO;VALUE=uri:smb://files.example.invalid/avatar.jpg\nEND:VCARD')).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}smb`,
+    ]);
+    expect(VCardContract.validate?.('BEGIN:VCARD\nPHOTO;VALUE=uri:mailto:user@example.com\nEND:VCARD')).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}mailto`,
+    ]);
   });
 
   it('validates individual vCard fields using vCardFieldError', () => {
-    // Website field validates scheme and control characters
+    // Website field validates scheme allowlist and control characters
     expect(vCardFieldError('website', 'javascript:alert(1)')).toBe(
       'Unsafe URL scheme or malicious protocol detected.'
     );
+    expect(vCardFieldError('website', 'smb://files.example.invalid/share')).toContain('"smb:"');
+    expect(vCardFieldError('website', 'ms-word:ofe|u|https://evil.example/doc.docx')).toContain('"ms-word:"');
     expect(vCardFieldError('website', 'https://example.com')).toBeUndefined();
+    expect(vCardFieldError('website', 'example.com')).toBeUndefined();
+    expect(vCardFieldError('website', 'localhost:3000')).toBeUndefined();
     expect(vCardFieldError('website', 'https://example.com\x00')).toBe(
       'Contains invalid control or zero-width characters.'
     );
@@ -1003,10 +1034,14 @@ describe('Photo avatar field', () => {
     expect(vCardFieldError('photo', '')).toBeUndefined();
     expect(vCardFieldError('photo', undefined)).toBeUndefined();
 
-    // Malicious protocols are detected
+    // Malicious protocols and non-HTTP(S) schemes are detected
     expect(vCardFieldError('photo', 'javascript:alert(1)')).toBe(
       'Unsafe URL scheme or malicious protocol detected.'
     );
+    expect(vCardFieldError('photo', 'smb://files.example.invalid/avatar.jpg')).toContain('"smb:"');
+    expect(vCardFieldError('photo', 'ms-word:ofe|u|https://evil.example/avatar.docx')).toContain('"ms-word:"');
+    expect(vCardFieldError('photo', 'mailto:user@example.com')).toContain('"mailto:"');
+    expect(vCardFieldError('photo', 'example.com/avatar.jpg')).toBeUndefined();
 
     // Control characters are detected
     expect(vCardFieldError('photo', 'https://example.com/avatar.jpg\x00')).toBe(

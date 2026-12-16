@@ -117,15 +117,29 @@ describe('schemes without // still meet the link allowlist (#1276)', () => {
       ['shortcuts:run-shortcut?name=Wipe', 'shortcuts'],
       ['ms-settings:privacy-webcam', 'ms-settings'],
       ['chrome:settings', 'chrome'],
+      ['custom:1234', 'custom'],
     ]) {
       expect(validatePayload(input, type)).toEqual([`${UNSUPPORTED_SCHEME_PREFIX}${scheme}`]);
     }
   });
 
-  it.each(['https://localhost:3000/', 'localhost:3000', 'example.com:8080/path', 'msteams:/l/meetup-join/x'])(
-    'keeps %s valid',
+  it.each([
+    'https://localhost:3000/',
+    'localhost:3000',
+    'example.com:8080/path',
+    'msteams:/l/meetup-join/x',
+    'tel:12345',
+    'sms:99999',
+    'httpbin.org',
+  ])('keeps %s valid', (value) => {
+    expect(validateConfig({ ...DEFAULT_CONFIG, type: QRType.URL, value })).toEqual([]);
+  });
+
+  it.each(['HTTP://invalid url', 'HTTPS://invalid url', 'FTP://invalid url', '//host/path', '//'])(
+    'rejects malformed or protocol-relative URL %s',
     (value) => {
-      expect(validateConfig({ ...DEFAULT_CONFIG, type: QRType.URL, value })).toEqual([]);
+      expect(validatePayload(value, QRType.URL)).toEqual(['URL_STRUCTURE_VIOLATION']);
+      expect(validatePayload(value, QRType.MEETING)).toEqual(['URL_STRUCTURE_VIOLATION']);
     },
   );
 });
