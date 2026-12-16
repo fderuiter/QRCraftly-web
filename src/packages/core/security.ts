@@ -159,6 +159,29 @@ export const UNSUPPORTED_SCHEME_PREFIX = 'UNSUPPORTED_SCHEME_VIOLATION:';
 const CONTAINED_URL_SCHEMES = new Set(['http', 'https', 'ftp']);
 
 /**
+ * Validates a URL or URI string against dangerous protocols and a caller-supplied scheme allowlist.
+ *
+ * @param raw - The raw URL or URI string to check.
+ * @param allowedSchemes - Lowercase URI schemes permitted when an explicit scheme is present.
+ * @returns `'URI_INJECTION_VIOLATION'` for dangerous protocols,
+ *   `${UNSUPPORTED_SCHEME_PREFIX}<scheme>` for non-allowlisted explicit schemes, or `null` when valid.
+ */
+export const validateUrlSchemePolicy = (
+  raw: string | undefined,
+  allowedSchemes: ReadonlySet<string>
+): string | null => {
+  if (!raw) return null;
+  if (isDangerousUrl(raw)) {
+    return 'URI_INJECTION_VIOLATION';
+  }
+  const scheme = SafeUrlPipeline.getScheme(raw);
+  if (scheme && !allowedSchemes.has(scheme)) {
+    return `${UNSUPPORTED_SCHEME_PREFIX}${scheme}`;
+  }
+  return null;
+};
+
+/**
  * Common URL validation logic for both meeting and URL generators.
  *
  * @param raw The raw URL string.
@@ -167,13 +190,14 @@ const CONTAINED_URL_SCHEMES = new Set(['http', 'https', 'ftp']);
  */
 export const validateUrlAndInject = (raw: string, urlContainmentProfile: RegExp): string[] => {
   const violations: string[] = [];
+  const schemeViolation = validateUrlSchemePolicy(raw, SafeUrlPipeline.LINK_SCHEME_ALLOWLIST);
+  if (schemeViolation) {
+    violations.push(schemeViolation);
+    return violations;
+  }
   const scheme = SafeUrlPipeline.getScheme(raw);
   const trimmedNoControl = raw.replace(SafeUrlPipeline.REGEX_CONTROL_CHARS, '').trim();
-  if (isDangerousUrl(raw)) {
-    violations.push('URI_INJECTION_VIOLATION');
-  } else if (scheme && !SafeUrlPipeline.LINK_SCHEME_ALLOWLIST.has(scheme)) {
-    violations.push(`${UNSUPPORTED_SCHEME_PREFIX}${scheme}`);
-  } else if (
+  if (
     trimmedNoControl.startsWith('//') ||
     (scheme !== null && CONTAINED_URL_SCHEMES.has(scheme) && !urlContainmentProfile.test(raw))
   ) {

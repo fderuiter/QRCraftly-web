@@ -67,6 +67,25 @@ export const SafeUrlPipeline = {
     'whatsapp',
   ]),
 
+  /**
+   * Schemes the Payment type accepts when a custom or raw payment payload carries an explicit
+   * URI scheme: built-in networks/links plus standard open payment URI schemes.
+   */
+  PAYMENT_SCHEME_ALLOWLIST: new Set([
+    'bitcoin',
+    'ethereum',
+    'solana',
+    'litecoin',
+    'upi',
+    'http',
+    'https',
+    'lightning',
+    'monero',
+    'dogecoin',
+    'bitcoincash',
+    'payto',
+  ]),
+
   decodeHtmlEntities(str: string): string {
     return str.replace(/&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?/g, (_match, hex, dec) => {
       return String.fromCharCode(hex ? parseInt(hex, 16) : parseInt(dec, 10));

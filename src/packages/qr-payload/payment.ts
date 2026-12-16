@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-export { PaymentContract, paymentRefusal } from './lib/generators/payment';
+export { PaymentContract, paymentRefusal, paymentSchemeViolation } from './lib/generators/payment';
 export { PAYMENT_NETWORK_CAPABILITIES, type PaymentNetworkCapability } from './lib/paymentCapabilities';
 export { checkCryptoAddress } from './lib/cryptoAddress';
 export { isValidIban } from './lib/iban';

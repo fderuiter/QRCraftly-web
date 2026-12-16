@@ -23,6 +23,7 @@ import { describeViolation } from '../lib/violations';
 import { type PaymentData } from '../index';
 import { CryptoNetwork } from '../lib/types';
 import { QRType } from '@/packages/core/types';
+import { UNSUPPORTED_SCHEME_PREFIX } from '@/packages/core/security';
 
 describe('Payment generator', () => {
   it('constructs and hydrates successfully', () => {
@@ -482,9 +483,52 @@ describe('Payment generator', () => {
 
     // Safe validation
     expect(PaymentContract.validate?.('bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa')).toEqual([]);
+    expect(PaymentContract.validate?.('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa')).toEqual([]);
+    expect(
+      PaymentContract.validate?.(
+        'BCD\n002\n1\nSCT\n\nJane Doe\nDE89370400440532013000\nEUR10.00\n\n\nInvoice: 123'
+      )
+    ).toEqual([]);
 
-    // Dangerous validation
+    // Allowlisted open payment URI schemes
+    for (const uri of [
+      'lightning:lnbc10u1p0test',
+      'monero:4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge',
+      'dogecoin:D7Y55r6hNkcqDTvFW83e54666475890123',
+      'bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a',
+      'payto://iban/DE75512108001245126199',
+    ]) {
+      expect(PaymentContract.validate?.(uri), uri).toEqual([]);
+      expect(
+        constructPaymentString({ network: CryptoNetwork.CUSTOM, address: uri, amount: '', label: '' }),
+        uri
+      ).toBe(uri);
+    }
+
+    // Dangerous and non-allowlisted OS-handler validation
     expect(PaymentContract.validate?.('javascript:alert(1)')).toEqual(['URI_INJECTION_VIOLATION']);
+    expect(PaymentContract.validate?.('smb://files.example.invalid/share')).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}smb`,
+    ]);
+    expect(PaymentContract.validate?.('ms-word:ofe|u|https://evil.example/doc.docx')).toEqual([
+      `${UNSUPPORTED_SCHEME_PREFIX}ms-word`,
+    ]);
+    expect(
+      constructPaymentString({
+        network: CryptoNetwork.CUSTOM,
+        address: 'smb://files.example.invalid/share',
+        amount: '',
+        label: '',
+      })
+    ).toBe('');
+    expect(
+      constructPaymentString({
+        network: CryptoNetwork.CUSTOM,
+        address: 'ms-word:ofe|u|https://evil.example/doc.docx',
+        amount: '',
+        label: '',
+      })
+    ).toBe('');
   });
 });
 

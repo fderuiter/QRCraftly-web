@@ -18,7 +18,8 @@
 
 import { type PaymentData, CryptoNetwork, type QRGeneratorContract } from '../types';
 import { QRType } from '@/packages/core/types';
-import { isDangerousUrl, sanitizeInput, REGEX_STRICT_CONTROL_CHARS } from '@/packages/core/security';
+import { SafeUrlPipeline } from '@/packages/core/url';
+import { isDangerousUrl, sanitizeInput, validateUrlSchemePolicy, REGEX_STRICT_CONTROL_CHARS } from '@/packages/core/security';
 import { safeDecodeURIComponent } from '../uriParser';
 import { paymentAmountError, WEI_DECIMALS } from '../paymentAmount';
 import { PAYMENT_NETWORK_CAPABILITIES } from '../paymentCapabilities';
@@ -101,13 +102,24 @@ const epcText = (value: string | undefined, maxLength: number): string =>
   (value || '').replace(REGEX_STRICT_CONTROL_CHARS, ' ').trim().slice(0, maxLength);
 
 /**
+ * Validates a raw payment address or payload against dangerous protocols and the payment scheme
+ * allowlist, while permitting scheme-less raw addresses and multi-line EPC SEPA payloads (`BCD\n...`).
+ * @param value - The payment address or raw payload.
+ * @returns A violation code string, or `null` when permitted.
+ */
+export const paymentSchemeViolation = (value: string | undefined): string | null => {
+  if (!value || /^BCD\r?\n/.test(value)) return null;
+  return validateUrlSchemePolicy(value, SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST);
+};
+
+/**
  * Constructs the payment URI or payload string.
  */
 export const constructPaymentString = (data: PaymentData): string => {
   if (!data) return '';
 
   if (data.network === CryptoNetwork.CUSTOM) {
-    if (isDangerousUrl(data.address)) {
+    if (paymentSchemeViolation(data.address) !== null) {
       return '';
     }
     return data.address;
@@ -453,8 +465,9 @@ export const PaymentContract: QRGeneratorContract<PaymentData> = {
   },
   validate: (raw: string) => {
     const violations: string[] = [];
-    if (raw && isDangerousUrl(raw)) {
-      violations.push('URI_INJECTION_VIOLATION');
+    const schemeViolation = paymentSchemeViolation(raw);
+    if (schemeViolation) {
+      violations.push(schemeViolation);
     }
     const refusal = paymentRefusal(hydratePaymentData(raw));
     if (refusal) {

@@ -146,4 +146,60 @@ describe('readVCardFile (#1558)', () => {
     const malformed = 'BEGIN:VCARD\n:::\n;;;\nN\nEMAIL;ENCODING=QUOTED-PRINTABLE:=ZZ=\nTEL:=\nEND:VCARD';
     expect(() => readVCardFile(malformed)).not.toThrow();
   });
+
+  it('clears unsafe or non-allowlisted websites while keeping valid websites and other fields', () => {
+    const quotedPrintableJs = [
+      'BEGIN:VCARD',
+      'VERSION:2.1',
+      'N:Doe;Jane',
+      'URL;ENCODING=QUOTED-PRINTABLE:java=0Ascript:void(0)',
+      'EMAIL:jane@example.com',
+      'END:VCARD',
+    ].join('\r\n');
+    expect(fieldsOf(readVCardFile(quotedPrintableJs))).toMatchObject({
+      firstName: 'Jane',
+      lastName: 'Doe',
+      email: 'jane@example.com',
+      website: '',
+    });
+
+    const smbWebsite = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'N:Doe;Jane',
+      'URL:smb://files.example.invalid/share',
+      'END:VCARD',
+    ].join('\r\n');
+    expect(fieldsOf(readVCardFile(smbWebsite))).toMatchObject({
+      firstName: 'Jane',
+      lastName: 'Doe',
+      website: '',
+    });
+
+    const msWordWebsite = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'N:Doe;Jane',
+      'URL:ms-word:ofe|u|https://evil.example/doc.docx',
+      'END:VCARD',
+    ].join('\r\n');
+    expect(fieldsOf(readVCardFile(msWordWebsite))).toMatchObject({
+      firstName: 'Jane',
+      lastName: 'Doe',
+      website: '',
+    });
+
+    const validWebsite = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'N:Doe;Jane',
+      'URL:https://example.com/profile',
+      'END:VCARD',
+    ].join('\r\n');
+    expect(fieldsOf(readVCardFile(validWebsite))).toMatchObject({
+      firstName: 'Jane',
+      lastName: 'Doe',
+      website: 'https://example.com/profile',
+    });
+  });
 });

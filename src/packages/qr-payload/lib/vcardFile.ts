@@ -17,7 +17,14 @@
 */
 
 import type { VCardData } from './types';
+import { SafeUrlPipeline } from '@/packages/core/url';
+import { validateUrlSchemePolicy } from '@/packages/core/security';
 import { CARD_FIELDS, hydrateVCardData } from './generators/vcard';
+
+const PHOTO_SCHEME_ALLOWLIST: ReadonlySet<string> = new Set(['http', 'https']);
+
+const hasUrlControlChars = (value: string): boolean =>
+  value.replace(SafeUrlPipeline.REGEX_CONTROL_CHARS, '') !== value;
 
 /** The largest contact file read: a card with an embedded photo is rarely past a few hundred KB. */
 export const MAX_VCARD_FILE_BYTES = 1024 * 1024;
@@ -95,7 +102,21 @@ export const readVCardFile = (text: string): VCardFileResult => {
   const card = end === -1 ? rest : rest.slice(0, end);
 
   const { version: _version, ...fields } = hydrateVCardData(decodeQuotedPrintableLines(card));
-  if (fields.photo && !/^https?:\/\//i.test(fields.photo)) fields.photo = '';
+  if (
+    fields.photo &&
+    (!/^https?:\/\//i.test(fields.photo) ||
+      hasUrlControlChars(fields.photo) ||
+      validateUrlSchemePolicy(fields.photo, PHOTO_SCHEME_ALLOWLIST) !== null)
+  ) {
+    fields.photo = '';
+  }
+  if (
+    fields.website &&
+    (hasUrlControlChars(fields.website) ||
+      validateUrlSchemePolicy(fields.website, SafeUrlPipeline.LINK_SCHEME_ALLOWLIST) !== null)
+  ) {
+    fields.website = '';
+  }
   const hasContent = CARD_FIELDS.some((field) => (fields[field] ?? '').trim().length > 0);
   return hasContent ? { ok: true, fields } : { ok: false, error: 'empty' };
 };

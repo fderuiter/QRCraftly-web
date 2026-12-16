@@ -28,6 +28,7 @@ if (typeof globalThis.DOMParser === 'undefined') {
 }
 
 import { base64ToUtf8, utf8ToBase64 } from '../encoding';
+import { SafeUrlPipeline } from '../url';
 import {
   isDangerousUrl,
   safeJsonLdStringify,
@@ -36,6 +37,7 @@ import {
   validateImageUpload,
   sanitizeSvg,
   validateUrlAndInject,
+  validateUrlSchemePolicy,
   UNSUPPORTED_SCHEME_PREFIX,
 } from '../security';
 
@@ -193,6 +195,39 @@ describe('Security Utils', () => {
           }
           expect(validateUrlAndInject('/path', urlContainmentProfile)).toEqual([]);
           expect(validateUrlAndInject('?query', urlContainmentProfile)).toEqual([]);
+      });
+  });
+
+  describe('validateUrlSchemePolicy', () => {
+      it('returns URI_INJECTION_VIOLATION for dangerous schemes including control-character obfuscation', () => {
+          expect(validateUrlSchemePolicy('javascript:void(0)', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBe(
+              'URI_INJECTION_VIOLATION'
+          );
+          expect(validateUrlSchemePolicy('java\nscript:void(0)', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBe(
+              'URI_INJECTION_VIOLATION'
+          );
+          expect(validateUrlSchemePolicy('data\n:text/plain,test', SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST)).toBe(
+              'URI_INJECTION_VIOLATION'
+          );
+      });
+
+      it('returns UNSUPPORTED_SCHEME_VIOLATION:<scheme> for non-allowlisted OS handlers', () => {
+          expect(validateUrlSchemePolicy('smb://files.example.invalid/share', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBe(
+              `${UNSUPPORTED_SCHEME_PREFIX}smb`
+          );
+          expect(validateUrlSchemePolicy('ms-word:ofe|u|https://evil.example/a.docx', SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST)).toBe(
+              `${UNSUPPORTED_SCHEME_PREFIX}ms-word`
+          );
+      });
+
+      it('permits empty, scheme-less, and allowlisted values', () => {
+          expect(validateUrlSchemePolicy(undefined, SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('example.com', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('localhost:3000', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('https://example.com', SafeUrlPipeline.LINK_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('lightning:lnbc10u1p0test', SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST)).toBeNull();
+          expect(validateUrlSchemePolicy('1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa', SafeUrlPipeline.PAYMENT_SCHEME_ALLOWLIST)).toBeNull();
       });
   });
 });
