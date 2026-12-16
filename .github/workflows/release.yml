@@ -503,7 +503,7 @@ jobs:
           set -euo pipefail
           ARCHIVE_NAME="qrcraftly-v${VERSION}.tar.gz"
           node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256
-          tar -czf "$ARCHIVE_NAME" --exclude='*.map' --exclude='.vite' -C dist client
+          tar -czf "$ARCHIVE_NAME" --exclude='*.map' --exclude='.vite' -C dist client deploy
           sha256sum "$ARCHIVE_NAME" > SHA256SUMS
           ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_NAME" | awk '{ print $1 }')
           MANIFEST_SHA256=$(sha256sum MANIFEST.sha256 | awk '{ print $1 }')
@@ -749,6 +749,23 @@ jobs:
           tar -xzf "$ARCHIVE_PATH" -C .release-artifact/extracted
           MANIFEST_ABS=$(realpath "$MANIFEST_PATH")
           (cd .release-artifact/extracted/client && sha256sum -c "$MANIFEST_ABS" >/dev/null)
+          EXTRACTED_DIR=".release-artifact/extracted"
+          test -f "$EXTRACTED_DIR/client/_headers"
+          test -f "$EXTRACTED_DIR/deploy/nginx.conf"
+          test -f "$EXTRACTED_DIR/deploy/Caddyfile"
+          EXPECTED_CSP=$(awk '/^[[:space:]]*Content-Security-Policy:[[:space:]]*/ { sub(/^[[:space:]]*Content-Security-Policy:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit }' "$EXTRACTED_DIR/client/_headers")
+          if [ -z "$EXPECTED_CSP" ]; then
+            echo "::error::Missing Content-Security-Policy header in extracted client/_headers"
+            exit 1
+          fi
+          if ! grep -Fq -- "add_header Content-Security-Policy \"${EXPECTED_CSP}\" always;" "$EXTRACTED_DIR/deploy/nginx.conf"; then
+            echo "::error::Extracted deploy/nginx.conf does not match Content-Security-Policy in client/_headers"
+            exit 1
+          fi
+          if ! grep -Fq -- "Content-Security-Policy \"${EXPECTED_CSP}\"" "$EXTRACTED_DIR/deploy/Caddyfile"; then
+            echo "::error::Extracted deploy/Caddyfile does not match Content-Security-Policy in client/_headers"
+            exit 1
+          fi
 
       - name: Setup Environment
         uses: ./.github/actions/setup
