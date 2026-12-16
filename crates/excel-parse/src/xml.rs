@@ -314,12 +314,13 @@ fn parse_sheet_sparse_rows(
                 cell_pos = c_tag_end;
                 String::new()
             } else {
-                let c_end = match row_body[abs_c_start..].find("</c>") {
-                    Some(idx) => abs_c_start + idx + 4,
+                let c_close_rel = match row_body[c_tag_end..].find("</c>") {
+                    Some(idx) => idx,
                     None => break,
                 };
-                let cell_inner = &row_body[c_tag_end..c_end - 4];
-                cell_pos = c_end;
+                let c_close_start = c_tag_end + c_close_rel;
+                let cell_inner = &row_body[c_tag_end..c_close_start];
+                cell_pos = c_close_start + 4;
 
                 if cell_type == "s" {
                     if let Some(v_start) = cell_inner.find("<v>") {
@@ -588,7 +589,7 @@ pub fn parse_sheet_xml_to_csv(xml: &str, shared_strings: &[String]) -> String {
 
 pub fn try_parse_spreadsheetml_or_html(text: &str) -> Result<Vec<Vec<String>>, SheetBudgetError> {
     let mut matrix = Vec::new();
-    let lower = text.to_lowercase();
+    let lower = text.to_ascii_lowercase();
     let is_html = lower.contains("<table") || lower.contains("<tr");
 
     let row_tag_open = if is_html { "<tr" } else { "<row" };
@@ -610,7 +611,7 @@ pub fn try_parse_spreadsheetml_or_html(text: &str) -> Result<Vec<Vec<String>>, S
         let mut row_cells = Vec::new();
         let mut cell_pos = 0;
 
-        let lower_body = row_body.to_lowercase();
+        let lower_body = row_body.to_ascii_lowercase();
         while let Some(c_start) = lower_body[cell_pos..].find(cell_tag_open) {
             let abs_c_start = cell_pos + c_start;
             let c_open_end = match lower_body[abs_c_start..].find('>') {
@@ -618,12 +619,13 @@ pub fn try_parse_spreadsheetml_or_html(text: &str) -> Result<Vec<Vec<String>>, S
                 None => break,
             };
 
-            let c_end = match lower_body[abs_c_start..].find(cell_tag_close) {
-                Some(idx) => abs_c_start + idx + cell_tag_close.len(),
+            let c_close_rel = match lower_body[c_open_end..].find(cell_tag_close) {
+                Some(idx) => idx,
                 None => break,
             };
+            let c_close_start = c_open_end + c_close_rel;
 
-            let cell_inner = &row_body[c_open_end..c_end - cell_tag_close.len()];
+            let cell_inner = &row_body[c_open_end..c_close_start];
 
             // Extract plain text inside cell, stripping inner tags
             let mut val = String::new();
@@ -656,7 +658,7 @@ pub fn try_parse_spreadsheetml_or_html(text: &str) -> Result<Vec<Vec<String>>, S
             }
 
             row_cells.push(cell_text);
-            cell_pos = c_end;
+            cell_pos = c_close_start + cell_tag_close.len();
         }
 
         if !row_cells.is_empty() {
@@ -922,6 +924,49 @@ mod tests {
         assert_eq!(
             get_attribute(r#"<c label="café" customr="9" r="D4">"#, "r"),
             Some("D4")
+        );
+    }
+
+    #[test]
+    fn handles_malformed_sheet_cell_closing_tags_without_panicking() {
+        let xml = r#"<worksheet><sheetData><row r="1"><c</c></row><row r="2"><c r="A2"><v>42</v></c></row></sheetData></worksheet>"#;
+        let matrix = parse_sheet_xml(xml, &[]);
+        assert_eq!(matrix, vec![Vec::<String>::new(), vec![String::from("42")]]);
+        assert_eq!(parse_sheet_xml_to_csv(xml, &[]), "\n42");
+    }
+
+    #[test]
+    fn handles_malformed_html_and_spreadsheetml_cell_tags_without_panicking() {
+        let html = "<table><tr><td</td></tr><tr><td>ok</td></tr></table>";
+        assert_eq!(
+            parse_spreadsheetml_or_html(html),
+            vec![vec![String::from("ok")]]
+        );
+
+        let spreadsheetml = "<Workbook><Worksheet><Row><Cell</Cell></Row><Row><Cell><Data>ok</Data></Cell></Row></Worksheet></Workbook>";
+        assert_eq!(
+            parse_spreadsheetml_or_html(spreadsheetml),
+            vec![vec![String::from("ok")]]
+        );
+    }
+
+    #[test]
+    fn parses_html_and_spreadsheetml_with_non_ascii_case_folding_chars() {
+        // U+0130 ('İ') expands in UTF-8 under Unicode to_lowercase() (2 -> 3 bytes),
+        // and U+212A ('K', Kelvin sign) shrinks (3 -> 1 byte).
+        let html = "<TABLE><TR><TD>İSTANBUL</TD><TD>300K</TD></TR><TR><TD>İzmir</TD><TD>Kelvin</TD></TR></TABLE>";
+        assert_eq!(
+            parse_spreadsheetml_or_html(html),
+            vec![
+                vec![String::from("İSTANBUL"), String::from("300K")],
+                vec![String::from("İzmir"), String::from("Kelvin")],
+            ]
+        );
+
+        let spreadsheetml = "<Workbook><Worksheet><Row><Cell><Data>İSTANBUL</Data></Cell><Cell><Data>300K</Data></Cell></Row></Worksheet></Workbook>";
+        assert_eq!(
+            parse_spreadsheetml_or_html(spreadsheetml),
+            vec![vec![String::from("İSTANBUL"), String::from("300K")]]
         );
     }
 }

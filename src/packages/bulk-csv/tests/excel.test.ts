@@ -16,9 +16,10 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
+import { WasmInstance, WasmModuleError } from '@/packages/wasm-runtime';
 import { CsvParseError, MAX_BULK_CSV_CHARS, parseExcelToCsv } from '../index';
 
 function createZip(files: { name: string; content: string; deflate?: boolean }[]): Uint8Array {
@@ -254,5 +255,85 @@ describe('Excel WebAssembly Parser', () => {
       },
     ]);
     await expect(parseExcelToCsv(zip)).rejects.toThrow(CsvParseError);
+  });
+
+  it('handles malformed cell tags in XLSX, HTML, and SpreadsheetML safely without trapping', async () => {
+    const malformedXlsx = createStoredZip([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content:
+          '<worksheet><sheetData><row r="1"><c</c></row><row r="2"><c r="A2"><v>42</v></c></row></sheetData></worksheet>',
+      },
+    ]);
+    await expect(parseExcelToCsv(malformedXlsx)).resolves.toBe('\n42');
+
+    const malformedHtml = '<table><tr><td</td></tr><tr><td>Recovered</td></tr></table>';
+    await expect(parseExcelToCsv(new TextEncoder().encode(malformedHtml))).resolves.toBe('Recovered');
+
+    const malformedSpreadsheetMl =
+      '<Workbook><Worksheet><Row><Cell</Cell></Row><Row><Cell><Data>Recovered</Data></Cell></Row></Worksheet></Workbook>';
+    await expect(parseExcelToCsv(new TextEncoder().encode(malformedSpreadsheetMl))).resolves.toBe('Recovered');
+  });
+
+  it('parses HTML and SpreadsheetML containing non-ASCII case-folding characters safely', async () => {
+    const html = '<table><tr><TD>İSTANBUL</TD><TD>300K</TD></tr></table>';
+    await expect(parseExcelToCsv(new TextEncoder().encode(html))).resolves.toBe('İSTANBUL,300K');
+
+    const spreadsheetMl =
+      '<Workbook><Worksheet><Row><Cell><Data>İzmir</Data></Cell><Cell><Data>Kelvin</Data></Cell></Row></Worksheet></Workbook>';
+    await expect(parseExcelToCsv(new TextEncoder().encode(spreadsheetMl))).resolves.toBe('İzmir,Kelvin');
+  });
+
+  it('resets the cached WASM instance after a trap so a subsequent valid import succeeds', async () => {
+    const validHtml = new TextEncoder().encode('<table><tr><td>Healthy</td></tr></table>');
+    const seenInstances = new Set<WasmInstance>();
+    const originalWithBytes = WasmInstance.prototype.withBytes;
+    let shouldTrap = true;
+
+    const withBytesSpy = vi
+      .spyOn(WasmInstance.prototype, 'withBytes')
+      .mockImplementation(function (this: WasmInstance, bytes, fn) {
+        seenInstances.add(this);
+        if (shouldTrap) {
+          shouldTrap = false;
+          throw new WasmModuleError('trap', 'excel_parse_to_csv trapped.');
+        }
+        return originalWithBytes.call(this, bytes, fn);
+      });
+
+    try {
+      await expect(parseExcelToCsv(validHtml)).rejects.toThrow(WasmModuleError);
+      await expect(parseExcelToCsv(validHtml)).resolves.toBe('Healthy');
+      expect(seenInstances.size).toBe(2);
+    } finally {
+      withBytesSpy.mockRestore();
+    }
+  });
+
+  it('keeps the cached WASM instance after an expected CsvParseError budget rejection', async () => {
+    const oversized = createStoredZip([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: '<worksheet><sheetData><row r="1048576"><c r="A1048576"><v>1</v></c></row></sheetData></worksheet>',
+      },
+    ]);
+    const validHtml = new TextEncoder().encode('<table><tr><td>StillHealthy</td></tr></table>');
+    const seenInstances = new Set<WasmInstance>();
+    const originalWithBytes = WasmInstance.prototype.withBytes;
+
+    const withBytesSpy = vi
+      .spyOn(WasmInstance.prototype, 'withBytes')
+      .mockImplementation(function (this: WasmInstance, bytes, fn) {
+        seenInstances.add(this);
+        return originalWithBytes.call(this, bytes, fn);
+      });
+
+    try {
+      await expect(parseExcelToCsv(oversized)).rejects.toThrow(CsvParseError);
+      await expect(parseExcelToCsv(validHtml)).resolves.toBe('StillHealthy');
+      expect(seenInstances.size).toBe(1);
+    } finally {
+      withBytesSpy.mockRestore();
+    }
   });
 });
