@@ -80,6 +80,7 @@
     "release:dry-run": "node scripts/release_engine.js --dry-run",
     "release:changelog": "node scripts/release_engine.js --generate-changelog",
     "release:prepare": "node scripts/release_engine.js --prepare",
+    "repo:sync-metadata": "node scripts/ci/repo_metadata.js --apply",
     "prepare": "node scripts/hooks/install.js"
   },
   "dependencies": {

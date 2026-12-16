@@ -1,17 +1,46 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
+  DEFAULT_REPO,
   MAX_DESCRIPTION_LENGTH,
   MIN_TOPICS,
   MAX_TOPICS,
   validateRepoMetadata,
   loadRepoMetadata,
   buildGitHubPayloads,
+  resolveRepoSlug,
+  fetchLiveRepoMetadata,
+  diffRepoMetadata,
+  formatMetadataDrift,
+  checkLiveRepoMetadata,
+  applyRepoMetadata,
 } from '../scripts/ci/repo_metadata.js';
+import { METADATA_MARKER, METADATA_TITLE, syncMetadataIssue } from '../scripts/ci/metadata_issue.js';
 
 const repoRoot = process.cwd();
 const read = (relative: string) => fs.readFileSync(path.join(repoRoot, relative), 'utf8');
+
+function buildGraphQlResponse(live: {
+  description: string | null;
+  homepageUrl: string | null;
+  topics: string[];
+  usesCustomOpenGraphImage: boolean;
+}) {
+  return JSON.stringify({
+    data: {
+      repository: {
+        description: live.description,
+        homepageUrl: live.homepageUrl,
+        usesCustomOpenGraphImage: live.usesCustomOpenGraphImage,
+        repositoryTopics: {
+          nodes: live.topics.map((name) => ({ topic: { name } })),
+        },
+      },
+    },
+  });
+}
 
 describe('repository metadata (.github/repo-metadata.json)', () => {
   const metadataPath = path.join(repoRoot, '.github', 'repo-metadata.json');
@@ -104,22 +133,301 @@ describe('repository metadata (.github/repo-metadata.json)', () => {
   });
 });
 
+describe('live metadata parity checking and local apply', () => {
+  const metadataPath = path.join(repoRoot, '.github', 'repo-metadata.json');
+  const expected = loadRepoMetadata(metadataPath);
+
+  it('resolves repository slug from CLI flag, GITHUB_REPOSITORY, gh repo view, or default', () => {
+    expect(resolveRepoSlug({ repoArg: 'octocat/demo', env: { GITHUB_REPOSITORY: 'ignored/repo' } })).toBe(
+      'octocat/demo'
+    );
+    expect(resolveRepoSlug({ env: { GITHUB_REPOSITORY: 'fderuiter/QRCraftly-web' } })).toBe(
+      'fderuiter/QRCraftly-web'
+    );
+    expect(resolveRepoSlug({ env: {}, gh: () => 'custom/repo\n' })).toBe('custom/repo');
+    expect(
+      resolveRepoSlug({
+        env: {},
+        gh: () => {
+          throw new Error('no gh');
+        },
+      })
+    ).toBe(DEFAULT_REPO);
+    expect(() => resolveRepoSlug({ repoArg: 'not a valid repo' })).toThrow('Invalid repository slug');
+  });
+
+  it('reports exact field diffs when description, homepage, topics, or Social preview drift', () => {
+    const diff = diffRepoMetadata(expected, {
+      description: 'Short 26-char description.',
+      homepage: 'https://example.com',
+      topics: ['qr-code', 'extra-topic'],
+      usesCustomOpenGraphImage: false,
+    });
+
+    expect(diff.inSync).toBe(false);
+    expect(diff.description).toEqual({
+      expected: expected.description,
+      actual: 'Short 26-char description.',
+    });
+    expect(diff.homepage).toEqual({
+      expected: expected.homepage,
+      actual: 'https://example.com',
+    });
+    expect(diff.topics.missing).toHaveLength(expected.topics.length - 1);
+    expect(diff.topics.missing).not.toContain('qr-code');
+    expect(diff.topics.extra).toEqual(['extra-topic']);
+    expect(diff.socialPreviewMissing).toBe(true);
+
+    const formatted = formatMetadataDrift(diff, DEFAULT_REPO);
+    expect(formatted).toContain('Description mismatch');
+    expect(formatted).toContain('Homepage mismatch');
+    expect(formatted).toContain(`Missing topics (${expected.topics.length - 1})`);
+    expect(formatted).toContain('Extra topics (1)');
+    expect(formatted).toContain('`extra-topic`');
+    expect(formatted).toContain('usesCustomOpenGraphImage: false');
+    expect(formatted).toContain(`https://github.com/${DEFAULT_REPO}/settings`);
+  });
+
+  it('reports inSync when live metadata and custom Social preview match regardless of topic order', () => {
+    const diff = diffRepoMetadata(expected, {
+      description: expected.description,
+      homepage: expected.homepage,
+      topics: [...expected.topics].reverse(),
+      usesCustomOpenGraphImage: true,
+    });
+
+    expect(diff.inSync).toBe(true);
+    expect(diff.description).toBeNull();
+    expect(diff.homepage).toBeNull();
+    expect(diff.topics).toEqual({ missing: [], extra: [] });
+    expect(diff.socialPreviewMissing).toBe(false);
+  });
+
+  it('queries live metadata via gh api graphql and writes a drift report on mismatch', () => {
+    const calls: string[][] = [];
+    const gh = (args: string[]) => {
+      calls.push(args);
+      return buildGraphQlResponse({
+        description: 'Short description',
+        homepageUrl: null,
+        topics: [],
+        usesCustomOpenGraphImage: false,
+      });
+    };
+
+    const live = fetchLiveRepoMetadata({ repo: DEFAULT_REPO, gh });
+    expect(live).toEqual({
+      description: 'Short description',
+      homepage: '',
+      topics: [],
+      usesCustomOpenGraphImage: false,
+    });
+    expect(calls[0]).toEqual(
+      expect.arrayContaining(['api', 'graphql', '-F', 'owner=fderuiter', '-F', 'name=QRCraftly-web'])
+    );
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-metadata-report-'));
+    const reportPath = path.join(tmpDir, 'drift.md');
+    const errors: string[] = [];
+    try {
+      const result = checkLiveRepoMetadata({
+        metadata: expected,
+        repo: DEFAULT_REPO,
+        gh,
+        reportPath,
+        log: () => {},
+        errorLog: (msg) => errors.push(msg),
+      });
+
+      expect(result.diff.inSync).toBe(false);
+      expect(result.report).toContain(`Missing topics (${expected.topics.length})`);
+      expect(fs.readFileSync(reportPath, 'utf8')).toContain('usesCustomOpenGraphImage: false');
+      expect(errors[0]).toContain('Live metadata drift detected');
+
+      // When parity returns, any stale report file is removed.
+      const synced = checkLiveRepoMetadata({
+        metadata: expected,
+        repo: DEFAULT_REPO,
+        gh: () =>
+          buildGraphQlResponse({
+            description: expected.description,
+            homepageUrl: expected.homepage,
+            topics: expected.topics,
+            usesCustomOpenGraphImage: true,
+          }),
+        reportPath,
+        log: () => {},
+        errorLog: () => {},
+      });
+      expect(synced.diff.inSync).toBe(true);
+      expect(synced.report).toBeNull();
+      expect(fs.existsSync(reportPath)).toBe(false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('applies PATCH /repos and PUT /repos/.../topics payloads and prints Social preview instructions when missing', () => {
+    const calls: Array<{ args: string[]; input?: string }> = [];
+    const logs: string[] = [];
+    const gh = (args: string[], options?: { input?: string }) => {
+      calls.push({ args, input: options?.input });
+      if (args[0] === 'api' && args[1] === 'graphql') {
+        return buildGraphQlResponse({
+          description: expected.description,
+          homepageUrl: expected.homepage,
+          topics: expected.topics,
+          usesCustomOpenGraphImage: false,
+        });
+      }
+      return '';
+    };
+
+    const result = applyRepoMetadata({
+      metadata: expected,
+      repo: DEFAULT_REPO,
+      gh,
+      log: (msg) => logs.push(msg),
+    });
+
+    expect(calls).toHaveLength(3);
+    expect(calls[0].args).toEqual(
+      expect.arrayContaining(['api', '--method', 'PATCH', `repos/${DEFAULT_REPO}`, '--input', '-'])
+    );
+    expect(JSON.parse(calls[0].input ?? '{}')).toEqual({
+      description: expected.description,
+      homepage: expected.homepage,
+    });
+    expect(calls[1].args).toEqual(
+      expect.arrayContaining(['api', '--method', 'PUT', `repos/${DEFAULT_REPO}/topics`, '--input', '-'])
+    );
+    expect(JSON.parse(calls[1].input ?? '{}')).toEqual({
+      names: expected.topics,
+    });
+    expect(result.settingsUrl).toBe(`https://github.com/${DEFAULT_REPO}/settings`);
+    expect(result.diff.socialPreviewMissing).toBe(true);
+    expect(logs.join('\n')).toContain(`https://github.com/${DEFAULT_REPO}/settings`);
+    expect(logs.join('\n')).toContain('docs/assets/social-preview.png');
+  });
+
+  it('confirms custom Social preview when usesCustomOpenGraphImage is true after apply', () => {
+    const logs: string[] = [];
+    const gh = (args: string[]) => {
+      if (args[0] === 'api' && args[1] === 'graphql') {
+        return buildGraphQlResponse({
+          description: expected.description,
+          homepageUrl: expected.homepage,
+          topics: expected.topics,
+          usesCustomOpenGraphImage: true,
+        });
+      }
+      return '';
+    };
+
+    const result = applyRepoMetadata({
+      metadata: expected,
+      repo: DEFAULT_REPO,
+      gh,
+      log: (msg) => logs.push(msg),
+    });
+
+    expect(result.diff.inSync).toBe(true);
+    expect(logs.join('\n')).toContain('usesCustomOpenGraphImage=true');
+    expect(logs.join('\n')).not.toContain('Upload docs/assets/social-preview.png manually');
+  });
+});
+
+describe('scripts/ci/metadata_issue.js alert lifecycle', () => {
+  const RUN_URL = 'https://github.com/fderuiter/QRCraftly-web/actions/runs/42';
+  const quiet = () => {};
+
+  function fakeGh(openIssues: { number: number; body: string }[]) {
+    const calls: string[][] = [];
+    const gh = (args: string[]): string => {
+      calls.push(args);
+      return args[1] === 'list' ? JSON.stringify(openIssues) : '';
+    };
+    return { gh, calls };
+  }
+
+  it('opens one assigned tracking issue with drift diff and copy-paste remediation steps on failure', () => {
+    const { gh, calls } = fakeGh([{ number: 7, body: '<!-- dependency-audit -->' }]);
+    const outcome = syncMetadataIssue({
+      outcome: 'failure',
+      runUrl: RUN_URL,
+      repo: DEFAULT_REPO,
+      gh,
+      readReport: () => '- **Missing topics (17)**: `qr-code`',
+      log: quiet,
+    });
+
+    expect(outcome).toBe('opened');
+    const create = calls.find((args) => args[1] === 'create');
+    expect(create).toBeDefined();
+    expect(create).toContain(METADATA_TITLE);
+    expect(create).toContain('fderuiter');
+    const joined = create?.join(' ') ?? '';
+    expect(joined).toContain(METADATA_MARKER);
+    expect(joined).toContain('pnpm run repo:sync-metadata');
+    expect(joined).toContain('docs/assets/social-preview.png');
+    expect(joined).toContain('- **Missing topics (17)**: `qr-code`');
+    expect(joined).toContain(RUN_URL);
+  });
+
+  it('comments on the existing open alert issue while drift persists', () => {
+    const { gh, calls } = fakeGh([{ number: 12, body: `${METADATA_MARKER}\nprevious drift` }]);
+    const outcome = syncMetadataIssue({
+      outcome: 'failure',
+      runUrl: RUN_URL,
+      repo: DEFAULT_REPO,
+      gh,
+      readReport: () => '- **Social preview image**: missing',
+      log: quiet,
+    });
+
+    expect(outcome).toBe('commented');
+    expect(calls.at(-1)?.slice(0, 3)).toEqual(['issue', 'comment', '12']);
+    expect(calls.at(-1)?.join(' ')).toContain('pnpm run repo:sync-metadata');
+    expect(calls.at(-1)?.join(' ')).toContain('- **Social preview image**: missing');
+  });
+
+  it('closes the open alert issue when parity returns, and does nothing otherwise', () => {
+    const open = fakeGh([{ number: 12, body: METADATA_MARKER }]);
+    expect(syncMetadataIssue({ outcome: 'success', runUrl: RUN_URL, gh: open.gh, log: quiet })).toBe('closed');
+    expect(open.calls.at(-1)?.slice(0, 3)).toEqual(['issue', 'close', '12']);
+
+    const none = fakeGh([]);
+    expect(syncMetadataIssue({ outcome: 'success', runUrl: RUN_URL, gh: none.gh, log: quiet })).toBe('none');
+    expect(syncMetadataIssue({ outcome: 'cancelled', runUrl: RUN_URL, gh: none.gh, log: quiet })).toBe('none');
+    expect(none.calls).toHaveLength(1);
+  });
+});
+
 describe('sync-repo-metadata.yml workflow invariants', () => {
   const workflow = read('.github/workflows/sync-repo-metadata.yml');
 
-  it('triggers on pushes to main touching .github/repo-metadata.json and workflow_dispatch', () => {
-    expect(workflow).toMatch(/push:\n\s+branches: \[main\]\n\s+paths:\n\s+- '\.github\/repo-metadata\.json'/);
+  it('triggers on pushes to main touching .github/repo-metadata.json, weekly schedule, and workflow_dispatch', () => {
+    expect(workflow).toMatch(/push:\r?\n\s+branches: \[main\]\r?\n\s+paths:\r?\n\s+- '\.github\/repo-metadata\.json'/);
+    expect(workflow).toMatch(/schedule:\r?\n\s+- cron: '[^']+'/);
     expect(workflow).toContain('workflow_dispatch:');
   });
 
-  it('guards jobs.sync to refs/heads/main', () => {
+  it('guards jobs.sync to refs/heads/main on non-schedule events and guards jobs.check-drift to refs/heads/main', () => {
     const syncJob = workflow.match(/^jobs:\r?\n {2}sync:\r?\n((?:(?: {4}[^\r\n]*|)\r?\n)*)/m)?.[1] ?? '';
-    expect(syncJob).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+    expect(syncJob).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main' && github\.event_name != 'schedule'$/m);
+
+    const checkDriftJob = workflow.match(/^ {2}check-drift:\r?\n((?:(?: {4}[^\r\n]*|)\r?\n)*)/m)?.[1] ?? '';
+    expect(checkDriftJob).toMatch(/^ {4}if: always\(\) && github\.ref == 'refs\/heads\/main'$/m);
+    expect(checkDriftJob).toMatch(/issues: write/);
+    expect(checkDriftJob).toContain('timeout-minutes: 10');
+    expect(checkDriftJob).toContain('node scripts/ci/repo_metadata.js --check-live');
+    expect(checkDriftJob).toContain('node scripts/ci/metadata_issue.js');
+    expect(checkDriftJob).toContain('GH_TOKEN: ${{ github.token }}');
   });
 
-  it('declares least-privilege permissions, concurrency, timeout, SHA-pinned checkout, and explicit token check', () => {
-    expect(workflow).toMatch(/^permissions:\n {2}contents: read/m);
-    expect(workflow).toMatch(/^concurrency:\n {2}group: sync-repo-metadata-/m);
+  it('declares least-privilege permissions, concurrency, timeout, SHA-pinned checkout, and optional token check', () => {
+    expect(workflow).toMatch(/^permissions:\r?\n {2}contents: read/m);
+    expect(workflow).toMatch(/^concurrency:\r?\n {2}group: sync-repo-metadata-/m);
     expect(workflow).toContain('timeout-minutes: 10');
     expect(workflow).toMatch(/uses: actions\/checkout@[0-9a-f]{40}/);
     expect(workflow).toContain('persist-credentials: false');
@@ -145,9 +453,10 @@ describe('package.json developer metadata', () => {
     description: string;
     bugs?: { url?: string };
     keywords?: string[];
+    scripts?: Record<string, string>;
   };
 
-  it('includes bugs URL, expanded description, and developer keywords', () => {
+  it('includes bugs URL, expanded description, developer keywords, and repo:sync-metadata script', () => {
     expect(pkg.bugs?.url).toBe('https://github.com/fderuiter/QRCraftly-web/issues');
     expect(pkg.description).toMatch(/Rust/i);
     expect(pkg.description).toMatch(/WebAssembly/i);
@@ -164,5 +473,6 @@ describe('package.json developer metadata', () => {
         'pwa',
       ])
     );
+    expect(pkg.scripts?.['repo:sync-metadata']).toBe('node scripts/ci/repo_metadata.js --apply');
   });
 });
