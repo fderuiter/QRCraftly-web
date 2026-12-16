@@ -1,16 +1,21 @@
 name: Sync Repository Metadata
 
-# Syncs GitHub repository description, homepage, and topics from `.github/repo-metadata.json`.
+# Checks live GitHub repository metadata and Social preview parity against `.github/repo-metadata.json`
+# on a weekly schedule using the built-in GITHUB_TOKEN (no personal access token required, ADR 0054).
+# When live settings drift, `check-drift` opens or updates one tracking issue with copy-paste
+# remediation steps (`pnpm run repo:sync-metadata`) and closes it automatically once parity returns.
 #
-# The built-in GITHUB_TOKEN cannot update repository metadata because those endpoints require
-# `administration: write`. Provision a repository secret named `REPO_METADATA_TOKEN` (fine-grained
-# PAT or GitHub App token scoped only to `fderuiter/QRCraftly-web` Administration: Read and write).
-# See RELEASING.md (One-time repository setup) for setup instructions.
+# If optional repository secret `REPO_METADATA_TOKEN` (fine-grained PAT or GitHub App token scoped
+# to `fderuiter/QRCraftly-web` Administration: Read and write) is configured, the `sync` job also
+# applies `.github/repo-metadata.json` automatically on pushes to `main` and manual dispatches.
+# See RELEASING.md (One-time repository setup) for details.
 on:
   push:
     branches: [main]
     paths:
       - '.github/repo-metadata.json'
+  schedule:
+    - cron: '0 6 * * 1' # Every Monday at 06:00 UTC
   workflow_dispatch:
 
 permissions:
@@ -23,7 +28,7 @@ concurrency:
 jobs:
   sync:
     name: Sync GitHub metadata
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -49,8 +54,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::REPO_METADATA_TOKEN secret is not set. Create a fine-grained PAT or GitHub App token scoped to ${REPO} with Administration (Read and write) permission and add it as repository secret REPO_METADATA_TOKEN. See RELEASING.md (One-time repository setup)."
-            exit 1
+            echo "::notice::REPO_METADATA_TOKEN secret is not set. Skipping automatic metadata sync; run 'pnpm run repo:sync-metadata' locally with gh CLI auth or configure REPO_METADATA_TOKEN. See RELEASING.md (One-time repository setup)."
+            exit 0
           fi
 
           gh api --method PATCH "repos/${REPO}" \
@@ -70,3 +75,47 @@ jobs:
             echo ""
             echo "Applied \`.github/repo-metadata.json\` to \`${REPO}\` via \`PATCH /repos/${REPO}\` and \`PUT /repos/${REPO}/topics\`."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  check-drift:
+    name: Check live metadata parity
+    needs: sync
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # continue-on-error lets the alert step open/update/close the tracking issue;
+      # the final step still fails the job when drift is detected.
+      - name: Check live repository metadata and Social preview
+        id: check_live
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRIFT_REPORT: ${{ runner.temp }}/repo-metadata-drift.md
+        run: |
+          set -euo pipefail
+          node scripts/ci/repo_metadata.js --check-live --repo "$REPO" --report "$DRIFT_REPORT"
+
+      - name: Sync metadata drift alert issue
+        if: always() && steps.check_live.outcome != 'skipped'
+        env:
+          METADATA_CHECK_OUTCOME: ${{ steps.check_live.outcome }}
+          METADATA_DRIFT_REPORT: ${{ runner.temp }}/repo-metadata-drift.md
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/metadata_issue.js
+
+      - name: Fail when live metadata drifted
+        if: steps.check_live.outcome == 'failure'
+        run: |
+          echo "::error::Live GitHub repository metadata or Social preview drifted from .github/repo-metadata.json."
+          exit 1
