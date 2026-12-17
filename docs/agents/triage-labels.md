@@ -69,7 +69,20 @@ These additive labels help external contributors discover issues they can pick u
 
 Repository settings and live GitHub Issues state are managed outside Git via the GitHub UI or `gh` CLI (see [issue-tracker.md](./issue-tracker.md)). GitHub Discussions is enabled and linked from `README.md`, `CONTRIBUTING.md`, and `.github/ISSUE_TEMPLATE/config.yml`.
 
+The weekly `Tracker Hygiene` workflow (`.github/workflows/tracker-hygiene.yml`, running `scripts/ci/tracker_hygiene.js` every Monday at 09:00 UTC or via `workflow_dispatch`) audits open starter queues and obsolete private-repo issue titles automatically. It never auto-closes or auto-labels user issues; instead, it writes a summary to `$GITHUB_STEP_SUMMARY` and opens, updates, or closes one marked alert issue (`<!-- tracker-hygiene -->`) assigned to `fderuiter` via `scripts/ci/alert_issue.js`.
+
 Maintainers keep the public tracker aligned with the public AGPL-3.0-or-later repository state through these ongoing checks:
 
-1. **Keep starter queues populated**: Periodically review open, self-contained issues and apply `good first issue` and `help wanted` (using the criteria above) so the filtered links in `CONTRIBUTING.md` always return actionable starting points for external contributors.
-2. **Verify public-repo tracker state**: Ensure no open issues contradict the public open-source status or reference obsolete private-repository plans. If still open on GitHub, close `#1431` as not planned (referencing PR `#1883` and the public AGPL-3.0-or-later status) and review `#1432` to either close it after confirming public Dependabot alerts and secret scanning or update it to remove private-repo plans.
+1. **Keep starter queues populated**: Periodically review open, self-contained issues and apply `good first issue` and `help wanted` (using the criteria above) so the filtered links in `CONTRIBUTING.md` always return actionable starting points for external contributors:
+
+   ```bash
+   gh issue edit <number> --add-label "good first issue"
+   gh issue edit <number> --add-label "help wanted"
+   ```
+
+2. **Verify public-repo tracker state**: Ensure no open issues contradict the public open-source status or reference obsolete private-repository plans. If still open on GitHub, close `#1431` as not planned (referencing PR `#1883` and the public AGPL-3.0-or-later status) and review `#1432` to either close it after confirming public Dependabot alerts and secret scanning or update it to remove private-repo plans:
+
+   ```bash
+   gh issue close 1431 --reason "not planned" --comment "Closing as not planned: the repository remains public under AGPL-3.0-or-later (see PR #1883)."
+   gh issue view 1432
+   ```

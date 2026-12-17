@@ -1,0 +1,34 @@
+name: Tracker Hygiene
+
+on:
+  schedule:
+    - cron: '0 9 * * 1' # Weekly on Monday at 09:00 UTC
+  workflow_dispatch:
+
+# Read-only by default; only the sync job requests issues: write.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tracker-hygiene:
+    name: Audit Issue Tracker Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Issue Tracker Hygiene Audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ci/tracker_hygiene.js
