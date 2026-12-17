@@ -60,6 +60,7 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(isWasmTrigger('scripts/build_wasm.js')).toBe(true);
     expect(isWasmTrigger('scripts/utils/execHelper.js')).toBe(true);
     expect(isWasmTrigger('package.json')).toBe(true);
+    expect(isWasmTrigger('.github/actions/rust-checks/action.yml')).toBe(true);
     expect(isWasmTrigger('src/App.tsx')).toBe(false);
 
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['crates/modem/src/lib.rs'] }).wasmReproducible).toBe(true);

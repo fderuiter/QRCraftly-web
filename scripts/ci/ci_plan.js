@@ -66,6 +66,7 @@ export const WASM_PATHS = [
   'scripts/rust_no_deps_check.js',
   'package.json',
   '.github/actions/setup/action.yml',
+  '.github/actions/rust-checks/action.yml',
   '.github/workflows/main.yml',
 ];
 

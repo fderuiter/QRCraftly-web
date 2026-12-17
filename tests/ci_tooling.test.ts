@@ -57,29 +57,48 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
     expect(lhciBase.ci.collect.numberOfRuns % 2).toBe(1);
   });
 
-  it('folds dependency audits into static-validation after static checks and deduplicates pip install', () => {
+  it('folds dependency audits into static-validation via shared composite actions and deduplicates pip install', () => {
     const staticVal = jobBlock('static-validation');
-    expect(staticVal).toContain('run: pnpm audit --audit-level=high');
-    expect(staticVal).toContain('run: node scripts/ci/python_audit.js');
-    expect(staticVal).not.toContain('--ignore-vuln');
-    expect(staticVal).not.toContain('Semgrep 1.188.0');
-    const pipInstallMatches = staticVal.match(/pip install --require-hashes -r requirements\.txt/g) ?? [];
-    expect(pipInstallMatches).toHaveLength(1);
+    const staticChecksAction = read('.github/actions/static-security-checks/action.yml');
+    const auditsAction = read('.github/actions/dependency-audits/action.yml');
+
+    expect(staticVal).toContain('uses: ./.github/actions/static-security-checks');
+    expect(staticVal).toContain('changed-files: ${{ steps.changed-files.outputs.files }}');
+    expect(staticVal).toContain("skip-secret-scan: ${{ steps.changed-files.outputs.any_changed != 'true' }}");
+    expect(staticVal).toContain('uses: ./.github/actions/dependency-audits');
     expect(workflow).not.toMatch(/^ {2}dependency-audit:/m);
 
-    // Dependency audits run after all static checks with continue-on-error so a newly
-    // published upstream advisory never hides lint, ShellCheck, secret scan, or Semgrep results.
-    const semgrepTestsIdx = staticVal.indexOf('name: Test Semgrep rules');
-    const nodeAuditIdx = staticVal.indexOf('name: Audit Node Dependencies');
-    const pythonAuditIdx = staticVal.indexOf('name: Audit Python Dependencies');
-    const failAuditIdx = staticVal.indexOf('name: Fail When Dependency Audit Failed');
-    expect(semgrepTestsIdx).toBeGreaterThan(-1);
-    expect(nodeAuditIdx).toBeGreaterThan(semgrepTestsIdx);
+    // Dependency audits run after all static/security checks so a newly published
+    // upstream advisory never hides lint, ShellCheck, secret scan, or Semgrep results.
+    const staticChecksIdx = staticVal.indexOf('uses: ./.github/actions/static-security-checks');
+    const auditsIdx = staticVal.indexOf('uses: ./.github/actions/dependency-audits');
+    expect(staticChecksIdx).toBeGreaterThan(-1);
+    expect(auditsIdx).toBeGreaterThan(staticChecksIdx);
+
+    // Shared static-security-checks composite action runs lint, ShellCheck, secret scan, Python setup, and Semgrep.
+    expect(staticChecksAction).toContain('run: pnpm run lint');
+    expect(staticChecksAction).toContain('shellcheck scripts/ci/*.sh scripts/wizards/*.sh .githooks/pre-commit .githooks/pre-push');
+    expect(staticChecksAction).toContain('run: node scripts/secret-scanner.js');
+    expect(staticChecksAction).toMatch(/uses: actions\/setup-python@[0-9a-f]{40}/);
+    const pipInstallMatches = staticChecksAction.match(/pip install --require-hashes -r requirements\.txt/g) ?? [];
+    expect(pipInstallMatches).toHaveLength(1);
+    expect(staticChecksAction).toContain('run: semgrep ci --config=semgrep.yml --metrics=off --disable-version-check');
+    expect(staticChecksAction).toContain('run: pnpm run test:semgrep');
+
+    // Shared dependency-audits composite action runs both audits with continue-on-error then fails at the gate.
+    expect(auditsAction).toContain('run: pnpm audit --audit-level=high');
+    expect(auditsAction).toContain('run: node scripts/ci/python_audit.js');
+    expect(auditsAction).not.toContain('--ignore-vuln');
+    expect(auditsAction).not.toContain('Semgrep 1.188.0');
+    const nodeAuditIdx = auditsAction.indexOf('name: Audit Node Dependencies');
+    const pythonAuditIdx = auditsAction.indexOf('name: Audit Python Dependencies');
+    const failAuditIdx = auditsAction.indexOf('name: Fail When Dependency Audit Failed');
+    expect(nodeAuditIdx).toBeGreaterThan(-1);
     expect(pythonAuditIdx).toBeGreaterThan(nodeAuditIdx);
     expect(failAuditIdx).toBeGreaterThan(pythonAuditIdx);
-    expect(staticVal).toContain('id: node-audit\n        continue-on-error: true');
-    expect(staticVal).toContain('id: python-audit\n        continue-on-error: true');
-    expect(staticVal).toContain("if: steps.node-audit.outcome == 'failure' || steps.python-audit.outcome == 'failure'");
+    expect(auditsAction).toContain('id: node-audit\n      continue-on-error: true');
+    expect(auditsAction).toContain('id: python-audit\n      continue-on-error: true');
+    expect(auditsAction).toContain("if: ${{ steps.node-audit.outcome == 'failure' || steps.python-audit.outcome == 'failure' }}");
   });
 
   it('passes MERGE_GROUP_BASE_SHA to both ci_plan.js and changed_files.js', () => {
@@ -252,13 +271,16 @@ describe('playwright browser caching in workflows', () => {
 });
 
 describe('dependency audits in static-validation and audit-moderate.yml', () => {
-  it('runs Node and Python dependency audits inside main.yml without SMTP email', () => {
+  it('runs Node and Python dependency audits via the shared composite action without SMTP email', () => {
     const staticVal = jobBlock('static-validation');
-    expect(staticVal).toContain('pnpm audit --audit-level=high');
-    expect(staticVal).toContain('node scripts/ci/python_audit.js');
-    expect(staticVal).not.toContain('--ignore-vuln');
-    expect(staticVal).not.toContain('Semgrep 1.188.0');
+    const auditsAction = read('.github/actions/dependency-audits/action.yml');
+    expect(staticVal).toContain('uses: ./.github/actions/dependency-audits');
+    expect(auditsAction).toContain('pnpm audit --audit-level=high');
+    expect(auditsAction).toContain('node scripts/ci/python_audit.js');
+    expect(auditsAction).not.toContain('--ignore-vuln');
+    expect(auditsAction).not.toContain('Semgrep 1.188.0');
     expect(staticVal).not.toMatch(/action-send-mail|SMTP_|MAIL_TO|MAIL_FROM/);
+    expect(auditsAction).not.toMatch(/action-send-mail|SMTP_|MAIL_TO|MAIL_FROM/);
   });
 
   it('keeps the daily moderate dependency audit workflow with issue sync and no SMTP email', () => {
@@ -657,9 +679,11 @@ describe('lint runs its checks in parallel groups (#1616)', () => {
     expect(lines.at(-1)).toBe('\n❌ 2 lint step(s) failed: b; d');
   });
 
-  it('calls test:semgrep from CI instead of repeating its command', () => {
+  it('calls test:semgrep from the shared static-security-checks action instead of repeating its command', () => {
+    const staticChecksAction = read('.github/actions/static-security-checks/action.yml');
     expect(workflow).not.toContain('semgrep --test');
-    expect(workflow).toContain('pnpm run test:semgrep');
+    expect(staticChecksAction).not.toContain('semgrep --test');
+    expect(staticChecksAction).toContain('pnpm run test:semgrep');
   });
 });
 

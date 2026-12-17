@@ -110,55 +110,16 @@ jobs:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: node scripts/ci/changed_files.js
 
-      - name: Run Static Validation
-        run: pnpm run lint
-
-      - name: Run ShellCheck Static Analysis
-        run: shellcheck scripts/ci/*.sh scripts/wizards/*.sh .githooks/pre-commit .githooks/pre-push
-
-      - name: Run Secret Scanning Guardrail
-        if: steps.changed-files.outputs.any_changed == 'true'
-        env:
-          ALL_CHANGED_FILES: ${{ steps.changed-files.outputs.files }}
-        run: node scripts/secret-scanner.js
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Run Static & Security Checks
+        uses: ./.github/actions/static-security-checks
         with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: 'requirements.txt'
-
-      - name: Install Python Tools
-        # requirements.txt is a pip-compile lock with hashes (source: requirements.in).
-        run: pip install --require-hashes -r requirements.txt
-
-      - name: Run Semgrep
-        run: semgrep ci --config=semgrep.yml --metrics=off --disable-version-check
-        env:
-          SEMGREP_APP_TOKEN: "" # Local run only
-
-      - name: Test Semgrep rules
-        run: pnpm run test:semgrep
+          changed-files: ${{ steps.changed-files.outputs.files }}
+          skip-secret-scan: ${{ steps.changed-files.outputs.any_changed != 'true' }}
 
       # Run dependency audits last with continue-on-error so a newly published upstream
       # advisory never skips lint, ShellCheck, secret scanning, Semgrep, or the other audit.
-      - name: Audit Node Dependencies
-        id: node-audit
-        continue-on-error: true
-        run: pnpm audit --audit-level=high
-
-      - name: Audit Python Dependencies
-        id: python-audit
-        continue-on-error: true
-        # Uses centralized CVE suppressions in scripts/ci/python_audit_ignores.json.
-        run: node scripts/ci/python_audit.js
-
-      - name: Fail When Dependency Audit Failed
-        if: steps.node-audit.outcome == 'failure' || steps.python-audit.outcome == 'failure'
-        run: |
-          echo "::error::Dependency audit found a high or critical vulnerability."
-          exit 1
+      - name: Run Dependency Audits
+        uses: ./.github/actions/dependency-audits
 
   # Unit Tests split into 2 parallel shards. Each shard writes a Vitest blob report with its
   # coverage; the final `CI` gate job merges them and checks the coverage floors once, on the
@@ -254,23 +215,8 @@ jobs:
         with:
           workspaces: crates
 
-      - name: Check formatting
-        working-directory: crates
-        run: cargo fmt --all --check
-
-      - name: Run Clippy
-        working-directory: crates
-        run: |
-          set -euo pipefail
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
-
-      - name: Run Rust tests
-        working-directory: crates
-        run: cargo test --locked
-
-      - name: Rebuild and compare the committed modules
-        run: pnpm run wasm:check
+      - name: Run Rust & WebAssembly Checks
+        uses: ./.github/actions/rust-checks
 
   # Build Application once and upload `dist/` + `src/wasm/modem.wasm` for downstream E2E & Lighthouse.
   build:
