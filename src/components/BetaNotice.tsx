@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Alert } from './ui/Alert';
 
 /**
@@ -30,7 +30,7 @@ let dismissedThisSession = false;
  * the send or receive page hides it on both until the page is reloaded.
  * @returns The notice, or nothing once dismissed.
  */
-export function BetaNotice() {
+export const BetaNotice = memo(function BetaNotice() {
   const [dismissed, setDismissed] = useState(dismissedThisSession);
   if (dismissed) return null;
   return (
@@ -46,4 +46,4 @@ export function BetaNotice() {
       held steady.
     </Alert>
   );
-}
+});

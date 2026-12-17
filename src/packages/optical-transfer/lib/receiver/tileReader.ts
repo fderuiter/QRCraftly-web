@@ -28,11 +28,11 @@ import {
   type SupervisedWorkerFailure,
   type WorkerLike,
 } from '@/packages/core/worker';
-import type { QrTile } from '@/packages/qr-decode';
+import type { QrPoint, QrTile } from '@/packages/qr-decode';
 import type { CameraFrameLoop, ScanCorners } from '@/packages/optical-scanner/client';
 import { TILE_LAYOUTS, type TileLayout } from '../multicode/layout';
 import { createDecoderPool, type DecoderPool } from '../multicode/pool';
-import { TileTracker, createSymbolDedup, type Rect } from '../multicode/tracker';
+import { TileTracker, createSymbolDedup, type Rect, type TileCrop } from '../multicode/tracker';
 import type { TileCode, TileReadRequest, TileReadResponse } from './tileContracts';
 
 /**
@@ -62,11 +62,77 @@ function cornersOf(rect: Rect): QrTile['corners'] {
   return [{ x: rect.x, y: rect.y }, { x: right, y: rect.y }, { x: right, y: bottom }, { x: rect.x, y: bottom }];
 }
 
+/**
+ * Computes the integer-clamped union bounding box of planned tile crops inside `(0, 0, frame.width, frame.height)`.
+ * @param crops - Planned tile crops from `TileTracker`.
+ * @param frame - Full camera frame dimensions.
+ * @returns The clamped integer ROI rectangle, or null if no valid positive-area ROI exists.
+ */
+export function unionCropRoi(crops: readonly Pick<TileCrop, 'rect'>[], frame: { width: number; height: number }): Rect | null {
+  if (crops.length === 0 || !Number.isFinite(frame.width) || !Number.isFinite(frame.height)) return null;
+  const frameW = Math.floor(frame.width);
+  const frameH = Math.floor(frame.height);
+  if (frameW <= 0 || frameH <= 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const { rect } of crops) {
+    if (
+      !Number.isFinite(rect.x) ||
+      !Number.isFinite(rect.y) ||
+      !Number.isFinite(rect.width) ||
+      !Number.isFinite(rect.height) ||
+      rect.width <= 0 ||
+      rect.height <= 0
+    ) {
+      continue;
+    }
+    minX = Math.min(minX, rect.x);
+    minY = Math.min(minY, rect.y);
+    maxX = Math.max(maxX, rect.x + rect.width);
+    maxY = Math.max(maxY, rect.y + rect.height);
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+    return null;
+  }
+  const x = Math.max(0, Math.min(frameW, Math.floor(minX)));
+  const y = Math.max(0, Math.min(frameH, Math.floor(minY)));
+  const right = Math.max(x, Math.min(frameW, Math.ceil(maxX)));
+  const bottom = Math.max(y, Math.min(frameH, Math.ceil(maxY)));
+  const width = right - x;
+  const height = bottom - y;
+  if (width <= 0 || height <= 0) return null;
+  return { x, y, width, height };
+}
+
+/**
+ * Translates a QR symbol's four corner points by `(dx, dy)`.
+ * @param corners - Four corners in order (TL, TR, BR, BL).
+ * @param dx - Horizontal offset in pixels.
+ * @param dy - Vertical offset in pixels.
+ * @returns The translated corner tuple.
+ */
+export function offsetCorners(
+  corners: readonly [QrPoint, QrPoint, QrPoint, QrPoint],
+  dx: number,
+  dy: number
+): [QrPoint, QrPoint, QrPoint, QrPoint] {
+  return [
+    { x: corners[0].x + dx, y: corners[0].y + dy },
+    { x: corners[1].x + dx, y: corners[1].y + dy },
+    { x: corners[2].x + dx, y: corners[2].y + dy },
+    { x: corners[3].x + dx, y: corners[3].y + dy },
+  ];
+}
+
 /** What to read in the next frame: a full search, or these tiles from their corners. */
 export interface TilePlan {
   /** Tile numbers, in the order of `tiles`. */
   numbers: number[];
   tiles: QrTile[];
+  /** Union bounding box of the planned crops in integer frame pixels, or null if full-frame fallback is needed. */
+  roi: Rect | null;
 }
 
 /**
@@ -99,7 +165,7 @@ export class TileReadSession {
       const rect = positions.get(tile);
       return { corners: this.corners.get(tile) ?? cornersOf(rect ?? { x: 0, y: 0, width: 0, height: 0 }), version: layout.version, level: 'L' as const };
     });
-    return { numbers, tiles };
+    return { numbers, tiles, roi: unionCropRoi(plan.crops, frame) };
   }
 
   /**
@@ -191,8 +257,8 @@ export interface TileReaderOptions {
   onFrameRead?: (codes: readonly TileCode[]) => void;
   /** Starts one decoder worker. */
   spawnWorker: () => TileWorker;
-  /** Grabs the current camera frame. Defaults to `createImageBitmap`. */
-  grab?: (video: TileVideoSource) => Promise<ImageBitmap>;
+  /** Grabs the current camera frame, optionally cropped to `roi`. Defaults to `createImageBitmap`. */
+  grab?: (video: TileVideoSource, roi?: Rect | null) => Promise<ImageBitmap>;
   /** Decode deadline per job in milliseconds; defaults to {@link TILE_JOB_DEADLINE_MS}. */
   jobDeadlineMs?: number;
   /** Called once a run when every worker slot has failed too often and no frame can be read. */
@@ -204,11 +270,13 @@ export type TileReader = CameraFrameLoop;
 
 interface Job {
   plan: TilePlan | null;
+  roi: Rect | null;
   request: Omit<TileReadRequest, 'id'>;
 }
 
 interface Result {
   plan: TilePlan | null;
+  roi: Rect | null;
   response: TileReadResponse;
 }
 
@@ -265,10 +333,15 @@ export function createTileReader(options: TileReaderOptions): TileReader {
   const deadlineMs = options.jobDeadlineMs ?? TILE_JOB_DEADLINE_MS;
   const grab =
     options.grab ??
-    ((video: TileVideoSource) =>
-      typeof HTMLVideoElement !== 'undefined' && video instanceof HTMLVideoElement
-        ? createImageBitmap(video)
-        : Promise.reject(new Error('No camera frame to grab.')));
+    ((video: TileVideoSource, roi?: Rect | null) => {
+      if (typeof HTMLVideoElement === 'undefined' || !(video instanceof HTMLVideoElement)) {
+        return Promise.reject(new Error('No camera frame to grab.'));
+      }
+      if (roi && roi.width > 0 && roi.height > 0) {
+        return createImageBitmap(video, roi.x, roi.y, roi.width, roi.height);
+      }
+      return createImageBitmap(video);
+    });
   let slots: Slot[] = [];
   let pool: DecoderPool<Job> | null = null;
   let session = new TileReadSession();
@@ -334,7 +407,7 @@ export function createTileReader(options: TileReaderOptions): TileReader {
         }
         const id = ++requestId;
         const workerGeneration = slot.supervisor.generation;
-        pending.set(id, { slot, workerGeneration, resolve: (response) => resolve({ plan: job.plan, response }), reject });
+        pending.set(id, { slot, workerGeneration, resolve: (response) => resolve({ plan: job.plan, roi: job.roi, response }), reject });
         const posted = slot.supervisor.post({ ...job.request, id }, [job.request.image], {
           sequence: id,
           timeoutMs: deadlineMs,
@@ -347,9 +420,12 @@ export function createTileReader(options: TileReaderOptions): TileReader {
 
   const resultFor =
     (owner: number) =>
-    ({ plan, response }: Result): void => {
+    ({ plan, roi, response }: Result): void => {
       if (!running || owner !== generation) return;
-      const codes = session.report(plan, response.codes);
+      const fullFrameCodes = roi
+        ? response.codes.map((code) => (code ? { ...code, corners: offsetCorners(code.corners, roi.x, roi.y) } : null))
+        : response.codes;
+      const codes = session.report(plan, fullFrameCodes);
       if (codes.length > 0) {
         const [first] = codes;
         options.onCorners?.([first.corners[0], first.corners[1], first.corners[2], first.corners[3]]);
@@ -377,14 +453,21 @@ export function createTileReader(options: TileReaderOptions): TileReader {
     grabbing = true;
     try {
       const frame = { width: video.videoWidth, height: video.videoHeight };
-      const image = await grab(video);
+      const plan = session.plan(frame);
+      const roi = plan?.roi ?? null;
+      const image = await grab(video, roi);
       // Stopped, or stopped and started again, while grabbing: this frame belongs to no run.
       if (!running || owner !== generation || active !== pool) {
         image.close();
         return;
       }
-      const plan = session.plan(frame);
-      active.submit(++frameId, [{ plan, request: { image, tiles: plan?.tiles ?? null } }]);
+      const appliedRoi = roi && image.width === roi.width && image.height === roi.height ? roi : null;
+      const requestTiles = plan
+        ? appliedRoi
+          ? plan.tiles.map((tile) => ({ ...tile, corners: offsetCorners(tile.corners, -appliedRoi.x, -appliedRoi.y) }))
+          : plan.tiles
+        : null;
+      active.submit(++frameId, [{ plan, roi: appliedRoi, request: { image, tiles: requestTiles } }]);
     } catch {
       // A frame that cannot be grabbed (the stream just stopped) is skipped.
     } finally {

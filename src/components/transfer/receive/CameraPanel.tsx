@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { memo } from 'react';
 import { Play, Square } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ClearProgressButton } from './ClearProgressButton';
@@ -33,7 +34,7 @@ export interface CameraPanelProps {
  * Camera mode's controls: start or stop the camera scanner, and clear.
  * @returns The control row.
  */
-export function CameraPanel({ scanning, canClear, onStart, onStop, onClear }: CameraPanelProps) {
+export const CameraPanel = memo(function CameraPanel({ scanning, canClear, onStart, onStop, onClear }: CameraPanelProps) {
   return (
     <div className="flex gap-3">
       {!scanning ? (
@@ -58,4 +59,4 @@ export function CameraPanel({ scanning, canClear, onStart, onStop, onClear }: Ca
       {canClear && <ClearProgressButton onClear={onClear} />}
     </div>
   );
-}
+});

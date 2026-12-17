@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { memo } from 'react';
 import { Activity, Cpu } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { SectionHeading } from '@/components/ui/SectionHeading';
@@ -49,7 +50,7 @@ async function simulatePrismStream(clear: () => void, handleFrame: (text: string
  * a production build.
  * @returns The simulation section, or null.
  */
-export function ReceiveSimulator({ onClear, onFrame }: { onClear: () => void; onFrame: (text: string) => void }) {
+export const ReceiveSimulator = memo(function ReceiveSimulator({ onClear, onFrame }: { onClear: () => void; onFrame: (text: string) => void }) {
   if (!import.meta.env.DEV) return null;
   return (
     <>
@@ -72,4 +73,4 @@ export function ReceiveSimulator({ onClear, onFrame }: { onClear: () => void; on
       </section>
     </>
   );
-}
+});

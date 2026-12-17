@@ -29,9 +29,12 @@ let canvas: OffscreenCanvas | null = null;
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
 
 function pixelsOf(image: ImageBitmap): Uint8ClampedArray | null {
-  if (!canvas || canvas.width !== image.width || canvas.height !== image.height) {
+  if (!canvas) {
     canvas = new OffscreenCanvas(image.width, image.height);
     ctx = canvas.getContext('2d', { willReadFrequently: true });
+  } else if (canvas.width !== image.width || canvas.height !== image.height) {
+    canvas.width = image.width;
+    canvas.height = image.height;
   }
   if (!ctx) return null;
   ctx.drawImage(image, 0, 0);

@@ -279,4 +279,82 @@ describe('qr-decode reader (#1178)', () => {
     expect(fromRgba[0].text).toBe('bt601-luma-parity');
     expect(fromRgba).toEqual(fromGrey);
   });
+
+  it('writes 1-byte BT.601 luma with channels = 1 in readTracked and decodes identically to greyscale', async () => {
+    const mod = await compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'));
+    const instance = await instantiateWasm(mod);
+    let capturedHeaderChannel = -1;
+    let capturedReqLen = -1;
+    let capturedLuma: Uint8Array | null = null;
+    const originalFn = instance.fn.bind(instance);
+    vi.spyOn(instance, 'fn').mockImplementation((name: string) => {
+      const target = originalFn(name);
+      if (name !== 'qr_decode_tracked') return target;
+      return (...args: number[]) => {
+        const [reqPtr, reqLen] = args;
+        const reqBytes = new Uint8Array(instance.memory.buffer, reqPtr, reqLen);
+        capturedHeaderChannel = reqBytes[8];
+        capturedReqLen = reqLen;
+        const tileCount = reqBytes[10];
+        capturedLuma = reqBytes.slice(12 + tileCount * 36);
+        return target(...args);
+      };
+    });
+
+    const reader = createQrReader(instance);
+    const width = 480;
+    const height = 240;
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      rgba[i * 4] = 224 + (i % 31);
+      rgba[i * 4 + 1] = 205 + ((i * 5) % 50);
+      rgba[i * 4 + 2] = 190 + ((i * 7) % 65);
+      rgba[i * 4 + 3] = 255;
+    }
+
+    const drawColored = (value: string, left: number, top: number) => {
+      const { size, data } = qrEncoder.create(value, { errorCorrectionLevel: 'M' }).modules;
+      for (let y = -4 * SCALE; y < (size + 4) * SCALE; y++) {
+        for (let x = -4 * SCALE; x < (size + 4) * SCALE; x++) {
+          const row = Math.floor(y / SCALE);
+          const col = Math.floor(x / SCALE);
+          const on = row >= 0 && col >= 0 && row < size && col < size && data[row * size + col] === 1;
+          const idx = ((top + y) * width + left + x) * 4;
+          rgba[idx] = on ? 22 : 236;
+          rgba[idx + 1] = on ? 48 : 218;
+          rgba[idx + 2] = on ? 90 : 192;
+          rgba[idx + 3] = 255;
+        }
+      }
+      return size * SCALE;
+    };
+
+    const side1 = drawColored('tracked-luma-1', 40, 40);
+    const side2 = drawColored('tracked-luma-2', 280, 40);
+    const [found] = reader.read(rgba, width, height);
+    const makeCorners = (x: number, side: number): [QrPoint, QrPoint, QrPoint, QrPoint] => [
+      { x, y: 40 },
+      { x: x + side, y: 40 },
+      { x: x + side, y: 40 + side },
+      { x, y: 40 + side },
+    ];
+    const tiles = [
+      { corners: makeCorners(40, side1), version: found.version, level: 'M' as const },
+      { corners: makeCorners(280, side2), version: found.version, level: 'M' as const },
+    ];
+
+    const expectedGrey = new Uint8Array(width * height);
+    for (let i = 0, p = 0; i < expectedGrey.length; i++, p += 4) {
+      expectedGrey[i] = (306 * rgba[p] + 601 * rgba[p + 1] + 117 * rgba[p + 2] + 512) >> 10;
+    }
+
+    const fromRgba = reader.readTracked(rgba, width, height, tiles);
+    expect(capturedHeaderChannel).toBe(1);
+    expect(capturedReqLen).toBe(12 + tiles.length * 36 + width * height);
+    expect(capturedLuma).toEqual(expectedGrey);
+
+    const fromGrey = reader.readTracked(expectedGrey, width, height, tiles);
+    expect(fromRgba.map((r) => r?.text)).toEqual(['tracked-luma-1', 'tracked-luma-2']);
+    expect(fromRgba).toEqual(fromGrey);
+  });
 });
