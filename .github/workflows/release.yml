@@ -771,7 +771,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
-          ensure-wasm: 'true'
 
       # On a timeout the script prints the last response's status, headers and body start.
       # There is no blind retry: a stale production must fail the release.
@@ -838,7 +837,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
-          ensure-wasm: 'true'
 
       - name: Run Smoke Tests against qrcraftly.com
         env:

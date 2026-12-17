@@ -182,6 +182,14 @@ describe('Release production checks (#1217, #1394)', () => {
     expect(advisory).toContain('PLAYWRIGHT_TEST_BASE_URL: https://qrcraftly.com');
     expect(advisory).toContain('::warning title=qrcraftly.com differs from the build::');
   });
+
+  it('skips Rust/WASM setup in release smoke jobs while keeping Playwright browser caching', () => {
+    for (const smokeJob of [strict, advisory]) {
+      expect(smokeJob).toContain("cache-playwright: 'true'");
+      expect(smokeJob).not.toContain("ensure-wasm: 'true'");
+      expect(smokeJob).not.toContain('ensure-wasm:');
+    }
+  });
 });
 
 describe('GitHub Releases follow the Cloudflare deploy', () => {
