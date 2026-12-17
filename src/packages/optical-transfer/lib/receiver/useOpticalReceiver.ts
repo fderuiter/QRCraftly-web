@@ -84,6 +84,13 @@ export function useOpticalReceiver({
   /** Read several codes per camera frame (#1142), chosen under Advanced. Off by default. */
   const [multiCode, setMultiCode] = useState(false);
 
+  const phaseRef = useRef(receiverState.phase);
+  const receiverErrorRef = useRef(receiverError);
+  const pendingDropletsRef = useRef<string[]>([]);
+  const flushScheduledRef = useRef(false);
+  const dropletFlushRunRef = useRef(0);
+  const acceptingFramesRef = useRef(true);
+
   const handleFrameRef = useRef<(decodedText: string) => void>(() => {});
   /** Ends the worker on unmount, between releasing the video and revoking its URL. Set below. */
   const releaseBox = useRef<() => void>(() => {});
@@ -102,9 +109,15 @@ export function useOpticalReceiver({
   const worker = useReassemblyWorker({
     onManifest: (announced, locked) => {
       telemetry.noteManifest();
-      setReceiverError(null);
+      if (receiverErrorRef.current !== null) {
+        receiverErrorRef.current = null;
+        setReceiverError(null);
+      }
       setManifest(announced);
       setNeedsKey(locked);
+      if (phaseRef.current !== 'verifying' && phaseRef.current !== 'complete') {
+        phaseRef.current = locked ? 'needsKey' : 'receiving';
+      }
       dispatch({ type: 'manifest', needsKey: locked });
       // A transfer that still waits for its key has not been opened by any earlier code (#1303).
       if (locked) setKeyAccepted(null);
@@ -117,9 +130,15 @@ export function useOpticalReceiver({
     onProgress: ({ progress, current, total, rank, dropletsReceived }) => {
       const stats = { k: total ?? 0, rank: rank ?? 0, resolved: current ?? 0, dropletsReceived: dropletsReceived ?? 0, progress: progress ?? 0 };
       const next = telemetry.noteProgress(stats);
-      // A fresh decode (after a failed one) clears the old error.
-      dispatch({ type: 'progress' });
-      setReceiverError(null);
+      // A fresh decode (after a failed one) clears the old error; skip redundant updates once active.
+      if (phaseRef.current !== 'receiving' && phaseRef.current !== 'verifying' && phaseRef.current !== 'complete' && phaseRef.current !== 'needsKey') {
+        phaseRef.current = 'receiving';
+        dispatch({ type: 'progress' });
+      }
+      if (receiverErrorRef.current !== null) {
+        receiverErrorRef.current = null;
+        setReceiverError(null);
+      }
       setFountainStats(next);
     },
     onComplete: (message) => {
@@ -127,7 +146,11 @@ export function useOpticalReceiver({
       setSwitchOffer(null);
       void delivery.handleWorkerComplete(message);
     },
-    onError: (message) => delivery.resetAfterWorkerError(message),
+    onError: (message) => {
+      phaseRef.current = 'failed';
+      receiverErrorRef.current = message;
+      delivery.resetAfterWorkerError(message);
+    },
   });
   const { initWorker, terminateWorker, prismActive } = worker;
 
@@ -150,9 +173,19 @@ export function useOpticalReceiver({
   const { recordFrameRead, reset: resetTelemetry, recordDroplet, resetRate } = telemetry;
   const { clearVideo, startCameraStream } = source;
   useEffect(() => {
+    phaseRef.current = receiverState.phase;
+    receiverErrorRef.current = receiverError;
+    acceptingFramesRef.current = !receiverSuccess && !isVerifying && bcur === null;
+  }, [receiverState.phase, receiverError, receiverSuccess, isVerifying, bcur]);
+  useEffect(() => {
     releaseBox.current = terminateWorker;
     recordFrameReadBox.current = recordFrameRead;
   }, [terminateWorker, recordFrameRead]);
+  useEffect(() => () => {
+    dropletFlushRunRef.current += 1;
+    pendingDropletsRef.current = [];
+    flushScheduledRef.current = false;
+  }, []);
 
   /** Ends the current BC-UR receive: work still queued for it is dropped, and its decoder is let go. */
   const retireBcur = useCallback(() => {
@@ -163,6 +196,9 @@ export function useOpticalReceiver({
   useEffect(() => retireBcur, [retireBcur]);
 
   const handleClear = useCallback(() => {
+    dropletFlushRunRef.current += 1;
+    pendingDropletsRef.current = [];
+    flushScheduledRef.current = false;
     retireBcur();
     bcurDoneRef.current = false;
     terminateWorker();
@@ -177,6 +213,7 @@ export function useOpticalReceiver({
     setBcur(null);
     setBcurProgress(null);
     reportedBcurTooLargeRef.current = false;
+    receiverErrorRef.current = null;
     setReceiverError(null);
     resetDelivery();
     addToast?.({ type: 'info', message: 'Receiver state has been reset.', duration: 3000 });
@@ -235,9 +272,29 @@ export function useOpticalReceiver({
     // Every other code the camera sees (a poster, a URL) is not part of a transfer.
     if (!looksLikePrismFrame(decodedText) && !looksLikeKeyQr(decodedText)) return;
     // Frames are always accepted, even after an error: the worker starts a fresh decode, so a
-    // failed transfer recovers by simply scanning on.
+    // failed transfer recovers by simply scanning on. Batch droplets decoded in the same frame/turn.
     recordDroplet();
-    initWorker().postMessage({ type: 'FOUNTAIN_DROPLET', droplet: decodedText });
+    pendingDropletsRef.current.push(decodedText);
+    if (!flushScheduledRef.current) {
+      flushScheduledRef.current = true;
+      const run = dropletFlushRunRef.current;
+      queueMicrotask(() => {
+        flushScheduledRef.current = false;
+        if (run !== dropletFlushRunRef.current || !acceptingFramesRef.current) {
+          pendingDropletsRef.current = [];
+          return;
+        }
+        const batch = pendingDropletsRef.current;
+        if (batch.length === 0) return;
+        pendingDropletsRef.current = [];
+        const activeWorker = initWorker();
+        if (batch.length === 1) {
+          activeWorker.postMessage({ type: 'FOUNTAIN_DROPLET', droplet: batch[0] });
+        } else {
+          activeWorker.postMessage({ type: 'FOUNTAIN_DROPLETS', droplets: batch });
+        }
+      });
+    }
   }, [receiverSuccess, isVerifying, bcur, initWorker, stopStream, terminateWorker, retireBcur, setIsScanning, prismActive, recordDroplet]);
 
   useEffect(() => {

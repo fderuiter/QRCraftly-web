@@ -67,7 +67,7 @@ function FileTransferReceiveInner() {
     addToast,
     autoDownload: false,
   });
-  const { manifest, receiverError, isScanning, cameraError, bcur, handleClear, startCameraSession, fountainStats, phase, result, receiverMode, setReceiverMode, videoFile, fileValidationError, bundle, saveReceivedFile } = receiver;
+  const { manifest, receiverError, isScanning, cameraError, bcur, handleClear, startCameraSession, fountainStats, phase, result, receiverMode, setReceiverMode, videoFile, fileValidationError, bundle, saveReceivedFile, handleFileUpload } = receiver;
 
   // A wallet-style stream has its own completion view, picked by `bcur` below.
   const isComplete = phase === 'complete' && result?.kind !== 'bcur';
@@ -76,9 +76,13 @@ function FileTransferReceiveInner() {
   const announced = useAnnounced(manifest);
   const saveBundleZip = useSaveBundleZip(bundle, addToast);
 
+  const handleVideoDrop = useCallback(([file]: File[]) => {
+    handleFileUpload(file);
+  }, [handleFileUpload]);
+
   // Drag and drop, or a click, Enter or Space to browse, for the video file upload.
   const drop = useFileDrop({
-    onFiles: ([file]) => receiver.handleFileUpload(file),
+    onFiles: handleVideoDrop,
     accept: 'video/*',
   });
 
@@ -86,6 +90,14 @@ function FileTransferReceiveInner() {
   useRestoreFocus(videoDropzoneRef, receiverMode === 'file');
 
   const [soundOn, setSoundOn] = useArrivalChime(isComplete || bcur !== null);
+
+  const handleUseVideo = useCallback(() => {
+    setReceiverMode('file');
+  }, [setReceiverMode]);
+
+  const handleSaveAll = useCallback(() => {
+    void saveBundleZip();
+  }, [saveBundleZip]);
 
   /** Clears the finished transfer and, in camera mode, starts scanning for the next one. */
   const receiveAnother = useCallback(() => {
@@ -102,7 +114,7 @@ function FileTransferReceiveInner() {
   const completion = completionView(phase, result, bcur, {
     saved: receiver.downloadTriggered,
     onSaveFile: handleManualDownload,
-    onSaveAll: () => void saveBundleZip(),
+    onSaveAll: handleSaveAll,
     onReceiveAnother: receiveAnother,
   });
 
@@ -129,7 +141,7 @@ function FileTransferReceiveInner() {
                 {receiverError && <ReceiveError failure={{ source: 'receiver', message: receiverError }} />}
                 {fileValidationError && <ReceiveError failure={{ source: 'file', message: fileValidationError }} />}
                 {receiverMode === 'camera' && cameraError && !isScanning && (
-                  <ReceiveError failure={{ source: 'camera', message: describeCameraError(cameraError) }} onUseVideo={() => setReceiverMode('file')} />
+                  <ReceiveError failure={{ source: 'camera', message: describeCameraError(cameraError) }} onUseVideo={handleUseVideo} />
                 )}
 
                 {receiverMode === 'camera' ? (

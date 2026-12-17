@@ -210,6 +210,23 @@ function headerOf(length: number, width: number, height: number, tail: [number, 
   return header;
 }
 
+/** Copies greyscale pixels or converts RGBA pixels to BT.601 luma into `dest` at `offset`. */
+function writeLuma(
+  dest: Uint8Array,
+  offset: number,
+  pixels: Uint8ClampedArray | Uint8Array,
+  channels: number,
+  pixelCount: number
+): void {
+  if (channels === 1) {
+    dest.set(pixels, offset);
+  } else {
+    for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
+      dest[offset + i] = (306 * pixels[p] + 601 * pixels[p + 1] + 117 * pixels[p + 2] + 512) >> 10;
+    }
+  }
+}
+
 /** Wraps an instance of the module. The returned reader is synchronous. */
 export function createQrReader(instance: WasmInstance): QrReader {
   const decode = instance.fn('qr_decode');
@@ -278,13 +295,7 @@ export function createQrReader(instance: WasmInstance): QrReader {
       const header = headerOf(REQUEST_HEADER, width, height, [1, flagsOf(options), maxCodes, 0]);
       const reads = call(decode, 'qr_decode', REQUEST_HEADER + pixelCount, maxCodes, (dest) => {
         dest.set(header, 0);
-        if (channels === 1) {
-          dest.set(pixels, REQUEST_HEADER);
-        } else {
-          for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
-            dest[REQUEST_HEADER + i] = (306 * pixels[p] + 601 * pixels[p + 1] + 117 * pixels[p + 2] + 512) >> 10;
-          }
-        }
+        writeLuma(dest, REQUEST_HEADER, pixels, channels, pixelCount);
       });
       return reads.filter((read): read is QrRead => read !== null);
     },
@@ -293,7 +304,8 @@ export function createQrReader(instance: WasmInstance): QrReader {
       if (tiles.length < 1 || tiles.length > MAX_CODES) {
         throw new WasmModuleError('status', `Expected 1 to ${MAX_CODES} tiles, got ${tiles.length}.`);
       }
-      const header = headerOf(REQUEST_HEADER + tiles.length * TILE_RECORD, width, height, [channels, 0, tiles.length, 0]);
+      const pixelCount = width * height;
+      const header = headerOf(REQUEST_HEADER + tiles.length * TILE_RECORD, width, height, [1, 0, tiles.length, 0]);
       const view = new DataView(header.buffer);
       tiles.forEach((tile, t) => {
         if (!Number.isInteger(tile.version) || tile.version < 1 || tile.version > 40) {
@@ -306,9 +318,9 @@ export function createQrReader(instance: WasmInstance): QrReader {
           view.setFloat32(at + 8 + k * 8, corner.y, true);
         });
       });
-      return call(decodeTracked, 'qr_decode_tracked', header.length + pixels.length, tiles.length, (dest) => {
+      return call(decodeTracked, 'qr_decode_tracked', header.length + pixelCount, tiles.length, (dest) => {
         dest.set(header, 0);
-        dest.set(pixels, header.length);
+        writeLuma(dest, header.length, pixels, channels, pixelCount);
       });
     },
   };

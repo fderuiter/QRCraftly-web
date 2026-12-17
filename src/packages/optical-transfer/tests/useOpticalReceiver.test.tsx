@@ -204,6 +204,31 @@ describe('useOpticalReceiver', () => {
     await waitFor(() => expect(result.current.receiverError).toMatch(/newer version/));
   });
 
+  it('batches multiple droplets decoded in the same frame into one FOUNTAIN_DROPLETS message', async () => {
+    const stream = await streamFor('batched droplets '.repeat(25));
+    const messages: Array<{ type: string; droplets?: string[]; droplet?: string }> = [];
+    globalThis.mockWorkerControl.setInterceptor((message: { type: string; droplets?: string[]; droplet?: string }) => {
+      messages.push(message);
+    });
+    try {
+      const { result } = renderHook(() => useOpticalReceiver(receiverOptions()));
+      const frameTexts = [stream.frameText(0), stream.frameText(1), stream.frameText(2), stream.frameText(3)];
+
+      await act(async () => {
+        for (const textFrame of frameTexts) {
+          result.current.handleFrame(textFrame);
+        }
+      });
+
+      await waitFor(() => expect(messages.filter((m) => m.type === 'FOUNTAIN_DROPLETS')).toHaveLength(1));
+      const batchMessages = messages.filter((m) => m.type === 'FOUNTAIN_DROPLETS');
+      expect(batchMessages[0].droplets).toEqual(frameTexts);
+      expect(messages.filter((m) => m.type === 'FOUNTAIN_DROPLET')).toHaveLength(0);
+    } finally {
+      globalThis.mockWorkerControl.setInterceptor(null);
+    }
+  });
+
   describe('Dual-Mode Receiver & Object URL Management', () => {
     it('should initialize in camera mode by default and allow mode toggling', () => {
       const { result } = renderHook(() => useOpticalReceiver(receiverOptions()));

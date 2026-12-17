@@ -26,6 +26,12 @@ export interface FountainWorkerMessage {
   droplet: string;
 }
 
+export interface FountainBatchWorkerMessage {
+  type: 'FOUNTAIN_DROPLETS';
+  /** Decoded QR texts from one camera frame: Prism frames or key QRs. */
+  droplets: string[];
+}
+
 export interface ClearWorkerMessage {
   type: 'CLEAR';
 }
@@ -51,13 +57,22 @@ export interface SwitchDecisionMessage {
 
 export type FileReassemblyIncomingMessage =
   | FountainWorkerMessage
+  | FountainBatchWorkerMessage
   | ClearWorkerMessage
   | IgnoreSessionMessage
   | SetKeyMessage
   | SwitchDecisionMessage;
 
+/** Minimum interval between throttled PROGRESS messages (within 80–100 ms). */
+const PROGRESS_THROTTLE_MS = 85;
+
+type ProgressSnapshot = NonNullable<ReturnType<FountainReassembler['snapshot']>>;
+
 let reassembler: FountainReassembler | null = null;
 let finalizing = false;
+let lastProgressAt: number | null = null;
+let pendingProgress: ProgressSnapshot | null = null;
+let progressTimer: ReturnType<typeof setTimeout> | null = null;
 /** The outer code's module (#1141): undefined while it loads, null if this browser cannot load it. */
 let fecModule: WebAssembly.Module | null | undefined;
 
@@ -85,13 +100,23 @@ function post(message: Record<string, unknown>, transfer: Transferable[] = []): 
   self.postMessage(message, { transfer });
 }
 
+function clearPendingProgress(): void {
+  if (progressTimer !== null) {
+    clearTimeout(progressTimer);
+    progressTimer = null;
+  }
+  pendingProgress = null;
+}
+
 function resetWorkerState(keepKey = false): void {
   // Reset rather than drop the reassembler: it remembers the finished session and ignores its frames.
   reassembler?.reset(keepKey);
   finalizing = false;
+  clearPendingProgress();
+  lastProgressAt = null;
 }
 
-function postProgress(snapshot: NonNullable<ReturnType<FountainReassembler['snapshot']>>): void {
+function postProgress(snapshot: ProgressSnapshot): void {
   post({
     type: 'PROGRESS',
     progress: snapshot.progress,
@@ -102,19 +127,63 @@ function postProgress(snapshot: NonNullable<ReturnType<FountainReassembler['snap
   });
 }
 
+function flushProgress(snapshot?: ProgressSnapshot | null): void {
+  const toSend = snapshot ?? pendingProgress;
+  clearPendingProgress();
+  if (!toSend) return;
+  lastProgressAt = performance.now();
+  postProgress(toSend);
+}
+
+function scheduleProgress(snapshot: ProgressSnapshot): void {
+  const now = performance.now();
+  if (lastProgressAt === null || now - lastProgressAt >= PROGRESS_THROTTLE_MS) {
+    clearPendingProgress();
+    lastProgressAt = now;
+    postProgress(snapshot);
+    return;
+  }
+  pendingProgress = snapshot;
+  if (progressTimer === null) {
+    const remaining = Math.max(0, PROGRESS_THROTTLE_MS - (now - lastProgressAt));
+    progressTimer = setTimeout(() => {
+      progressTimer = null;
+      if (!pendingProgress || finalizing) {
+        pendingProgress = null;
+        return;
+      }
+      const latest = pendingProgress;
+      pendingProgress = null;
+      lastProgressAt = performance.now();
+      postProgress(latest);
+    }, remaining);
+  }
+}
+
 /** Posts what the reassembler wants the person to see: a message, a manifest, an offer. */
-function postNotices(active: FountainReassembler): void {
+function postNotices(active: FountainReassembler): { flushedImmediate: boolean } {
+  let flushedImmediate = false;
   const rejection = active.takeRejection();
-  if (rejection) post({ type: 'ERROR', error: rejection });
+  if (rejection) {
+    flushProgress();
+    post({ type: 'ERROR', error: rejection });
+    flushedImmediate = true;
+  }
   const manifest = active.takeManifest();
-  if (manifest) post({ type: 'MANIFEST', manifest, needsKey: active.needsKey });
+  if (manifest) {
+    flushProgress();
+    post({ type: 'MANIFEST', manifest, needsKey: active.needsKey });
+    flushedImmediate = true;
+  }
   const offer = active.takeSwitchOffer();
   if (offer) post({ type: 'SWITCH_OFFER', offer });
+  return { flushedImmediate };
 }
 
 /** On completion, opens the files, verifies them and posts them. */
 async function finishIfComplete(active: FountainReassembler): Promise<void> {
   if (finalizing || !active.isComplete) return;
+  flushProgress();
   finalizing = true;
   let failed = false;
   try {
@@ -139,6 +208,7 @@ async function finishIfComplete(active: FountainReassembler): Promise<void> {
     );
   } catch (err: unknown) {
     failed = true;
+    flushProgress();
     post({ type: 'ERROR', error: err instanceof Error ? err.message : 'Reassembly failed' });
   } finally {
     // After a failed finalize the key stays, so the honest stream can still open (#1303).
@@ -160,24 +230,48 @@ async function handleKey(active: FountainReassembler, secret: Uint8Array | null)
 }
 
 /**
- * Feeds one frame to the stateless reassembler. A manifest is announced as soon as it is accepted;
- * on completion the files are decrypted, decompressed, verified against the manifest and posted.
+ * Feeds one or more frames from a camera frame to the stateless reassembler. Manifests, errors,
+ * key statuses, switch offers and completions post immediately; progress updates are throttled.
  */
-async function handleFrame(text: string): Promise<void> {
-  if (finalizing) return;
+async function handleFrames(texts: readonly string[]): Promise<void> {
+  if (finalizing || texts.length === 0) return;
   const active = activeReassembler();
+  let latestSnapshot: ProgressSnapshot | null = null;
 
-  const keySecret = parseKeyQr(text);
-  if (keySecret) {
-    await handleKey(active, keySecret);
-    return;
+  for (const text of texts) {
+    if (finalizing) return;
+    const keySecret = parseKeyQr(text);
+    if (keySecret) {
+      if (latestSnapshot) {
+        scheduleProgress(latestSnapshot);
+        latestSnapshot = null;
+      }
+      await handleKey(active, keySecret);
+      continue;
+    }
+
+    const snapshot = active.ingest(text);
+    const { flushedImmediate } = postNotices(active);
+    if (!snapshot) continue;
+
+    if (active.isComplete) {
+      flushProgress(snapshot);
+      latestSnapshot = null;
+      await finishIfComplete(active);
+      return;
+    }
+
+    if (lastProgressAt === null || flushedImmediate) {
+      flushProgress(snapshot);
+      latestSnapshot = null;
+    } else {
+      latestSnapshot = snapshot;
+    }
   }
 
-  const snapshot = active.ingest(text);
-  postNotices(active);
-  if (!snapshot) return;
-  postProgress(snapshot);
-  await finishIfComplete(active);
+  if (latestSnapshot) {
+    scheduleProgress(latestSnapshot);
+  }
 }
 
 self.onmessage = async (e: MessageEvent<FileReassemblyIncomingMessage>) => {
@@ -205,9 +299,14 @@ self.onmessage = async (e: MessageEvent<FileReassemblyIncomingMessage>) => {
       return;
     }
     if (data.type === 'FOUNTAIN_DROPLET') {
-      await handleFrame(data.droplet);
+      await handleFrames([data.droplet]);
+      return;
+    }
+    if (data.type === 'FOUNTAIN_DROPLETS') {
+      await handleFrames(data.droplets);
     }
   } catch (err: unknown) {
+    flushProgress();
     post({ type: 'ERROR', error: err instanceof Error && err.message ? err.message : 'Unknown reassembly error' });
   }
 };

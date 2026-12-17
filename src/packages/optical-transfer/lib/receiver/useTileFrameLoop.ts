@@ -25,6 +25,20 @@ import { createTileReader, type TileReader } from './tileReader';
 
 /** How long the lock-on brackets stay after the last code the camera read. */
 const LOCK_ON_HOLD_MS = 400;
+/** Minimum interval between lock-on bracket state updates (~16.7 Hz, within 15–20 Hz). */
+const LOCK_ON_MIN_INTERVAL_MS = 60;
+/** Minimum corner movement in pixels required to trigger a lock-on re-render. */
+const LOCK_ON_MIN_DELTA_PX = 2;
+
+function cornersMovedEnough(prev: ScanCorners, next: ScanCorners): boolean {
+  const minDistSq = LOCK_ON_MIN_DELTA_PX * LOCK_ON_MIN_DELTA_PX;
+  for (let i = 0; i < 4; i++) {
+    const dx = next[i].x - prev[i].x;
+    const dy = next[i].y - prev[i].y;
+    if (dx * dx + dy * dy >= minDistSq) return true;
+  }
+  return false;
+}
 
 /** Where the multi-code reader sends what it reads. Read through the ref on every frame. */
 export interface TileFrameHandlers {
@@ -41,11 +55,38 @@ export function useTileFrameLoop(videoRef: RefObject<HTMLVideoElement | null>, h
   // Where the code the camera last read sits in the frame, for the lock-on brackets. It clears
   // when no code was read for a moment, so the brackets do not hang on an empty frame.
   const [lockOn, setLockOn] = useState<ScanCorners | null>(null);
+  const lockOnRef = useRef<ScanCorners | null>(null);
+  const lastLockOnAtRef = useRef<number>(-Infinity);
   const lockOnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const markLockOn = useCallback((corners: ScanCorners | null) => {
-    if (lockOnTimer.current) clearTimeout(lockOnTimer.current);
+    if (lockOnTimer.current) {
+      clearTimeout(lockOnTimer.current);
+      lockOnTimer.current = null;
+    }
+    if (!corners) {
+      if (lockOnRef.current !== null) {
+        lockOnRef.current = null;
+        lastLockOnAtRef.current = -Infinity;
+        setLockOn(null);
+      }
+      return;
+    }
+    lockOnTimer.current = setTimeout(() => {
+      lockOnTimer.current = null;
+      lockOnRef.current = null;
+      lastLockOnAtRef.current = -Infinity;
+      setLockOn(null);
+    }, LOCK_ON_HOLD_MS);
+
+    const prev = lockOnRef.current;
+    const now = performance.now();
+    if (prev !== null) {
+      if (!cornersMovedEnough(prev, corners)) return;
+      if (now - lastLockOnAtRef.current < LOCK_ON_MIN_INTERVAL_MS) return;
+    }
+    lockOnRef.current = corners;
+    lastLockOnAtRef.current = now;
     setLockOn(corners);
-    if (corners) lockOnTimer.current = setTimeout(() => setLockOn(null), LOCK_ON_HOLD_MS);
   }, []);
   useEffect(() => () => {
     if (lockOnTimer.current) clearTimeout(lockOnTimer.current);

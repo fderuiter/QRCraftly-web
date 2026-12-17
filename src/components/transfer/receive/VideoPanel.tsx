@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import type React from 'react';
+import { memo, type Ref } from 'react';
 import { Upload } from 'lucide-react';
 import type { useFileDrop } from '@/hooks/useFileDrop';
 import { Button } from '@/components/ui/Button';
@@ -31,14 +31,14 @@ export interface VideoPanelProps {
   canClear: boolean;
   onClear: () => void;
   /** Optional ref forwarded to the dropzone button for focus restoration. */
-  dropzoneRef?: React.Ref<HTMLButtonElement>;
+  dropzoneRef?: Ref<HTMLButtonElement>;
 }
 
 /**
  * Video mode's controls: the drop zone, the file picker and clear.
  * @returns The video controls.
  */
-export function VideoPanel({ videoFile, drop, canClear, onClear, dropzoneRef }: VideoPanelProps) {
+export const VideoPanel = memo(function VideoPanel({ videoFile, drop, canClear, onClear, dropzoneRef }: VideoPanelProps) {
   const { isDragging, dropProps, browseProps, inputProps, inputRef } = drop;
   return (
     <div className="space-y-3">
@@ -85,4 +85,4 @@ export function VideoPanel({ videoFile, drop, canClear, onClear, dropzoneRef }: 
       )}
     </div>
   );
-}
+});

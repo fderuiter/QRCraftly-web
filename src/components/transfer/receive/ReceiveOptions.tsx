@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useEffect, useState, type RefObject } from 'react';
+import { memo, useEffect, useState, type RefObject } from 'react';
 import { ChevronDown, QrCode } from 'lucide-react';
 import { AccordionItem } from '@/components/ui/Accordion';
 import { Button } from '@/components/ui/Button';
@@ -116,7 +116,7 @@ function FeedbackOverlay({ canvasRef }: { canvasRef: RefObject<HTMLCanvasElement
  * feedback code that lets the sender steer, painted in a corner while it is on.
  * @returns The options.
  */
-export function ReceiveOptions({ soundOn, onSoundChange, multiCode, onMultiCodeChange, camera, layerHint, steerSender, onSteerSenderChange, feedbackActive, feedbackCanvasRef }: ReceiveOptionsProps) {
+export const ReceiveOptions = memo(function ReceiveOptions({ soundOn, onSoundChange, multiCode, onMultiCodeChange, camera, layerHint, steerSender, onSteerSenderChange, feedbackActive, feedbackCanvasRef }: ReceiveOptionsProps) {
   return (
     <>
       <ToggleSwitch id="receive-sound" label="Play a chime when the file arrives" checked={soundOn}
@@ -165,4 +165,4 @@ export function ReceiveOptions({ soundOn, onSoundChange, multiCode, onMultiCodeC
       {feedbackActive && <FeedbackOverlay canvasRef={feedbackCanvasRef} />}
     </>
   );
-}
+});

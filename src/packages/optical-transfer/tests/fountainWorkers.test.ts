@@ -466,4 +466,91 @@ describe('Fountain sender and receiver workers', () => {
     });
 
   });
+
+  describe('droplet batching and progress throttling', () => {
+    it('ingests FOUNTAIN_DROPLETS batches, throttles PROGRESS to <= 15/s, and flushes immediately on first droplet and COMPLETE', async () => {
+      vi.useFakeTimers();
+      try {
+        const layout = TILE_LAYOUTS['3x2-v20'];
+        const bytes = randomBytes(12000, 41);
+        const init = await startFountain(new File([bytes], 'batched.bin', { type: 'application/octet-stream' }), { tiles: layout.id });
+        const k = init?.fountain.k ?? 0;
+        expect(k).toBeGreaterThan(0);
+
+        await pump(Math.ceil((k / layout.symbolsPerFrame) * 3) + 30);
+        const allFrames = qrCalls.map(c => c.text);
+        posted = [];
+
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+
+        // Simulate 60 fps batches of 6 tiles (16 ms per camera frame).
+        let completed = false;
+        let batchesSent = 0;
+        for (let offset = 0; offset < allFrames.length; offset += layout.tiles) {
+          const batch = allFrames.slice(offset, offset + layout.tiles);
+          await reassemblyHandler({ data: { type: 'FOUNTAIN_DROPLETS', droplets: batch } });
+          batchesSent += 1;
+          if (batchesSent === 1) {
+            // Manifest and first accepted droplet flush immediately without waiting for the throttle window.
+            expect(posted.some(m => m.type === 'MANIFEST')).toBe(true);
+            const firstProgress = posted.find(m => m.type === 'PROGRESS');
+            expect(firstProgress).toBeDefined();
+            expect(firstProgress?.dropletsReceived).toBe(1);
+          }
+          if (posted.some(m => m.type === 'COMPLETE')) {
+            completed = true;
+            break;
+          }
+          now += 16;
+          vi.advanceTimersByTime(16);
+        }
+
+        expect(completed).toBe(true);
+        const progressMessages = posted.filter(m => m.type === 'PROGRESS');
+        const elapsedSeconds = Math.max(1, now / 1000);
+        expect(progressMessages.length / elapsedSeconds).toBeLessThanOrEqual(15);
+        // Final PROGRESS (100%) and COMPLETE flush immediately on completion.
+        expect(progressMessages.at(-1)).toMatchObject({ total: k, rank: k, progress: 100 });
+        const complete = posted.find(m => m.type === 'COMPLETE') as { buffer: ArrayBuffer } | undefined;
+        expect(new Uint8Array(complete?.buffer ?? new ArrayBuffer(0))).toEqual(bytes);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('flushes pending PROGRESS immediately when an error occurs', async () => {
+      vi.useFakeTimers();
+      try {
+        let now = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const stream = handmadeStream(randomBytes(400, 19), { size: 400, sha256: 'ab'.repeat(32) });
+
+        // Announce the manifest first so subsequent data droplets emit progress snapshots.
+        await reassemblyHandler({ data: { type: 'FOUNTAIN_DROPLET', droplet: stream.frameText(0) } });
+        expect(posted.filter(m => m.type === 'MANIFEST')).toHaveLength(1);
+
+        // First data droplet flushes immediately.
+        await reassemblyHandler({ data: { type: 'FOUNTAIN_DROPLET', droplet: stream.frameText(1) } });
+        expect(posted.filter(m => m.type === 'PROGRESS')).toHaveLength(1);
+
+        // Second data droplet within throttle window is buffered (pending).
+        now += 10;
+        await reassemblyHandler({ data: { type: 'FOUNTAIN_DROPLET', droplet: stream.frameText(2) } });
+        expect(posted.filter(m => m.type === 'PROGRESS')).toHaveLength(1);
+
+        // Oversized manifest triggers ERROR immediately and flushes the pending PROGRESS first.
+        const tooBig = handmadeStream(new Uint8Array(64), { size: 2_000_000_000, sha256: 'a'.repeat(64) });
+        now += 5;
+        await reassemblyHandler({ data: { type: 'FOUNTAIN_DROPLET', droplet: tooBig.frameText(0) } });
+
+        const progressIdx = posted.map(m => m.type).lastIndexOf('PROGRESS');
+        const errorIdx = posted.findIndex(m => m.type === 'ERROR');
+        expect(posted.filter(m => m.type === 'PROGRESS')).toHaveLength(2);
+        expect(errorIdx).toBeGreaterThan(progressIdx);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });
