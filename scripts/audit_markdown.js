@@ -4,7 +4,7 @@ import { createRequire } from 'module';
 import { parseFrontmatter, isQuarantined } from './compile_docs_manifest.js';
 
 import { tokenize, walk, slugify, MarkdownSyntaxError } from './utils/markdown/index.js';
-import { readCrates } from './utils/rustWorkspace.js';
+import { parseMembers, readCrates } from './utils/rustWorkspace.js';
 
 const require = createRequire(import.meta.url);
 // typescript ships as CJS; use createRequire so pnpm hoisting works.
@@ -100,7 +100,10 @@ export const REMEDIATION_HINTS = {
   dangerousUrl: 'Use safe https:// or site-relative /... links; dangerous schemes (javascript:, data:, vbscript:, file:) are forbidden.',
   packageCoverage: 'Document every directory in src/packages/ (marking optical-modem experimental) and every subpath in src/packages/core/ in both docs/public/INTEGRATION.md and developer-integration-guide in src/data/guides.ts.',
   rustCrateCoverage: 'Document every Rust workspace crate from crates/Cargo.toml in docs/RUST.md, and document every cdylib WebAssembly module in docs/SECURITY.md, docs/FOUNDRY.md, and README.md.',
-  orphanPublicDoc: 'Add at least one inbound Markdown link from README.md to every publish-approved document in docs/public/.'
+  orphanPublicDoc: 'Add at least one inbound Markdown link from README.md to every publish-approved document in docs/public/.',
+  moduleReadmeCoverage: 'Add a non-empty README.md in every Rust crate directory under crates/ and every TypeScript package directory under src/packages/.',
+  deepLinkReadme: 'Add a non-empty README.md in the target directory referenced by subpath or getRepositoryTreeUrl, or point the deep link at a documented directory.',
+  moduleReadmeFreshness: 'Mention every root .ts entry point in each src/packages/<pkg>/README.md and match the crates/Cargo.toml member name in each crates/<crate>/README.md.'
 };
 
 /**
@@ -124,8 +127,23 @@ function listMarkdown(relativeDir) {
     .sort();
 }
 
+function listSubdirReadmes(parentDir) {
+  const absoluteParent = path.join(repoRoot, parentDir);
+  if (!fs.existsSync(absoluteParent)) return [];
+  return fs.readdirSync(absoluteParent, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => `${parentDir}/${entry.name}/README.md`)
+    .filter(relPath => fs.existsSync(path.join(repoRoot, relPath)))
+    .sort();
+}
+
 export function getFilesToAudit() {
-  const rawList = [...AUDITED_DOC_DIRS.flatMap(listMarkdown), ...AUDITED_DOC_FILES];
+  const rawList = [
+    ...AUDITED_DOC_DIRS.flatMap(listMarkdown),
+    ...AUDITED_DOC_FILES,
+    ...listSubdirReadmes('crates'),
+    ...listSubdirReadmes('src/packages'),
+  ];
   return [...new Set(rawList)].filter(file => !isQuarantined(file));
 }
 
@@ -1069,6 +1087,257 @@ export function checkOrphanPublicDocs(options = {}) {
   return localHasErrors;
 }
 
+function getWorkspaceCrateMembers() {
+  const cargoTomlPath = path.join(repoRoot, 'crates', 'Cargo.toml');
+  if (!fs.existsSync(cargoTomlPath)) return [];
+  return parseMembers(fs.readFileSync(cargoTomlPath, 'utf-8'));
+}
+
+function getPackageDirNames() {
+  const packagesDir = path.join(repoRoot, 'src', 'packages');
+  if (!fs.existsSync(packagesDir)) return [];
+  return fs.readdirSync(packagesDir, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+    .sort();
+}
+
+function listTsFilesRecursive(relativeDir) {
+  const absoluteDir = path.join(repoRoot, relativeDir);
+  if (!fs.existsSync(absoluteDir)) return [];
+  const results = [];
+  for (const entry of fs.readdirSync(absoluteDir, { withFileTypes: true })) {
+    const child = `${relativeDir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      results.push(...listTsFilesRecursive(child));
+    } else if (
+      entry.isFile() &&
+      (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) &&
+      !entry.name.endsWith('.test.ts') &&
+      !entry.name.endsWith('.test.tsx') &&
+      !entry.name.endsWith('.d.ts')
+    ) {
+      results.push(child);
+    }
+  }
+  return results.sort();
+}
+
+/**
+ * Verifies that every Rust workspace member in `crates/Cargo.toml` and every directory in
+ * `src/packages/` contains a non-empty `README.md`.
+ * @param {{
+ *   crateMembers?: string[] | null,
+ *   packages?: string[] | null,
+ *   exists?: ((relPath: string) => boolean) | null,
+ *   readFile?: ((relPath: string) => string) | null
+ * }} [options] Optional overrides for tests.
+ * @returns {boolean} True when any missing or empty README was reported.
+ */
+export function checkWorkspaceReadmeCoverage(options = {}) {
+  const {
+    crateMembers = null,
+    packages = null,
+    exists = (relPath) => fs.existsSync(path.join(repoRoot, relPath)),
+    readFile = (relPath) => getParsedFile(relPath).content,
+  } = options;
+
+  const members = crateMembers !== null ? crateMembers : getWorkspaceCrateMembers();
+  const packageNames = packages !== null ? packages : getPackageDirNames();
+  let localHasErrors = false;
+
+  for (const member of members) {
+    const readmePath = `crates/${member}/README.md`;
+    if (!exists(readmePath) || readFile(readmePath).trim().length === 0) {
+      reportError(readmePath, `Rust workspace crate '${member}' is missing a non-empty '${readmePath}'.`, 'moduleReadmeCoverage');
+      localHasErrors = true;
+    }
+  }
+
+  for (const pkg of packageNames) {
+    const readmePath = `src/packages/${pkg}/README.md`;
+    if (!exists(readmePath) || readFile(readmePath).trim().length === 0) {
+      reportError(readmePath, `TypeScript package '${pkg}' is missing a non-empty '${readmePath}'.`, 'moduleReadmeCoverage');
+      localHasErrors = true;
+    }
+  }
+
+  return localHasErrors;
+}
+
+const DEEP_LINK_SOURCE_FILES = [
+  'src/data/contentRegistry.ts',
+  'src/data/guides.ts',
+  'src/components/OpticalProtocolSection.tsx',
+];
+
+/**
+ * Verifies that every repository deep link (`subpath` properties in `contentRegistry.ts`,
+ * `guides.ts`, and `OpticalProtocolSection.tsx`, plus `getRepositoryTreeUrl(...)` calls in
+ * those files and under `src/pages/`) targets a directory with a non-empty `README.md`.
+ * @param {{
+ *   files?: string[] | null,
+ *   readFile?: ((relPath: string) => string) | null,
+ *   exists?: ((relPath: string) => boolean) | null
+ * }} [options] Optional overrides for tests.
+ * @returns {boolean} True when any deep link targets an undocumented directory.
+ */
+export function checkRepositoryDeepLinks(options = {}) {
+  const {
+    files = null,
+    readFile = (relPath) => fs.readFileSync(path.join(repoRoot, relPath), 'utf-8'),
+    exists = (relPath) => fs.existsSync(path.join(repoRoot, relPath)),
+  } = options;
+
+  const targetFiles = files !== null
+    ? files
+    : [...new Set([...DEEP_LINK_SOURCE_FILES, ...listTsFilesRecursive('src/pages')])];
+
+  let localHasErrors = false;
+
+  for (const file of targetFiles) {
+    if (files === null && !exists(file)) continue;
+    const sourceText = readFile(file);
+    const scriptKind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, scriptKind);
+    const constants = collectStringConstants(sourceFile, file);
+    const links = [];
+
+    const visit = (node) => {
+      if (ts.isPropertyAssignment(node)) {
+        const key = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : null;
+        if (key === 'subpath') {
+          const val = evalStringNode(node.initializer, constants);
+          if (val !== null) {
+            links.push({ target: val, context: `subpath: '${val}'` });
+          }
+        }
+      } else if (ts.isCallExpression(node)) {
+        const callee = node.expression;
+        const isTreeCall =
+          (ts.isIdentifier(callee) && callee.text === 'getRepositoryTreeUrl') ||
+          (ts.isPropertyAccessExpression(callee) && callee.name.text === 'getRepositoryTreeUrl');
+        if (isTreeCall) {
+          if (node.arguments.length === 0) {
+            links.push({ target: '', context: 'getRepositoryTreeUrl()' });
+          } else {
+            const val = evalStringNode(node.arguments[0], constants);
+            if (val !== null) {
+              links.push({ target: val, context: `getRepositoryTreeUrl('${val}')` });
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+
+    visit(sourceFile);
+
+    for (const { target, context } of links) {
+      const clean = target.trim().replace(/^\/+|\/+$/g, '');
+      const readmePath = clean ? `${clean}/README.md` : 'README.md';
+      if (!exists(readmePath) || readFile(readmePath).trim().length === 0) {
+        reportError(
+          file,
+          `Repository deep link (${context}) targets '${clean || '.'}' which lacks a non-empty '${readmePath}'.`,
+          'deepLinkReadme'
+        );
+        localHasErrors = true;
+      }
+    }
+  }
+
+  return localHasErrors;
+}
+
+function getPackageRootEntryPoints(pkg) {
+  const pkgDir = path.join(repoRoot, 'src', 'packages', pkg);
+  if (!fs.existsSync(pkgDir)) return [];
+  return fs.readdirSync(pkgDir, { withFileTypes: true })
+    .filter(entry =>
+      entry.isFile() &&
+      entry.name.endsWith('.ts') &&
+      !entry.name.endsWith('.test.ts') &&
+      !entry.name.endsWith('.d.ts')
+    )
+    .map(entry => entry.name)
+    .sort();
+}
+
+function readmeMentionsEntryPoint(readmeText, pkg, entryFile) {
+  const stem = entryFile.replace(/\.ts$/, '');
+  if (readmeText.includes(entryFile) || readmeText.includes(`\`${stem}\``)) {
+    return true;
+  }
+  if (entryFile === 'index.ts' && readmeText.includes(`@/packages/${pkg}`)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Verifies that each package `README.md` under `src/packages/` mentions all of its root `.ts`
+ * entry points, and each crate `README.md` under `crates/` mentions its `crates/Cargo.toml`
+ * member name.
+ * @param {{
+ *   packages?: string[] | null,
+ *   packageEntryPoints?: Map<string, string[]> | null,
+ *   crateMembers?: string[] | null,
+ *   exists?: ((relPath: string) => boolean) | null,
+ *   readFile?: ((relPath: string) => string) | null
+ * }} [options] Optional overrides for tests.
+ * @returns {boolean} True when any freshness error was reported.
+ */
+export function checkModuleReadmeFreshness(options = {}) {
+  const {
+    packages = null,
+    packageEntryPoints = null,
+    crateMembers = null,
+    exists = (relPath) => fs.existsSync(path.join(repoRoot, relPath)),
+    readFile = (relPath) => getParsedFile(relPath).content,
+  } = options;
+
+  const packageNames = packages !== null ? packages : getPackageDirNames();
+  const members = crateMembers !== null ? crateMembers : getWorkspaceCrateMembers();
+  let localHasErrors = false;
+
+  for (const pkg of packageNames) {
+    const readmePath = `src/packages/${pkg}/README.md`;
+    if (!exists(readmePath)) continue;
+    const content = readFile(readmePath);
+    const entryPoints = packageEntryPoints !== null
+      ? (packageEntryPoints.get(pkg) ?? [])
+      : getPackageRootEntryPoints(pkg);
+
+    for (const entryFile of entryPoints) {
+      if (!readmeMentionsEntryPoint(content, pkg, entryFile)) {
+        reportError(
+          readmePath,
+          `Package README '${readmePath}' does not mention root entry point '${entryFile}'.`,
+          'moduleReadmeFreshness'
+        );
+        localHasErrors = true;
+      }
+    }
+  }
+
+  for (const member of members) {
+    const readmePath = `crates/${member}/README.md`;
+    if (!exists(readmePath)) continue;
+    const content = readFile(readmePath);
+    if (!containsCrateToken(content, member)) {
+      reportError(
+        readmePath,
+        `Crate README '${readmePath}' does not mention its crates/Cargo.toml member name '${member}'.`,
+        'moduleReadmeFreshness'
+      );
+      localHasErrors = true;
+    }
+  }
+
+  return localHasErrors;
+}
+
 export function checkCodeSnippets(filesList, options = {}) {
   let localHasErrors = false;
   const virtualFiles = new Map();
@@ -1267,6 +1536,9 @@ export function runAudit() {
   checkIntegrationPackageCoverage();
   checkRustCrateDocCoverage();
   checkOrphanPublicDocs();
+  checkWorkspaceReadmeCoverage();
+  checkRepositoryDeepLinks();
+  checkModuleReadmeFreshness();
   
   // 4. Extract and verify TypeScript/TSX code blocks in Markdown files and src/data/guides.ts
   checkCodeSnippets([...files, GUIDES_FILE]);

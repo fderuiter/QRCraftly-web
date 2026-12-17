@@ -21,7 +21,24 @@ import path from 'path';
 
 const repoRoot = path.join(import.meta.dirname, '..');
 
-export const PROSE_FILES = ['README.md', 'CONTRIBUTING.md', 'docs/SECURITY.md'];
+function discoverSubdirReadmes(parentDir) {
+  const absolute = path.join(repoRoot, parentDir);
+  if (!fs.existsSync(absolute)) return [];
+  return fs
+    .readdirSync(absolute, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `${parentDir}/${entry.name}/README.md`)
+    .filter((relative) => fs.existsSync(path.join(repoRoot, relative)))
+    .sort();
+}
+
+export const PROSE_FILES = [
+  'README.md',
+  'CONTRIBUTING.md',
+  'docs/SECURITY.md',
+  ...discoverSubdirReadmes('crates'),
+  ...discoverSubdirReadmes('src/packages'),
+];
 export const ASSET_DIR = 'docs/assets';
 export const MAX_BADGES = 5;
 export const MAX_ALERTS = 2;
