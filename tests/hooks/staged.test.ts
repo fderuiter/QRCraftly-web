@@ -421,10 +421,35 @@ describe('scripts/hooks/staged.config.js', () => {
       ['package.json', 'src/App.tsx', 'scripts/dependency_compliance.js'],
       ['README.md', 'tests/App.test.tsx', 'src/utils/foo.test.ts', 'assets/logo.png'],
     );
+    const rustRule = stagedRules.find((r) => r.name === 'Rust and WebAssembly');
+    expect(rustRule).toBeDefined();
+    expect(rustRule?.commands.map((c) => [c.run.join(' '), c.files])).toEqual([
+      ['node scripts/rust_no_deps_check.js', false],
+      ['node scripts/hooks/rust.js --fmt-check', false],
+    ]);
+    for (const file of ['crates/Cargo.toml', 'crates/core/src/lib.rs', 'src/wasm/qr-decode.wasm', 'scripts/rust_no_deps_check.js']) {
+      expect(rustRule?.match(file), `Rust and WebAssembly should match ${file}`).toBe(true);
+    }
+    for (const file of ['src/App.tsx', 'README.md']) {
+      expect(rustRule?.match(file), `Rust and WebAssembly should not match ${file}`).toBe(false);
+    }
+
+    const semgrepSastRule = stagedRules.find((r) => r.name === 'Semgrep SAST');
+    expect(semgrepSastRule).toBeDefined();
+    expect(semgrepSastRule?.commands.map((c) => [c.run.join(' '), c.files !== false])).toEqual([
+      ['node scripts/hooks/semgrep.js --staged', true],
+    ]);
+    for (const file of ['src/App.tsx', 'scripts/lint.js', 'tests/hooks/gate.test.ts']) {
+      expect(semgrepSastRule?.match(file), `Semgrep SAST should match ${file}`).toBe(true);
+    }
+    for (const file of ['tests/semgrep/semgrep.tsx', 'README.md', 'crates/core/src/lib.rs']) {
+      expect(semgrepSastRule?.match(file), `Semgrep SAST should not match ${file}`).toBe(false);
+    }
+
     expectStaticRule(
-      'Rust and WebAssembly',
-      'node scripts/rust_no_deps_check.js',
-      ['crates/Cargo.toml', 'crates/core/src/lib.rs', 'src/wasm/qr-decode.wasm', 'scripts/rust_no_deps_check.js'],
+      'Semgrep rules',
+      'node scripts/hooks/semgrep.js --test',
+      ['semgrep.yml', 'tests/semgrep/semgrep.tsx'],
       ['src/App.tsx', 'README.md'],
     );
     expectStaticRule(

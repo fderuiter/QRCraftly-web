@@ -3,8 +3,13 @@
 # through scripts/hooks/install.js. Skip it once with `git push --no-verify`.
 set -eu
 
+push_refs=""
+if [ ! -t 0 ]; then
+  push_refs="$(cat)"
+fi
+
 # Skip heavy whole-repository checks when the pushed diff only touches docs.
-decision="$(node scripts/hooks/gate.js --pre-push)"
+decision="$(printf '%s' "$push_refs" | node scripts/hooks/gate.js --pre-push)"
 if [ "$decision" = "skip" ]; then
   echo "pre-push: docs-only push, skipping heavy checks."
   exit 0
@@ -15,4 +20,16 @@ pnpm exec knip
 pnpm exec knip --production
 pnpm run validate:duplication
 pnpm run typecheck
+pnpm run check:semgrep
+
+shell_decision="$(printf '%s' "$push_refs" | node scripts/hooks/gate.js --pre-push-shell)"
+if [ "$shell_decision" = "run" ]; then
+  pnpm run check:shellcheck
+fi
+
+rust_decision="$(printf '%s' "$push_refs" | node scripts/hooks/gate.js --pre-push-rust)"
+if [ "$rust_decision" = "run" ]; then
+  pnpm run check:rust
+fi
+
 pnpm test --run

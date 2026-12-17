@@ -18,6 +18,7 @@
 
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { getRepositoryDiscussionsUrl, getRepositoryIssueUrl, REPOSITORY_URL } from '@/data/repository';
 import { axe } from '../../../tests/utils/axe';
 import Page from './+Page';
 
@@ -39,6 +40,22 @@ describe('Troubleshooting manual and support page', () => {
     expect(screen.getByText(/Use black on white/i)).toBeInTheDocument();
 
     expect(screen.getByRole('link', { name: 'Security & Privacy' })).toHaveAttribute('href', '/security#compliance');
+
+    const issuesLink = screen.getByRole('link', { name: 'GitHub Issues' });
+    expect(issuesLink).toHaveAttribute('href', getRepositoryIssueUrl());
+    expect(issuesLink).toHaveAttribute('target', '_blank');
+    expect(issuesLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const discussionsLink = screen.getByRole('link', { name: 'GitHub Discussions' });
+    expect(discussionsLink).toHaveAttribute('href', getRepositoryDiscussionsUrl());
+    expect(discussionsLink).toHaveAttribute('target', '_blank');
+    expect(discussionsLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const repositoryLink = screen.getByRole('link', { name: 'GitHub repository' });
+    expect(repositoryLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(repositoryLink).toHaveAttribute('target', '_blank');
+    expect(repositoryLink).toHaveAttribute('rel', 'noopener noreferrer');
+
     expect(screen.getByRole('link', { name: 'fpderuiter+qrcraftly@gmail.com' })).toHaveAttribute(
       'href',
       'mailto:fpderuiter+qrcraftly@gmail.com'

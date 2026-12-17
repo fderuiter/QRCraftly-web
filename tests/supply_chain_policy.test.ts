@@ -222,11 +222,14 @@ describe('supply chain policy (#1351)', () => {
     const updates = parseDependabotUpdates(dependabot);
     const byEcosystem = new Map(updates.map((entry) => [entry.ecosystem, entry]));
 
-    const expectedEcosystems: Record<string, { prefix: string; label: string }> = {
-      'github-actions': { prefix: 'ci', label: 'github_actions' },
-      pip: { prefix: 'chore', label: 'python' },
-      npm: { prefix: 'chore', label: 'javascript' },
-      devcontainers: { prefix: 'chore', label: 'area:ci' },
+    const expectedEcosystems: Record<
+      string,
+      { prefix: string; label: string; supportsSemverCooldown: boolean }
+    > = {
+      'github-actions': { prefix: 'ci', label: 'github_actions', supportsSemverCooldown: false },
+      pip: { prefix: 'chore', label: 'python', supportsSemverCooldown: true },
+      npm: { prefix: 'chore', label: 'javascript', supportsSemverCooldown: true },
+      devcontainers: { prefix: 'chore', label: 'area:ci', supportsSemverCooldown: false },
     };
 
     expect(Array.from(byEcosystem.keys()).sort()).toEqual(Object.keys(expectedEcosystems).sort());
@@ -239,6 +242,26 @@ describe('supply chain policy (#1351)', () => {
       expect(entry.directory, `${ecosystem} directory`).toBe('/');
       expect(entry.schedule.interval, `${ecosystem} schedule interval`).toBe('weekly');
       expect(entry.cooldown['default-days'], `${ecosystem} cooldown default-days`).toBeGreaterThanOrEqual(1);
+      if (expected.supportsSemverCooldown) {
+        expect(
+          entry.cooldown['semver-major-days'],
+          `${ecosystem} cooldown semver-major-days`
+        ).toBeGreaterThanOrEqual(7);
+      } else {
+        // Dependabot rejects semver-*-days cooldown keys for github-actions and devcontainers.
+        expect(
+          entry.cooldown['semver-major-days'],
+          `${ecosystem} must not set unsupported cooldown semver-major-days`
+        ).toBeUndefined();
+        expect(
+          entry.cooldown['semver-minor-days'],
+          `${ecosystem} must not set unsupported cooldown semver-minor-days`
+        ).toBeUndefined();
+        expect(
+          entry.cooldown['semver-patch-days'],
+          `${ecosystem} must not set unsupported cooldown semver-patch-days`
+        ).toBeUndefined();
+      }
       expect(
         Number.isInteger(entry.openPullRequestsLimit) && (entry.openPullRequestsLimit ?? 0) > 0,
         `${ecosystem} open-pull-requests-limit`
@@ -269,8 +292,9 @@ describe('supply chain policy (#1351)', () => {
       'production-dependencies',
     ]);
 
-    expect(read('.github/workflows/main.yml')).toMatch(/pnpm audit --audit-level=high/);
-    expect(read('.github/workflows/main.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
+    expect(read('.github/workflows/main.yml')).toContain('uses: ./.github/actions/dependency-audits');
+    expect(read('.github/actions/dependency-audits/action.yml')).toMatch(/pnpm audit --audit-level=high/);
+    expect(read('.github/actions/dependency-audits/action.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
     expect(read('.github/workflows/audit-moderate.yml')).toMatch(/pnpm audit --audit-level=moderate/);
     expect(read('.github/workflows/audit-moderate.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
     expect(read('scripts/ci/python_audit.js')).toContain("execBinary('pip-audit'");

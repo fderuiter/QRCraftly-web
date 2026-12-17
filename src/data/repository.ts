@@ -48,3 +48,11 @@ export function getRepositoryTreeUrl(subpath?: string): string {
 export function getRepositoryIssueUrl(): string {
   return `${REPOSITORY_URL}/issues/new`;
 }
+
+/**
+ * Returns the canonical GitHub Discussions URL for questions, usage help, and ideas.
+ * @returns Canonical GitHub Discussions URL.
+ */
+export function getRepositoryDiscussionsUrl(): string {
+  return `${REPOSITORY_URL}/discussions`;
+}

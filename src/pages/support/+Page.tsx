@@ -18,6 +18,8 @@
 
 import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components/ArticleLayout';
 import { CONTACT_ADDRESS } from '@/data/contact';
+import { getRepositoryDiscussionsUrl, getRepositoryIssueUrl, REPOSITORY_URL } from '@/data/repository';
+import { isDangerousUrl } from '@/packages/core/url';
 
 const SECTIONS: readonly ArticleSection[] = [
   { id: 'camera-permissions', label: 'Camera & browser permissions' },
@@ -37,6 +39,9 @@ const LIST_CLASSES = 'list-disc pl-5 space-y-2 text-fg-soft';
  * @returns The troubleshooting manual page.
  */
 export default function Page() {
+  const issueHref = getRepositoryIssueUrl();
+  const discussionsHref = getRepositoryDiscussionsUrl();
+
   return (
     <ArticleLayout
       pageId="support"
@@ -201,12 +206,38 @@ export default function Page() {
         <ArticleHeading id="contact">
           <span id="contact-title">Contact us</span>
         </ArticleHeading>
-        <p>
-          Email{' '}
-          <a href="mailto:fpderuiter+qrcraftly@gmail.com" className={LINK_CLASSES}>
-            {CONTACT_ADDRESS}
-          </a>.
-        </p>
+        <ul className={LIST_CLASSES}>
+          {!isDangerousUrl(issueHref) && (
+            <li>
+              <strong>Report a bug:</strong> Open an issue on{' '}
+              <a href={issueHref} target="_blank" rel="noopener noreferrer" className={LINK_CLASSES}>
+                GitHub Issues
+              </a>.
+            </li>
+          )}
+          {!isDangerousUrl(discussionsHref) && (
+            <li>
+              <strong>Ask a question or share an idea:</strong> Start a topic in{' '}
+              <a href={discussionsHref} target="_blank" rel="noopener noreferrer" className={LINK_CLASSES}>
+                GitHub Discussions
+              </a>.
+            </li>
+          )}
+          {!isDangerousUrl(REPOSITORY_URL) && (
+            <li>
+              <strong>Browse the source code:</strong> View the open-source{' '}
+              <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASSES}>
+                GitHub repository
+              </a>.
+            </li>
+          )}
+          <li>
+            <strong>Email:</strong>{' '}
+            <a href="mailto:fpderuiter+qrcraftly@gmail.com" className={LINK_CLASSES}>
+              {CONTACT_ADDRESS}
+            </a>.
+          </li>
+        </ul>
       </section>
     </ArticleLayout>
   );
