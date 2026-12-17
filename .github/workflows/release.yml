@@ -143,7 +143,7 @@ jobs:
     needs: weekly-plan
     if: needs.weekly-plan.outputs.should_release == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,17 +172,19 @@ jobs:
         with:
           ensure-wasm: 'true'
 
-      - name: Audit Dependencies
-        run: pnpm audit --audit-level=high
+      - name: Run Static & Security Checks
+        uses: ./.github/actions/static-security-checks
 
-      - name: Run Static Validation
-        run: pnpm run lint
+      - name: Run Unit Tests with Coverage
+        env:
+          VITEST_COVERAGE: "true"
+        run: pnpm exec vitest run --coverage
 
-      - name: Run Unit Tests
-        run: pnpm exec vitest run
+      - name: Verify Coverage Output
+        run: node scripts/ci/ci_gate.js coverage
 
-      - name: Verify WebAssembly reproducibility
-        run: pnpm run wasm:check
+      - name: Run Rust & WebAssembly Checks
+        uses: ./.github/actions/rust-checks
 
       - name: Build Production Bundle
         run: pnpm run build
@@ -192,6 +194,11 @@ jobs:
 
       - name: Verify Build Output
         run: pnpm run test:build
+
+      # Run dependency audits last with continue-on-error so an upstream advisory never
+      # skips static checks, security scans, coverage, Rust checks, or build verification.
+      - name: Run Dependency Audits
+        uses: ./.github/actions/dependency-audits
 
   prepare-release-pr:
     name: Open or Update Release PR
@@ -315,7 +322,7 @@ jobs:
 
           - **Version:** \`${RELEASE_VERSION}\` (\`${RELEASE_BUMP}\` bump from \`${LATEST_TAG:-initial}\`)
           - **Base commit:** \`${BASE_SHORT}\` (\`main\`)
-          - **Pre-release gate:** dependency audit, static validation, unit tests, WASM reproducibility check, production build, bundle size budget, and build output verification passed on \`${BASE_SHORT}\`.
+          - **Pre-release gate:** static & security checks (lint, ShellCheck, secret scan, Semgrep), unit tests with coverage thresholds, Rust & WASM reproducibility checks, production build, bundle size budget, build output verification, and deferred Node & Python dependency audits passed on \`${BASE_SHORT}\`.
 
           ### Changelog
 
@@ -541,6 +548,7 @@ jobs:
       commit: ${{ needs.build.outputs.commit }}
       archive_sha256: ${{ needs.build.outputs.archive_sha256 }}
       manifest_sha256: ${{ needs.build.outputs.manifest_sha256 }}
+      production_matches_release: ${{ steps.promote.outputs.production_matches_release }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -630,6 +638,7 @@ jobs:
       # older tag finds its commit already on production and pushes nothing, and a production
       # branch that is not an ancestor of the release stops the run instead of being rewound.
       - name: Promote the release to production
+        id: promote
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build.outputs.tag }}
@@ -652,8 +661,15 @@ jobs:
           set -e
           if [ "$LS_STATUS" -eq 0 ]; then
             git_auth fetch --quiet origin "+refs/heads/production:refs/remotes/origin/production"
+            PRODUCTION_COMMIT=$(git rev-parse "refs/remotes/origin/production^{commit}")
+            if [ "$PRODUCTION_COMMIT" = "$RELEASE_COMMIT" ]; then
+              echo "production_matches_release=true" >> "$GITHUB_OUTPUT"
+              echo "production already points at $RELEASE_TAG ($RELEASE_COMMIT); nothing to promote." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             if git merge-base --is-ancestor "$RELEASE_COMMIT" refs/remotes/origin/production; then
-              echo "production already contains $RELEASE_TAG ($RELEASE_COMMIT); nothing to promote." >> "$GITHUB_STEP_SUMMARY"
+              echo "production_matches_release=false" >> "$GITHUB_OUTPUT"
+              echo "production ($PRODUCTION_COMMIT) is already ahead of $RELEASE_TAG ($RELEASE_COMMIT); skipping promotion and live production verification." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             if ! git merge-base --is-ancestor refs/remotes/origin/production "$RELEASE_COMMIT"; then
@@ -665,6 +681,7 @@ jobs:
             exit 1
           fi
           git_auth push origin "$RELEASE_COMMIT:refs/heads/production"
+          echo "production_matches_release=true" >> "$GITHUB_OUTPUT"
           echo "Moved production to $RELEASE_TAG ($RELEASE_COMMIT); Cloudflare Workers Builds deploys it." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate build provenance attestation
@@ -767,15 +784,25 @@ jobs:
             exit 1
           fi
 
+      - name: Note skipped live production verification
+        if: needs.publish.outputs.production_matches_release != 'true'
+        env:
+          RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.publish.outputs.commit }}
+        run: |
+          set -euo pipefail
+          echo "Skipped live production polling and smoke tests for ${RELEASE_TAG} (${RELEASE_COMMIT}) because \`production\` is already ahead of this historical release. Artifact digests, SLSA provenance, \`MANIFEST.sha256\`, and deploy CSP parity were verified." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Setup Environment
+        if: needs.publish.outputs.production_matches_release == 'true'
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
-          ensure-wasm: 'true'
 
       # On a timeout the script prints the last response's status, headers and body start.
       # There is no blind retry: a stale production must fail the release.
       - name: Wait for workers.dev to serve this release
+        if: needs.publish.outputs.production_matches_release == 'true'
         env:
           EXPECTED_VERSION: ${{ needs.publish.outputs.version }}
           EXPECTED_COMMIT: ${{ needs.publish.outputs.commit }}
@@ -783,6 +810,7 @@ jobs:
         run: bash scripts/ci/wait_for_deploy.sh
 
       - name: Run Smoke Tests
+        if: needs.publish.outputs.production_matches_release == 'true'
         env:
           PLAYWRIGHT_TEST_BASE_URL: ${{ env.BASE_URL }}
           PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
@@ -797,7 +825,7 @@ jobs:
   custom-domain-version:
     name: Wait for qrcraftly.com
     needs: publish
-    if: needs.publish.outputs.published == 'true'
+    if: needs.publish.outputs.published == 'true' && needs.publish.outputs.production_matches_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -824,7 +852,7 @@ jobs:
   custom-domain-smoke:
     name: qrcraftly.com Smoke Tests (advisory)
     needs: [publish, custom-domain-version]
-    if: needs.publish.outputs.published == 'true'
+    if: needs.publish.outputs.published == 'true' && needs.publish.outputs.production_matches_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -838,7 +866,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
-          ensure-wasm: 'true'
 
       - name: Run Smoke Tests against qrcraftly.com
         env:
@@ -855,12 +882,21 @@ jobs:
           fi
 
   # Runs only when workers.dev passes the smoke suite and both production URLs serve this
-  # version, so the public GitHub Release matches what Cloudflare Workers Builds deployed
-  # from the `production` branch.
+  # version (or, for historical tag republishes where production is already ahead, once
+  # artifact, provenance, and CSP verification succeed in smoke-tests and live polling is
+  # skipped), so the public GitHub Release stays consistent with production.
   publish-release:
     name: Publish GitHub Release
     needs: [publish, smoke-tests, custom-domain-version]
-    if: needs.publish.outputs.published == 'true'
+    if: >-
+      !cancelled() &&
+      needs.publish.result == 'success' &&
+      needs.publish.outputs.published == 'true' &&
+      needs.smoke-tests.result == 'success' &&
+      (
+        (needs.publish.outputs.production_matches_release == 'true' && needs.custom-domain-version.result == 'success') ||
+        (needs.publish.outputs.production_matches_release == 'false' && needs.custom-domain-version.result == 'skipped')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -872,7 +908,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.publish.outputs.tag }}
           MAKE_LATEST: ${{ needs.publish.outputs.latest }}
+          PRODUCTION_MATCHES_RELEASE: ${{ needs.publish.outputs.production_matches_release }}
         run: |
           set -euo pipefail
           gh release edit "$RELEASE_TAG" --draft=false --latest="$MAKE_LATEST"
-          echo "Published $RELEASE_TAG (latest: $MAKE_LATEST) with attached client archive, checksums, and build provenance after https://qrcraftly.com and https://qrcraftly.fpderuiter.workers.dev served it." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PRODUCTION_MATCHES_RELEASE" = "true" ]; then
+            echo "Published $RELEASE_TAG (latest: $MAKE_LATEST) with attached client archive, checksums, and build provenance after https://qrcraftly.com and https://qrcraftly.fpderuiter.workers.dev served it." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Published historical release $RELEASE_TAG (latest: $MAKE_LATEST) with attached client archive, checksums, and verified SLSA build provenance (live production polling skipped because production is already ahead)." >> "$GITHUB_STEP_SUMMARY"
+          fi
