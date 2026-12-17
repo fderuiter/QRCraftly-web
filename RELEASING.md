@@ -132,16 +132,16 @@ A release is what updates production: it bumps the version, writes the changelog
      - rejects manual `workflow_dispatch` runs dispatched from any ref other than `refs/heads/main`, fetches `origin/main` with step-scoped credentials, and verifies `HEAD` is an ancestor of `origin/main`
      - verifies whether a GitHub Release already exists for the `package.json` version using `gh release view`
      - extracts release notes from `CHANGELOG.md` before any tag is created, preventing orphaned tags if note extraction fails
-     - compiles the production client (`pnpm run build`), generates `MANIFEST.sha256` (full 64-character SHA-256 digests for every shipped file in `dist/client/`, excluding `*.map` and `.vite`), compresses `dist/client/` and `dist/deploy/` into `qrcraftly-vX.Y.Z.tar.gz`, calculates `SHA256SUMS`, exports `archive_sha256` and `manifest_sha256` as immutable job outputs, and uploads the archive, checksums, manifest, and release notes as a short-lived workflow artifact
+     - compiles the production client (`pnpm run build`), generates `MANIFEST.sha256` (full 64-character SHA-256 digests for every shipped file in `dist/client/`, excluding `*.map` and `.vite`), compresses `dist/client/` and `dist/deploy/` into `qrcraftly-vX.Y.Z.tar.gz`, calculates `SHA256SUMS` covering both `qrcraftly-vX.Y.Z.tar.gz` and `MANIFEST.sha256`, exports `archive_sha256` and `manifest_sha256` as immutable job outputs, and uploads the archive, checksums, manifest, and release notes as a short-lived workflow artifact
    - **Tag & Draft Release (`publish`, `contents: write`, `id-token: write`, `attestations: write`)**:
      - downloads the built artifact without running `pnpm install` or build scripts, and verifies `sha256sum -c SHA256SUMS` plus exact SHA-256 parity of both the tarball and `MANIFEST.sha256` against `needs.build.outputs.archive_sha256` and `needs.build.outputs.manifest_sha256` (failing closed on any mismatch) before tagging, promoting `production`, attesting, or uploading; re-exports both digests for downstream verification
      - independently repeats the `refs/heads/main` dispatch check and `origin/main` ancestry check before creating the tag or moving `production`
      - creates the annotated tag `vX.Y.Z` idempotently and pushes it using a step-scoped authentication header (without persisting credentials in `.git/config`)
-     - generates a cryptographic build provenance attestation signed by the GitHub Actions OIDC issuer using `actions/attest-build-provenance`
+     - generates a cryptographic build provenance attestation signed by the GitHub Actions OIDC issuer using `actions/attest-build-provenance` covering both `qrcraftly-vX.Y.Z.tar.gz` and `MANIFEST.sha256`
      - creates the GitHub Release as a **draft** with the extracted release notes, uploading the archive, `SHA256SUMS`, and `MANIFEST.sha256`
    - **Promote to production** (in the same job, right after the tag): fast-forwards the `production` branch to the release commit, never with a force push. If `production` already contains the commit (a republish of an older tag) it pushes nothing; if `production` is not an ancestor of it, the run fails rather than rewind it. Workers Builds deploys the new `production` head.
    - **Production verification & publishing**:
-     - in `smoke-tests`, downloads the release artifact, verifies its tarball and `MANIFEST.sha256` digests against `needs.publish.outputs.archive_sha256` and `needs.publish.outputs.manifest_sha256`, verifies the SLSA build provenance with `gh attestation verify`, confirms the extracted `client/` directory matches `MANIFEST.sha256`, and verifies that `deploy/nginx.conf` and `deploy/Caddyfile` carry the exact `Content-Security-Policy` header from `client/_headers`
+     - in `smoke-tests`, downloads the release artifact, verifies `sha256sum -c SHA256SUMS` and its tarball and `MANIFEST.sha256` digests against `needs.publish.outputs.archive_sha256` and `needs.publish.outputs.manifest_sha256`, verifies the SLSA build provenance for both the tarball and `MANIFEST.sha256` with `gh attestation verify`, confirms the extracted `client/` directory matches `MANIFEST.sha256`, and verifies that `deploy/nginx.conf` and `deploy/Caddyfile` carry the exact `Content-Security-Policy` header from `client/_headers`
      - waits until both production URLs serve the new `/version.json` (15 minutes for workers.dev, 30 for `qrcraftly.com`). Neither wait is retried automatically, so a stale production fails the release.
      - runs the smoke tests against workers.dev with `EXPECTED_MANIFEST_PATH` set so `e2e/production-headers.spec.ts` compares full 64-character SHA-256 digests of live `/sw.js`, `/version.json`, precached shell assets, and core routes against the attested `MANIFEST.sha256`. They must pass.
      - publishes the draft and marks it **Latest** (only when it is the newest version) once both URLs serve it and workers.dev passes.
@@ -149,22 +149,23 @@ A release is what updates production: it bumps the version, writes the changelog
 
 ### Verifying release archives and build provenance
 
-Starting with `v0.18.0`, every published GitHub Release includes a compressed release archive (`qrcraftly-vX.Y.Z.tar.gz`, containing both `client/` static assets and generated `deploy/` Nginx and Caddy configs), a `SHA256SUMS` tarball checksum, a `MANIFEST.sha256` per-file manifest (full 64-character SHA-256 digests for all shipped files in `client/`), and a cryptographic SLSA build provenance attestation signed by GitHub's OIDC issuer. Releases `v0.17.0` and earlier ship `client/` inside the archive and `SHA256SUMS` only.
+Starting with `v0.18.0`, every published GitHub Release includes a compressed release archive (`qrcraftly-vX.Y.Z.tar.gz`, containing both `client/` static assets and generated `deploy/` Nginx and Caddy configs), a `SHA256SUMS` checksum file covering both `qrcraftly-vX.Y.Z.tar.gz` and `MANIFEST.sha256`, a `MANIFEST.sha256` per-file manifest (full 64-character SHA-256 digests for all shipped files in `client/`), and a cryptographic SLSA build provenance attestation signed by GitHub's OIDC issuer covering both `qrcraftly-vX.Y.Z.tar.gz` and `MANIFEST.sha256`. Releases `v0.17.0` and earlier ship `client/` inside the archive and `SHA256SUMS` only.
 
 Consumers and staging deployments can verify artifact integrity and authentic build provenance with the following commands:
 
 1. **Verify checksum integrity:**
-   Download the archive and `SHA256SUMS` manifest from the GitHub Release, then check the SHA-256 digest:
+   Download the archive, `MANIFEST.sha256`, and `SHA256SUMS` from the GitHub Release, then check the SHA-256 digests:
 
    ```bash
    sha256sum -c SHA256SUMS
    ```
 
 2. **Verify build provenance attestation:**
-   Inspect and verify the cryptographic build provenance using the GitHub CLI:
+   Inspect and verify the cryptographic build provenance for both the release archive and `MANIFEST.sha256` using the GitHub CLI:
 
    ```bash
    gh attestation verify qrcraftly-vX.Y.Z.tar.gz --repo fderuiter/QRCraftly-web
+   gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web
    ```
 
 ### GitHub Releases follow Cloudflare

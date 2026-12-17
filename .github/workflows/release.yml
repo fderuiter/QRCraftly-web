@@ -504,7 +504,7 @@ jobs:
           ARCHIVE_NAME="qrcraftly-v${VERSION}.tar.gz"
           node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256
           tar -czf "$ARCHIVE_NAME" --exclude='*.map' --exclude='.vite' -C dist client deploy
-          sha256sum "$ARCHIVE_NAME" > SHA256SUMS
+          sha256sum "$ARCHIVE_NAME" MANIFEST.sha256 > SHA256SUMS
           ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_NAME" | awk '{ print $1 }')
           MANIFEST_SHA256=$(sha256sum MANIFEST.sha256 | awk '{ print $1 }')
           echo "archive_sha256=${ARCHIVE_SHA256}" >> "$GITHUB_OUTPUT"
@@ -670,7 +670,9 @@ jobs:
       - name: Generate build provenance attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: 'qrcraftly-v${{ needs.build.outputs.version }}.tar.gz'
+          subject-path: |
+            qrcraftly-v${{ needs.build.outputs.version }}.tar.gz
+            MANIFEST.sha256
 
       # The release stays a draft until production serves it (see the publish-release job).
       # A release that is already public (a manual republish) keeps its state and gets
@@ -734,6 +736,7 @@ jobs:
             echo "::error::Invalid or missing expected manifest_sha256 from publish job: ${EXPECTED_MANIFEST_SHA256}"
             exit 1
           fi
+          (cd .release-artifact && sha256sum -c SHA256SUMS)
           ACTUAL_ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_PATH" | awk '{ print $1 }')
           ACTUAL_MANIFEST_SHA256=$(sha256sum "$MANIFEST_PATH" | awk '{ print $1 }')
           if [ "$ACTUAL_ARCHIVE_SHA256" != "$EXPECTED_ARCHIVE_SHA256" ]; then
@@ -745,6 +748,7 @@ jobs:
             exit 1
           fi
           gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"
+          gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"
           mkdir -p .release-artifact/extracted
           tar -xzf "$ARCHIVE_PATH" -C .release-artifact/extracted
           MANIFEST_ABS=$(realpath "$MANIFEST_PATH")
