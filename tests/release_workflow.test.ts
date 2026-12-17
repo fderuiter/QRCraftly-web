@@ -142,11 +142,15 @@ describe('Release Workflow Structural Invariants Audit', () => {
     const downloadIdx = publishJob.indexOf('actions/download-artifact@');
     const verifyIdx = publishJob.indexOf('sha256sum -c SHA256SUMS');
     const attestIdx = publishJob.indexOf('actions/attest-build-provenance@');
-    const uploadIdx = publishJob.indexOf('gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS MANIFEST.sha256 --clobber');
+    const attestSbomIdx = publishJob.indexOf('actions/attest-sbom@');
+    const uploadIdx = publishJob.indexOf(
+      'gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS MANIFEST.sha256 "$SBOM_NAME" --clobber'
+    );
 
     expect(downloadIdx).toBeGreaterThan(-1);
     expect(verifyIdx).toBeGreaterThan(downloadIdx);
     expect(attestIdx).toBeGreaterThan(verifyIdx);
+    expect(attestSbomIdx).toBeGreaterThan(verifyIdx);
     expect(uploadIdx).toBeGreaterThan(verifyIdx);
 
     const attestStepMatch = publishJob.match(/name:\s*Generate build provenance attestation[\s\S]*?(?=\n {6}- name:|$)/);
@@ -155,6 +159,13 @@ describe('Release Workflow Structural Invariants Audit', () => {
     expect(attestStep).toMatch(/subject-path:\s*\|/);
     expect(attestStep).toContain('qrcraftly-v${{ needs.build.outputs.version }}.tar.gz');
     expect(attestStep).toContain('MANIFEST.sha256');
+
+    const sbomAttestMatch = publishJob.match(/name:\s*Generate SBOM attestation[\s\S]*?(?=\n {6}- name:|$)/);
+    expect(sbomAttestMatch).not.toBeNull();
+    const sbomAttestStep = sbomAttestMatch![0];
+    expect(sbomAttestStep).toMatch(/uses:\s*actions\/attest-sbom@[0-9a-f]{40}/);
+    expect(sbomAttestStep).toContain('subject-path: qrcraftly-v${{ needs.build.outputs.version }}.tar.gz');
+    expect(sbomAttestStep).toContain('sbom-path: qrcraftly-v${{ needs.build.outputs.version }}.cdx.json');
   });
 });
 
@@ -355,43 +366,58 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
   const smokeTests = getJobBlock(content, 'smoke-tests');
   const deployVerifyPath = path.resolve(process.cwd(), '.github/workflows/deploy-verify.yml');
 
-  it('generates MANIFEST.sha256 and exports archive_sha256 and manifest_sha256 from build and publish', () => {
+  it('generates MANIFEST.sha256 and CycloneDX SBOM and exports archive_sha256, manifest_sha256, and sbom_sha256 from build and publish', () => {
     expect(buildJob).toContain('node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256');
     expect(buildJob).toContain("tar -czf \"$ARCHIVE_NAME\" --exclude='*.map' --exclude='.vite' -C dist client deploy");
+    expect(buildJob).toContain(
+      'node scripts/ci/generate_sbom.js --manifest MANIFEST.sha256 --archive "$ARCHIVE_NAME" --output "$SBOM_NAME"'
+    );
     expect(buildJob).toContain('sha256sum "$ARCHIVE_NAME" MANIFEST.sha256 > SHA256SUMS');
+    expect(buildJob).toContain('sha256sum "$SBOM_NAME" >> SHA256SUMS');
     expect(buildJob).toContain('archive_sha256: ${{ steps.package.outputs.archive_sha256 }}');
     expect(buildJob).toContain('manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}');
+    expect(buildJob).toContain('sbom_sha256: ${{ steps.package.outputs.sbom_sha256 }}');
     expect(buildJob).toContain('MANIFEST.sha256');
+    expect(buildJob).toContain('qrcraftly-v${{ steps.resolve.outputs.version }}.cdx.json');
 
     expect(publishJob).toContain('archive_sha256: ${{ needs.build.outputs.archive_sha256 }}');
     expect(publishJob).toContain('manifest_sha256: ${{ needs.build.outputs.manifest_sha256 }}');
+    expect(publishJob).toContain('sbom_sha256: ${{ needs.build.outputs.sbom_sha256 }}');
   });
 
-  it('verifies downloaded archive and manifest against build job outputs in publish before tagging, promoting, or attesting', () => {
+  it('verifies downloaded archive, manifest, and SBOM against build job outputs in publish before tagging, promoting, or attesting', () => {
     expect(publishJob).toContain('EXPECTED_ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}');
     expect(publishJob).toContain('EXPECTED_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}');
+    expect(publishJob).toContain('EXPECTED_SBOM_SHA256: ${{ needs.build.outputs.sbom_sha256 }}');
     expect(publishJob).toContain('"$ACTUAL_ARCHIVE_SHA256" != "$EXPECTED_ARCHIVE_SHA256"');
     expect(publishJob).toContain('"$ACTUAL_MANIFEST_SHA256" != "$EXPECTED_MANIFEST_SHA256"');
+    expect(publishJob).toContain('"$ACTUAL_SBOM_SHA256" != "$EXPECTED_SBOM_SHA256"');
 
-    const digestCheckIdx = publishJob.indexOf('"$ACTUAL_MANIFEST_SHA256" != "$EXPECTED_MANIFEST_SHA256"');
+    const digestCheckIdx = publishJob.indexOf('"$ACTUAL_SBOM_SHA256" != "$EXPECTED_SBOM_SHA256"');
     const tagIdx = publishJob.indexOf('Create annotated tag');
     const promoteIdx = publishJob.indexOf('Promote the release to production');
     const attestIdx = publishJob.indexOf('actions/attest-build-provenance@');
+    const attestSbomIdx = publishJob.indexOf('actions/attest-sbom@');
 
     expect(digestCheckIdx).toBeGreaterThan(-1);
     expect(tagIdx).toBeGreaterThan(digestCheckIdx);
     expect(promoteIdx).toBeGreaterThan(digestCheckIdx);
     expect(attestIdx).toBeGreaterThan(digestCheckIdx);
+    expect(attestSbomIdx).toBeGreaterThan(digestCheckIdx);
   });
 
-  it('verifies release artifact digests, SLSA provenance, deploy config CSP parity, and live-vs-attested manifest parity in smoke-tests', () => {
+  it('verifies release artifact digests, SLSA provenance, CycloneDX SBOM attestation, deploy config CSP parity, and live-vs-attested manifest parity in smoke-tests', () => {
     expect(smokeTests).toContain('attestations: read');
     expect(smokeTests).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}/);
     expect(smokeTests).toContain('EXPECTED_ARCHIVE_SHA256: ${{ needs.publish.outputs.archive_sha256 }}');
     expect(smokeTests).toContain('EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}');
+    expect(smokeTests).toContain('EXPECTED_SBOM_SHA256: ${{ needs.publish.outputs.sbom_sha256 }}');
     expect(smokeTests).toContain('(cd .release-artifact && sha256sum -c SHA256SUMS)');
     expect(smokeTests).toContain('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
     expect(smokeTests).toContain('gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"');
+    expect(smokeTests).toContain(
+      'gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO" --predicate-type https://cyclonedx.org/bom'
+    );
     expect(smokeTests).toContain('EXPECTED_MANIFEST_PATH: .release-artifact/MANIFEST.sha256');
     expect(smokeTests).toContain('test -f "$EXTRACTED_DIR/client/_headers"');
     expect(smokeTests).toContain('test -f "$EXTRACTED_DIR/deploy/nginx.conf"');
@@ -403,12 +429,16 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
     const checksumIdx = smokeTests.indexOf('(cd .release-artifact && sha256sum -c SHA256SUMS)');
     const verifyArchiveIdx = smokeTests.indexOf('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
     const verifyManifestIdx = smokeTests.indexOf('gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"');
+    const verifySbomIdx = smokeTests.indexOf(
+      'gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO" --predicate-type https://cyclonedx.org/bom'
+    );
     const deployCheckIdx = smokeTests.indexOf('test -f "$EXTRACTED_DIR/deploy/Caddyfile"');
     const smokeIdx = smokeTests.indexOf('bash scripts/ci/run_smoke_tests.sh');
     expect(checksumIdx).toBeGreaterThan(-1);
     expect(verifyArchiveIdx).toBeGreaterThan(checksumIdx);
     expect(verifyManifestIdx).toBeGreaterThan(verifyArchiveIdx);
-    expect(deployCheckIdx).toBeGreaterThan(verifyManifestIdx);
+    expect(verifySbomIdx).toBeGreaterThan(verifyManifestIdx);
+    expect(deployCheckIdx).toBeGreaterThan(verifySbomIdx);
     expect(smokeIdx).toBeGreaterThan(deployCheckIdx);
   });
 
