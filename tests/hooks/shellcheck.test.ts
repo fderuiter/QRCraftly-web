@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { spawnBinary } from '../../scripts/utils/execHelper.js';
-import { runShellcheck } from '../../scripts/hooks/shellcheck.js';
+import { discoverShellcheckFiles, isShellcheckTarget, runShellcheck } from '../../scripts/hooks/shellcheck.js';
 
 type SpawnResult = ReturnType<typeof spawnBinary>;
 
@@ -35,32 +38,59 @@ describe('scripts/hooks/shellcheck.js', () => {
     expect(runShellcheck(['scripts/ci/check.sh'], { spawn })).toBe(1);
   });
 
-  it('skips gracefully with a clear diagnostic when shellcheck is not installed locally (ENOENT)', () => {
+  it('fails closed with install instructions when shellcheck is not installed locally (ENOENT)', () => {
     const enoent = Object.assign(new Error('spawnSync shellcheck ENOENT'), { code: 'ENOENT' });
     const spawn = vi.fn(() => spawnResult({ status: null, error: enoent }));
-    const warn = vi.fn();
     const error = vi.fn();
 
-    const code = runShellcheck(['.githooks/pre-commit', '.githooks/pre-push'], { spawn, warn, error });
+    const code = runShellcheck(['.githooks/pre-commit', '.githooks/pre-push'], { spawn, error });
 
-    expect(code).toBe(0);
-    expect(error).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toContain('shellcheck is not installed locally');
-    expect(warn.mock.calls[0]?.[0]).toContain('2 files');
+    expect(code).toBe(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]?.[0]).toContain("'shellcheck' is not installed");
+    expect(error.mock.calls[0]?.[0]).toContain('2 files');
+    expect(error.mock.calls[0]?.[0]).toContain('brew install shellcheck');
   });
 
   it('fails closed on non-ENOENT spawn errors', () => {
     const eacces = Object.assign(new Error('permission denied'), { code: 'EACCES' });
     const spawn = vi.fn(() => spawnResult({ status: null, error: eacces }));
-    const warn = vi.fn();
     const error = vi.fn();
 
-    const code = runShellcheck(['.githooks/pre-commit'], { spawn, warn, error });
+    const code = runShellcheck(['.githooks/pre-commit'], { spawn, error });
 
     expect(code).toBe(1);
-    expect(warn).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0]?.[0]).toContain('permission denied');
+  });
+
+  it('matches and discovers shell scripts and git hooks for --all mode', () => {
+    expect(isShellcheckTarget('scripts/ci/check.sh')).toBe(true);
+    expect(isShellcheckTarget('scripts/wizards/setup-local-dev.sh')).toBe(true);
+    expect(isShellcheckTarget('.githooks/pre-commit')).toBe(true);
+    expect(isShellcheckTarget('scripts/lint.js')).toBe(false);
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shellcheck-discover-'));
+    try {
+      for (const rel of [
+        '.githooks/pre-commit',
+        '.githooks/pre-push',
+        'scripts/ci/release.sh',
+        'scripts/ci/plan.js',
+        'scripts/wizards/setup.sh',
+      ]) {
+        const full = path.join(tmp, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, '#!/bin/sh\n', 'utf8');
+      }
+      expect(discoverShellcheckFiles(tmp)).toEqual([
+        '.githooks/pre-commit',
+        '.githooks/pre-push',
+        'scripts/ci/release.sh',
+        'scripts/wizards/setup.sh',
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

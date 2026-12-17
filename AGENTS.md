@@ -49,18 +49,22 @@ See `docs/agents/docs-maintenance.md`.
 
 ### Fast loop
 
-The full gate (`pnpm run lint`, about 2 minutes, and `pnpm test --run`, 4 to 6) is for the end. While you work, run the check that covers what you changed (times measured on a cloud session, 2026-10-24):
+The full gate (`pnpm run lint`, about 2 minutes, `pnpm run lint:all` for full local CI parity including ShellCheck, Semgrep, and Rust/WASM, and `pnpm test --run`, 4 to 6) is for the end. While you work, run the check that covers what you changed (times measured on a cloud session, 2026-10-24):
 
-| Change                   | Command                               | Time                   |
-| ------------------------ | ------------------------------------- | ---------------------- |
-| Any code or test         | `pnpm exec vitest run <test-file>...` | a few seconds per file |
-| TypeScript types         | `pnpm run typecheck`                  | ~20 s                  |
-| Imports between packages | `pnpm run lint:boundaries`            | ~4 s                   |
-| UI classes or colours    | `pnpm exec eslint <paths>`            | ~3 s per package       |
-| Code style in a folder   | `pnpm exec eslint <paths>`            | ~3 s per package       |
-| Markdown                 | `pnpm run docs:lint`                  | ~3 s                   |
+| Change                      | Command                               | Time                   |
+| --------------------------- | ------------------------------------- | ---------------------- |
+| Any code or test            | `pnpm exec vitest run <test-file>...` | a few seconds per file |
+| TypeScript types            | `pnpm run typecheck`                  | ~20 s                  |
+| Imports between packages    | `pnpm run lint:boundaries`            | ~4 s                   |
+| UI classes or colours       | `pnpm exec eslint <paths>`            | ~3 s per package       |
+| Code style in a folder      | `pnpm exec eslint <paths>`            | ~3 s per package       |
+| Markdown                    | `pnpm run docs:lint`                  | ~3 s                   |
+| Shell scripts or git hooks  | `pnpm run check:shellcheck`           | ~1 s                   |
+| Semgrep rules or JS/TS SAST | `pnpm run check:semgrep`              | ~10 s                  |
+| Rust crates or WebAssembly  | `pnpm run check:rust`                 | ~30 s                  |
+| All static + external tools | `pnpm run lint:all`                   | ~2–3 min               |
 
-The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/staged.config.js`), plus `typecheck` and `vitest related --run` when code files are staged (skipping both on docs-only commits). The `.githooks/pre-push` hook runs `knip`, `knip --production`, `validate:duplication`, `typecheck`, and the full `pnpm test --run` suite on non-doc pushes. Run the full `pnpm run lint` and `pnpm test --run` before a PR leaves draft (Definition of Done below).
+The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/staged.config.js`, including fail-closed ShellCheck, `cargo fmt --all --check` on Rust/WASM changes, scoped Semgrep SAST on staged JS/TS files, and Semgrep rule tests when `semgrep.yml` or `tests/semgrep/semgrep.tsx` changes), plus `typecheck` and `vitest related --run` when code files are staged (skipping both on docs-only commits). The `.githooks/pre-push` hook runs `knip`, `knip --production`, `validate:duplication`, `typecheck`, `check:semgrep`, path-gated `check:shellcheck` (when shell scripts or hooks change), path-gated `check:rust` (when `WASM_PATHS` change), and the full `pnpm test --run` suite on non-doc pushes. Run `pnpm run lint:all` (or `pnpm run lint` plus any applicable `check:*` scripts) and `pnpm test --run` before a PR leaves draft (Definition of Done below).
 
 ## Architecture & Deep Topic Pointers
 
@@ -77,7 +81,7 @@ The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/stag
 - **Accessibility (a11y)**: Validate WCAG 2.1 SC 1.4.11 contrast compliance for UI states and generated QR codes. Test components with the axe helper in `tests/utils/axe.ts` (`expect(await axe(container)).toHaveNoViolations()`) and screen-reader accessible labels. Validation errors and live regions must not fire while the user is still typing a value that could become valid.
 - **Tests**: Test behaviour, not CSS class names. Count calls when the contract says "only on change", and cover blank, whitespace and boundary input.
 - **Tailwind Formatting**: Run `pnpm run format:classes` to put classes in Tailwind's official order. It runs our `qrcraftly/tailwind-classes` ESLint rule's fixer, so it agrees with `eslint --fix` (ADR 0046).
-- **Git Guardrails**: Our own `.githooks/pre-commit` and `.githooks/pre-push` hooks (installed by `pnpm install` through `scripts/hooks/install.js` via `core.hooksPath .githooks`) split fast per-commit and heavy pre-push checks: `pre-commit` runs the staged-file checks in `scripts/hooks/staged.config.js` (plus `typecheck` and `vitest related --run` on code commits, skipping both for docs-only commits), and `pre-push` runs `knip`, `knip --production`, `validate:duplication`, `typecheck`, and `pnpm test --run` for non-doc pushes. Read `docs/adr/0044-own-git-hooks-and-staged-file-runner.md`.
+- **Git Guardrails**: Our own `.githooks/pre-commit` and `.githooks/pre-push` hooks (installed by `pnpm install` through `scripts/hooks/install.js` via `core.hooksPath .githooks`) split fast per-commit and heavy pre-push checks: `pre-commit` runs the staged-file checks in `scripts/hooks/staged.config.js` (including fail-closed ShellCheck via `scripts/hooks/shellcheck.js`, `cargo fmt --all --check` via `scripts/hooks/rust.js`, scoped Semgrep SAST and rule tests via `scripts/hooks/semgrep.js`, plus `typecheck` and `vitest related --run` on code commits, skipping both for docs-only commits), and `pre-push` runs `knip`, `knip --production`, `validate:duplication`, `typecheck`, `pnpm run check:semgrep`, path-gated `pnpm run check:shellcheck` (via `gate.js --pre-push-shell`), path-gated `pnpm run check:rust` (via `gate.js --pre-push-rust` on `WASM_PATHS`), and `pnpm test --run` for non-doc pushes. External tool wrappers (`shellcheck`, `semgrep` installed via `pip install --require-hashes -r requirements.txt`, and `rustup` for the pinned toolchain in `crates/rust-toolchain.toml`) fail closed with install instructions when a triggered rule requires them. Read `docs/adr/0044-own-git-hooks-and-staged-file-runner.md`.
 - **Test Concurrency & File Isolation**: Tests interacting with build artifacts or script outputs (e.g. sitemaps) must isolate output paths via environment variables (such as `SITEMAP_OUTPUT_PATH` and `SITEMAP_DIST_DIR`) to avoid race conditions and file collisions during parallel Vitest executions; they never write into or delete the real `dist/`. Tests that run git in a temp repository first remove inherited `GIT_*` variables, which a git hook would otherwise point at the real repository.
 
 ## Verification & Definition of Done
@@ -85,7 +89,8 @@ The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/stag
 Before declaring any implementation task complete, verify your changes:
 
 1. **Standard Code Changes**: Run and ensure passing:
-   - `pnpm run lint` (runs dependency license compliance, the Rust no-dependency check, the git lineage (code-to-doc pairing) audit, AST storage checks, the path invariance audit, UI catalog validation, markdown audits, static SVG path tracking, TypeScript type-checking, the package-boundary check (`scripts/check_boundaries.js`), ESLint, Knip, contrast checks, the design token audit, Prettier, and duplication checks)
+   - `pnpm run lint` (Node-only static suite matching CI `static-validation`: dependency license compliance, the Rust no-dependency check, the git lineage (code-to-doc pairing) audit, AST storage checks, the path invariance audit, UI catalog validation, markdown audits, static SVG path tracking, TypeScript type-checking, the package-boundary check (`scripts/check_boundaries.js`), ESLint, Knip, contrast checks, the design token audit, Prettier, and duplication checks)
+   - `pnpm run lint:all` for full local CI parity (runs `pnpm run lint` plus `pnpm run check:shellcheck`, `pnpm run check:semgrep`, and `pnpm run check:rust`; requires `shellcheck`, `semgrep` from `requirements.txt`, and `rustup` for `crates/rust-toolchain.toml`)
    - `pnpm test` (Vitest test suite)
 2. **Build, Routing, or Core Generator Changes**: In addition to standard checks, run:
    - `pnpm build` (verifies SSG pre-rendering, the bundle AST audit, and postbuild security scripts; the gzipped bundle size budget is a separate CI step, `pnpm run check-bundle-size`)
