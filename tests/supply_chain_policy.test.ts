@@ -269,8 +269,9 @@ describe('supply chain policy (#1351)', () => {
       'production-dependencies',
     ]);
 
-    expect(read('.github/workflows/main.yml')).toMatch(/pnpm audit --audit-level=high/);
-    expect(read('.github/workflows/main.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
+    expect(read('.github/workflows/main.yml')).toContain('uses: ./.github/actions/dependency-audits');
+    expect(read('.github/actions/dependency-audits/action.yml')).toMatch(/pnpm audit --audit-level=high/);
+    expect(read('.github/actions/dependency-audits/action.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
     expect(read('.github/workflows/audit-moderate.yml')).toMatch(/pnpm audit --audit-level=moderate/);
     expect(read('.github/workflows/audit-moderate.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
     expect(read('scripts/ci/python_audit.js')).toContain("execBinary('pip-audit'");
