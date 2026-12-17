@@ -134,7 +134,10 @@ For regulated settings, [COMPLIANCE.md](docs/public/COMPLIANCE.md) covers the vo
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org/) `^22.22.2` or `>=24.15.0` and [pnpm](https://pnpm.io/). Run `corepack enable` once and Corepack picks up the pnpm version pinned in `package.json`. Use pnpm only, never `npm` or `yarn`.
+You can start in a pre-configured container or install the tools locally:
+
+- **GitHub Codespaces or VS Code Dev Containers:** [Open QRCraftly in GitHub Codespaces](https://codespaces.new/fderuiter/QRCraftly-web), or clone the repository and run **Dev Containers: Reopen in Container** in VS Code. [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) pre-installs Node `22.22.2`, pnpm `11.1.3`, and Rust `1.97.0` with the `wasm32-unknown-unknown` target, runs `pnpm install` automatically, and installs the four workspace VS Code extensions from [`.vscode/extensions.json`](.vscode/extensions.json) (`dbaeumer.vscode-eslint`, `esbenp.prettier-vscode`, `bradlc.vscode-tailwindcss`, and `rust-lang.rust-analyzer`).
+- **Local install:** You need [Node.js](https://nodejs.org/) `^22.22.2` or `>=24.15.0` and [pnpm](https://pnpm.io/). Run `corepack enable` once and Corepack picks up the pnpm version pinned in `package.json`. Use pnpm only, never `npm` or `yarn`.
 
 ```bash
 git clone https://github.com/fderuiter/QRCraftly-web.git

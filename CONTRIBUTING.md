@@ -15,7 +15,7 @@ Use the terms in [CONTEXT.md](CONTEXT.md), check [INTEGRATION.md](docs/public/IN
 
 ## Making a change
 
-Focused, well-tested pull requests from external contributors are welcome. Look for open issues tagged [`good first issue`](https://github.com/fderuiter/QRCraftly-web/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/fderuiter/QRCraftly-web/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) on [GitHub Issues](https://github.com/fderuiter/QRCraftly-web/issues), or start a thread in [GitHub Discussions](https://github.com/fderuiter/QRCraftly-web/discussions) if you want to check an idea first.
+Focused, well-tested pull requests from external contributors are welcome. Look for open issues tagged [`good first issue`](https://github.com/fderuiter/QRCraftly-web/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/fderuiter/QRCraftly-web/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) on [GitHub Issues](https://github.com/fderuiter/QRCraftly-web/issues). If those starter queues are empty, check the [first-contribution thread (`#1894`)](https://github.com/fderuiter/QRCraftly-web/discussions/1894) or start a new thread in [GitHub Discussions](https://github.com/fderuiter/QRCraftly-web/discussions) to propose an idea first.
 
 1. **Branch from `main`** with a prefix: `feat/`, `fix/`, `docs/`, `refactor/`, `chore/` or `agent/`. A Claude session keeps the `claude/` branch it's given. `main` is the only long-lived branch ([ADR 0020](docs/adr/0020-trunk-based-releases-on-main.md)).
 2. **Write the test first** when you can. Test behaviour, not class names, and cover blank, whitespace and boundary input.
@@ -25,6 +25,8 @@ Focused, well-tested pull requests from external contributors are welcome. Look 
 6. **Merge on green.** The required checks are `CI` and `PR Title`, on a branch that's up to date with `main`. On in-repo branches, `Workers Builds: qrcraftly` also runs as an advisory preview check ([ADR 0056](docs/adr/0056-advisory-workers-builds-check.md)). The maintainer merges. Merges deploy to staging right away and reach production with the next weekly release ([ADR 0053](docs/adr/0053-weekly-production-deploys.md)), so each PR should be focused, complete and fully tested.
 
 ## Local workflow and troubleshooting
+
+For a ready-to-run setup, open the repository in [GitHub Codespaces](https://codespaces.new/fderuiter/QRCraftly-web) or run **Dev Containers: Reopen in Container** in VS Code. [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) pre-installs Node `22.22.2`, pnpm `11.1.3`, Rust `1.97.0` with the `wasm32-unknown-unknown` target, runs `pnpm install`, and loads the four recommended extensions from [`.vscode/extensions.json`](.vscode/extensions.json). [`.vscode/settings.json`](.vscode/settings.json) configures Prettier format-on-save, ESLint flat-config autofixes, Tailwind CSS, and `rust-analyzer` for `crates/Cargo.toml`.
 
 `pnpm install` installs the repository's own git hooks by setting `core.hooksPath` to `.githooks` ([ADR 0044](docs/adr/0044-own-git-hooks-and-staged-file-runner.md)). The hooks split fast per-commit checks from slower whole-repository checks:
 
