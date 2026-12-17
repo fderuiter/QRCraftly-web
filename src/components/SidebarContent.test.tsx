@@ -1,7 +1,9 @@
+import { statSync } from 'node:fs';
+import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SidebarContent, getAboutHeading } from './SidebarContent';
-import { contentRegistry } from '@/data/contentRegistry';
+import { SchemaType, contentRegistry, type ToolContent } from '@/data/contentRegistry';
 import { getRepositoryTreeUrl } from '@/data/repository';
 import { getGuideFaqs } from '@/data/guideFaqs';
 import { typeGuides } from '@/data/typeGuides';
@@ -84,20 +86,45 @@ describe('SidebarContent FAQs and intro', () => {
     expect(sourceLink).toHaveClass('min-h-6', 'inline-flex');
   });
 
-  it.each([
-    ['bulk-csv-qr-code', 'View Rust Excel parser source on GitHub', 'crates/excel-parse'],
-    ['arcade', 'View scannability engine source on GitHub', 'src/packages/scannability'],
-    ['qr-code-scanner', 'View Rust QR decoder source on GitHub', 'crates/qr-decode'],
-    ['qr-code-checker', 'View link-safety analyzer source on GitHub', 'src/packages/link-safety'],
-    ['qr-code-size-calculator', 'View Rust QR encoder source on GitHub', 'crates/qr-encode'],
-  ])('renders registry source attribution for %s', (toolId, label, subpath) => {
-    renderSidebar(toolId);
-    const link = screen.getByRole('link', { name: label });
-    expect(link).toHaveAttribute('href', getRepositoryTreeUrl(subpath));
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(link).toHaveClass('min-h-6', 'inline-flex');
+  const isSoftwareApplication = (schemaType: ToolContent['schemaType']): boolean =>
+    Array.isArray(schemaType)
+      ? schemaType.includes(SchemaType.SoftwareApplication)
+      : schemaType === SchemaType.SoftwareApplication;
+
+  const attributedToolEntries = Object.values(contentRegistry).filter(
+    (entry) => isSoftwareApplication(entry.schemaType) && entry.id !== 'file-transfer',
+  );
+
+  it('requires sourceAttribution with a valid repository directory on every SoftwareApplication route except file-transfer', () => {
+    expect(attributedToolEntries.length).toBeGreaterThanOrEqual(26);
+    for (const entry of attributedToolEntries) {
+      expect(entry.sourceAttribution, `${entry.id} missing sourceAttribution`).toBeDefined();
+      const label = entry.sourceAttribution?.label?.trim() ?? '';
+      const subpath = entry.sourceAttribution?.subpath?.trim() ?? '';
+      expect(label.length, `${entry.id} empty sourceAttribution.label`).toBeGreaterThan(0);
+      expect(subpath.length, `${entry.id} empty sourceAttribution.subpath`).toBeGreaterThan(0);
+      const repoDir = path.join(import.meta.dirname, '..', '..', ...subpath.split('/'));
+      expect(statSync(repoDir).isDirectory(), `${entry.id} subpath ${subpath} is not a directory`).toBe(true);
+    }
+
+    for (const unattributedId of ['about', 'free-forever', 'security', 'file-transfer']) {
+      expect(contentRegistry[unattributedId].sourceAttribution, `${unattributedId} should not define sourceAttribution`).toBeUndefined();
+    }
   });
+
+  it.each(attributedToolEntries.map((entry) => entry.id))(
+    'renders registry source attribution for %s',
+    (toolId) => {
+      const attribution = contentRegistry[toolId].sourceAttribution;
+      expect(attribution).toBeDefined();
+      renderSidebar(toolId);
+      const link = screen.getByRole('link', { name: attribution?.label ?? '' });
+      expect(link).toHaveAttribute('href', getRepositoryTreeUrl(attribution?.subpath));
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveClass('min-h-6', 'inline-flex');
+    },
+  );
 });
 
 describe('SidebarContent internal linking (#1031)', () => {

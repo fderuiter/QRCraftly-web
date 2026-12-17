@@ -73,7 +73,7 @@ export interface AuxiliaryContent {
  * Builds the registry entry of a landing page from its copy (#1035, #1036, #1037). The page's
  * share image, address and schema.org type come from here, so each page needs one copy block.
  */
-function landingEntry(id: string, overrides?: Pick<ToolContent, "sourceAttribution">): ToolContent {
+function landingEntry(id: string, overrides: Required<Pick<ToolContent, "sourceAttribution">>): ToolContent {
   const copy = landingPageMeta[id];
   return {
     id,
@@ -134,6 +134,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make an email QR code in seconds. Scanning opens a ready-to-send message. Free forever, no ads, no sign-up, and your text stays in your browser.",
     "seoTitle": "Free Email QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free Email QR Code Generator",
+    "sourceAttribution": {
+      label: "View email payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/email-qr-code.png",
     "imageAlt": "Preview of the Email QR Code Generator tool",
     "features": [
@@ -153,6 +157,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a calendar event QR code in seconds. Guests add it with one scan. Free forever, no ads, no sign-up, and your details stay in your browser.",
     "seoTitle": "Free Event QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free Calendar Event QR Code Generator",
+    "sourceAttribution": {
+      label: "View event payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/event-qr-code.png",
     "imageAlt": "Preview of the Event QR Code Generator tool",
     "features": [
@@ -197,6 +205,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a location QR code in seconds. Scanning opens the place in a maps app. Free forever, no ads, no sign-up, and nothing is uploaded.",
     "seoTitle": "Free Location QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free Location QR Code Generator",
+    "sourceAttribution": {
+      label: "View location payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/location-qr-code.png",
     "imageAlt": "Preview of the Location QR Code Generator tool",
     "features": [
@@ -216,6 +228,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a meeting QR code in seconds. Zoom, Teams or Meet links open with a scan. Free forever, no ads, no sign-up, and your link stays in your browser.",
     "seoTitle": "Free Meeting QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free Meeting QR Code Generator",
+    "sourceAttribution": {
+      label: "View meeting payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/meeting-qr-code.png",
     "imageAlt": "Preview of the Meeting QR Code Generator tool",
     "features": [
@@ -235,6 +251,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a payment QR code for crypto, SEPA transfers, UPI, PayPal, Venmo or Cash App. Free, no ads, no sign-up, and nothing leaves your browser.",
     "seoTitle": "Free Payment QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free Payment QR Code Generator",
+    "sourceAttribution": {
+      label: "View payment payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/payment-qr-code.png",
     "imageAlt": "Preview of the Payment QR Code Generator tool",
     "features": [
@@ -256,6 +276,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a phone QR code in seconds. Scanning opens the dialer with your number ready. Free forever, no ads, no sign-up, and nothing is uploaded.",
     "seoTitle": "Free Phone QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free Phone QR Code Generator",
+    "sourceAttribution": {
+      label: "View phone payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/phone-qr-code.png",
     "imageAlt": "Preview of the Phone QR Code Generator tool",
     "features": [
@@ -274,6 +298,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make an SMS QR code in seconds. Scanning opens a text with your number and message filled in. Free forever, no ads, no sign-up.",
     "seoTitle": "Free SMS QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free SMS QR Code Generator",
+    "sourceAttribution": {
+      label: "View SMS payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/sms-qr-code.png",
     "imageAlt": "Preview of the SMS QR Code Generator tool",
     "features": [
@@ -292,6 +320,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a social media QR code that opens your Instagram, X, TikTok, LinkedIn or other profile. Free, no ads, no sign-up, nothing uploaded.",
     "seoTitle": "Free Social Media QR Code Generator | QRCraftly",
     "heading": "Free Social Media QR Code Generator",
+    "sourceAttribution": {
+      label: "View social payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/social-qr-code.png",
     "imageAlt": "Preview of the Social QR Code Generator tool",
     "features": [
@@ -333,6 +365,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a text QR code in seconds. Scanning shows your text as written. Free forever, no ads, no sign-up, and your text never leaves your browser.",
     "seoTitle": "Free Text QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free Text QR Code Generator",
+    "sourceAttribution": {
+      label: "View text payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/text-qr-code.png",
     "imageAlt": "Preview of the Text QR Code Generator tool",
     "features": [
@@ -352,6 +388,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a vCard QR code in seconds. People save your contact with one scan. Free forever, no ads, no sign-up, and your details stay in your browser.",
     "seoTitle": "Free vCard QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free vCard QR Code Generator",
+    "sourceAttribution": {
+      label: "View vCard payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/vcard-qr-code.png",
     "imageAlt": "Preview of the vCard QR Code Generator tool",
     "features": [
@@ -372,6 +412,10 @@ export const contentRegistry: Record<string, ToolContent> = {
     "description": "Make a Wi-Fi QR code in seconds. Guests join by scanning. Free forever, no ads, no sign-up, and your password never leaves your browser.",
     "seoTitle": "Free WiFi QR Code Generator, Never Expires | QRCraftly",
     "heading": "Free WiFi QR Code Generator",
+    "sourceAttribution": {
+      label: "View Wi-Fi payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
     "image": "/og/wifi-qr-code.png",
     "imageAlt": "Preview of the WiFi QR Code Generator tool",
     "features": [
@@ -467,15 +511,60 @@ export const contentRegistry: Record<string, ToolContent> = {
       subpath: "crates/qr-encode",
     },
   }),
-  "mosaic-qr-code": landingEntry("mosaic-qr-code"),
-  "qr-code-with-logo": landingEntry("qr-code-with-logo"),
-  "google-review-qr-code": landingEntry("google-review-qr-code"),
-  "menu-qr-code": landingEntry("menu-qr-code"),
-  "instagram-qr-code": landingEntry("instagram-qr-code"),
-  "whatsapp-qr-code": landingEntry("whatsapp-qr-code"),
-  "pdf-qr-code": landingEntry("pdf-qr-code"),
-  "static-qr-code-generator": landingEntry("static-qr-code-generator"),
-  "svg-qr-code": landingEntry("svg-qr-code"),
+  "mosaic-qr-code": landingEntry("mosaic-qr-code", {
+    sourceAttribution: {
+      label: "View QR mosaic matrix source on GitHub",
+      subpath: "src/packages/qr-matrix",
+    },
+  }),
+  "qr-code-with-logo": landingEntry("qr-code-with-logo", {
+    sourceAttribution: {
+      label: "View QR logo matrix source on GitHub",
+      subpath: "src/packages/qr-matrix",
+    },
+  }),
+  "google-review-qr-code": landingEntry("google-review-qr-code", {
+    sourceAttribution: {
+      label: "View Rust QR encoder source on GitHub",
+      subpath: "crates/qr-encode",
+    },
+  }),
+  "menu-qr-code": landingEntry("menu-qr-code", {
+    sourceAttribution: {
+      label: "View Rust QR encoder source on GitHub",
+      subpath: "crates/qr-encode",
+    },
+  }),
+  "instagram-qr-code": landingEntry("instagram-qr-code", {
+    sourceAttribution: {
+      label: "View Instagram payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
+  }),
+  "whatsapp-qr-code": landingEntry("whatsapp-qr-code", {
+    sourceAttribution: {
+      label: "View WhatsApp payload source on GitHub",
+      subpath: "src/packages/qr-payload",
+    },
+  }),
+  "pdf-qr-code": landingEntry("pdf-qr-code", {
+    sourceAttribution: {
+      label: "View PDF export source on GitHub",
+      subpath: "src/packages/qr-export",
+    },
+  }),
+  "static-qr-code-generator": landingEntry("static-qr-code-generator", {
+    sourceAttribution: {
+      label: "View Rust QR encoder source on GitHub",
+      subpath: "crates/qr-encode",
+    },
+  }),
+  "svg-qr-code": landingEntry("svg-qr-code", {
+    sourceAttribution: {
+      label: "View SVG export source on GitHub",
+      subpath: "src/packages/qr-export",
+    },
+  }),
   "security": {
     "id": "security",
     "name": "Security & Privacy",
