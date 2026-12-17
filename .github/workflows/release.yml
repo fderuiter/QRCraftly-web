@@ -802,6 +802,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          playwright-cache-scope: chromium-ubuntu-latest
 
       # On a timeout the script prints the last response's status, headers and body start.
       # There is no blind retry: a stale production must fail the release.
@@ -870,6 +871,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          playwright-cache-scope: chromium-ubuntu-latest
 
       - name: Run Smoke Tests against qrcraftly.com
         env:

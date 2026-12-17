@@ -255,18 +255,113 @@ describe('setup composite action', () => {
     expect(action).toContain('path: ~/.cache/ms-playwright');
     expect(action).toContain("key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}");
   });
+
+  it('fails fast before caching when cache-playwright is true and playwright-cache-scope is empty', () => {
+    const validateIdx = action.indexOf('- name: Validate Playwright cache scope');
+    const cacheIdx = action.indexOf('- name: Cache Playwright Browsers');
+    expect(validateIdx).toBeGreaterThan(-1);
+    expect(cacheIdx).toBeGreaterThan(validateIdx);
+    const validateStep = action.slice(validateIdx, cacheIdx);
+    expect(validateStep).toContain("if: ${{ inputs.cache-playwright == 'true' }}");
+    expect(validateStep).toContain('PLAYWRIGHT_CACHE_SCOPE: ${{ inputs.playwright-cache-scope }}');
+    expect(validateStep).toContain('::error::');
+    expect(validateStep).toContain('exit 1');
+  });
 });
 
+/** Extracts `with:` blocks for every step that sets `cache-playwright` in a workflow file. */
+function findCachePlaywrightCalls(workflowContent: string): Array<{
+  cachePlaywright: string;
+  playwrightCacheScope: string | null;
+}> {
+  const lines = workflowContent.split(/\r?\n/);
+  const calls: Array<{ cachePlaywright: string; playwrightCacheScope: string | null }> = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const withMatch = /^(\s*)with:\s*$/.exec(lines[i]);
+    if (!withMatch) continue;
+    const withIndent = withMatch[1].length;
+    let cachePlaywright: string | null = null;
+    let playwrightCacheScope: string | null = null;
+
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const line = lines[j];
+      if (/^\s*(#.*)?$/.test(line)) continue;
+      const indent = line.length - line.trimStart().length;
+      if (indent <= withIndent) break;
+
+      const entryMatch = /^\s*([a-zA-Z0-9_-]+):\s*(.*)$/.exec(line);
+      if (!entryMatch) continue;
+      const [, key, rawValue] = entryMatch;
+      const value = rawValue.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+      if (key === 'cache-playwright') cachePlaywright = value;
+      if (key === 'playwright-cache-scope') playwrightCacheScope = value;
+    }
+
+    if (cachePlaywright !== null) {
+      calls.push({ cachePlaywright, playwrightCacheScope });
+    }
+  }
+
+  return calls;
+}
+
 describe('playwright browser caching in workflows', () => {
-  it('enables cache-playwright in release.yml smoke-tests job', () => {
-    const release = read('.github/workflows/release.yml');
-    expect(release).toContain('cache-playwright: \'true\'');
+  it('enables cache-playwright with explicit scopes across release, main, deploy-verify, readme-assets, and update-snapshots', () => {
+    const deployVerify = jobBlock('verify-staging', '.github/workflows/deploy-verify.yml');
+    expect(deployVerify).toContain("cache-playwright: 'true'");
+    expect(deployVerify).toContain('playwright-cache-scope: chromium-ubuntu-latest');
+
+    const releaseSmoke = jobBlock('smoke-tests', '.github/workflows/release.yml');
+    expect(releaseSmoke).toContain("cache-playwright: 'true'");
+    expect(releaseSmoke).toContain('playwright-cache-scope: chromium-ubuntu-latest');
+
+    const releaseCustomDomain = jobBlock('custom-domain-smoke', '.github/workflows/release.yml');
+    expect(releaseCustomDomain).toContain("cache-playwright: 'true'");
+    expect(releaseCustomDomain).toContain('playwright-cache-scope: chromium-ubuntu-latest');
+
+    expect(jobBlock('e2e')).toContain("cache-playwright: 'true'");
+    expect(jobBlock('e2e')).toContain('playwright-cache-scope: ${{ matrix.target.browser }}-ubuntu-24.04');
+
+    const readmeGenerate = jobBlock('generate', '.github/workflows/readme-assets.yml');
+    expect(readmeGenerate).toContain("cache-playwright: 'true'");
+    expect(readmeGenerate).toContain('playwright-cache-scope: chromium-ubuntu-24.04');
+
+    const snapshotsGenerate = jobBlock('generate', '.github/workflows/update-snapshots.yml');
+    const chooseProjectsIdx = snapshotsGenerate.indexOf('- name: Choose projects');
+    const setupIdx = snapshotsGenerate.indexOf('- name: Setup Environment');
+    expect(chooseProjectsIdx).toBeGreaterThan(-1);
+    expect(setupIdx).toBeGreaterThan(chooseProjectsIdx);
+    expect(snapshotsGenerate).toContain("cache-playwright: 'true'");
+    expect(snapshotsGenerate).toContain('playwright-cache-scope: ${{ steps.projects.outputs.cache-scope }}');
+    expect(snapshotsGenerate).toContain('-ubuntu-24.04');
   });
 
-  it('enables cache-playwright in the main.yml e2e job and the deploy check', () => {
-    expect(jobBlock('e2e')).toContain('cache-playwright: \'true\'');
-    expect(jobBlock('e2e')).toContain('playwright-cache-scope: ${{ matrix.target.browser }}-ubuntu-24.04');
-    expect(read('.github/workflows/deploy-verify.yml')).toContain('cache-playwright: \'true\'');
+  it('requires every workflow step enabling cache-playwright to provide a non-empty playwright-cache-scope', () => {
+    const workflowsDir = path.join(root, '.github/workflows');
+    const workflowFiles = fs
+      .readdirSync(workflowsDir)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .sort();
+    expect(workflowFiles.length).toBeGreaterThan(0);
+
+    const enabledCalls: Array<{ file: string; scope: string | null }> = [];
+    for (const file of workflowFiles) {
+      const content = read(`.github/workflows/${file}`);
+      for (const call of findCachePlaywrightCalls(content)) {
+        if (call.cachePlaywright === 'true') {
+          enabledCalls.push({ file, scope: call.playwrightCacheScope });
+        }
+      }
+    }
+
+    expect(enabledCalls.length).toBeGreaterThanOrEqual(6);
+    for (const { file, scope } of enabledCalls) {
+      expect(
+        scope,
+        `${file} enables cache-playwright: 'true' without a non-empty playwright-cache-scope`
+      ).toBeTruthy();
+    }
   });
 });
 
