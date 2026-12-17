@@ -380,6 +380,7 @@ jobs:
       commit: ${{ steps.resolve.outputs.commit }}
       archive_sha256: ${{ steps.package.outputs.archive_sha256 }}
       manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}
+      sbom_sha256: ${{ steps.package.outputs.sbom_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -509,13 +510,18 @@ jobs:
         run: |
           set -euo pipefail
           ARCHIVE_NAME="qrcraftly-v${VERSION}.tar.gz"
+          SBOM_NAME="qrcraftly-v${VERSION}.cdx.json"
           node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256
           tar -czf "$ARCHIVE_NAME" --exclude='*.map' --exclude='.vite' -C dist client deploy
+          node scripts/ci/generate_sbom.js --manifest MANIFEST.sha256 --archive "$ARCHIVE_NAME" --output "$SBOM_NAME"
           sha256sum "$ARCHIVE_NAME" MANIFEST.sha256 > SHA256SUMS
+          sha256sum "$SBOM_NAME" >> SHA256SUMS
           ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_NAME" | awk '{ print $1 }')
           MANIFEST_SHA256=$(sha256sum MANIFEST.sha256 | awk '{ print $1 }')
+          SBOM_SHA256=$(sha256sum "$SBOM_NAME" | awk '{ print $1 }')
           echo "archive_sha256=${ARCHIVE_SHA256}" >> "$GITHUB_OUTPUT"
           echo "manifest_sha256=${MANIFEST_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "sbom_sha256=${SBOM_SHA256}" >> "$GITHUB_OUTPUT"
 
       - name: Upload release artifact
         if: steps.resolve.outputs.published == 'true'
@@ -524,6 +530,7 @@ jobs:
           name: release-v${{ steps.resolve.outputs.version }}
           path: |
             qrcraftly-v${{ steps.resolve.outputs.version }}.tar.gz
+            qrcraftly-v${{ steps.resolve.outputs.version }}.cdx.json
             SHA256SUMS
             MANIFEST.sha256
             release_notes.md
@@ -548,6 +555,7 @@ jobs:
       commit: ${{ needs.build.outputs.commit }}
       archive_sha256: ${{ needs.build.outputs.archive_sha256 }}
       manifest_sha256: ${{ needs.build.outputs.manifest_sha256 }}
+      sbom_sha256: ${{ needs.build.outputs.sbom_sha256 }}
       production_matches_release: ${{ steps.promote.outputs.production_matches_release }}
     steps:
       - name: Checkout
@@ -565,13 +573,16 @@ jobs:
       - name: Verify artifact checksum
         env:
           ARCHIVE_NAME: qrcraftly-v${{ needs.build.outputs.version }}.tar.gz
+          SBOM_NAME: qrcraftly-v${{ needs.build.outputs.version }}.cdx.json
           EXPECTED_ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}
           EXPECTED_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
+          EXPECTED_SBOM_SHA256: ${{ needs.build.outputs.sbom_sha256 }}
         run: |
           set -euo pipefail
           test -s release_notes.md
           test -f "$ARCHIVE_NAME"
           test -s MANIFEST.sha256
+          test -s "$SBOM_NAME"
           if [[ ! "$EXPECTED_ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::Invalid or missing expected archive_sha256 from build job: ${EXPECTED_ARCHIVE_SHA256}"
             exit 1
@@ -580,15 +591,24 @@ jobs:
             echo "::error::Invalid or missing expected manifest_sha256 from build job: ${EXPECTED_MANIFEST_SHA256}"
             exit 1
           fi
+          if [[ ! "$EXPECTED_SBOM_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid or missing expected sbom_sha256 from build job: ${EXPECTED_SBOM_SHA256}"
+            exit 1
+          fi
           sha256sum -c SHA256SUMS
           ACTUAL_ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_NAME" | awk '{ print $1 }')
           ACTUAL_MANIFEST_SHA256=$(sha256sum MANIFEST.sha256 | awk '{ print $1 }')
+          ACTUAL_SBOM_SHA256=$(sha256sum "$SBOM_NAME" | awk '{ print $1 }')
           if [ "$ACTUAL_ARCHIVE_SHA256" != "$EXPECTED_ARCHIVE_SHA256" ]; then
             echo "::error::Archive SHA-256 mismatch: expected ${EXPECTED_ARCHIVE_SHA256}, got ${ACTUAL_ARCHIVE_SHA256}"
             exit 1
           fi
           if [ "$ACTUAL_MANIFEST_SHA256" != "$EXPECTED_MANIFEST_SHA256" ]; then
             echo "::error::Manifest SHA-256 mismatch: expected ${EXPECTED_MANIFEST_SHA256}, got ${ACTUAL_MANIFEST_SHA256}"
+            exit 1
+          fi
+          if [ "$ACTUAL_SBOM_SHA256" != "$EXPECTED_SBOM_SHA256" ]; then
+            echo "::error::SBOM SHA-256 mismatch: expected ${EXPECTED_SBOM_SHA256}, got ${ACTUAL_SBOM_SHA256}"
             exit 1
           fi
 
@@ -691,6 +711,12 @@ jobs:
             qrcraftly-v${{ needs.build.outputs.version }}.tar.gz
             MANIFEST.sha256
 
+      - name: Generate SBOM attestation
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: qrcraftly-v${{ needs.build.outputs.version }}.tar.gz
+          sbom-path: qrcraftly-v${{ needs.build.outputs.version }}.cdx.json
+
       # The release stays a draft until production serves it (see the publish-release job).
       # A release that is already public (a manual republish) keeps its state and gets
       # fresh notes.
@@ -699,6 +725,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build.outputs.tag }}
           ARCHIVE_NAME: qrcraftly-v${{ needs.build.outputs.version }}.tar.gz
+          SBOM_NAME: qrcraftly-v${{ needs.build.outputs.version }}.cdx.json
         run: |
           set -euo pipefail
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
@@ -706,7 +733,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file release_notes.md
           fi
-          gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS MANIFEST.sha256 --clobber
+          gh release upload "$RELEASE_TAG" "$ARCHIVE_NAME" SHA256SUMS MANIFEST.sha256 "$SBOM_NAME" --clobber
 
   # The release gate. workers.dev serves exactly what Workers Builds deployed, with no zone
   # features in front of it, so the full smoke suite (CSP, Trusted Types, no outbound data,
@@ -741,8 +768,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ARCHIVE_PATH: .release-artifact/qrcraftly-v${{ needs.publish.outputs.version }}.tar.gz
           MANIFEST_PATH: .release-artifact/MANIFEST.sha256
+          SBOM_PATH: .release-artifact/qrcraftly-v${{ needs.publish.outputs.version }}.cdx.json
           EXPECTED_ARCHIVE_SHA256: ${{ needs.publish.outputs.archive_sha256 }}
           EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}
+          EXPECTED_SBOM_SHA256: ${{ needs.publish.outputs.sbom_sha256 }}
+          SBOM_VERSION: ${{ needs.publish.outputs.version }}
         run: |
           set -euo pipefail
           if [[ ! "$EXPECTED_ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
@@ -753,9 +783,14 @@ jobs:
             echo "::error::Invalid or missing expected manifest_sha256 from publish job: ${EXPECTED_MANIFEST_SHA256}"
             exit 1
           fi
+          if [[ ! "$EXPECTED_SBOM_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid or missing expected sbom_sha256 from publish job: ${EXPECTED_SBOM_SHA256}"
+            exit 1
+          fi
           (cd .release-artifact && sha256sum -c SHA256SUMS)
           ACTUAL_ARCHIVE_SHA256=$(sha256sum "$ARCHIVE_PATH" | awk '{ print $1 }')
           ACTUAL_MANIFEST_SHA256=$(sha256sum "$MANIFEST_PATH" | awk '{ print $1 }')
+          ACTUAL_SBOM_SHA256=$(sha256sum "$SBOM_PATH" | awk '{ print $1 }')
           if [ "$ACTUAL_ARCHIVE_SHA256" != "$EXPECTED_ARCHIVE_SHA256" ]; then
             echo "::error::Archive SHA-256 mismatch in smoke-tests: expected ${EXPECTED_ARCHIVE_SHA256}, got ${ACTUAL_ARCHIVE_SHA256}"
             exit 1
@@ -764,8 +799,26 @@ jobs:
             echo "::error::Manifest SHA-256 mismatch in smoke-tests: expected ${EXPECTED_MANIFEST_SHA256}, got ${ACTUAL_MANIFEST_SHA256}"
             exit 1
           fi
+          if [ "$ACTUAL_SBOM_SHA256" != "$EXPECTED_SBOM_SHA256" ]; then
+            echo "::error::SBOM SHA-256 mismatch in smoke-tests: expected ${EXPECTED_SBOM_SHA256}, got ${ACTUAL_SBOM_SHA256}"
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const bom = JSON.parse(fs.readFileSync(process.env.SBOM_PATH, "utf8"));
+            if (bom.bomFormat !== "CycloneDX" || bom.specVersion !== "1.6") {
+              throw new Error(`Unexpected SBOM format/version: ${bom.bomFormat} ${bom.specVersion}`);
+            }
+            if (bom.metadata?.component?.version !== process.env.SBOM_VERSION) {
+              throw new Error(`SBOM version mismatch: expected ${process.env.SBOM_VERSION}, got ${bom.metadata?.component?.version}`);
+            }
+            if (!Array.isArray(bom.components) || bom.components.length === 0) {
+              throw new Error("SBOM has no components");
+            }
+          '
           gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"
           gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"
+          gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO" --predicate-type https://cyclonedx.org/bom
           mkdir -p .release-artifact/extracted
           tar -xzf "$ARCHIVE_PATH" -C .release-artifact/extracted
           MANIFEST_ABS=$(realpath "$MANIFEST_PATH")
