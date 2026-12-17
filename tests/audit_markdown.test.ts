@@ -1,7 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { getFilesToAudit, reportError, REMEDIATION_HINTS, slugify, checkPlaceholders, buildFileHeadings, verifyLinks, resetErrors, checkCodeSnippets, existsSyncCaseSensitive, checkPublishApproved, checkInlinePaths, auditGuidesData, checkIntegrationPackageCoverage, checkRustCrateDocCoverage, checkOrphanPublicDocs, GUIDES_FILE } from '../scripts/audit_markdown.js';
+import {
+  getFilesToAudit,
+  reportError,
+  REMEDIATION_HINTS,
+  slugify,
+  checkPlaceholders,
+  buildFileHeadings,
+  verifyLinks,
+  resetErrors,
+  checkCodeSnippets,
+  existsSyncCaseSensitive,
+  checkPublishApproved,
+  checkInlinePaths,
+  auditGuidesData,
+  checkIntegrationPackageCoverage,
+  checkRustCrateDocCoverage,
+  checkOrphanPublicDocs,
+  checkWorkspaceReadmeCoverage,
+  checkRepositoryDeepLinks,
+  checkModuleReadmeFreshness,
+  GUIDES_FILE,
+} from '../scripts/audit_markdown.js';
 
 describe('audit_markdown', () => {
   beforeEach(() => {
@@ -324,6 +345,10 @@ describe('audit_markdown', () => {
         'CONTEXT.md',
         'AGENTS.md',
         'crates/README.md',
+        'crates/core/README.md',
+        'crates/qr-encode/README.md',
+        'src/packages/core/README.md',
+        'src/packages/scannability/README.md',
         'docs/SECURITY.md',
         'docs/public/COMPLIANCE.md',
         'docs/public/INTEGRATION.md',
@@ -361,7 +386,7 @@ describe('audit_markdown', () => {
           'missingFile', 'publishApproved', 'placeholder', 'outsideRoot',
           'brokenFile', 'brokenAnchor', 'snippet', 'unsupported', 'inlinePath',
           'unmatchedBacktick', 'dangerousUrl', 'packageCoverage', 'rustCrateCoverage',
-          'orphanPublicDoc'
+          'orphanPublicDoc', 'moduleReadmeCoverage', 'deepLinkReadme', 'moduleReadmeFreshness'
         ];
         expect([...kinds].sort()).toEqual(Object.keys(REMEDIATION_HINTS).sort());
         for (const kind of kinds) {
@@ -555,6 +580,85 @@ describe('audit_markdown', () => {
         });
         expect(hasOrphanErrors).toBe(false);
         expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('workspace module README coverage, deep-link, and freshness guards', () => {
+    it('passes checkWorkspaceReadmeCoverage, checkRepositoryDeepLinks, and checkModuleReadmeFreshness on repository files', () => {
+      expect(checkWorkspaceReadmeCoverage()).toBe(false);
+      expect(checkRepositoryDeepLinks()).toBe(false);
+      expect(checkModuleReadmeFreshness()).toBe(false);
+    });
+
+    it('fails checkWorkspaceReadmeCoverage when a crate or package lacks a non-empty README.md', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const hasCoverageErrors = checkWorkspaceReadmeCoverage({
+          crateMembers: ['qr-encode', 'missing-crate'],
+          packages: ['qr-matrix', 'empty-pkg'],
+          exists: (relPath) => relPath !== 'crates/missing-crate/README.md',
+          readFile: (relPath) => (relPath === 'src/packages/empty-pkg/README.md' ? '   \n' : '# Documented\n'),
+        });
+        expect(hasCoverageErrors).toBe(true);
+        const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
+        expect(messages).toContain("Rust workspace crate 'missing-crate' is missing a non-empty 'crates/missing-crate/README.md'.");
+        expect(messages).toContain("TypeScript package 'empty-pkg' is missing a non-empty 'src/packages/empty-pkg/README.md'.");
+        expect(messages).toContain(`Fix: ${REMEDIATION_HINTS.moduleReadmeCoverage}`);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('fails checkRepositoryDeepLinks when subpath or getRepositoryTreeUrl targets an undocumented directory', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const virtualSources: Record<string, string> = {
+          'src/pages/demo/+Page.tsx': [
+            "import { getRepositoryTreeUrl } from '@/data/repository';",
+            "const OK = getRepositoryTreeUrl('crates/qr-encode');",
+            "const BAD = getRepositoryTreeUrl('crates/undocumented');",
+            "const ENTRY = { subpath: 'src/packages/missing-readme' };",
+          ].join('\n'),
+          'crates/qr-encode/README.md': '# qr-encode\n',
+        };
+        const hasLinkErrors = checkRepositoryDeepLinks({
+          files: ['src/pages/demo/+Page.tsx'],
+          exists: (relPath) => relPath in virtualSources,
+          readFile: (relPath) => virtualSources[relPath] ?? '',
+        });
+        expect(hasLinkErrors).toBe(true);
+        const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
+        expect(messages).toContain("getRepositoryTreeUrl('crates/undocumented')");
+        expect(messages).toContain("subpath: 'src/packages/missing-readme'");
+        expect(messages).not.toContain('crates/qr-encode');
+        expect(messages).toContain(`Fix: ${REMEDIATION_HINTS.deepLinkReadme}`);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('fails checkModuleReadmeFreshness when a package omits a root .ts entry point or a crate omits its member name', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const docs: Record<string, string> = {
+          'src/packages/sample/README.md': '# sample\n\n- `index.ts`: main entry.\n',
+          'crates/sample-crate/README.md': '# Wrong Title\n\nNo member token here.\n',
+        };
+        const hasFreshnessErrors = checkModuleReadmeFreshness({
+          packages: ['sample'],
+          packageEntryPoints: new Map([['sample', ['index.ts', 'client.ts']]]),
+          crateMembers: ['sample-crate'],
+          exists: (relPath) => relPath in docs,
+          readFile: (relPath) => docs[relPath] ?? '',
+        });
+        expect(hasFreshnessErrors).toBe(true);
+        const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
+        expect(messages).toContain("does not mention root entry point 'client.ts'");
+        expect(messages).toContain("does not mention its crates/Cargo.toml member name 'sample-crate'");
+        expect(messages).toContain(`Fix: ${REMEDIATION_HINTS.moduleReadmeFreshness}`);
       } finally {
         errorSpy.mockRestore();
       }
