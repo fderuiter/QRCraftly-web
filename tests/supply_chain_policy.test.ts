@@ -10,6 +10,160 @@ import path from 'path';
 const root = process.cwd();
 const read = (relative: string) => fs.readFileSync(path.join(root, relative), 'utf8');
 
+const CONVENTIONAL_PR_TITLE_PATTERN =
+  '^(feat|fix|perf|refactor|docs|chore|test|ci|build|style|revert)(\\([a-z0-9._/-]+\\))?!?: .+';
+const CONVENTIONAL_PR_TITLE_RE =
+  /^(feat|fix|perf|refactor|docs|chore|test|ci|build|style|revert)(\([a-z0-9._/-]+\))?!?: .+/;
+
+interface DependabotGroupConfig {
+  dependencyType?: string;
+  patterns: string[];
+  updateTypes: string[];
+}
+
+interface DependabotUpdateConfig {
+  ecosystem: string;
+  directory?: string;
+  schedule: Record<string, string>;
+  cooldown: Record<string, number>;
+  openPullRequestsLimit?: number;
+  labels: string[];
+  commitMessage: Record<string, string>;
+  groups: Record<string, DependabotGroupConfig>;
+  ignore: string[];
+}
+
+function unquoteYamlScalar(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('"')) {
+    const endQuote = trimmed.indexOf('"', 1);
+    if (endQuote !== -1) return trimmed.slice(1, endQuote);
+  }
+  if (trimmed.startsWith("'")) {
+    const endQuote = trimmed.indexOf("'", 1);
+    if (endQuote !== -1) return trimmed.slice(1, endQuote);
+  }
+  const commentIndex = trimmed.indexOf(' #');
+  return (commentIndex === -1 ? trimmed : trimmed.slice(0, commentIndex)).trim();
+}
+
+function parseDependabotUpdates(yaml: string): DependabotUpdateConfig[] {
+  const updates: DependabotUpdateConfig[] = [];
+  let inUpdates = false;
+  let current: DependabotUpdateConfig | null = null;
+  let section = '';
+  let currentGroup: DependabotGroupConfig | null = null;
+  let groupSubSection = '';
+
+  for (const rawLine of yaml.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    const indent = rawLine.length - rawLine.trimStart().length;
+
+    if (indent === 0) {
+      inUpdates = trimmed === 'updates:';
+      current = null;
+      section = '';
+      currentGroup = null;
+      groupSubSection = '';
+      continue;
+    }
+
+    if (!inUpdates) continue;
+
+    const entryMatch = /^-\s+package-ecosystem:\s*(.+)$/.exec(trimmed);
+    if (indent === 2 && entryMatch) {
+      current = {
+        ecosystem: unquoteYamlScalar(entryMatch[1]),
+        schedule: {},
+        cooldown: {},
+        labels: [],
+        commitMessage: {},
+        groups: {},
+        ignore: [],
+      };
+      updates.push(current);
+      section = '';
+      currentGroup = null;
+      groupSubSection = '';
+      continue;
+    }
+
+    if (!current) continue;
+
+    if (indent === 4) {
+      currentGroup = null;
+      groupSubSection = '';
+      const kv = /^([a-z0-9-]+):(?:\s*(.+))?$/.exec(trimmed);
+      if (!kv) continue;
+      const [, key, rawVal] = kv;
+      if (rawVal === undefined) {
+        section = key;
+      } else {
+        section = '';
+        const value = unquoteYamlScalar(rawVal);
+        if (key === 'directory') current.directory = value;
+        if (key === 'open-pull-requests-limit') {
+          current.openPullRequestsLimit = Number(value);
+        }
+      }
+      continue;
+    }
+
+    if (indent === 6) {
+      groupSubSection = '';
+      if (section === 'labels') {
+        const listItem = /^-\s+(.+)$/.exec(trimmed);
+        if (listItem) current.labels.push(unquoteYamlScalar(listItem[1]));
+      } else if (section === 'ignore') {
+        const ignoreItem = /^-\s+dependency-name:\s*(.+)$/.exec(trimmed);
+        if (ignoreItem) current.ignore.push(unquoteYamlScalar(ignoreItem[1]));
+      } else if (section === 'groups') {
+        const groupHeader = /^([a-z0-9-]+):$/.exec(trimmed);
+        if (groupHeader) {
+          currentGroup = { patterns: [], updateTypes: [] };
+          current.groups[groupHeader[1]] = currentGroup;
+        }
+      } else {
+        const kv = /^([a-z0-9-]+):\s*(.+)$/.exec(trimmed);
+        if (!kv) continue;
+        const [, key, rawVal] = kv;
+        const value = unquoteYamlScalar(rawVal);
+        if (section === 'schedule') current.schedule[key] = value;
+        if (section === 'cooldown') current.cooldown[key] = Number(value);
+        if (section === 'commit-message') current.commitMessage[key] = value;
+      }
+      continue;
+    }
+
+    if (indent === 8 && section === 'groups' && currentGroup) {
+      const kv = /^([a-z0-9-]+):(?:\s*(.+))?$/.exec(trimmed);
+      if (!kv) continue;
+      const [, key, rawVal] = kv;
+      if (rawVal === undefined) {
+        groupSubSection = key;
+      } else {
+        groupSubSection = '';
+        if (key === 'dependency-type') {
+          currentGroup.dependencyType = unquoteYamlScalar(rawVal);
+        }
+      }
+      continue;
+    }
+
+    if (indent === 10 && section === 'groups' && currentGroup) {
+      const listItem = /^-\s+(.+)$/.exec(trimmed);
+      if (!listItem) continue;
+      const value = unquoteYamlScalar(listItem[1]);
+      if (groupSubSection === 'patterns') currentGroup.patterns.push(value);
+      if (groupSubSection === 'update-types') currentGroup.updateTypes.push(value);
+    }
+  }
+
+  return updates;
+}
+
 function ciFiles(): string[] {
   const workflows = fs.readdirSync(path.join(root, '.github/workflows')).map((file) => `.github/workflows/${file}`);
   const actions = fs.readdirSync(path.join(root, '.github/actions')).map((dir) => `.github/actions/${dir}/action.yml`);
@@ -56,9 +210,57 @@ describe('supply chain policy (#1351)', () => {
 
   it('keeps automated advisories and update checks on for every ecosystem', () => {
     const dependabot = read('.github/dependabot.yml');
-    for (const ecosystem of ['npm', 'github-actions', 'pip']) {
-      expect(dependabot).toContain(`package-ecosystem: "${ecosystem}"`);
+    const prTitleWorkflow = read('.github/workflows/pr-title.yml');
+    expect(prTitleWorkflow).toContain(`pattern='${CONVENTIONAL_PR_TITLE_PATTERN}'`);
+
+    const updates = parseDependabotUpdates(dependabot);
+    const byEcosystem = new Map(updates.map((entry) => [entry.ecosystem, entry]));
+
+    const expectedEcosystems: Record<string, { prefix: string; label: string }> = {
+      'github-actions': { prefix: 'ci', label: 'github_actions' },
+      pip: { prefix: 'chore', label: 'python' },
+      npm: { prefix: 'chore', label: 'javascript' },
+    };
+
+    expect(Array.from(byEcosystem.keys()).sort()).toEqual(Object.keys(expectedEcosystems).sort());
+
+    for (const [ecosystem, expected] of Object.entries(expectedEcosystems)) {
+      const entry = byEcosystem.get(ecosystem);
+      expect(entry, `missing Dependabot block for ${ecosystem}`).toBeDefined();
+      if (!entry) continue;
+
+      expect(entry.schedule.interval, `${ecosystem} schedule interval`).toBe('weekly');
+      expect(entry.cooldown['default-days'], `${ecosystem} cooldown default-days`).toBeGreaterThanOrEqual(1);
+      expect(
+        Number.isInteger(entry.openPullRequestsLimit) && (entry.openPullRequestsLimit ?? 0) > 0,
+        `${ecosystem} open-pull-requests-limit`
+      ).toBe(true);
+      expect(entry.labels, `${ecosystem} labels`).toContain('dependencies');
+      expect(entry.labels, `${ecosystem} ecosystem label`).toContain(expected.label);
+
+      expect(entry.commitMessage.prefix, `${ecosystem} commit-message prefix`).toBe(expected.prefix);
+      expect(entry.commitMessage.include, `${ecosystem} commit-message include`).toBe('scope');
+      expect(
+        `${entry.commitMessage.prefix}(deps): bump example from 1.0.0 to 1.1.0`,
+        `${ecosystem} generated PR title matches pr-title.yml`
+      ).toMatch(CONVENTIONAL_PR_TITLE_RE);
+
+      const groupEntries = Object.entries(entry.groups);
+      expect(groupEntries.length, `${ecosystem} groups`).toBeGreaterThan(0);
+      for (const [groupName, group] of groupEntries) {
+        expect(
+          [...group.updateTypes].sort(),
+          `${ecosystem}.${groupName} groups only non-major updates`
+        ).toEqual(['minor', 'patch']);
+      }
     }
+
+    expect(byEcosystem.get('pip')?.ignore, 'pip preserves mcp ignore for Semgrep').toContain('mcp');
+    expect(Object.keys(byEcosystem.get('npm')?.groups ?? {}).sort()).toEqual([
+      'dev-dependencies',
+      'production-dependencies',
+    ]);
+
     expect(read('.github/workflows/main.yml')).toMatch(/pnpm audit --audit-level=high/);
     expect(read('.github/workflows/main.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
     expect(read('.github/workflows/audit-moderate.yml')).toMatch(/pnpm audit --audit-level=moderate/);
