@@ -59,6 +59,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          playwright-cache-scope: chromium-ubuntu-24.04
           ensure-wasm: 'true'
 
       - name: Build

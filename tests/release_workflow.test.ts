@@ -83,7 +83,7 @@ describe('Release Workflow Structural Invariants Audit', () => {
     expect(buildJob).toContain('uses: ./.github/actions/setup');
     expect(buildJob).toContain('pnpm run build');
     expect(buildJob).toContain('qrcraftly-v${VERSION}.tar.gz');
-    expect(buildJob).toContain('sha256sum "$ARCHIVE_NAME" > SHA256SUMS');
+    expect(buildJob).toContain('sha256sum "$ARCHIVE_NAME" MANIFEST.sha256 > SHA256SUMS');
     expect(buildJob).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40}/);
     expect(buildJob).toContain('release_notes.md');
     expect(buildJob).toContain('retention-days: 1');
@@ -134,7 +134,7 @@ describe('Release Workflow Structural Invariants Audit', () => {
     }
   });
 
-  it('downloads and verifies SHA256SUMS in publish before attestation and release upload', () => {
+  it('downloads and verifies SHA256SUMS in publish before multi-subject attestation and release upload', () => {
     const content = fs.readFileSync(workflowPath, 'utf8');
     const publishJob = getJobBlock(content, 'publish');
 
@@ -148,6 +148,13 @@ describe('Release Workflow Structural Invariants Audit', () => {
     expect(verifyIdx).toBeGreaterThan(downloadIdx);
     expect(attestIdx).toBeGreaterThan(verifyIdx);
     expect(uploadIdx).toBeGreaterThan(verifyIdx);
+
+    const attestStepMatch = publishJob.match(/name:\s*Generate build provenance attestation[\s\S]*?(?=\n {6}- name:|$)/);
+    expect(attestStepMatch).not.toBeNull();
+    const attestStep = attestStepMatch![0];
+    expect(attestStep).toMatch(/subject-path:\s*\|/);
+    expect(attestStep).toContain('qrcraftly-v${{ needs.build.outputs.version }}.tar.gz');
+    expect(attestStep).toContain('MANIFEST.sha256');
   });
 });
 
@@ -351,6 +358,7 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
   it('generates MANIFEST.sha256 and exports archive_sha256 and manifest_sha256 from build and publish', () => {
     expect(buildJob).toContain('node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256');
     expect(buildJob).toContain("tar -czf \"$ARCHIVE_NAME\" --exclude='*.map' --exclude='.vite' -C dist client deploy");
+    expect(buildJob).toContain('sha256sum "$ARCHIVE_NAME" MANIFEST.sha256 > SHA256SUMS');
     expect(buildJob).toContain('archive_sha256: ${{ steps.package.outputs.archive_sha256 }}');
     expect(buildJob).toContain('manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}');
     expect(buildJob).toContain('MANIFEST.sha256');
@@ -381,7 +389,9 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
     expect(smokeTests).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}/);
     expect(smokeTests).toContain('EXPECTED_ARCHIVE_SHA256: ${{ needs.publish.outputs.archive_sha256 }}');
     expect(smokeTests).toContain('EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}');
+    expect(smokeTests).toContain('(cd .release-artifact && sha256sum -c SHA256SUMS)');
     expect(smokeTests).toContain('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
+    expect(smokeTests).toContain('gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"');
     expect(smokeTests).toContain('EXPECTED_MANIFEST_PATH: .release-artifact/MANIFEST.sha256');
     expect(smokeTests).toContain('test -f "$EXTRACTED_DIR/client/_headers"');
     expect(smokeTests).toContain('test -f "$EXTRACTED_DIR/deploy/nginx.conf"');
@@ -390,11 +400,15 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
     expect(smokeTests).toContain('add_header Content-Security-Policy \\"${EXPECTED_CSP}\\" always;');
     expect(smokeTests).toContain('Content-Security-Policy \\"${EXPECTED_CSP}\\"');
 
-    const verifyIdx = smokeTests.indexOf('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
+    const checksumIdx = smokeTests.indexOf('(cd .release-artifact && sha256sum -c SHA256SUMS)');
+    const verifyArchiveIdx = smokeTests.indexOf('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
+    const verifyManifestIdx = smokeTests.indexOf('gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"');
     const deployCheckIdx = smokeTests.indexOf('test -f "$EXTRACTED_DIR/deploy/Caddyfile"');
     const smokeIdx = smokeTests.indexOf('bash scripts/ci/run_smoke_tests.sh');
-    expect(verifyIdx).toBeGreaterThan(-1);
-    expect(deployCheckIdx).toBeGreaterThan(verifyIdx);
+    expect(checksumIdx).toBeGreaterThan(-1);
+    expect(verifyArchiveIdx).toBeGreaterThan(checksumIdx);
+    expect(verifyManifestIdx).toBeGreaterThan(verifyArchiveIdx);
+    expect(deployCheckIdx).toBeGreaterThan(verifyManifestIdx);
     expect(smokeIdx).toBeGreaterThan(deployCheckIdx);
   });
 

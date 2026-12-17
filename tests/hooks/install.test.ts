@@ -125,8 +125,9 @@ describe('.githooks/pre-push', () => {
     expect(lines).toContain('set -eu');
   });
 
-  it('gates on non-doc pushes and runs knip, duplication, typecheck, and the full unit suite', () => {
+  it('gates on non-doc pushes and runs branch lineage audit, knip, duplication, typecheck, and the full unit suite', () => {
     expect(hook).toContain('node scripts/hooks/gate.js --pre-push');
+    expect(hook).toContain('node scripts/git_lineage_auditor.js --branch');
     expect(hook).toContain('pnpm exec knip');
     expect(hook).toContain('pnpm exec knip --production');
     expect(hook).toContain('pnpm run validate:duplication');
