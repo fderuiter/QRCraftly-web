@@ -229,18 +229,23 @@ export class InThreadWorker {
     this.dispatchToMain('error', error);
   }
 
-  private dispatchToMain(type: 'message' | 'error', payload: unknown): void {
+  /** Dispatches a messageerror event to the main-thread side, as if deserialization had failed. */
+  dispatchMessageError(payload: unknown = null): void {
+    this.dispatchToMain('messageerror', payload);
+  }
+
+  private dispatchToMain(type: 'message' | 'error' | 'messageerror', payload: unknown): void {
     if (this.terminated) return;
     const event =
-      type === 'message'
-        ? ({ data: payload, type, target: this } as unknown as MessageEvent)
-        : ({
+      type === 'error'
+        ? ({
             error: payload,
             message: payload instanceof Error ? payload.message : String(payload),
             type,
             target: this,
             preventDefault: () => {},
-          } as unknown as ErrorEvent);
+          } as unknown as ErrorEvent)
+        : ({ data: payload, type, target: this } as unknown as MessageEvent);
     currentScope.exit(() => {
       for (const listener of this.listeners.get(type) ?? []) {
         try {
@@ -249,7 +254,7 @@ export class InThreadWorker {
           console.error(error);
         }
       }
-      const handler = type === 'message' ? this.onmessage : this.onerror;
+      const handler = type === 'message' ? this.onmessage : type === 'messageerror' ? this.onmessageerror : this.onerror;
       if (typeof handler === 'function') {
         try {
           (handler as Listener).call(this, event);

@@ -54,9 +54,20 @@ function workerEvents(): ReassemblyWorkerEvents {
   return { onManifest: vi.fn(), onKeyStatus: vi.fn(), onSwitchOffer: vi.fn(), onProgress: vi.fn(), onComplete: vi.fn(), onError: vi.fn() };
 }
 
+interface DispatchableWorker extends Worker {
+  dispatchMessage: (data: unknown) => void;
+  dispatchError: (error: unknown) => void;
+  dispatchMessageError: (payload?: unknown) => void;
+}
+
+function asDispatchable(worker: Worker): DispatchableWorker {
+  if (!('dispatchMessage' in worker)) throw new Error('worker is not dispatchable');
+  return worker as DispatchableWorker;
+}
+
 /** Delivers a message as if the worker had posted it. */
 function fromWorker(worker: Worker, data: unknown) {
-  worker.onmessage?.(new MessageEvent('message', { data }));
+  asDispatchable(worker).dispatchMessage(data);
 }
 
 describe('useReassemblyWorker', () => {
@@ -90,6 +101,21 @@ describe('useReassemblyWorker', () => {
     expect(events.onProgress).not.toHaveBeenCalled();
   });
 
+  it('still terminates the worker when posting CLEAR throws in terminateWorker', () => {
+    const events = workerEvents();
+    const { result } = renderHook(() => useReassemblyWorker(events));
+    const worker = result.current.initWorker();
+    const run = result.current.currentRun();
+    vi.mocked(worker.postMessage).mockImplementationOnce(() => {
+      throw new Error('already closed');
+    });
+    act(() => result.current.terminateWorker());
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(result.current.currentRun()).toBe(run + 1);
+    expect(result.current.prismActive()).toBe(false);
+    expect(events.onError).not.toHaveBeenCalled();
+  });
+
   it('tells a fresh worker to ignore the session that just finished', () => {
     const events = workerEvents();
     const { result } = renderHook(() => useReassemblyWorker(events));
@@ -98,6 +124,69 @@ describe('useReassemblyWorker', () => {
     act(() => result.current.terminateWorker());
     const fresh = result.current.initWorker();
     expect(fresh.postMessage).toHaveBeenCalledWith({ type: 'IGNORE_SESSION', session: 'done-session' });
+  });
+
+  it('terminates the crashed worker on error, bumps the run, clears prismActive, and spawns a fresh worker on next initWorker', () => {
+    const events = workerEvents();
+    const { result } = renderHook(() => useReassemblyWorker(events));
+    const first = asDispatchable(result.current.initWorker());
+    fromWorker(first, { type: 'MANIFEST', manifest: { sessionId: 's1', fileName: 'a.txt' }, needsKey: false });
+    fromWorker(first, { type: 'COMPLETE', session: 's1' });
+    expect(result.current.prismActive()).toBe(true);
+    const runBefore = result.current.currentRun();
+
+    act(() => first.dispatchError(new Error('reassembly crashed')));
+    expect(first.terminate).toHaveBeenCalledTimes(1);
+    expect(result.current.currentRun()).toBe(runBefore + 1);
+    expect(result.current.prismActive()).toBe(false);
+    expect(events.onError).toHaveBeenCalledWith('reassembly crashed');
+
+    const replacement = result.current.initWorker();
+    expect(replacement).not.toBe(first);
+    expect(replacement.postMessage).toHaveBeenCalledWith({ type: 'IGNORE_SESSION', session: 's1' });
+  });
+
+  it('terminates the worker on messageerror, bumps the run, clears prismActive, and spawns a fresh worker on next initWorker', () => {
+    const events = workerEvents();
+    const { result } = renderHook(() => useReassemblyWorker(events));
+    const first = asDispatchable(result.current.initWorker());
+    fromWorker(first, { type: 'PROGRESS', rank: 1 });
+    expect(result.current.prismActive()).toBe(true);
+    const runBefore = result.current.currentRun();
+
+    act(() => first.dispatchMessageError());
+    expect(first.terminate).toHaveBeenCalledTimes(1);
+    expect(result.current.currentRun()).toBe(runBefore + 1);
+    expect(result.current.prismActive()).toBe(false);
+    expect(events.onError).toHaveBeenCalledWith('Background worker sent an unreadable message.');
+
+    const replacement = result.current.initWorker();
+    expect(replacement).not.toBe(first);
+  });
+
+  it('reports post-error and cleans up when IGNORE_SESSION postMessage throws on a fresh generation', () => {
+    const events = workerEvents();
+    const { result } = renderHook(() => useReassemblyWorker(events));
+    const first = result.current.initWorker();
+    fromWorker(first, { type: 'COMPLETE', session: 's-throw' });
+    act(() => result.current.terminateWorker());
+
+    const runBefore = result.current.currentRun();
+    const originalWorker = globalThis.Worker;
+    class ThrowingPostWorker extends originalWorker {
+      override postMessage = vi.fn(() => {
+        throw new Error('post failed');
+      });
+    }
+    vi.stubGlobal('Worker', ThrowingPostWorker);
+    try {
+      const broken = result.current.initWorker();
+      expect(broken.terminate).toHaveBeenCalledTimes(1);
+      expect(result.current.currentRun()).toBe(runBefore + 1);
+      expect(events.onError).toHaveBeenCalledWith('post failed');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('ends the worker on unmount', () => {

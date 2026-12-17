@@ -17,9 +17,40 @@
 */
 
 import { useCallback, useEffect, useRef } from 'react';
+import {
+  createSupervisedWorker,
+  type SupervisedWorker,
+  type SupervisedWorkerFailure,
+} from '@/packages/core/worker';
 import type { PrismManifestInfo } from '../prism/manifest';
 import { spawnReassemblyWorker } from './media';
 import type { ReassemblyWorkerMessage } from './receiverTypes';
+
+/** Bounded consecutive crash cap for the long-lived reassembly worker. */
+const MAX_REASSEMBLY_WORKER_RESTARTS = 3;
+
+function isReassemblyWorkerMessage(value: unknown): value is ReassemblyWorkerMessage {
+  return typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string';
+}
+
+function formatReassemblyWorkerFailure(failure: SupervisedWorkerFailure): string {
+  const { reason, kind } = failure;
+  if (reason instanceof Error && reason.message) return reason.message;
+  if (typeof ErrorEvent !== 'undefined' && reason instanceof ErrorEvent && reason.message) return reason.message;
+  if (
+    typeof reason === 'object' &&
+    reason !== null &&
+    'message' in reason &&
+    typeof reason.message === 'string' &&
+    reason.message
+  ) {
+    return reason.message;
+  }
+  if (kind === 'messageerror') return 'Background worker sent an unreadable message.';
+  if (kind === 'post-error') return 'Background worker could not receive the message.';
+  if (kind === 'spawn-error') return 'Background worker could not start.';
+  return 'Background worker error.';
+}
 
 /** What the receiver does with the worker's news. Read through a ref, so these may change every render. */
 export interface ReassemblyWorkerEvents {
@@ -43,8 +74,9 @@ export interface ReassemblyWorkerEvents {
  * @param events - What to do with the worker's news.
  */
 export function useReassemblyWorker(events: ReassemblyWorkerEvents) {
-  const workerRef = useRef<Worker | null>(null);
-  /** Bumped whenever the worker stops (Clear, a reset), so a completion still being checked is dropped (#1304). */
+  const supervisorRef = useRef<SupervisedWorker<unknown, Worker> | null>(null);
+  const activeWorkerRef = useRef<Worker | null>(null);
+  /** Bumped whenever the worker stops (Clear, a reset, or a crash), so a completion still being checked is dropped (#1304). */
   const workerRunRef = useRef(0);
   /** True once the Prism stream in view has a manifest or progress: a wallet code must not end it (#1300). */
   const prismActiveRef = useRef(false);
@@ -55,59 +87,82 @@ export function useReassemblyWorker(events: ReassemblyWorkerEvents) {
     eventsRef.current = events;
   });
 
-  const initWorker = useCallback(() => {
-    if (!workerRef.current) {
-      const worker = spawnReassemblyWorker();
-
-      worker.onmessage = (e: MessageEvent<ReassemblyWorkerMessage>) => {
-        // A worker that was stopped (a reset, or a BC-UR stream that turned out to be the real one)
-        // may still have messages in flight; they no longer describe this receiver.
-        if (workerRef.current !== worker) return;
-        const message = e.data;
-        const { type } = message;
+  const getSupervisor = useCallback(() => {
+    if (supervisorRef.current && !supervisorRef.current.disposed) {
+      return supervisorRef.current;
+    }
+    const supervisor = createSupervisedWorker<unknown, Worker>({
+      spawn: () => spawnReassemblyWorker(),
+      timeoutMs: 0,
+      maxRestarts: MAX_REASSEMBLY_WORKER_RESTARTS,
+      onMessage: ({ data }) => {
+        supervisor.markHealthy();
+        if (!isReassemblyWorkerMessage(data)) return;
+        const { type } = data;
         const on = eventsRef.current;
 
-        if (type === 'MANIFEST' && message.manifest) {
+        if (type === 'MANIFEST' && data.manifest) {
           prismActiveRef.current = true;
-          on.onManifest(message.manifest, Boolean(message.needsKey));
+          on.onManifest(data.manifest, Boolean(data.needsKey));
         } else if (type === 'KEY_STATUS') {
-          on.onKeyStatus(Boolean(message.accepted));
-        } else if (type === 'SWITCH_OFFER' && message.offer) {
-          on.onSwitchOffer(message.offer);
+          on.onKeyStatus(Boolean(data.accepted));
+        } else if (type === 'SWITCH_OFFER' && data.offer) {
+          on.onSwitchOffer(data.offer);
         } else if (type === 'PROGRESS') {
           prismActiveRef.current = true;
-          on.onProgress(message);
+          on.onProgress(data);
         } else if (type === 'COMPLETE') {
-          if (message.session) finishedSessionRef.current = message.session;
-          on.onComplete(message);
+          if (data.session) finishedSessionRef.current = data.session;
+          on.onComplete(data);
         } else if (type === 'ERROR') {
-          on.onError(message.error || 'Failed to compile binary content.');
+          on.onError(data.error || 'Failed to compile binary content.');
         }
-      };
-
-      worker.onerror = (e) => {
-        if (workerRef.current !== worker) return;
-        eventsRef.current.onError(e.message || 'Background worker error.');
-      };
-
-      // A camera still pointed at the stream that just finished must not receive it again.
-      if (finishedSessionRef.current) worker.postMessage({ type: 'IGNORE_SESSION', session: finishedSessionRef.current });
-      workerRef.current = worker;
-    }
-    return workerRef.current;
+      },
+      onFailure: (failure) => {
+        activeWorkerRef.current = null;
+        workerRunRef.current += 1;
+        prismActiveRef.current = false;
+        eventsRef.current.onError(formatReassemblyWorkerFailure(failure));
+      },
+    });
+    supervisorRef.current = supervisor;
+    return supervisor;
   }, []);
+
+  const initWorker = useCallback(() => {
+    const supervisor = getSupervisor();
+    if (supervisor.exhausted) {
+      supervisor.reset();
+    }
+    const prevGeneration = supervisor.generation;
+    const worker = supervisor.ensureWorker();
+    activeWorkerRef.current = worker;
+    if (!worker) {
+      throw new Error('Failed to spawn reassembly worker.');
+    }
+    // A camera still pointed at the stream that just finished must not receive it again.
+    if (supervisor.generation !== prevGeneration && finishedSessionRef.current) {
+      supervisor.post({ type: 'IGNORE_SESSION', session: finishedSessionRef.current });
+    }
+    return worker;
+  }, [getSupervisor]);
 
   const terminateWorker = useCallback(() => {
     workerRunRef.current += 1;
     prismActiveRef.current = false;
-    if (workerRef.current) {
+    const worker = activeWorkerRef.current;
+    activeWorkerRef.current = null;
+    if (worker) {
       try {
-        workerRef.current.postMessage({ type: 'CLEAR' });
+        worker.postMessage({ type: 'CLEAR' });
       } catch {
         // The worker may already be gone.
       }
-      workerRef.current.terminate();
-      workerRef.current = null;
+    }
+    const supervisor = supervisorRef.current;
+    if (supervisor && !supervisor.disposed) {
+      supervisor.retire(0);
+      supervisor.reset();
     }
   }, []);
 
@@ -116,7 +171,11 @@ export function useReassemblyWorker(events: ReassemblyWorkerEvents) {
   /** Whether a Prism stream is being received, so a wallet code in view must not end it. */
   const prismActive = useCallback(() => prismActiveRef.current, []);
 
-  useEffect(() => terminateWorker, [terminateWorker]);
+  useEffect(() => () => {
+    terminateWorker();
+    supervisorRef.current?.dispose();
+    supervisorRef.current = null;
+  }, [terminateWorker]);
 
   return { initWorker, terminateWorker, currentRun, prismActive };
 }

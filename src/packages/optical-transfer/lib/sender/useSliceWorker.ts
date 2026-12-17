@@ -17,11 +17,42 @@
 */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createSupervisedWorker,
+  type SupervisedWorker,
+  type SupervisedWorkerFailure,
+} from '@/packages/core/worker';
 import type { SliceWorkerIncomingMessage, SliceWorkerOutgoingMessage } from '../contracts';
 import type { TileLayoutId } from '../multicode/layout';
 import type { SenderRefs } from './senderRefs';
 import type { SenderFountainInfo, TransferFrame } from './senderTypes';
 import { spawnSliceWorker } from './workers';
+
+/** Bounded consecutive crash cap for the long-lived slice worker. */
+const MAX_SLICE_WORKER_RESTARTS = 3;
+
+function isSliceWorkerOutgoingMessage(value: unknown): value is SliceWorkerOutgoingMessage {
+  return typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string';
+}
+
+function formatSliceWorkerFailure(failure: SupervisedWorkerFailure): string {
+  const { reason, kind } = failure;
+  if (reason instanceof Error && reason.message) return reason.message;
+  if (typeof ErrorEvent !== 'undefined' && reason instanceof ErrorEvent && reason.message) return reason.message;
+  if (
+    typeof reason === 'object' &&
+    reason !== null &&
+    'message' in reason &&
+    typeof reason.message === 'string' &&
+    reason.message
+  ) {
+    return reason.message;
+  }
+  if (kind === 'messageerror') return 'Background slice worker sent an unreadable message.';
+  if (kind === 'post-error') return 'Background slice worker could not receive the message.';
+  if (kind === 'spawn-error') return 'Background slice worker could not start.';
+  return 'Background slice worker error.';
+}
 
 /** What the sender does with the worker's news. Read through a ref, so these may change every render. */
 export interface SliceWorkerEvents {
@@ -144,19 +175,55 @@ export function useSliceWorker(refs: SenderRefs, events: SliceWorkerEvents) {
     }
   }, [totalFramesRef, switchingRef, beaconPoolRef, framePoolRef, isVerifyingHandshakeRef]);
 
+  const supervisorRef = useRef<SupervisedWorker<SliceWorkerIncomingMessage, Worker> | null>(null);
+  const handleWorkerMessageRef = useRef(handleWorkerMessage);
+  useEffect(() => {
+    handleWorkerMessageRef.current = handleWorkerMessage;
+  }, [handleWorkerMessage]);
+
+  const getSupervisor = useCallback(() => {
+    if (supervisorRef.current && !supervisorRef.current.disposed) {
+      return supervisorRef.current;
+    }
+    const supervisor = createSupervisedWorker<SliceWorkerIncomingMessage, Worker>({
+      spawn: () => spawnSliceWorker(),
+      timeoutMs: 0,
+      maxRestarts: MAX_SLICE_WORKER_RESTARTS,
+      onMessage: ({ data }) => {
+        supervisor.markHealthy();
+        handleWorkerMessageRef.current(isSliceWorkerOutgoingMessage(data) ? data : null);
+      },
+      onFailure: (failure) => {
+        workerRef.current = null;
+        if (!failure.exhausted) {
+          eventsRef.current.onError(formatSliceWorkerFailure(failure));
+        }
+      },
+      onExhausted: (failure) => {
+        workerRef.current = null;
+        eventsRef.current.onError(formatSliceWorkerFailure(failure));
+      },
+    });
+    supervisorRef.current = supervisor;
+    return supervisor;
+  }, [workerRef]);
+
   /** Spawns the worker unless one is alive already. */
   const ensureWorker = useCallback(() => {
     if (!workerRef.current) {
-      const worker = spawnSliceWorker();
-      workerRef.current = worker;
-      worker.onmessage = (e: MessageEvent<SliceWorkerOutgoingMessage | null>) => handleWorkerMessage(e.data);
+      const supervisor = getSupervisor();
+      if (supervisor.exhausted) {
+        supervisor.reset();
+      }
+      workerRef.current = supervisor.ensureWorker();
     }
-  }, [workerRef, handleWorkerMessage]);
+  }, [workerRef, getSupervisor]);
 
   /** Posts to the worker, if there is one. */
   const post = useCallback((message: SliceWorkerIncomingMessage) => {
-    workerRef.current?.postMessage(message);
-  }, [workerRef]);
+    if (!workerRef.current) return;
+    getSupervisor().post(message);
+  }, [workerRef, getSupervisor]);
 
   /** Starts a hold of the key QR: retires any earlier one and asks the worker for the key. */
   const showKeyQr = useCallback(() => {
@@ -176,20 +243,28 @@ export function useSliceWorker(refs: SenderRefs, events: SliceWorkerEvents) {
 
   /** Stops the stream and ends the worker. Only a failed scannability gate does this. */
   const terminate = useCallback(() => {
-    if (workerRef.current) {
-      workerRef.current.postMessage({ type: 'STOP' });
-      workerRef.current.terminate();
-      workerRef.current = null;
+    const worker = workerRef.current;
+    workerRef.current = null;
+    if (worker) {
+      try {
+        worker.postMessage({ type: 'STOP' });
+      } catch {
+        // The worker may already be gone.
+      }
+    }
+    const supervisor = supervisorRef.current;
+    if (supervisor && !supervisor.disposed) {
+      supervisor.retire(0);
+      supervisor.reset();
     }
   }, [workerRef]);
 
   // Terminate background worker on unmount
   useEffect(() => () => {
     revealRef.current = { ...revealRef.current, current: null };
-    if (workerRef.current) {
-      workerRef.current.terminate();
-      workerRef.current = null;
-    }
+    workerRef.current = null;
+    supervisorRef.current?.dispose();
+    supervisorRef.current = null;
   }, [workerRef]);
 
   return {
