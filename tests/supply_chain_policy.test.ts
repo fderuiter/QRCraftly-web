@@ -14,6 +14,12 @@ const CONVENTIONAL_PR_TITLE_PATTERN =
   '^(feat|fix|perf|refactor|docs|chore|test|ci|build|style|revert)(\\([a-z0-9._/-]+\\))?!?: .+';
 const CONVENTIONAL_PR_TITLE_RE =
   /^(feat|fix|perf|refactor|docs|chore|test|ci|build|style|revert)(\([a-z0-9._/-]+\))?!?: .+/;
+const IMMUTABLE_DIGEST_REF_RE = /^[^@\s]+@sha256:[0-9a-f]{64}$/;
+
+interface DevcontainerConfig {
+  image?: unknown;
+  features?: Record<string, unknown>;
+}
 
 interface DependabotGroupConfig {
   dependencyType?: string;
@@ -220,6 +226,7 @@ describe('supply chain policy (#1351)', () => {
       'github-actions': { prefix: 'ci', label: 'github_actions' },
       pip: { prefix: 'chore', label: 'python' },
       npm: { prefix: 'chore', label: 'javascript' },
+      devcontainers: { prefix: 'chore', label: 'area:ci' },
     };
 
     expect(Array.from(byEcosystem.keys()).sort()).toEqual(Object.keys(expectedEcosystems).sort());
@@ -229,6 +236,7 @@ describe('supply chain policy (#1351)', () => {
       expect(entry, `missing Dependabot block for ${ecosystem}`).toBeDefined();
       if (!entry) continue;
 
+      expect(entry.directory, `${ecosystem} directory`).toBe('/');
       expect(entry.schedule.interval, `${ecosystem} schedule interval`).toBe('weekly');
       expect(entry.cooldown['default-days'], `${ecosystem} cooldown default-days`).toBeGreaterThanOrEqual(1);
       expect(
@@ -267,6 +275,35 @@ describe('supply chain policy (#1351)', () => {
     expect(read('.github/workflows/audit-moderate.yml')).toMatch(/node scripts\/ci\/python_audit\.js/);
     expect(read('scripts/ci/python_audit.js')).toContain("execBinary('pip-audit'");
     expect(read('scripts/ci/python_audit.js')).toContain("'requirements.txt'");
+  });
+
+  it('pins the devcontainer base image and every remote OCI feature to an immutable SHA-256 digest', () => {
+    const devcontainer = JSON.parse(read('.devcontainer/devcontainer.json')) as DevcontainerConfig;
+
+    expect(typeof devcontainer.image, '.devcontainer/devcontainer.json "image" must be a string').toBe('string');
+    expect(
+      devcontainer.image,
+      `.devcontainer/devcontainer.json "image" (${String(devcontainer.image)}) must end with a 64-character lowercase @sha256: digest`
+    ).toMatch(IMMUTABLE_DIGEST_REF_RE);
+
+    expect(
+      devcontainer.features && typeof devcontainer.features === 'object' && !Array.isArray(devcontainer.features),
+      '.devcontainer/devcontainer.json "features" must be an object'
+    ).toBe(true);
+
+    const remoteFeatures = Object.keys(devcontainer.features ?? {}).filter(
+      (key) => !key.startsWith('./') && !key.startsWith('../') && !key.startsWith('/')
+    );
+    expect(remoteFeatures.length, '.devcontainer/devcontainer.json must declare remote OCI features').toBeGreaterThan(
+      0
+    );
+
+    for (const feature of remoteFeatures) {
+      expect(
+        feature,
+        `.devcontainer/devcontainer.json feature "${feature}" must end with a 64-character lowercase @sha256: digest`
+      ).toMatch(IMMUTABLE_DIGEST_REF_RE);
+    }
   });
 
   it('audits the emitted assets as the last step of every build', () => {

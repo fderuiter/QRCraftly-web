@@ -84,3 +84,28 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  - package-ecosystem: "devcontainers"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "00:00"
+      timezone: "UTC"
+    cooldown:
+      default-days: 1
+      semver-major-days: 7
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "area:ci"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      devcontainers:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
