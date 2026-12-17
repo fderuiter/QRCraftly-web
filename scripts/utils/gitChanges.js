@@ -236,9 +236,60 @@ export function classifyCiEnvironment(env = process.env) {
   return { isCloudflare, isGHA, isOtherCI, isCI, shouldSkip };
 }
 
+const BASE_REF_CANDIDATES = ['origin/main', 'main', 'origin/master', 'master'];
+
+/**
+ * Finds the first existing local base branch reference in the repository.
+ * @param {string} root
+ * @param {typeof execBinary} customExecSync
+ * @returns {string | null}
+ */
+function findLocalBaseRef(root, customExecSync) {
+  for (const candidate of BASE_REF_CANDIDATES) {
+    try {
+      customExecSync('git', ['rev-parse', '--verify', '--quiet', candidate], {
+        encoding: 'utf8',
+        cwd: root,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      return candidate;
+    } catch {
+      // fail-open-audit: allow -- probe the next base branch candidate when this ref does not exist
+    }
+  }
+  return null;
+}
+
+/**
+ * Diffs committed branch changes between `baseRef` and `HEAD`, failing closed on error.
+ * @param {string} baseRef
+ * @param {string} root
+ * @param {typeof execBinary} customExecSync
+ * @param {string} logPrefix
+ * @param {string} scriptPath
+ * @returns {Set<string> | null}
+ */
+function diffAgainstBaseRef(baseRef, root, customExecSync, logPrefix, scriptPath) {
+  try {
+    const branchStdout = customExecSync('git', ['diff', '--name-only', `${baseRef}...HEAD`], {
+      encoding: 'utf8',
+      cwd: root,
+      shell: false,
+    });
+    return parseGitDiff(branchStdout);
+  } catch (err) {
+    console.error(`❌ ${logPrefix} Failed to diff branch against '${baseRef}'. Failed closed.`, err.message);
+    console.error(
+      `Fix: run \`git diff --name-only ${baseRef}...HEAD\` in the repository root and fix what it reports, or pass the changed files as arguments: node ${scriptPath} <file>...`
+    );
+    return null;
+  }
+}
+
 /**
  * Resolves the set of modified files for fail-closed governance checks across CI, `--staged`,
- * explicit CLI file arguments, and local working-tree `git status` modes.
+ * `--branch`, explicit CLI file arguments, and local working-tree + branch diff modes.
  *
  * @param {{
  *   logPrefix: string,
@@ -253,7 +304,7 @@ export function classifyCiEnvironment(env = process.env) {
  * }} options
  * @returns {
  *   | { status: 'ok', files: Set<string> }
- *   | { status: 'skip', reason: 'env' | 'no-staged-changes' | 'no-local-changes' }
+ *   | { status: 'skip', reason: 'env' | 'no-staged-changes' | 'no-branch-changes' | 'no-local-changes' }
  *   | { status: 'error' }
  * }
  */
@@ -280,6 +331,7 @@ export function resolveChangedFiles(options) {
   const args = argv.slice(2);
   const explicitFiles = parseArgs(args, { repoRoot: root, isKnownPath, existsSync: customExistsSync });
   const stagedOnly = args.includes('--staged');
+  const branchOnly = args.includes('--branch');
 
   if (explicitFiles.length > 0 && (preferExplicitArgsInCi || !isCI)) {
     console.log(`${logPrefix} Running check on ${explicitFiles.length} explicit file(s):`);
@@ -393,7 +445,30 @@ export function resolveChangedFiles(options) {
     return { status: 'ok', files: modifiedFiles };
   }
 
-  console.log(`${logPrefix} No explicit file list provided. Falling back to local git status check...`);
+  if (branchOnly) {
+    console.log(`${logPrefix} Checking committed branch changes against local base ref...`);
+    const baseRef = findLocalBaseRef(root, customExecSync);
+    if (!baseRef) {
+      console.error(`❌ ${logPrefix} Failed to locate a local base branch ref (${BASE_REF_CANDIDATES.join(', ')}). Failed closed.`);
+      console.error(
+        `Fix: fetch or create a local base branch ref (e.g. \`git fetch origin main\`), or pass the changed files as arguments: node ${scriptPath} <file>...`
+      );
+      return { status: 'error' };
+    }
+
+    const modifiedFiles = diffAgainstBaseRef(baseRef, root, customExecSync, logPrefix, scriptPath);
+    if (!modifiedFiles) {
+      return { status: 'error' };
+    }
+    if (modifiedFiles.size === 0) {
+      console.log(`${logPrefix} No committed branch changes detected against ${baseRef}. Skipping lineage check.`);
+      return { status: 'skip', reason: 'no-branch-changes' };
+    }
+
+    return { status: 'ok', files: modifiedFiles };
+  }
+
+  console.log(`${logPrefix} No explicit file list provided. Checking local git status and committed branch changes...`);
   let stdout;
   try {
     stdout = customExecSync('git', ['status', '--porcelain'], {
@@ -409,10 +484,23 @@ export function resolveChangedFiles(options) {
     return { status: 'error' };
   }
 
-  if (!stdout.trim()) {
-    console.log(`${logPrefix} No uncommitted local changes detected. Skipping lineage check.`);
+  const modifiedFiles = stdout.trim() ? parseGitStatus(stdout) : new Set();
+  const baseRef = findLocalBaseRef(root, customExecSync);
+  if (baseRef) {
+    const branchFiles = diffAgainstBaseRef(baseRef, root, customExecSync, logPrefix, scriptPath);
+    if (!branchFiles) {
+      return { status: 'error' };
+    }
+
+    for (const file of branchFiles) {
+      modifiedFiles.add(file);
+    }
+  }
+
+  if (modifiedFiles.size === 0) {
+    console.log(`${logPrefix} No uncommitted or committed branch changes detected. Skipping lineage check.`);
     return { status: 'skip', reason: 'no-local-changes' };
   }
 
-  return { status: 'ok', files: parseGitStatus(stdout) };
+  return { status: 'ok', files: modifiedFiles };
 }

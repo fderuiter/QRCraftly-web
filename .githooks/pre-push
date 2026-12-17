@@ -10,6 +10,7 @@ if [ "$decision" = "skip" ]; then
   exit 0
 fi
 
+node scripts/git_lineage_auditor.js --branch
 pnpm exec knip
 pnpm exec knip --production
 pnpm run validate:duplication
