@@ -18,6 +18,7 @@
 
 import {
   WASM_STATUS,
+  WasmModuleError,
   checkStatus,
   compileWasmUrl,
   instantiateWasm,
@@ -28,17 +29,28 @@ import { CsvParseError, MAX_BULK_CSV_CHARS } from '@/packages/qr-payload/bulkCsv
 
 const EXCEL_PARSE_WASM_URL = new URL('../../../wasm/excel-parse.wasm', import.meta.url);
 
-
 let loadedInstance: Promise<WasmInstance> | null = null;
 
+function shouldResetInstance(error: unknown): boolean {
+  if (error instanceof WebAssembly.RuntimeError) {
+    return true;
+  }
+  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
+}
+
 /** Loads the parser once. A failed load is forgotten, so the next file can retry. */
-async function getExcelParser(): Promise<WasmInstance> {
-  loadedInstance ??= compileWasmUrl(wasmModuleUrl(EXCEL_PARSE_WASM_URL, 'excel-parse.wasm'))
-    .then((mod) => instantiateWasm(mod))
-    .catch((error: unknown) => {
-      loadedInstance = null;
-      throw error;
-    });
+function getExcelParserPromise(): Promise<WasmInstance> {
+  if (loadedInstance === null) {
+    const pending = compileWasmUrl(wasmModuleUrl(EXCEL_PARSE_WASM_URL, 'excel-parse.wasm'))
+      .then((mod) => instantiateWasm(mod))
+      .catch((error: unknown) => {
+        if (loadedInstance === pending) {
+          loadedInstance = null;
+        }
+        throw error;
+      });
+    loadedInstance = pending;
+  }
   return loadedInstance;
 }
 
@@ -48,37 +60,45 @@ async function getExcelParser(): Promise<WasmInstance> {
  * @throws {CsvParseError} when the spreadsheet exceeds the parser's cell or output-size budget.
  */
 export async function parseExcelToCsv(fileBytes: Uint8Array): Promise<string> {
-  const instance = await getExcelParser();
+  const instancePromise = getExcelParserPromise();
+  const instance = await instancePromise;
 
-  return instance.withBytes(fileBytes, (inPtr, inLen) => {
-    const lenPtr = instance.alloc(4);
-    try {
-      let status = instance.fn('excel_parse_to_csv')(inPtr, inLen, 0, 0, lenPtr);
-      if (status === WASM_STATUS.DATA_TOO_LONG) {
-        throw new CsvParseError(
-          `The spreadsheet is too large (limit ${MAX_BULK_CSV_CHARS} characters or 500,000 cells).`,
-        );
-      }
-      if (status !== WASM_STATUS.OK && status !== WASM_STATUS.BUFFER_TOO_SMALL) {
-        checkStatus(status, 'excel_parse_to_csv');
-      }
-      const neededLen = new Uint32Array(instance.memory.buffer, lenPtr, 1)[0] ?? 0;
-
-      if (neededLen === 0) {
-        return '';
-      }
-
-      const outPtr = instance.alloc(neededLen);
+  try {
+    return instance.withBytes(fileBytes, (inPtr, inLen) => {
+      const lenPtr = instance.alloc(4);
       try {
-        status = instance.fn('excel_parse_to_csv')(inPtr, inLen, outPtr, neededLen, lenPtr);
-        checkStatus(status, 'excel_parse_to_csv');
-        const csvBytes = instance.read(outPtr, neededLen);
-        return new TextDecoder('utf-8').decode(csvBytes);
+        let status = instance.fn('excel_parse_to_csv')(inPtr, inLen, 0, 0, lenPtr);
+        if (status === WASM_STATUS.DATA_TOO_LONG) {
+          throw new CsvParseError(
+            `The spreadsheet is too large (limit ${MAX_BULK_CSV_CHARS} characters or 500,000 cells).`,
+          );
+        }
+        if (status !== WASM_STATUS.OK && status !== WASM_STATUS.BUFFER_TOO_SMALL) {
+          checkStatus(status, 'excel_parse_to_csv');
+        }
+        const neededLen = new Uint32Array(instance.memory.buffer, lenPtr, 1)[0] ?? 0;
+
+        if (neededLen === 0) {
+          return '';
+        }
+
+        const outPtr = instance.alloc(neededLen);
+        try {
+          status = instance.fn('excel_parse_to_csv')(inPtr, inLen, outPtr, neededLen, lenPtr);
+          checkStatus(status, 'excel_parse_to_csv');
+          const csvBytes = instance.read(outPtr, neededLen);
+          return new TextDecoder('utf-8').decode(csvBytes);
+        } finally {
+          instance.free(outPtr, neededLen);
+        }
       } finally {
-        instance.free(outPtr, neededLen);
+        instance.free(lenPtr, 4);
       }
-    } finally {
-      instance.free(lenPtr, 4);
+    });
+  } catch (error: unknown) {
+    if (shouldResetInstance(error) && loadedInstance === instancePromise) {
+      loadedInstance = null;
     }
-  });
+    throw error;
+  }
 }
