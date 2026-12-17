@@ -14,7 +14,7 @@ inputs:
     required: false
     default: "false"
   playwright-cache-scope:
-    description: "Optional suffix (e.g. browser and runner image) to isolate Playwright browser caches across jobs"
+    description: "Cache scope suffix (e.g. browser and runner image) required when cache-playwright is 'true' to isolate Playwright browser caches across jobs"
     required: false
     default: ""
   ensure-wasm:
@@ -43,6 +43,17 @@ runs:
         node-version: ${{ inputs.node-version }}
         node-version-file: .nvmrc
         cache: pnpm
+
+    - name: Validate Playwright cache scope
+      if: ${{ inputs.cache-playwright == 'true' }}
+      env:
+        PLAYWRIGHT_CACHE_SCOPE: ${{ inputs.playwright-cache-scope }}
+      run: |
+        if [[ -z "${PLAYWRIGHT_CACHE_SCOPE//[[:space:]]/}" ]]; then
+          echo "::error::playwright-cache-scope must be non-empty when cache-playwright is 'true' (e.g. chromium-ubuntu-24.04 or chromium-ubuntu-latest)."
+          exit 1
+        fi
+      shell: bash
 
     - name: Cache Playwright Browsers
       if: ${{ inputs.cache-playwright == 'true' }}

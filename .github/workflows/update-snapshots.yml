@@ -66,28 +66,37 @@ jobs:
             exit 1
           fi
 
-      - name: Setup Environment
-        uses: ./.github/actions/setup
-        with:
-          cache-playwright: 'true'
-          ensure-wasm: 'true'
-
-      - name: Build
-        run: pnpm run build
-
       - name: Choose projects
         id: projects
         env:
           REQUESTED: ${{ inputs.projects }}
         run: |
+          set -euo pipefail
           projects="${REQUESTED:-chromium firefox webkit}"
+          selected=()
           for project in $projects; do
             case "$project" in
-              chromium|firefox|webkit) ;;
+              chromium|firefox|webkit) selected+=("$project") ;;
               *) echo "::error::Unknown project '$project' (use chromium, firefox or webkit)"; exit 1 ;;
             esac
           done
-          echo "list=$projects" >> "$GITHUB_OUTPUT"
+          if [ "${#selected[@]}" -eq 0 ]; then
+            selected=(chromium firefox webkit)
+          fi
+          mapfile -t unique_sorted < <(printf '%s\n' "${selected[@]}" | LC_ALL=C sort -u)
+          scope="$(IFS=-; echo "${unique_sorted[*]}")-ubuntu-24.04"
+          echo "list=${unique_sorted[*]}" >> "$GITHUB_OUTPUT"
+          echo "cache-scope=$scope" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup
+        with:
+          cache-playwright: 'true'
+          playwright-cache-scope: ${{ steps.projects.outputs.cache-scope }}
+          ensure-wasm: 'true'
+
+      - name: Build
+        run: pnpm run build
 
       - name: Install Playwright Browsers
         timeout-minutes: 13

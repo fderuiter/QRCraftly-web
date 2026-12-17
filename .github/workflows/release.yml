@@ -771,6 +771,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          playwright-cache-scope: chromium-ubuntu-latest
           ensure-wasm: 'true'
 
       # On a timeout the script prints the last response's status, headers and body start.
@@ -838,6 +839,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           cache-playwright: 'true'
+          playwright-cache-scope: chromium-ubuntu-latest
           ensure-wasm: 'true'
 
       - name: Run Smoke Tests against qrcraftly.com
