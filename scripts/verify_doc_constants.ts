@@ -1,10 +1,11 @@
 /**
- * Verifies that documented limits in README.md, product.md, and docs/public/SCALING.md
- * match the canonical TypeScript and build-script constants.
+ * Verifies that documented limits and release versions in README.md, product.md,
+ * docs/public/SCALING.md, docs/public/SELF_HOSTING.md, and docs/RUST.md match
+ * the canonical TypeScript, package.json, and build-script constants.
  *
  * Run via `pnpm run docs:lint` (and therefore `static-validation`) as well as
  * `tests/constants.test.ts` so docs-only PRs still fail CI if a documented limit
- * drifts from code.
+ * or release tag drifts from code.
  *
  * Usage: node --import ./scripts/utils/register-ts.js scripts/verify_doc_constants.ts
  */
@@ -19,9 +20,16 @@ import {
   WASM_MODULE_BUDGETS_KB,
   checkWasmModuleBudgets,
 } from './check-bundle-size.js';
+import { compareVersions, parseTagVersion } from './release_engine.js';
 import { UNCOMMITTED_MODULES } from './utils/rustWorkspace.js';
 
 const DEFAULT_REPO_ROOT = path.join(import.meta.dirname, '..');
+
+/**
+ * First GitHub Release that ships `MANIFEST.sha256` and bundled `deploy/` configs
+ * inside `qrcraftly-vX.Y.Z.tar.gz`.
+ */
+export const MIN_SELF_HOSTING_RELEASE_VERSION = 'v0.18.0';
 
 export interface DocConstantIssue {
   file: string;
@@ -278,19 +286,119 @@ export function verifyReadmeWasmRange(
 }
 
 /**
+ * Extracts concrete example release tags (such as `for example \`v0.18.0\``,
+ * `VERSION=v0.18.0`, download URLs, archive filenames, or `gh release download`
+ * invocations) from docs/public/SELF_HOSTING.md while ignoring historical
+ * compatibility notes referencing older releases.
+ */
+export function extractSelfHostingExampleTags(selfHostingContent: string): string[] {
+  const patterns = [
+    /\b(?:for example|e\.g\.?,?)\s+`?(v\d+\.\d+\.\d+)`?/gi,
+    /\bVERSION=["']?(v\d+\.\d+\.\d+)["']?/g,
+    /\/releases\/download\/(v\d+\.\d+\.\d+)\b/g,
+    /\bqrcraftly-(v\d+\.\d+\.\d+)\.tar\.gz\b/g,
+    /\bgh\s+release\s+download\s+["']?(v\d+\.\d+\.\d+)["']?/g,
+  ];
+  const tags: string[] = [];
+  for (const pattern of patterns) {
+    for (const match of selfHostingContent.matchAll(pattern)) {
+      if (match[1]) {
+        tags.push(match[1]);
+      }
+    }
+  }
+  return tags;
+}
+
+/**
+ * Verifies that docs/public/SELF_HOSTING.md documents the minimum release version
+ * that ships `MANIFEST.sha256` and bundled `deploy/` configs, and that every
+ * concrete example tag is at least `minAssetVersion` and does not exceed the
+ * current `package.json` version (or `minAssetVersion` while preparing that
+ * minimum release).
+ */
+export function verifySelfHostingReleaseVersion(
+  selfHostingContent: string,
+  packageJsonVersion: string,
+  minAssetVersion: string = MIN_SELF_HOSTING_RELEASE_VERSION,
+): DocConstantIssue[] {
+  const issues: DocConstantIssue[] = [];
+  const file = 'docs/public/SELF_HOSTING.md';
+
+  if (!selfHostingContent.includes(minAssetVersion)) {
+    issues.push({
+      file,
+      message: `Missing minimum asset release version "${minAssetVersion}".`,
+      hint: `Document that MANIFEST.sha256 and deploy/ configs ship starting with ${minAssetVersion} in ${file}.`,
+    });
+  }
+
+  const exampleTags = extractSelfHostingExampleTags(selfHostingContent);
+  if (exampleTags.length === 0) {
+    issues.push({
+      file,
+      message: 'No concrete example release tag found in self-hosting documentation.',
+      hint: `Include an example release tag (for example \`${minAssetVersion}\`) in ${file}.`,
+    });
+    return issues;
+  }
+
+  const minVersion = parseTagVersion(minAssetVersion);
+  const pkgVersion = parseTagVersion(packageJsonVersion);
+  const normalizedPkgTag = `v${packageJsonVersion.replace(/^v/, '')}`;
+  const isPkgAtLeastMin = compareVersions(pkgVersion, minVersion) >= 0;
+  const maxVersion = isPkgAtLeastMin ? pkgVersion : minVersion;
+  const maxVersionLabel = isPkgAtLeastMin ? normalizedPkgTag : minAssetVersion;
+
+  for (const tag of exampleTags) {
+    const tagVersion = parseTagVersion(tag);
+    if (compareVersions(tagVersion, minVersion) < 0) {
+      issues.push({
+        file,
+        message: `Example release tag "${tag}" is older than the minimum supported asset release version "${minAssetVersion}".`,
+        hint: `Update the example tag in ${file} to at least ${minAssetVersion} (earlier releases do not include MANIFEST.sha256 or deploy/ configs).`,
+      });
+    } else if (compareVersions(tagVersion, maxVersion) > 0) {
+      issues.push({
+        file,
+        message: `Example release tag "${tag}" exceeds the current package.json version "${normalizedPkgTag}".`,
+        hint: `Update the example tag in ${file} so it does not exceed ${maxVersionLabel}.`,
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Reads the package version string from package.json.
+ */
+function readPackageJsonVersion(repoRoot: string): string {
+  const raw = fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8');
+  const parsed: unknown = JSON.parse(raw);
+  if (typeof parsed !== 'object' || parsed === null || !('version' in parsed) || typeof parsed.version !== 'string') {
+    throw new Error('package.json is missing a string "version" field.');
+  }
+  return parsed.version;
+}
+
+/**
  * Runs all documentation constant checks against the given repository root.
  */
 export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocConstantIssue[] {
   const readmeContent = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const productContent = fs.readFileSync(path.join(repoRoot, 'product.md'), 'utf8');
   const scalingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SCALING.md'), 'utf8');
+  const selfHostingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SELF_HOSTING.md'), 'utf8');
   const rustMdContent = fs.readFileSync(path.join(repoRoot, 'docs/RUST.md'), 'utf8');
+  const packageJsonVersion = readPackageJsonVersion(repoRoot);
   const wasmReport = checkWasmModuleBudgets(path.join(repoRoot, 'src/wasm'));
 
   return [
     ...verifyReadmeUploadLimits(readmeContent),
     ...verifyScalingBundleLimits(scalingContent),
     ...verifyReadmeAndProductBundleLimits(readmeContent, productContent),
+    ...verifySelfHostingReleaseVersion(selfHostingContent, packageJsonVersion),
     ...verifyRustWasmDocs(rustMdContent, wasmReport),
     ...verifyReadmeWasmRange(readmeContent, wasmReport),
   ];
@@ -305,5 +413,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === import.meta.filename
     console.error(`\n[doc-constants] ${issues.length} problem(s).`);
     process.exit(1);
   }
-  console.log('[doc-constants] Documented constants in README.md, product.md, docs/public/SCALING.md, and docs/RUST.md pass.');
+  console.log(
+    '[doc-constants] Documented constants in README.md, product.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md, and docs/RUST.md pass.',
+  );
 }
