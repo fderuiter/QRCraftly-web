@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/Button';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { SITE_VIDEOS, videoSrc, type SiteVideo } from '@/data/videos';
 import { REPOSITORY_URL } from '@/data/repository';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 
 /**
  * One video. Until someone presses play it is a poster image in a button: a page of native

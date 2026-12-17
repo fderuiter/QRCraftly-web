@@ -522,6 +522,6 @@ Per [ADR 0052](../adr/0052-shared-core-package.md), `@/packages/core` has one en
 | `@/packages/core/security` | `isDangerousUrl`, `sanitizeSvg`, image upload limits, and Trusted Types helpers (`sameOriginWorker`, `parseInertMarkup`) |
 | `@/packages/core/site`     | `getPublicDomain` configured canonical origin                                                                            |
 | `@/packages/core/types`    | `QRConfig`, `QRType`, `QRStyle`, `QRErrorCorrectionLevel`, `QRModules`, frame, border, mosaic, gradient, and Wi-Fi types |
-| `@/packages/core/url`      | URL protocol normalization helpers                                                                                       |
+| `@/packages/core/url`      | `isDangerousUrl` and URL protocol normalization helpers                                                                  |
 | `@/packages/core/worker`   | `attachWorkerListeners`, `createSupervisedWorker`, and `runOneShotWorker` Web Worker lifecycle supervision               |
 | `@/packages/core/zip`      | `createZip`, `ZipEntry`, `CreateZipOptions` stored ZIP archive writer                                                    |

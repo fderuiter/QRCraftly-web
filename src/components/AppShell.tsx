@@ -19,13 +19,13 @@
 import { SectionHeading } from './ui/SectionHeading';
 import type { ReactNode } from 'react';
 import { QrCode } from 'lucide-react';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 import { PrimaryNav } from './ui/PrimaryNav';
 import { InstallAppButton } from './InstallAppButton';
 import { ButtonLink } from './ui/Button';
 import { ThemeToggle } from './ui/ThemeToggle';
 import { Tooltip } from './ui/Tooltip';
-import { PLEDGE_TAGLINE } from '@/data/pledge';
+import { PLEDGE_TAGLINE } from '@/data/pledgeTagline';
 import { GENERATOR_FOOTER_LINKS, HELP_LINKS, TOOL_LINKS, USE_CASE_LINKS } from '@/data/navigation';
 import { REPOSITORY_URL } from '@/data/repository';
 

@@ -10,19 +10,6 @@
  * The qrcraftly/design-tokens ESLint rule keeps raw palette colours out of src/.
  */
 @theme {
-  /* Brand scale (teal). */
-  --color-brand-50: var(--color-teal-50);
-  --color-brand-100: var(--color-teal-100);
-  --color-brand-200: var(--color-teal-200);
-  --color-brand-300: var(--color-teal-300);
-  --color-brand-400: var(--color-teal-400);
-  --color-brand-500: var(--color-teal-500);
-  --color-brand-600: var(--color-teal-600);
-  --color-brand-700: var(--color-teal-700);
-  --color-brand-800: var(--color-teal-800);
-  --color-brand-900: var(--color-teal-900);
-  --color-brand-950: var(--color-teal-950);
-
   /* Surfaces: page background, panels and cards, popovers and menus, wells. */
   --color-page: var(--color-slate-50);
   --color-surface: var(--color-white);
@@ -90,8 +77,6 @@
   --text-4xl--line-height: calc(2.5 / 2.25);
 
   /* System font stacks only: no web fonts, no font CDN. */
-  --font-display:
-    ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
     'Courier New', monospace;
@@ -108,8 +93,7 @@
   --shadow-overlay:
     0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
   --shadow-modal: 0 25px 50px -12px rgb(0 0 0 / 0.25);
-  /* Effects: the scanner's laser line and the dimmed area around a camera viewfinder. */
-  --shadow-glow: 0 0 8px var(--color-teal-400);
+  /* Effects: the dimmed area around a camera viewfinder. */
   --shadow-spotlight: 0 0 0 100vmax rgb(0 0 0 / 0.6);
 
   /*
@@ -129,7 +113,6 @@
   --animate-pop-in: pop-in var(--duration-base) var(--ease-emphasized) both;
   --animate-pop-out: pop-out var(--duration-fast) var(--ease-standard) both;
   --animate-rise-in: rise-in var(--duration-fast) var(--ease-standard) both;
-  --animate-rise-out: rise-out var(--duration-fast) var(--ease-standard) both;
   --animate-slide-in: slide-in var(--duration-base) var(--ease-emphasized) both;
   --animate-slide-out: slide-out var(--duration-base) var(--ease-standard) both;
   /* File transfer: a light band sweeping the sending QR, and the ring that bursts from the finish check. */
@@ -160,12 +143,6 @@
   }
   @keyframes rise-in {
     from {
-      opacity: 0;
-      translate: 0 4px;
-    }
-  }
-  @keyframes rise-out {
-    to {
       opacity: 0;
       translate: 0 4px;
     }

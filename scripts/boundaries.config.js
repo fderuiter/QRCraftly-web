@@ -179,6 +179,20 @@ export const rules = [
       !edge.typeOnly,
   },
 
+  {
+    name: 'shell-imports-stay-leaf',
+    comment:
+      'Global shell components load on every prerendered route and in the service worker precache, so they must import leaf modules instead of the full pledge copy, core security sanitizers, or runtime QR enums.',
+    fix: 'import PLEDGE_TAGLINE from `@/data/pledgeTagline`, isDangerousUrl from `@/packages/core/url`, or use `import type` for `@/packages/core/types`.',
+    forbids: (edge) =>
+      /^src\/(components\/AppShell|components\/ui\/PrimaryNav|components\/ui\/Button|layouts\/LayoutDefault)\.tsx$/.test(
+        edge.from,
+      ) &&
+      (edge.to === 'src/data/pledge.ts' ||
+        edge.to === 'src/packages/core/security.ts' ||
+        (edge.to === 'src/packages/core/types.ts' && !edge.typeOnly)),
+  },
+
   // Layering controls WHICH packages may depend on which; add repo-specific
   // rules here when that concern has a concrete seam.
 ];

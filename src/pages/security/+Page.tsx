@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { CloudCog, CloudUpload, Cookie, ExternalLink, MonitorSmartphone, ShieldCheck } from 'lucide-react';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 import { SanitizedHtml } from '@/components/ui/SanitizedHtml';
 import { PrivacyPromiseGrid } from '@/components/ui/PrivacyPromiseGrid';
 import docsManifest from 'virtual:docs-manifest';

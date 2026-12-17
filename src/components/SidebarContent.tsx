@@ -3,7 +3,7 @@ import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { usePageContent } from '@/data/PageContentContext';
 import { getGuideFaqs } from '@/data/guideFaqs';
 import { getRepositoryTreeUrl } from '@/data/repository';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GuideLinks } from './GuideLinks';
 import { SectionHeading } from './ui/SectionHeading';

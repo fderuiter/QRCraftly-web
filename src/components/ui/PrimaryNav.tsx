@@ -23,7 +23,7 @@ import { Button } from './Button';
 import { Modal } from './Modal';
 import { Badge } from './Badge';
 import { usePopoverDismiss } from '@/hooks/usePopoverDismiss';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 import {
   GENERATOR_FOOTER_LINKS,
   HELP_LINKS,
