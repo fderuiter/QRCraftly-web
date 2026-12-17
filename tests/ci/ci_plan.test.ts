@@ -4,6 +4,8 @@ import os from 'os';
 import path from 'path';
 import { execFile } from '../utils/execHelper';
 import { formatPlan, isDocsOnlyFile, isSlowTestTrigger, isWasmTrigger, planRun } from '../../scripts/ci/ci_plan.js';
+import { buildGraph, toPosix } from '../../scripts/check_boundaries.js';
+import { readCrates, UNCOMMITTED_MODULES } from '../../scripts/utils/rustWorkspace.js';
 import { SAMPLE_ROUTES, sampleUrls } from '../../scripts/ci/lighthouse_sample.js';
 
 const SHA = 'a'.repeat(40);
@@ -208,7 +210,7 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(isSlowTestTrigger('src/packages/optical-modemx/a.ts')).toBe(false);
   });
 
-  it('triggers slowTests for every *.slow.test.ts and *.bench.ts file matching vitest.slow.config.ts and for src/packages/qr-matrix/', () => {
+  const discoverSlowTestFiles = () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     const walkPosix = (dir: string): string[] => {
       const results: string[] = [];
@@ -217,7 +219,7 @@ describe('scripts/ci/ci_plan.js', () => {
         if (entry.isDirectory()) {
           results.push(...walkPosix(full));
         } else if (entry.isFile()) {
-          results.push(path.relative(repoRoot, full).split(path.sep).join('/'));
+          results.push(toPosix(path.relative(repoRoot, full)));
         }
       }
       return results;
@@ -227,6 +229,11 @@ describe('scripts/ci/ci_plan.js', () => {
       file.endsWith('.slow.test.ts'),
     );
     const benchFiles = walkPosix(path.join(repoRoot, 'src')).filter((file) => file.endsWith('.bench.ts'));
+    return { repoRoot, slowTestFiles, benchFiles };
+  };
+
+  it('triggers slowTests for every *.slow.test.ts and *.bench.ts file matching vitest.slow.config.ts and for src/packages/qr-matrix/', () => {
+    const { slowTestFiles, benchFiles } = discoverSlowTestFiles();
 
     expect(slowTestFiles.length).toBeGreaterThan(0);
     expect(benchFiles.length).toBeGreaterThan(0);
@@ -250,6 +257,96 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(
       planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/packages/qr-matrix/tests/logoCoverage.bench.ts'] }).slowTests,
     ).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/App.tsx'] }).slowTests).toBe(false);
+    expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/App.tsx'] }).slowTests).toBe(false);
+  });
+
+  it('covers every direct and transitive TS/JS, WASM, and Rust crate dependency reachable from vitest.slow.config.ts and slow/bench entry points', () => {
+    const { repoRoot, slowTestFiles, benchFiles } = discoverSlowTestFiles();
+    const entryPoints = ['vitest.slow.config.ts', ...slowTestFiles, ...benchFiles];
+
+    const graph = buildGraph({ rootDir: repoRoot, entries: entryPoints });
+    expect(graph.modules.length).toBeGreaterThan(entryPoints.length);
+
+    const wasmArtifacts = new Set<string>();
+    const referencedModules = new Set<string>();
+    const wasmRefPattern = /(?:src\/|\.\.\/)wasm\/([a-z0-9-]+)\.wasm(\.sha256)?/g;
+
+    for (const modulePath of graph.modules) {
+      const text = fs.readFileSync(path.join(repoRoot, modulePath), 'utf8');
+      for (const match of text.matchAll(wasmRefPattern)) {
+        const moduleName = match[1];
+        const hasSha256 = Boolean(match[2]);
+        referencedModules.add(moduleName);
+        const artifact =
+          UNCOMMITTED_MODULES.has(moduleName) || hasSha256
+            ? `src/wasm/${moduleName}.wasm.sha256`
+            : `src/wasm/${moduleName}.wasm`;
+        wasmArtifacts.add(artifact);
+      }
+    }
+
+    expect(referencedModules.size).toBeGreaterThan(0);
+
+    const crates = readCrates();
+    const crateByName = new Map(crates.map((crate) => [crate.name, toPosix(path.relative(repoRoot, crate.dir))]));
+    const crateByDirName = new Map(crates.map((crate) => [path.basename(crate.dir), toPosix(path.relative(repoRoot, crate.dir))]));
+    const cratePaths = new Set<string>(['crates/core/src/lib.rs']);
+
+    for (const moduleName of referencedModules) {
+      const crateRelDir = crateByName.get(moduleName) ?? crateByDirName.get(moduleName);
+      expect(crateRelDir, `Expected a Rust crate under crates/ for referenced WASM module "${moduleName}"`).toBeDefined();
+      if (crateRelDir) {
+        cratePaths.add(`${crateRelDir}/src/lib.rs`);
+      }
+    }
+
+    const uncovered: string[] = [];
+    for (const depPath of [...graph.modules, ...[...wasmArtifacts].sort(), ...[...cratePaths].sort()]) {
+      if (!isSlowTestTrigger(depPath)) {
+        uncovered.push(depPath);
+      }
+    }
+
+    expect(
+      uncovered,
+      `Uncovered slow-test dependency path(s) missing from SLOW_TEST_PATHS in scripts/ci/ci_plan.js:\n${uncovered.join('\n')}`,
+    ).toEqual([]);
+  });
+
+  it('enables slowTests on ready pull_request and merge_group runs for all newly covered dependency paths', () => {
+    const newlyCoveredPaths = [
+      'crates/qr-encode/src/lib.rs',
+      'src/wasm/qr-encode.wasm',
+      'crates/prism-fec/src/lib.rs',
+      'src/wasm/prism-fec.wasm',
+      'src/packages/qr-decode/index.ts',
+      'src/packages/core/types.ts',
+      'tests/fixtures/qrEncoder.ts',
+      'tests/fixtures/qrReader.ts',
+      'tests/utils/scannerCorpus.ts',
+      'tests/utils/tileBench.ts',
+      'scripts/utils/rustWorkspace.js',
+      'src/packages/optical-scanner/index.ts',
+      'src/packages/scannability/index.ts',
+      'src/wasm/fountain-bcur.wasm',
+      'crates/fountain-bcur/src/lib.rs',
+      'src/wasm/optical-sim.wasm',
+      'crates/optical-sim/src/lib.rs',
+    ];
+
+    for (const file of newlyCoveredPaths) {
+      expect(isSlowTestTrigger(file), `isSlowTestTrigger should match ${file}`).toBe(true);
+      expect(
+        planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: [file] }).slowTests,
+        `ready pull_request touching ${file} should enable slowTests`,
+      ).toBe(true);
+      expect(
+        planRun({ eventName: 'merge_group', isDraft: '', changedFiles: [file] }).slowTests,
+        `merge_group touching ${file} should enable slowTests`,
+      ).toBe(true);
+    }
+
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/App.tsx'] }).slowTests).toBe(false);
     expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/App.tsx'] }).slowTests).toBe(false);
   });
