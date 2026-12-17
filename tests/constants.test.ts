@@ -2,8 +2,10 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   MIN_SELF_HOSTING_RELEASE_VERSION,
+  extractPrePushProductionKnipCommand,
   extractSelfHostingExampleTags,
   verifyDocConstants,
+  verifyGuardrailDocs,
   verifyReadmeAndProductBundleLimits,
   verifyReadmeUploadLimits,
   verifyReadmeWasmRange,
@@ -237,6 +239,71 @@ describe('Automated Unit Test Verification for Centralized Constants', () => {
       expect.objectContaining({
         file: 'docs/public/SELF_HOSTING.md',
         message: expect.stringContaining('Missing minimum asset release version'),
+      }),
+    ]);
+  });
+
+  it('verifies duplication threshold in AGENTS.md and Knip command in CONTRIBUTING.md', () => {
+    const agentsMdContent = readFileSync(join(import.meta.dirname, '../AGENTS.md'), 'utf8');
+    const contributingMdContent = readFileSync(join(import.meta.dirname, '../CONTRIBUTING.md'), 'utf8');
+    const prePushContent = readFileSync(join(import.meta.dirname, '../.githooks/pre-push'), 'utf8');
+    const jscpdParsed: unknown = JSON.parse(readFileSync(join(import.meta.dirname, '../.jscpd.json'), 'utf8'));
+    const jscpdThreshold =
+      typeof jscpdParsed === 'object' &&
+      jscpdParsed !== null &&
+      'threshold' in jscpdParsed &&
+      typeof jscpdParsed.threshold === 'number'
+        ? jscpdParsed.threshold
+        : -1;
+
+    expect(jscpdThreshold).toBeGreaterThan(0);
+    expect(extractPrePushProductionKnipCommand(prePushContent)).toBe('pnpm exec knip --production');
+    expect(verifyGuardrailDocs(agentsMdContent, contributingMdContent, jscpdThreshold, prePushContent)).toEqual([]);
+  });
+
+  it('reports issues when AGENTS.md duplication threshold or CONTRIBUTING.md Knip command drifts', () => {
+    const agentsMdContent = readFileSync(join(import.meta.dirname, '../AGENTS.md'), 'utf8');
+    const contributingMdContent = readFileSync(join(import.meta.dirname, '../CONTRIBUTING.md'), 'utf8');
+    const prePushContent = readFileSync(join(import.meta.dirname, '../.githooks/pre-push'), 'utf8');
+    const jscpdParsed: unknown = JSON.parse(readFileSync(join(import.meta.dirname, '../.jscpd.json'), 'utf8'));
+    const jscpdThreshold =
+      typeof jscpdParsed === 'object' &&
+      jscpdParsed !== null &&
+      'threshold' in jscpdParsed &&
+      typeof jscpdParsed.threshold === 'number'
+        ? jscpdParsed.threshold
+        : -1;
+
+    const driftedAgentsMd = agentsMdContent.replace(
+      `below \`${jscpdThreshold}\` (\`.jscpd.json\`)`,
+      'below `3.0` (`.jscpd.json`)',
+    );
+    expect(verifyGuardrailDocs(driftedAgentsMd, contributingMdContent, jscpdThreshold, prePushContent)).toEqual([
+      expect.objectContaining({
+        file: 'AGENTS.md',
+        message: expect.stringContaining(`below \`${jscpdThreshold}\` (\`.jscpd.json\`)`),
+        hint: expect.stringContaining('.jscpd.json'),
+      }),
+    ]);
+
+    const staleKnipContributing = contributingMdContent.replace(
+      '`pnpm exec knip --production`',
+      '`pnpm exec knip --production --include files`',
+    );
+    expect(verifyGuardrailDocs(agentsMdContent, staleKnipContributing, jscpdThreshold, prePushContent)).toEqual([
+      expect.objectContaining({
+        file: 'CONTRIBUTING.md',
+        message: expect.stringContaining('--include files'),
+        hint: expect.stringContaining('pnpm exec knip --production'),
+      }),
+    ]);
+
+    const missingKnipContributing = contributingMdContent.replace('`pnpm exec knip --production`', '`pnpm exec knip`');
+    expect(verifyGuardrailDocs(agentsMdContent, missingKnipContributing, jscpdThreshold, prePushContent)).toEqual([
+      expect.objectContaining({
+        file: 'CONTRIBUTING.md',
+        message: expect.stringContaining('Missing expected pre-push Knip command'),
+        hint: expect.stringContaining('pnpm exec knip --production'),
       }),
     ]);
   });
