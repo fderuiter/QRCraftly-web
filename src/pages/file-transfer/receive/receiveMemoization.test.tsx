@@ -18,7 +18,7 @@
 
 // @vitest-environment jsdom
 import { memo, type ComponentType } from 'react';
-import { render, act, fireEvent, screen } from '@testing-library/react';
+import { render, act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ToastProvider } from '@/components/ui/Toast';
 import { TRANSFER_DENSITY_PROFILES, createPrismSession } from '@/packages/optical-transfer';
@@ -143,29 +143,33 @@ describe('Receive page panel memoization', () => {
     );
 
     // First progress transitions canClear from false -> true, so CameraPanel renders once more.
-    await act(async () => {
+    act(() => {
       scanSuccessCallback!(stream.frameText(1), [
         { x: 10, y: 10 },
         { x: 90, y: 10 },
         { x: 90, y: 90 },
         { x: 10, y: 90 },
       ]);
-      await new Promise((resolve) => setTimeout(resolve, 10));
     });
-    expect(screen.getByTestId('fountain-droplets')).toHaveTextContent('1');
+    await waitFor(() => {
+      expect(screen.getByTestId('fountain-droplets')).toHaveTextContent('1');
+    });
 
     const countsAfterFirst = { ...renderCounts };
 
     // Subsequent fountainStats and lockOn updates should NOT re-render the memoized panels.
     for (let step = 2; step <= 4; step++) {
       await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 70));
         scanSuccessCallback!(stream.frameText(step), [
           { x: 10 + step * 10, y: 10 },
           { x: 90 + step * 10, y: 10 },
           { x: 90 + step * 10, y: 90 },
           { x: 10 + step * 10, y: 90 },
         ]);
-        await new Promise((resolve) => setTimeout(resolve, 70));
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId('fountain-droplets')).toHaveTextContent(String(step));
       });
     }
 
@@ -209,14 +213,16 @@ describe('Receive page panel memoization', () => {
       fireEvent.click(screen.getByRole('radio', { name: /^video file/i }));
     });
 
-    await act(async () => {
+    act(() => {
       scanSuccessCallback!(stream.frameText(1), [
         { x: 10, y: 10 },
         { x: 90, y: 10 },
         { x: 90, y: 90 },
         { x: 10, y: 90 },
       ]);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('fountain-droplets')).toHaveTextContent('1');
     });
 
     const videoCountAfterFirst = renderCounts.VideoPanel;
@@ -224,13 +230,16 @@ describe('Receive page panel memoization', () => {
 
     for (let step = 2; step <= 4; step++) {
       await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 70));
         scanSuccessCallback!(stream.frameText(step), [
           { x: 10 + step * 10, y: 10 },
           { x: 90 + step * 10, y: 10 },
           { x: 90 + step * 10, y: 90 },
           { x: 10 + step * 10, y: 90 },
         ]);
-        await new Promise((resolve) => setTimeout(resolve, 70));
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId('fountain-droplets')).toHaveTextContent(String(step));
       });
     }
 
