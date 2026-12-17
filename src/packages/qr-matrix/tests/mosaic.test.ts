@@ -291,22 +291,56 @@ describe('getCachedMosaicPlan', () => {
     expect(getCachedMosaicPlan(modules, sourceA, { mode: 'halftone', contrast: 0.75 })).not.toBe(base);
   });
 
-  it('evicts the oldest option entry when dragging contrast past the per-source limit', () => {
+  it('keeps a full 21-step contrast sweep cached and evicts the oldest entry past 24', () => {
     const source = makeImage('stripes');
     const first = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.01 });
 
-    // Insert 8 more distinct contrast values to exceed the bounded per-source cap (8).
-    const recent: MosaicPlan[] = [];
-    for (let i = 1; i <= 8; i++) {
-      recent.push(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: (i + 1) * 0.1 }));
+    // Sweep all 21 steps of the Scan Contrast slider (0..1 in 0.05 increments): all stay cached.
+    const sweep: MosaicPlan[] = [];
+    for (let step = 0; step <= 20; step++) {
+      sweep.push(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: step * 0.05 }));
     }
+    for (let step = 0; step <= 20; step++) {
+      expect(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: step * 0.05 })).toBe(sweep[step]);
+    }
+    // 22 entries total so far (first + 21 sweep steps), so the first entry is still cached.
+    expect(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.01 })).toBe(first);
 
-    // The 8 most recent entries are still cached.
-    expect(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.9 })).toBe(recent[7]);
-    // The first entry was evicted and must be recomputed.
-    const recomputed = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.01 });
-    expect(recomputed).not.toBe(first);
-    expect(recomputed.colors).toEqual(first.colors);
+    // Refreshing `first` made `sweep[0]` the oldest. Insert 3 more distinct contrast values (25 total > 24).
+    const extraContrasts = [0.011, 0.012, 0.013];
+    const extra = extraContrasts.map((contrast) => getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast }));
+
+    // The newest entries and `first` remain cached.
+    expect(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.013 })).toBe(extra[2]);
+    expect(getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0.01 })).toBe(first);
+    // The oldest entry (`sweep[0]`, contrast 0) was evicted and must be recomputed.
+    const recomputed = getCachedMosaicPlan(modules, source, { mode: 'tiles', contrast: 0 });
+    expect(recomputed).not.toBe(sweep[0]);
+    expect(recomputed.colors).toEqual(sweep[0].colors);
+  });
+
+  it('reuses the cached sampled grid across contrast misses without corrupting cached RGB values', () => {
+    const reference = makeImage('gradient');
+    const source = makeImage('gradient');
+
+    // Warm the sampled grid cache for (source, modules.size * 3).
+    const atLow = getCachedMosaicPlan(modules, source, { mode: 'halftone', contrast: 0 });
+    expect(atLow.colors).toEqual(planMosaic(modules, reference, { mode: 'halftone', contrast: 0 }).colors);
+
+    // Mutate source pixels in place: contrast misses on the same (source, grid) must reuse the cached
+    // sampled grid rather than re-running sampleMosaicGrid over source.data.
+    source.data.fill(0);
+
+    const atHigh = getCachedMosaicPlan(modules, source, { mode: 'halftone', contrast: 1 });
+    expect(atHigh.colors).toEqual(planMosaic(modules, reference, { mode: 'halftone', contrast: 1 }).colors);
+
+    // Grading at extreme contrast (0 and 1) must never mutate the cached sampled RGB buffer in place.
+    const atMid = getCachedMosaicPlan(modules, source, { mode: 'halftone', contrast: 0.5 });
+    expect(atMid.colors).toEqual(planMosaic(modules, reference, { mode: 'halftone', contrast: 0.5 }).colors);
+
+    // Direct planMosaic remains pure and reads the current source.data rather than the cache.
+    const directMutated = planMosaic(modules, source, { mode: 'halftone', contrast: 0.5 });
+    expect(directMutated.colors).not.toEqual(atMid.colors);
   });
 });
 
@@ -321,11 +355,14 @@ describe('renderMosaic', () => {
       fill: vi.fn(function (this: { fillStyle: string }) {
         fills.push(this.fillStyle);
       }),
+      drawImage: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
     };
-    return { ctx: ctx as unknown as CanvasRenderingContext2D, rects, fills };
+    return { ctx: ctx as unknown as RenderSurface, rects, fills };
   };
 
-  it('covers the whole module area exactly once and fills each colour once', () => {
+  it('covers the whole module area exactly once and fills each colour once on vector contexts', () => {
     const modules = encode('hello', 'M');
     const plan = planMosaic(modules, makeImage('gradient'), DEFAULT_MOSAIC_OPTIONS);
     const { ctx, rects, fills } = recorder();
@@ -333,6 +370,7 @@ describe('renderMosaic', () => {
     const area = rects.reduce((sum, [, , w, h]) => sum + w * h, 0);
     expect(area).toBeCloseTo((modules.size * 3) ** 2, 6);
     expect(new Set(fills).size).toBe(fills.length);
+    expect(ctx.drawImage).not.toHaveBeenCalled();
   });
 
   it('merges same-colour runs', () => {
@@ -343,7 +381,7 @@ describe('renderMosaic', () => {
     expect(rects.length).toBeLessThan(modules.size * modules.size);
   });
 
-  it('leaves skipped modules empty', () => {
+  it('leaves skipped modules empty on vector contexts', () => {
     const modules = encode('hello', 'M');
     const plan = planMosaic(modules, makeImage('gradient'), { mode: 'tiles', contrast: 0.5 });
     const { ctx, rects } = recorder();
@@ -351,6 +389,131 @@ describe('renderMosaic', () => {
     const area = rects.reduce((sum, [, , w, h]) => sum + w * h, 0);
     expect(area).toBeCloseTo(modules.size ** 2 - 1, 6);
     expect(rects.some(([x, y]) => x === 10 && y === 10)).toBe(false);
+  });
+
+  it('blits via ImageData with imageSmoothingEnabled=false and skipModule transparency on raster contexts', () => {
+    const modules = encode('hello', 'M');
+    const plan = planMosaic(modules, makeImage('gradient'), DEFAULT_MOSAIC_OPTIONS);
+    const grid = plan.moduleCount * plan.subdivisions;
+
+    let capturedImageData: { width: number; height: number; data: Uint8ClampedArray } | null = null;
+    const putImageData = vi.fn((img: { width: number; height: number; data: Uint8ClampedArray }) => {
+      capturedImageData = img;
+    });
+    const createImageData = vi.fn((w: number, h: number) => ({
+      width: w,
+      height: h,
+      data: new Uint8ClampedArray(w * h * 4),
+    }));
+
+    class FakeOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext(type: string) {
+        if (type !== '2d') return null;
+        return { createImageData, putImageData };
+      }
+    }
+
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    try {
+      let smoothingDuringDraw: boolean | undefined;
+      const drawImage = vi.fn(function (this: { imageSmoothingEnabled?: boolean }) {
+        smoothingDuringDraw = this.imageSmoothingEnabled;
+      });
+      const fill = vi.fn();
+      const save = vi.fn();
+      const restore = vi.fn();
+      const ctx = {
+        imageSmoothingEnabled: true,
+        getImageData: vi.fn(),
+        save,
+        restore,
+        drawImage,
+        fill,
+        beginPath: vi.fn(),
+        rect: vi.fn(),
+        fillStyle: '',
+      } as unknown as RenderSurface;
+
+      renderMosaic(ctx, plan, 12, 16, 4, (r, c) => r === 10 && c === 10);
+
+      expect(createImageData).toHaveBeenCalledWith(grid, grid);
+      expect(putImageData).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(restore).toHaveBeenCalledTimes(1);
+      expect(smoothingDuringDraw).toBe(false);
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      expect(drawImage).toHaveBeenCalledWith(
+        expect.any(FakeOffscreenCanvas),
+        12,
+        16,
+        plan.moduleCount * 4,
+        plan.moduleCount * 4
+      );
+      expect(fill).not.toHaveBeenCalled();
+
+      if (!capturedImageData) {
+        throw new Error('Expected putImageData to receive an ImageData buffer');
+      }
+      const rgba = (capturedImageData as { width: number; height: number; data: Uint8ClampedArray }).data;
+      // All 3x3 sub-cells of skipped module (10, 10) must be transparent (alpha = 0).
+      for (let i = 0; i < plan.subdivisions; i++) {
+        for (let j = 0; j < plan.subdivisions; j++) {
+          const idx = ((10 * plan.subdivisions + i) * grid + (10 * plan.subdivisions + j)) * 4;
+          expect(rgba[idx + 3]).toBe(0);
+        }
+      }
+      // Non-skipped cell (0, 0) must match plan.colors with alpha = 255.
+      expect(rgba[0]).toBe(plan.colors[0]);
+      expect(rgba[1]).toBe(plan.colors[1]);
+      expect(rgba[2]).toBe(plan.colors[2]);
+      expect(rgba[3]).toBe(255);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('falls back to the vector run-merging path when scratch canvas creation returns null', () => {
+    const modules = encode('hello', 'M');
+    const plan = planMosaic(modules, makeImage('black'), { mode: 'tiles', contrast: 1 });
+
+    class NullContextOffscreenCanvas {
+      getContext() {
+        return null;
+      }
+    }
+
+    vi.stubGlobal('OffscreenCanvas', NullContextOffscreenCanvas);
+    try {
+      const rects: number[][] = [];
+      const fills: string[] = [];
+      const drawImage = vi.fn();
+      const ctx = {
+        fillStyle: '',
+        getImageData: vi.fn(),
+        beginPath: vi.fn(),
+        rect: vi.fn((...args: number[]) => rects.push(args)),
+        fill: vi.fn(function (this: { fillStyle: string }) {
+          fills.push(this.fillStyle);
+        }),
+        drawImage,
+        save: vi.fn(),
+        restore: vi.fn(),
+      } as unknown as RenderSurface;
+
+      renderMosaic(ctx, plan, 0, 0, 1);
+
+      expect(drawImage).not.toHaveBeenCalled();
+      expect(fills.length).toBeGreaterThan(0);
+      expect(rects.length).toBeLessThan(modules.size * modules.size);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

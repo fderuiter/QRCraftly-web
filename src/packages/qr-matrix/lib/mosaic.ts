@@ -263,22 +263,25 @@ function clampColor(rgb: Uint8Array, offset: number, dark: boolean, limit: numbe
 }
 
 /**
- * Plans the colour of every mosaic sub-cell.
+ * Grades a copy of a pre-sampled RGB grid against the QR module matrix and contrast thresholds,
+ * never mutating the caller's sampled buffer in place.
  * @param modules - The QR module matrix.
- * @param source - The decoded image.
- * @param options - Engine options.
- * @returns The mosaic plan.
+ * @param sampled - Pre-sampled RGB triplets over the `(modules.size * subdivisions)` square grid.
+ * @param subdivisions - Sub-cells per module side (1 for tiles, 3 for halftone).
+ * @param contrast - Contrast setting (0..1).
+ * @returns The graded mosaic plan.
  */
-export function planMosaic(
+function gradeMosaicColors(
   modules: QRModules,
-  source: MosaicSource,
-  options: MosaicOptions = DEFAULT_MOSAIC_OPTIONS
+  sampled: Uint8Array,
+  subdivisions: number,
+  contrast: number
 ): MosaicPlan {
   const n = modules.size;
-  const s = options.mode === 'halftone' ? 3 : 1;
+  const s = subdivisions;
   const grid = n * s;
-  const colors = sampleMosaicGrid(source, grid);
-  const th = resolveMosaicThresholds(options.contrast);
+  const colors = new Uint8Array(sampled);
+  const th = resolveMosaicThresholds(contrast);
   const core = Math.floor(s / 2);
 
   for (let r = 0; r < n; r++) {
@@ -319,10 +322,64 @@ export function planMosaic(
   return { moduleCount: n, subdivisions: s, colors };
 }
 
+/**
+ * Plans the colour of every mosaic sub-cell.
+ * @param modules - The QR module matrix.
+ * @param source - The decoded image.
+ * @param options - Engine options.
+ * @returns The mosaic plan.
+ */
+export function planMosaic(
+  modules: QRModules,
+  source: MosaicSource,
+  options: MosaicOptions = DEFAULT_MOSAIC_OPTIONS
+): MosaicPlan {
+  const s = options.mode === 'halftone' ? 3 : 1;
+  const grid = modules.size * s;
+  const sampled = sampleMosaicGrid(source, grid);
+  return gradeMosaicColors(modules, sampled, s, options.contrast);
+}
+
 /** Maximum number of distinct `(mode, contrast)` plans retained per `(modules, source)` pair. */
-const MAX_CACHED_PLANS_PER_SOURCE = 8;
+const MAX_CACHED_PLANS_PER_SOURCE = 24;
+
+/** Maximum number of distinct sampled grid sizes retained per `source`. */
+const MAX_CACHED_GRIDS_PER_SOURCE = 8;
+
+const sampledGridCache = new WeakMap<MosaicSource, Map<number, Uint8Array>>();
 
 const mosaicPlanCache = new WeakMap<QRModules, WeakMap<MosaicSource, Map<string, MosaicPlan>>>();
+
+/**
+ * Returns a cached sampled RGB grid for `(source, grid)`, sampling and storing on a miss.
+ * @param source - The decoded image.
+ * @param grid - Output cells per side.
+ * @returns Cached RGB triplets, row-major. Must not be mutated by callers.
+ */
+function getCachedSampledGrid(source: MosaicSource, grid: number): Uint8Array {
+  let byGrid = sampledGridCache.get(source);
+  if (!byGrid) {
+    byGrid = new Map();
+    sampledGridCache.set(source, byGrid);
+  }
+
+  const cached = byGrid.get(grid);
+  if (cached) {
+    byGrid.delete(grid);
+    byGrid.set(grid, cached);
+    return cached;
+  }
+
+  const sampled = sampleMosaicGrid(source, grid);
+  byGrid.set(grid, sampled);
+  if (byGrid.size > MAX_CACHED_GRIDS_PER_SOURCE) {
+    const oldest = byGrid.keys().next().value;
+    if (oldest !== undefined) {
+      byGrid.delete(oldest);
+    }
+  }
+  return sampled;
+}
 
 /**
  * Returns a cached {@link MosaicPlan} for `(modules, source, options)`, computing and storing
@@ -350,17 +407,20 @@ export function getCachedMosaicPlan(
     bySource.set(source, byOptions);
   }
 
-  const key = `${options.mode}:${clamp01(options.contrast)}`;
-  const cached = byOptions.get(key);
+  const normalizedContrast = clamp01(options.contrast);
+  const optionKey = `${options.mode}:${normalizedContrast}`;
+  const cached = byOptions.get(optionKey);
   if (cached) {
     // Refresh recency for LRU eviction.
-    byOptions.delete(key);
-    byOptions.set(key, cached);
+    byOptions.delete(optionKey);
+    byOptions.set(optionKey, cached);
     return cached;
   }
 
-  const plan = planMosaic(modules, source, options);
-  byOptions.set(key, plan);
+  const s = options.mode === 'halftone' ? 3 : 1;
+  const sampled = getCachedSampledGrid(source, modules.size * s);
+  const plan = gradeMosaicColors(modules, sampled, s, normalizedContrast);
+  byOptions.set(optionKey, plan);
   if (byOptions.size > MAX_CACHED_PLANS_PER_SOURCE) {
     const oldest = byOptions.keys().next().value;
     if (oldest !== undefined) {
@@ -370,11 +430,55 @@ export function getCachedMosaicPlan(
   return plan;
 }
 
-const hex2 = (v: number) => v.toString(16).padStart(2, '0');
+interface ScratchSurface {
+  canvas: OffscreenCanvas | HTMLCanvasElement;
+  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+}
+
+function hasImageDataApi(
+  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null
+): ctx is OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D {
+  return !!ctx && typeof ctx.createImageData === 'function' && typeof ctx.putImageData === 'function';
+}
+
+/**
+ * Creates a `size` x `size` scratch 2D canvas for raster blitting, or returns `null` when
+ * 2D canvas creation is unavailable (such as in jsdom or non-DOM test environments).
+ * @param size - Side length in pixels.
+ * @returns Scratch canvas and 2D context, or `null`.
+ */
+function createScratchSurface(size: number): ScratchSurface | null {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    try {
+      const canvas = new OffscreenCanvas(size, size);
+      const scratchCtx = canvas.getContext('2d');
+      if (hasImageDataApi(scratchCtx)) {
+        return { canvas, ctx: scratchCtx };
+      }
+    } catch {
+      // Fall through to HTMLCanvasElement or vector fallback.
+    }
+  }
+  if (typeof document !== 'undefined') {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const scratchCtx = canvas.getContext('2d');
+      if (hasImageDataApi(scratchCtx)) {
+        return { canvas, ctx: scratchCtx };
+      }
+    } catch {
+      // Fall through to vector fallback.
+    }
+  }
+  return null;
+}
 
 /**
  * Draws a mosaic plan onto any canvas-like 2D context (canvas or `SvgContext`).
- * Same-colour horizontal runs are merged and every colour is filled as one path.
+ * On raster Canvas 2D contexts, blits a `grid` x `grid` `ImageData` with nearest-neighbor scaling;
+ * on `SvgContext` or fallback contexts, merges same-colour horizontal runs into one path per colour.
  * @param ctx - Target context.
  * @param plan - The mosaic plan.
  * @param drawX - Left edge of the module area.
@@ -392,8 +496,43 @@ export function renderMosaic(
 ): void {
   const { moduleCount: n, subdivisions: s, colors } = plan;
   const grid = n * s;
+  if (grid <= 0) {
+    return;
+  }
+
+  if (typeof ctx.getImageData === 'function') {
+    const scratch = createScratchSurface(grid);
+    if (scratch) {
+      const imageData = scratch.ctx.createImageData(grid, grid);
+      const rgba = imageData.data;
+      for (let y = 0; y < grid; y++) {
+        const r = Math.floor(y / s);
+        for (let x = 0; x < grid; x++) {
+          if (skipModule?.(r, Math.floor(x / s))) {
+            continue;
+          }
+          const src = (y * grid + x) * 3;
+          const dst = (y * grid + x) * 4;
+          rgba[dst] = colors[src];
+          rgba[dst + 1] = colors[src + 1];
+          rgba[dst + 2] = colors[src + 2];
+          rgba[dst + 3] = 255;
+        }
+      }
+      scratch.ctx.putImageData(imageData, 0, 0);
+      ctx.save();
+      try {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(scratch.canvas, drawX, drawY, n * cellSize, n * cellSize);
+      } finally {
+        ctx.restore();
+      }
+      return;
+    }
+  }
+
   const sub = cellSize / s;
-  const runs = new Map<string, number[]>();
+  const runs = new Map<number, number[]>();
 
   for (let y = 0; y < grid; y++) {
     const r = Math.floor(y / s);
@@ -404,29 +543,32 @@ export function renderMosaic(
         x++;
         continue;
       }
+      const r0 = colors[o];
+      const g0 = colors[o + 1];
+      const b0 = colors[o + 2];
       let end = x + 1;
       while (
         end < grid &&
-        colors[(y * grid + end) * 3] === colors[o] &&
-        colors[(y * grid + end) * 3 + 1] === colors[o + 1] &&
-        colors[(y * grid + end) * 3 + 2] === colors[o + 2] &&
+        colors[(y * grid + end) * 3] === r0 &&
+        colors[(y * grid + end) * 3 + 1] === g0 &&
+        colors[(y * grid + end) * 3 + 2] === b0 &&
         !skipModule?.(r, Math.floor(end / s))
       ) {
         end++;
       }
-      const key = `#${hex2(colors[o])}${hex2(colors[o + 1])}${hex2(colors[o + 2])}`;
-      let list = runs.get(key);
+      const packed = (r0 << 16) | (g0 << 8) | b0;
+      let list = runs.get(packed);
       if (!list) {
         list = [];
-        runs.set(key, list);
+        runs.set(packed, list);
       }
       list.push(x, y, end - x);
       x = end;
     }
   }
 
-  for (const [color, list] of runs) {
-    ctx.fillStyle = color;
+  for (const [packed, list] of runs) {
+    ctx.fillStyle = `#${packed.toString(16).padStart(6, '0')}`;
     ctx.beginPath();
     for (let i = 0; i < list.length; i += 3) {
       ctx.rect(drawX + list[i] * sub, drawY + list[i + 1] * sub, list[i + 2] * sub, sub);
