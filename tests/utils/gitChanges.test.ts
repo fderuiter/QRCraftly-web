@@ -257,5 +257,148 @@ describe('scripts/utils/gitChanges.js', () => {
       });
       expect(noLocal).toEqual({ status: 'skip', reason: 'no-local-changes' });
     });
+
+    it('unions git status with <baseRef>...HEAD in local default mode', () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const calls: string[] = [];
+
+      const result = resolveChangedFiles({
+        ...baseOptions,
+        env: {},
+        argv: ['node', 'scripts/test_script.js'],
+        execSync: (file, args = []) => {
+          const cmd = `${file} ${args.join(' ')}`;
+          calls.push(cmd);
+          if (cmd === 'git status --porcelain') return ' M docs/SECURITY.md\n';
+          if (cmd === 'git rev-parse --verify --quiet origin/main') {
+            throw new Error('missing origin/main');
+          }
+          if (cmd === 'git rev-parse --verify --quiet main') return 'abc123\n';
+          if (cmd === 'git diff --name-only main...HEAD') {
+            return 'src/packages/core/types.ts\n';
+          }
+          throw new Error(`Unexpected command: ${cmd}`);
+        },
+      });
+
+      expect(calls).toEqual([
+        'git status --porcelain',
+        'git rev-parse --verify --quiet origin/main',
+        'git rev-parse --verify --quiet main',
+        'git diff --name-only main...HEAD',
+      ]);
+      expect(result).toEqual({
+        status: 'ok',
+        files: new Set(['docs/SECURITY.md', 'src/packages/core/types.ts']),
+      });
+    });
+
+    it('falls back cleanly to git status when no local base ref exists in default mode', () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      const withUncommitted = resolveChangedFiles({
+        ...baseOptions,
+        env: {},
+        argv: ['node', 'scripts/test_script.js'],
+        execSync: (file, args = []) => {
+          const cmd = `${file} ${args.join(' ')}`;
+          if (cmd === 'git status --porcelain') return ' M src/a.ts\n';
+          if (cmd.startsWith('git rev-parse --verify --quiet ')) {
+            throw new Error('no ref');
+          }
+          throw new Error(`Unexpected command: ${cmd}`);
+        },
+      });
+      expect(withUncommitted).toEqual({ status: 'ok', files: new Set(['src/a.ts']) });
+
+      const cleanRepoNoBase = resolveChangedFiles({
+        ...baseOptions,
+        env: {},
+        argv: ['node', 'scripts/test_script.js'],
+        execSync: (file, args = []) => {
+          const cmd = `${file} ${args.join(' ')}`;
+          if (cmd === 'git status --porcelain') return '';
+          if (cmd.startsWith('git rev-parse --verify --quiet ')) {
+            throw new Error('no ref');
+          }
+          throw new Error(`Unexpected command: ${cmd}`);
+        },
+      });
+      expect(cleanRepoNoBase).toEqual({ status: 'skip', reason: 'no-local-changes' });
+    });
+
+    it('diffs only <baseRef>...HEAD in --branch mode and ignores unstaged edits', () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const calls: string[] = [];
+
+      const result = resolveChangedFiles({
+        ...baseOptions,
+        env: {},
+        argv: ['node', 'scripts/test_script.js', '--branch'],
+        execSync: (file, args = []) => {
+          const cmd = `${file} ${args.join(' ')}`;
+          calls.push(cmd);
+          if (cmd === 'git rev-parse --verify --quiet origin/main') return 'abc123\n';
+          if (cmd === 'git diff --name-only origin/main...HEAD') {
+            return 'src/packages/core/types.ts\n';
+          }
+          throw new Error(`Unexpected command: ${cmd}`);
+        },
+      });
+
+      expect(calls).toEqual([
+        'git rev-parse --verify --quiet origin/main',
+        'git diff --name-only origin/main...HEAD',
+      ]);
+      expect(result).toEqual({ status: 'ok', files: new Set(['src/packages/core/types.ts']) });
+
+      const noBranchChanges = resolveChangedFiles({
+        ...baseOptions,
+        env: {},
+        argv: ['node', 'scripts/test_script.js', '--branch'],
+        execSync: (file, args = []) => {
+          const cmd = `${file} ${args.join(' ')}`;
+          if (cmd === 'git rev-parse --verify --quiet origin/main') return 'abc123\n';
+          if (cmd === 'git diff --name-only origin/main...HEAD') return '';
+          throw new Error(`Unexpected command: ${cmd}`);
+        },
+      });
+      expect(noBranchChanges).toEqual({ status: 'skip', reason: 'no-branch-changes' });
+    });
+
+    it('fails closed with Fix message when --branch has no base ref or git diff fails', () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errors: string[] = [];
+      vi.spyOn(console, 'error').mockImplementation((...args) => errors.push(args.join(' ')));
+
+      const missingBase = resolveChangedFiles({
+        ...baseOptions,
+        env: {},
+        argv: ['node', 'scripts/test_script.js', '--branch'],
+        execSync: () => {
+          throw new Error('unknown revision');
+        },
+      });
+      expect(missingBase).toEqual({ status: 'error' });
+      expect(
+        errors.some((l) => l.startsWith('Fix:') && l.includes('git fetch origin main') && l.includes('node scripts/test_script.js <file>...'))
+      ).toBe(true);
+
+      errors.length = 0;
+      const diffFailure = resolveChangedFiles({
+        ...baseOptions,
+        env: {},
+        argv: ['node', 'scripts/test_script.js', '--branch'],
+        execSync: (file, args = []) => {
+          const cmd = `${file} ${args.join(' ')}`;
+          if (cmd === 'git rev-parse --verify --quiet origin/main') return 'abc123\n';
+          throw new Error('no common ancestor');
+        },
+      });
+      expect(diffFailure).toEqual({ status: 'error' });
+      expect(
+        errors.some((l) => l.startsWith('Fix:') && l.includes('git diff --name-only origin/main...HEAD'))
+      ).toBe(true);
+    });
   });
 });

@@ -29,14 +29,14 @@ Focused, well-tested pull requests from external contributors are welcome. Look 
 `pnpm install` installs the repository's own git hooks by setting `core.hooksPath` to `.githooks` ([ADR 0044](docs/adr/0044-own-git-hooks-and-staged-file-runner.md)). The hooks split fast per-commit checks from slower whole-repository checks:
 
 - **Pre-commit (`.githooks/pre-commit`)**: runs the staged-file checks in `scripts/hooks/staged.config.js` (secret scanner, storage privacy auditor, UI catalog validator, static path tracker, `scripts/git_lineage_auditor.js --staged --warn-broad`, ESLint, Prettier, path-gated static checks and Markdown/ADR/README audits). On code commits it also runs `pnpm run typecheck` and related unit tests (`vitest related --run`); on docs-only commits (Markdown outside `docs/public/` and `docs/SECURITY.md`) it skips both.
-- **Pre-push (`.githooks/pre-push`)**: runs `pnpm exec knip`, `pnpm exec knip --production`, `pnpm run validate:duplication`, `pnpm run typecheck` and the full `pnpm test --run` suite (typically 4 to 6 minutes) before non-doc pushes reach GitHub. Docs-only pushes skip these heavy checks.
+- **Pre-push (`.githooks/pre-push`)**: runs `node scripts/git_lineage_auditor.js --branch`, `pnpm exec knip`, `pnpm exec knip --production`, `pnpm run validate:duplication`, `pnpm run typecheck` and the full `pnpm test --run` suite (typically 4 to 6 minutes) before non-doc pushes reach GitHub. Docs-only pushes skip these heavy checks.
 - **Fast local test loop**: while iterating, run targeted test files directly instead of the full suite:
 
   ```bash
   pnpm exec vitest run path/to/file.test.ts
   ```
 
-- **Lineage audit failures (`scripts/git_lineage_auditor.js --staged --warn-broad`)**: certain core files (listed in `MAPPING` in `scripts/git_lineage_auditor.js`, such as `src/packages/core/security.ts`, `semgrep.yml`, `.github/rulesets/*.json`, or `src/components/InputPanel.tsx`) require their paired documentation file to be updated and staged in the same commit. Broad multi-doc type files (`src/packages/core/types.ts`, `src/packages/qr-payload/lib/types.ts`) print a non-blocking advisory locally during pre-commit, while `pnpm run lint` and CI still enforce all mapped doc pairs before merge. Stage the paired doc update to clear a blocking failure.
+- **Lineage audit failures (`scripts/git_lineage_auditor.js --staged --warn-broad`)**: certain core files (listed in `MAPPING` in `scripts/git_lineage_auditor.js`, such as `src/packages/core/security.ts`, `semgrep.yml`, `.github/rulesets/*.json`, or `src/components/InputPanel.tsx`) require their paired documentation file to be updated and staged in the same commit. Broad multi-doc type files (`src/packages/core/types.ts`, `src/packages/qr-payload/lib/types.ts`) print a non-blocking advisory locally during pre-commit, while local `pnpm run lint` (which checks committed branch files and uncommitted changes), `.githooks/pre-push` (`node scripts/git_lineage_auditor.js --branch`), and CI enforce all mapped doc pairs before merge. Stage the paired doc update to clear a blocking failure.
 - **Work-in-progress commits**: pass `git commit --no-verify` (or `git push --no-verify` for a draft checkpoint) to bypass local hooks while iterating. CI still runs the full lint and test gates before a PR can merge.
 
 ## Changing the README

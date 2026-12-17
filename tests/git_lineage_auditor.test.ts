@@ -813,5 +813,95 @@ describe('Local Git-Diff Lineage Auditor', () => {
       });
       expect(exitCode).toBe(1);
     });
+
+    it('detects committed BROAD_ADVISORY_FILES on a clean working tree in local default and --branch modes', () => {
+      const repo = createTempRepo();
+      const git = (...args: string[]) => execBinary('git', args, { cwd: repo, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+      git('branch', '-M', 'main');
+      const write = (rel: string, content: string) => {
+        const full = path.join(repo, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, content, 'utf8');
+      };
+      write('src/packages/core/types.ts', 'export type A = 1;\n');
+      git('add', 'src/packages/core/types.ts');
+      git('commit', '--quiet', '-m', 'add core types');
+
+      // On main itself (HEAD equals base ref), clean tree passes cleanly
+      let onMainExit: number | null = null;
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js'],
+        repoRoot: repo,
+        exit: (code) => { onMainExit = code ?? 0; },
+      });
+      expect(onMainExit).toBeNull();
+
+      // Branch off main and commit a change to a BROAD_ADVISORY_FILES entry without paired docs
+      git('checkout', '--quiet', '-b', 'feat/types-change');
+      write('src/packages/core/types.ts', 'export type A = 2;\n');
+      git('add', 'src/packages/core/types.ts');
+      git('commit', '--quiet', '-m', 'update core types');
+
+      // Local default mode (pnpm run lint) catches the committed doc gap even on a clean tree
+      let defaultExit: number | null = null;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js'],
+        repoRoot: repo,
+        exit: (code) => { defaultExit = code ?? 0; },
+      });
+      expect(defaultExit).toBe(1);
+
+      // --branch mode (.githooks/pre-push) also catches the committed doc gap strictly
+      let branchExit: number | null = null;
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--branch'],
+        repoRoot: repo,
+        exit: (code) => { branchExit = code ?? 0; },
+      });
+      expect(branchExit).toBe(1);
+    });
+
+    it('ignores unstaged working-tree edits in --branch mode while unioning them in default mode', () => {
+      const repo = createTempRepo();
+      const git = (...args: string[]) => execBinary('git', args, { cwd: repo, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+      git('branch', '-M', 'main');
+      git('checkout', '--quiet', '-b', 'feat/clean-branch');
+
+      // Commit an unmapped file on the branch
+      fs.writeFileSync(path.join(repo, 'src/utils/format.ts'), 'export const f = 2;\n', 'utf8');
+      git('add', 'src/utils/format.ts');
+      git('commit', '--quiet', '-m', 'update format');
+
+      // Leave an unstaged edit to a mapped file without its doc
+      fs.writeFileSync(path.join(repo, 'src/packages/core/security.ts'), 'export const v = 2;\n', 'utf8');
+
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      // --branch ignores the unstaged edit so unrelated WIP does not block pushing clean commits
+      let branchExit: number | null = null;
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js', '--branch'],
+        repoRoot: repo,
+        exit: (code) => { branchExit = code ?? 0; },
+      });
+      expect(branchExit).toBeNull();
+
+      // Default mode unions working tree + branch diff, so it catches the unstaged mapped file
+      let defaultExit: number | null = null;
+      runAuditor({
+        env: {},
+        argv: ['node', 'scripts/git_lineage_auditor.js'],
+        repoRoot: repo,
+        exit: (code) => { defaultExit = code ?? 0; },
+      });
+      expect(defaultExit).toBe(1);
+    });
   });
 });
