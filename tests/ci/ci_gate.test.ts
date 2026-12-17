@@ -11,6 +11,7 @@ function makeEnv(overrides: Record<string, string> = {}): Record<string, string>
   return {
     PLAN_RESULT: 'success',
     PLAN_RUN_CHECKS: 'true',
+    PLAN_DEPENDENCY_REVIEW: 'true',
     PLAN_CODE_CHANGED: 'true',
     PLAN_UNIT_TESTS: 'true',
     PLAN_WASM_REPRODUCIBLE: 'false',
@@ -18,6 +19,7 @@ function makeEnv(overrides: Record<string, string> = {}): Record<string, string>
     PLAN_E2E: 'pr',
     PLAN_LIGHTHOUSE: 'sample',
     RESULT_STATIC_VALIDATION: 'success',
+    RESULT_DEPENDENCY_REVIEW: 'success',
     RESULT_TEST_SHARD: 'success',
     RESULT_SLOW_TESTS: 'skipped',
     RESULT_WASM_REPRODUCIBLE: 'skipped',
@@ -76,6 +78,7 @@ describe('scripts/ci/ci_gate.js — verifyPlanResults', () => {
   it('passes when intentional skips match a no-op scheduled run', () => {
     const env = makeEnv({
       PLAN_RUN_CHECKS: 'false',
+      PLAN_DEPENDENCY_REVIEW: 'false',
       PLAN_CODE_CHANGED: 'false',
       PLAN_UNIT_TESTS: 'false',
       PLAN_WASM_REPRODUCIBLE: 'false',
@@ -83,12 +86,21 @@ describe('scripts/ci/ci_gate.js — verifyPlanResults', () => {
       PLAN_E2E: 'none',
       PLAN_LIGHTHOUSE: 'none',
       RESULT_STATIC_VALIDATION: 'skipped',
+      RESULT_DEPENDENCY_REVIEW: 'skipped',
       RESULT_TEST_SHARD: 'skipped',
       RESULT_SLOW_TESTS: 'skipped',
       RESULT_WASM_REPRODUCIBLE: 'skipped',
       RESULT_BUILD: 'skipped',
       RESULT_E2E: 'skipped',
       RESULT_LIGHTHOUSE: 'skipped',
+    });
+    expect(verifyPlanResults(env)).toEqual({ ok: true, errors: [] });
+  });
+
+  it('passes when dependency-review is skipped for non-PR events (PLAN_DEPENDENCY_REVIEW=false)', () => {
+    const env = makeEnv({
+      PLAN_DEPENDENCY_REVIEW: 'false',
+      RESULT_DEPENDENCY_REVIEW: 'skipped',
     });
     expect(verifyPlanResults(env)).toEqual({ ok: true, errors: [] });
   });
@@ -110,6 +122,11 @@ describe('scripts/ci/ci_gate.js — verifyPlanResults', () => {
       label: 'static-validation skipped when run_checks=true',
       overrides: { PLAN_RUN_CHECKS: 'true', RESULT_STATIC_VALIDATION: 'skipped' },
       expectedJob: 'static-validation',
+    },
+    {
+      label: 'dependency-review skipped when dependency_review=true',
+      overrides: { PLAN_DEPENDENCY_REVIEW: 'true', RESULT_DEPENDENCY_REVIEW: 'skipped' },
+      expectedJob: 'dependency-review',
     },
     {
       label: 'test-shard skipped when unit_tests=true',
@@ -160,11 +177,13 @@ describe('scripts/ci/ci_gate.js — verifyPlanResults', () => {
 
   it('fails when the plan job itself fails or plan outputs are missing/invalid', () => {
     expect(verifyPlanResults(makeEnv({ PLAN_RESULT: 'failure' })).ok).toBe(false);
+    expect(verifyPlanResults(makeEnv({ PLAN_DEPENDENCY_REVIEW: '' })).ok).toBe(false);
     expect(verifyPlanResults(makeEnv({ PLAN_UNIT_TESTS: '' })).ok).toBe(false);
     expect(verifyPlanResults(makeEnv({ PLAN_E2E: 'invalid' })).ok).toBe(false);
   });
 
   it('fails when any job fails or is cancelled', () => {
+    expect(verifyPlanResults(makeEnv({ RESULT_DEPENDENCY_REVIEW: 'failure' })).ok).toBe(false);
     expect(verifyPlanResults(makeEnv({ RESULT_BUILD: 'failure' })).ok).toBe(false);
     expect(verifyPlanResults(makeEnv({ RESULT_E2E: 'cancelled' })).ok).toBe(false);
   });

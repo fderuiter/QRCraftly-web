@@ -37,6 +37,7 @@ export function verifyPlanResults(env) {
   /** @type {Array<{ output: string, envVar: string, allowed: Set<string> }>} */
   const planFields = [
     { output: 'run_checks', envVar: 'PLAN_RUN_CHECKS', allowed: BOOL_VALUES },
+    { output: 'dependency_review', envVar: 'PLAN_DEPENDENCY_REVIEW', allowed: BOOL_VALUES },
     { output: 'code_changed', envVar: 'PLAN_CODE_CHANGED', allowed: BOOL_VALUES },
     { output: 'unit_tests', envVar: 'PLAN_UNIT_TESTS', allowed: BOOL_VALUES },
     { output: 'wasm_reproducible', envVar: 'PLAN_WASM_REPRODUCIBLE', allowed: BOOL_VALUES },
@@ -64,6 +65,13 @@ export function verifyPlanResults(env) {
       planOutput: 'run_checks',
       planValue: env.PLAN_RUN_CHECKS ?? '',
       result: env.RESULT_STATIC_VALIDATION ?? '',
+    },
+    {
+      name: 'dependency-review',
+      scheduled: env.PLAN_DEPENDENCY_REVIEW === 'true',
+      planOutput: 'dependency_review',
+      planValue: env.PLAN_DEPENDENCY_REVIEW ?? '',
+      result: env.RESULT_DEPENDENCY_REVIEW ?? '',
     },
     {
       name: 'test-shard',

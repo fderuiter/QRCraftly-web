@@ -44,6 +44,7 @@ jobs:
       pull-requests: read
     outputs:
       run_checks: ${{ steps.plan.outputs.run_checks }}
+      dependency_review: ${{ steps.plan.outputs.dependency_review }}
       code_changed: ${{ steps.plan.outputs.code_changed }}
       unit_tests: ${{ steps.plan.outputs.unit_tests }}
       wasm_reproducible: ${{ steps.plan.outputs.wasm_reproducible }}
@@ -120,6 +121,29 @@ jobs:
       # advisory never skips lint, ShellCheck, secret scanning, Semgrep, or the other audit.
       - name: Run Dependency Audits
         uses: ./.github/actions/dependency-audits
+
+  # Reviews dependency manifest diffs on pull requests for moderate+ advisories and
+  # licenses incompatible with GNU AGPL v3.0. Writes results to the job summary so fork
+  # PRs succeed with read-only permissions.
+  dependency-review:
+    name: Dependency Review
+    needs: plan
+    if: needs.plan.outputs.dependency_review == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: never
+          deny-licenses: GPL-2.0-only, LGPL-2.0-only, SSPL-1.0, BUSL-1.1, Elastic-2.0, CDDL-1.0, CDDL-1.1, EPL-1.0, CPAL-1.0, CC-BY-NC-4.0, CC-BY-NC-SA-4.0, CC-BY-ND-4.0, CC-BY-NC-ND-4.0
 
   # Unit Tests split into 2 parallel shards. Each shard writes a Vitest blob report with its
   # coverage; the final `CI` gate job merges them and checks the coverage floors once, on the
@@ -509,7 +533,7 @@ jobs:
   # merged coverage output exists, and writes the coverage summary.
   ci:
     name: CI
-    needs: [plan, static-validation, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse]
+    needs: [plan, static-validation, dependency-review, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -527,6 +551,7 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN_RUN_CHECKS: ${{ needs.plan.outputs.run_checks }}
+          PLAN_DEPENDENCY_REVIEW: ${{ needs.plan.outputs.dependency_review }}
           PLAN_CODE_CHANGED: ${{ needs.plan.outputs.code_changed }}
           PLAN_UNIT_TESTS: ${{ needs.plan.outputs.unit_tests }}
           PLAN_WASM_REPRODUCIBLE: ${{ needs.plan.outputs.wasm_reproducible }}
@@ -534,6 +559,7 @@ jobs:
           PLAN_E2E: ${{ needs.plan.outputs.e2e }}
           PLAN_LIGHTHOUSE: ${{ needs.plan.outputs.lighthouse }}
           RESULT_STATIC_VALIDATION: ${{ needs.static-validation.result }}
+          RESULT_DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
           RESULT_TEST_SHARD: ${{ needs.test-shard.result }}
           RESULT_SLOW_TESTS: ${{ needs.slow-tests.result }}
           RESULT_WASM_REPRODUCIBLE: ${{ needs.wasm-reproducible.result }}

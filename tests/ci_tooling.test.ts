@@ -43,6 +43,7 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
 
   it('lets the plan decide the E2E, WASM and Lighthouse tiers', () => {
     expect(jobBlock('plan')).toContain('run: node scripts/ci/ci_plan.js');
+    expect(jobBlock('dependency-review')).toContain("if: needs.plan.outputs.dependency_review == 'true'");
     expect(jobBlock('test-shard')).toContain("if: needs.plan.outputs.unit_tests == 'true'");
     expect(jobBlock('wasm-reproducible')).toContain("if: needs.plan.outputs.wasm_reproducible == 'true'");
     expect(jobBlock('e2e')).toContain("if: needs.plan.outputs.e2e != 'none'");
@@ -108,10 +109,12 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
 
   it('fails the CI aggregate on a failed plan or unexpectedly skipped planned job, and verifies unit shards and coverage', () => {
     const ci = jobBlock('ci');
-    expect(ci).toMatch(/needs: \[plan, static-validation, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse\]/);
+    expect(ci).toMatch(/needs: \[plan, static-validation, dependency-review, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse\]/);
     expect(ci).toContain('if: ${{ !cancelled() }}');
     expect(ci).toContain('run: node .ci-gate/scripts/ci/ci_gate.js plan');
+    expect(ci).toContain('PLAN_DEPENDENCY_REVIEW: ${{ needs.plan.outputs.dependency_review }}');
     expect(ci).toContain('PLAN_UNIT_TESTS: ${{ needs.plan.outputs.unit_tests }}');
+    expect(ci).toContain('RESULT_DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}');
     expect(ci).toContain('RESULT_TEST_SHARD: ${{ needs.test-shard.result }}');
     expect(ci).toContain('RESULT_WASM_REPRODUCIBLE: ${{ needs.wasm-reproducible.result }}');
     expect(ci).toContain('RESULT_BUILD: ${{ needs.build.result }}');
