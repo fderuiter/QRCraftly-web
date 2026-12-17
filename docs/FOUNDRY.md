@@ -92,4 +92,4 @@ These are foundations, kept by decision (Fred, 2026-10-04). Every remaining depe
 | `treosh/lighthouse-ci-action`                           | GitHub Action   | Keep for now; possible small win                  | S (call the Lighthouse CI CLI in a `run:` step)      |
 | GitHub's own actions (`actions/*`)                      | GitHub Action   | Foundation, keep                                  | Not sensible                                         |
 
-CodeQL was re-enabled for `javascript-typescript` and `actions` in `.github/workflows/codeql.yml` under [ADR 0057](./adr/0057-codeql-sast-scanning.md) (alongside Semgrep, the in-repo secret scanner, `pnpm audit` and Dependabot in CI). OpenSSF Scorecard remains omitted under [ADR 0055](./adr/0055-public-repository-ci-tiers.md).
+CodeQL runs via GitHub's Default CodeQL Setup for `javascript-typescript`, `actions`, and `rust` under [ADR 0057](./adr/0057-codeql-sast-scanning.md) (alongside Semgrep, the in-repo secret scanner, `pnpm audit` and Dependabot in CI). OpenSSF Scorecard remains omitted under [ADR 0055](./adr/0055-public-repository-ci-tiers.md).
