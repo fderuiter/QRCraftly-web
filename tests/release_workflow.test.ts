@@ -398,3 +398,100 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
   });
 });
 
+describe('Production branch state gating for historical republishes and current-head retries', () => {
+  const content = fs.readFileSync(workflowPath, 'utf8');
+  const publishJob = getJobBlock(content, 'publish');
+  const smokeTests = getJobBlock(content, 'smoke-tests');
+  const customDomainVersion = getJobBlock(content, 'custom-domain-version');
+  const customDomainSmoke = getJobBlock(content, 'custom-domain-smoke');
+  const publishRelease = getJobBlock(content, 'publish-release');
+
+  it('exports production_matches_release from publish via step id promote', () => {
+    expect(publishJob).toContain('production_matches_release: ${{ steps.promote.outputs.production_matches_release }}');
+
+    const promoteStepMatch = publishJob.match(/name:\s*Promote the release to production[\s\S]*?(?=\n {6}- name:|$)/);
+    expect(promoteStepMatch).not.toBeNull();
+    const promoteStep = promoteStepMatch![0];
+
+    expect(promoteStep).toMatch(/\bid:\s*promote\b/);
+    expect(promoteStep).toContain('PRODUCTION_COMMIT=$(git rev-parse "refs/remotes/origin/production^{commit}")');
+
+    // Exact-commit retry sets production_matches_release=true before the strict-ancestor check.
+    const exactMatchIdx = promoteStep.indexOf('"$PRODUCTION_COMMIT" = "$RELEASE_COMMIT"');
+    const strictAncestorIdx = promoteStep.indexOf(
+      'git merge-base --is-ancestor "$RELEASE_COMMIT" refs/remotes/origin/production'
+    );
+    const nonAncestorIdx = promoteStep.indexOf(
+      'git merge-base --is-ancestor refs/remotes/origin/production "$RELEASE_COMMIT"'
+    );
+    const pushIdx = promoteStep.indexOf('git_auth push origin "$RELEASE_COMMIT:refs/heads/production"');
+
+    expect(exactMatchIdx).toBeGreaterThan(-1);
+    expect(strictAncestorIdx).toBeGreaterThan(exactMatchIdx);
+    expect(nonAncestorIdx).toBeGreaterThan(strictAncestorIdx);
+    expect(pushIdx).toBeGreaterThan(nonAncestorIdx);
+
+    const exactBranch = promoteStep.slice(exactMatchIdx, strictAncestorIdx);
+    expect(exactBranch).toContain('echo "production_matches_release=true" >> "$GITHUB_OUTPUT"');
+
+    const strictAncestorBranch = promoteStep.slice(strictAncestorIdx, nonAncestorIdx);
+    expect(strictAncestorBranch).toContain('echo "production_matches_release=false" >> "$GITHUB_OUTPUT"');
+
+    const pushBranch = promoteStep.slice(pushIdx);
+    expect(pushBranch).toContain('echo "production_matches_release=true" >> "$GITHUB_OUTPUT"');
+  });
+
+  it('keeps artifact and provenance verification unconditional in smoke-tests while gating live polling and smoke tests', () => {
+    const verifyStepMatch = smokeTests.match(
+      /name:\s*Verify attested release artifact and provenance[\s\S]*?(?=\n {6}- name:|$)/
+    );
+    expect(verifyStepMatch).not.toBeNull();
+    expect(verifyStepMatch![0]).not.toMatch(/^\s+if:/m);
+
+    const summaryStepMatch = smokeTests.match(
+      /name:\s*Note skipped live production verification[\s\S]*?(?=\n {6}- name:|$)/
+    );
+    expect(summaryStepMatch).not.toBeNull();
+    expect(summaryStepMatch![0]).toContain("if: needs.publish.outputs.production_matches_release != 'true'");
+    expect(summaryStepMatch![0]).toContain('>> "$GITHUB_STEP_SUMMARY"');
+
+    for (const gatedStepName of [
+      'Setup Environment',
+      'Wait for workers.dev to serve this release',
+      'Run Smoke Tests',
+    ]) {
+      const escaped = gatedStepName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const stepMatch = smokeTests.match(new RegExp(`name:\\s*${escaped}[\\s\\S]*?(?=\\n {6}- name:|$)`));
+      expect(stepMatch, `expected step "${gatedStepName}" in smoke-tests`).not.toBeNull();
+      expect(stepMatch![0]).toContain("if: needs.publish.outputs.production_matches_release == 'true'");
+    }
+  });
+
+  it('gates custom-domain-version and custom-domain-smoke on published and production_matches_release', () => {
+    const expectedIf =
+      "if: needs.publish.outputs.published == 'true' && needs.publish.outputs.production_matches_release == 'true'";
+    expect(customDomainVersion).toContain(expectedIf);
+    expect(customDomainSmoke).toContain(expectedIf);
+  });
+
+  it('uses a fail-closed !cancelled() condition without always() and updates the step summary in publish-release', () => {
+    expect(publishRelease).not.toMatch(/\balways\(\)/);
+    expect(publishRelease).toContain('!cancelled()');
+    expect(publishRelease).toContain("needs.publish.result == 'success'");
+    expect(publishRelease).toContain("needs.publish.outputs.published == 'true'");
+    expect(publishRelease).toContain("needs.smoke-tests.result == 'success'");
+    expect(publishRelease).toContain(
+      "needs.publish.outputs.production_matches_release == 'true' && needs.custom-domain-version.result == 'success'"
+    );
+    expect(publishRelease).toContain(
+      "needs.publish.outputs.production_matches_release == 'false' && needs.custom-domain-version.result == 'skipped'"
+    );
+
+    expect(publishRelease).toContain(
+      'PRODUCTION_MATCHES_RELEASE: ${{ needs.publish.outputs.production_matches_release }}'
+    );
+    expect(publishRelease).toContain('if [ "$PRODUCTION_MATCHES_RELEASE" = "true" ]; then');
+    expect(publishRelease).toContain('Published historical release $RELEASE_TAG');
+  });
+});
+
