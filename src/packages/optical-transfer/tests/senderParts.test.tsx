@@ -284,11 +284,21 @@ describe('useSliceWorker', () => {
     return { ...hook, spies, sent };
   }
 
+  interface DispatchableWorker extends Worker {
+    dispatchMessage: (data: unknown) => void;
+    dispatchError: (error: unknown) => void;
+    dispatchMessageError: (payload?: unknown) => void;
+  }
+
+  function asDispatchable(worker: Worker | null): DispatchableWorker {
+    if (!worker || !('dispatchMessage' in worker)) throw new Error('no worker');
+    return worker as DispatchableWorker;
+  }
+
   /** Delivers a message as the worker would. */
   function emit(refs: SenderRefs, data: unknown) {
-    const worker = refs.workerRef.current;
-    if (!worker?.onmessage) throw new Error('no worker');
-    act(() => worker.onmessage?.(new MessageEvent('message', { data })));
+    const worker = asDispatchable(refs.workerRef.current);
+    act(() => worker.dispatchMessage(data));
   }
 
   it('spawns one worker however often it is asked for', () => {
@@ -323,6 +333,78 @@ describe('useSliceWorker', () => {
     });
     expect(worker?.terminate).toHaveBeenCalledTimes(1);
     expect(result.current.refs.workerRef.current).toBeNull();
+  });
+
+  it('still terminates the worker and clears workerRef when postMessage throws in terminate', () => {
+    const { result, spies } = renderWorker();
+    act(() => result.current.worker.ensureWorker());
+    const worker = result.current.refs.workerRef.current;
+    if (!worker) throw new Error('no worker');
+    vi.mocked(worker.postMessage).mockImplementationOnce(() => {
+      throw new Error('broken channel');
+    });
+    act(() => result.current.worker.terminate());
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(result.current.refs.workerRef.current).toBeNull();
+    expect(spies.onError).not.toHaveBeenCalled();
+  });
+
+  it('terminates the worker, clears workerRef, reports onError, and spawns a fresh worker after an error event', () => {
+    const { result, spies } = renderWorker();
+    act(() => result.current.worker.ensureWorker());
+    const first = asDispatchable(result.current.refs.workerRef.current);
+
+    act(() => first.dispatchError(new Error('slice worker crashed')));
+    expect(first.terminate).toHaveBeenCalledTimes(1);
+    expect(result.current.refs.workerRef.current).toBeNull();
+    expect(spies.onError).toHaveBeenCalledWith('slice worker crashed');
+
+    act(() => result.current.worker.ensureWorker());
+    const replacement = result.current.refs.workerRef.current;
+    expect(replacement).not.toBeNull();
+    expect(replacement).not.toBe(first);
+    expect(globalThis.mockWorkerControl.getInstances()).toHaveLength(2);
+  });
+
+  it('terminates the worker, clears workerRef, and reports onError on messageerror', () => {
+    const { result, spies } = renderWorker();
+    act(() => result.current.worker.ensureWorker());
+    const worker = asDispatchable(result.current.refs.workerRef.current);
+
+    act(() => worker.dispatchMessageError());
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(result.current.refs.workerRef.current).toBeNull();
+    expect(spies.onError).toHaveBeenCalledWith('Background slice worker sent an unreadable message.');
+  });
+
+  it('terminates the worker, clears workerRef, and reports onError when postMessage throws in post', () => {
+    const { result, spies } = renderWorker();
+    act(() => result.current.worker.ensureWorker());
+    const worker = result.current.refs.workerRef.current;
+    if (!worker) throw new Error('no worker');
+    vi.mocked(worker.postMessage).mockImplementationOnce(() => {
+      throw new Error('DataCloneError');
+    });
+
+    act(() => result.current.worker.post({ type: 'STOP' }));
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(result.current.refs.workerRef.current).toBeNull();
+    expect(spies.onError).toHaveBeenCalledWith('DataCloneError');
+  });
+
+  it('resets exhaustion on ensureWorker after consecutive crashes so a fresh transfer session can start', () => {
+    const { result, spies } = renderWorker();
+    for (let i = 0; i < 4; i++) {
+      act(() => result.current.worker.ensureWorker());
+      const crashed = asDispatchable(result.current.refs.workerRef.current);
+      act(() => crashed.dispatchError(new Error(`crash ${i}`)));
+    }
+    expect(spies.onError).toHaveBeenCalledTimes(4);
+    expect(result.current.refs.workerRef.current).toBeNull();
+
+    act(() => result.current.worker.ensureWorker());
+    expect(result.current.refs.workerRef.current).not.toBeNull();
+    expect(globalThis.mockWorkerControl.getInstances()).toHaveLength(5);
   });
 
   it('ends the worker on unmount', () => {
