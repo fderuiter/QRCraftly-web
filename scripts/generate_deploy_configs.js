@@ -345,7 +345,7 @@ export function generateNginxConfig({ globalHeaders, routeRules, redirects, html
   lines.push('    location / {');
   if (htmlHandling === 'drop-trailing-slash') {
     lines.push('        # Drop trailing slashes to match canonical URLs (wrangler.jsonc html_handling: drop-trailing-slash).');
-    lines.push('        rewrite ^/(.+)/$ /$1 permanent;');
+    lines.push('        rewrite ^/([^/\\\\].*?)/+$ /$1 permanent;');
   }
   lines.push(...formatNginxHeaders(globalHeaders, '        '));
   lines.push('        add_header Cache-Control "no-cache" always;');
@@ -446,7 +446,7 @@ export function generateCaddyfile({ globalHeaders, routeRules, redirects, htmlHa
   if (htmlHandling === 'drop-trailing-slash') {
     lines.push('        # Drop trailing slashes to match canonical URLs (wrangler.jsonc html_handling: drop-trailing-slash).');
     lines.push('        @trailing_slash {');
-    lines.push('            path_regexp trailing ^/(.+)/$');
+    lines.push('            path_regexp trailing ^/([^/\\\\].*?)/+$');
     lines.push('        }');
     lines.push('        redir @trailing_slash /{re.trailing.1} 301');
     lines.push('');

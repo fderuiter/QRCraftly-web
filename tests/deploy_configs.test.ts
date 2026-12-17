@@ -206,9 +206,9 @@ describe('generated Nginx and Caddy configs parity', () => {
 
     // Trailing-slash dropping & clean URLs
     expect(nginxConfig).toContain('absolute_redirect off;');
-    expect(nginxConfig).toContain('rewrite ^/(.+)/$ /$1 permanent;');
+    expect(nginxConfig).toContain('rewrite ^/([^/\\\\].*?)/+$ /$1 permanent;');
     expect(nginxConfig).toContain('try_files $uri $uri.html $uri/index.html =404;');
-    expect(caddyfile).toContain('path_regexp trailing ^/(.+)/$');
+    expect(caddyfile).toContain('path_regexp trailing ^/([^/\\\\].*?)/+$');
     expect(caddyfile).toContain('redir @trailing_slash /{re.trailing.1} 301');
     expect(caddyfile).toContain('@has_file file {path} {path}.html {path}/index.html');
 
@@ -218,6 +218,44 @@ describe('generated Nginx and Caddy configs parity', () => {
     expect(caddyfile).toContain('handle_errors {');
     expect(caddyfile).toContain('import qrcraftly_security_headers');
     expect(caddyfile).toContain('rewrite * /404.html');
+  });
+
+  it('hardens emitted trailing-slash regexes against protocol-relative redirects while preserving valid paths', () => {
+    const nginxPattern = /rewrite (\S+) \/\$1 permanent;/.exec(nginxConfig)?.[1];
+    const caddyPattern = /path_regexp trailing (\S+)/.exec(caddyfile)?.[1];
+
+    expect(nginxPattern).toBe('^/([^/\\\\].*?)/+$');
+    expect(caddyPattern).toBe('^/([^/\\\\].*?)/+$');
+
+    const emittedPatterns = [
+      { server: 'nginx', pattern: nginxPattern ?? '' },
+      { server: 'caddy', pattern: caddyPattern ?? '' },
+    ];
+
+    const validCases: Array<{ input: string; expectedTarget: string }> = [
+      { input: '/about/', expectedTarget: '/about' },
+      { input: '/a/b/', expectedTarget: '/a/b' },
+      { input: '/about//', expectedTarget: '/about' },
+    ];
+
+    const nonMatchingPaths = ['/', '//', '//evil.example/', '///evil.example/', '/\\evil.example/'];
+
+    for (const { server, pattern } of emittedPatterns) {
+      const regex = new RegExp(pattern);
+
+      for (const { input, expectedTarget } of validCases) {
+        const match = regex.exec(input);
+        expect(match, `${server} regex should match ${input}`).not.toBeNull();
+        const target = `/${match?.[1] ?? ''}`;
+        expect(target, `${server} redirect target for ${input}`).toBe(expectedTarget);
+        expect(target.startsWith('//'), `${server} target must not be protocol-relative`).toBe(false);
+        expect(target.startsWith('/\\'), `${server} target must not start with backslash`).toBe(false);
+      }
+
+      for (const input of nonMatchingPaths) {
+        expect(regex.exec(input), `${server} regex must not match ${input}`).toBeNull();
+      }
+    }
   });
 });
 
