@@ -9,6 +9,7 @@ import {
   localImageSources,
   pngSize,
   proseOnly,
+  PROSE_FILES,
   MAX_ASSET_KB,
   MAX_TOTAL_KB,
 } from '../scripts/readme_audit.js';
@@ -149,7 +150,18 @@ describe('scripts/readme_audit.js', () => {
     });
   });
 
-  it('passes on the repository as committed', () => {
+  it('passes on the repository as committed and audits all crate and package READMEs', () => {
+    expect(PROSE_FILES).toEqual(
+      expect.arrayContaining([
+        'README.md',
+        'CONTRIBUTING.md',
+        'docs/SECURITY.md',
+        'crates/core/README.md',
+        'crates/qr-encode/README.md',
+        'src/packages/core/README.md',
+        'src/packages/wasm-runtime/README.md',
+      ]),
+    );
     expect(auditRepository()).toEqual([]);
   });
 
