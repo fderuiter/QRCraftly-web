@@ -15,6 +15,7 @@ describe('scripts/ci/ci_plan.js', () => {
   it('runs Chromium E2E and sampled Lighthouse on a ready pull request', () => {
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/App.tsx'] })).toEqual({
       runChecks: true,
+      dependencyReview: true,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: false,
@@ -28,6 +29,7 @@ describe('scripts/ci/ci_plan.js', () => {
     const plan = planRun({ eventName: 'pull_request', isDraft: 'true', changedFiles: ['src/App.tsx'] });
     expect(plan).toEqual({
       runChecks: true,
+      dependencyReview: true,
       codeChanged: true,
       unitTests: false,
       wasmReproducible: false,
@@ -47,6 +49,7 @@ describe('scripts/ci/ci_plan.js', () => {
     const plan = planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['README.md', 'docs/RUST.md'] });
     expect(plan).toEqual({
       runChecks: true,
+      dependencyReview: true,
       codeChanged: false,
       unitTests: false,
       wasmReproducible: false,
@@ -92,6 +95,7 @@ describe('scripts/ci/ci_plan.js', () => {
     });
     expect(docsOnlyFullLabel).toEqual({
       runChecks: true,
+      dependencyReview: true,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: true,
@@ -108,6 +112,7 @@ describe('scripts/ci/ci_plan.js', () => {
     });
     expect(docsOnlyReleaseBranch).toEqual({
       runChecks: true,
+      dependencyReview: true,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: true,
@@ -118,10 +123,20 @@ describe('scripts/ci/ci_plan.js', () => {
   });
 
   it('runs the scheduled full tier only when main has moved', () => {
-    expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: 'b'.repeat(40) })).toMatchObject({ runChecks: true, e2e: 'full', lighthouse: 'full' });
-    expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: '' })).toMatchObject({ runChecks: true, e2e: 'full' });
+    expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: 'b'.repeat(40) })).toMatchObject({
+      runChecks: true,
+      dependencyReview: false,
+      e2e: 'full',
+      lighthouse: 'full',
+    });
+    expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: '' })).toMatchObject({
+      runChecks: true,
+      dependencyReview: false,
+      e2e: 'full',
+    });
     expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: SHA })).toEqual({
       runChecks: false,
+      dependencyReview: false,
       codeChanged: false,
       unitTests: false,
       wasmReproducible: false,
@@ -134,6 +149,7 @@ describe('scripts/ci/ci_plan.js', () => {
   it('runs diff-aware wasm-reproducible and slow-tests on a merge-queue group and fails safe when diff is missing or empty', () => {
     expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/App.tsx'] })).toEqual({
       runChecks: true,
+      dependencyReview: false,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: false,
@@ -144,6 +160,7 @@ describe('scripts/ci/ci_plan.js', () => {
 
     expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['scripts/build_wasm.js'] })).toEqual({
       runChecks: true,
+      dependencyReview: false,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: true,
@@ -157,6 +174,7 @@ describe('scripts/ci/ci_plan.js', () => {
 
     expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/packages/optical-transfer/lib/frame.ts'] })).toEqual({
       runChecks: true,
+      dependencyReview: false,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: false,
@@ -167,6 +185,7 @@ describe('scripts/ci/ci_plan.js', () => {
 
     expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['crates/modem/src/lib.rs'] })).toEqual({
       runChecks: true,
+      dependencyReview: false,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: true,
@@ -177,6 +196,7 @@ describe('scripts/ci/ci_plan.js', () => {
 
     expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: null })).toEqual({
       runChecks: true,
+      dependencyReview: false,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: true,
@@ -187,6 +207,7 @@ describe('scripts/ci/ci_plan.js', () => {
 
     expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: [] })).toEqual({
       runChecks: true,
+      dependencyReview: false,
       codeChanged: true,
       unitTests: true,
       wasmReproducible: true,
@@ -353,13 +374,35 @@ describe('scripts/ci/ci_plan.js', () => {
   });
 
   it('runs the PR tier on a manual run unless full is asked for', () => {
-    expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'false' }).e2e).toBe('pr');
-    expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'true' }).e2e).toBe('full');
+    expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'false' })).toMatchObject({ dependencyReview: false, e2e: 'pr' });
+    expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'true' })).toMatchObject({ dependencyReview: false, e2e: 'full' });
+  });
+
+  it('enables dependencyReview for all pull_request runs and disables it for non-PR events', () => {
+    expect(planRun({ eventName: 'pull_request', isDraft: 'true', changedFiles: ['src/App.tsx'] }).dependencyReview).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['README.md'] }).dependencyReview).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/App.tsx'] }).dependencyReview).toBe(true);
+    expect(planRun({ eventName: 'pull_request', isDraft: 'false', headRef: 'release/v1.2.0', changedFiles: ['package.json'] }).dependencyReview).toBe(true);
+    expect(planRun({ eventName: 'merge_group', changedFiles: ['src/App.tsx'] }).dependencyReview).toBe(false);
+    expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: '' }).dependencyReview).toBe(false);
+    expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'false' }).dependencyReview).toBe(false);
+    expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'true' }).dependencyReview).toBe(false);
   });
 
   it('writes one output per line', () => {
-    expect(formatPlan({ runChecks: true, codeChanged: false, unitTests: false, wasmReproducible: false, slowTests: false, e2e: 'none', lighthouse: 'none' })).toBe(
-      'run_checks=true\ncode_changed=false\nunit_tests=false\nwasm_reproducible=false\nslow_tests=false\ne2e=none\nlighthouse=none\n',
+    expect(
+      formatPlan({
+        runChecks: true,
+        dependencyReview: true,
+        codeChanged: false,
+        unitTests: false,
+        wasmReproducible: false,
+        slowTests: false,
+        e2e: 'none',
+        lighthouse: 'none',
+      }),
+    ).toBe(
+      'run_checks=true\ndependency_review=true\ncode_changed=false\nunit_tests=false\nwasm_reproducible=false\nslow_tests=false\ne2e=none\nlighthouse=none\n',
     );
   });
 });
@@ -448,6 +491,7 @@ describe('scripts/ci/ci_plan.js CLI diff classification', () => {
     });
     expect(plan).toMatchObject({
       run_checks: 'true',
+      dependency_review: 'true',
       code_changed: 'true',
       unit_tests: 'true',
       slow_tests: 'false',
@@ -490,6 +534,7 @@ describe('scripts/ci/ci_plan.js CLI diff classification', () => {
     );
     expect(unrelated).toMatchObject({
       run_checks: 'true',
+      dependency_review: 'false',
       code_changed: 'true',
       unit_tests: 'true',
       wasm_reproducible: 'false',

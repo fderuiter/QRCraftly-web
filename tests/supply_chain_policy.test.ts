@@ -301,6 +301,32 @@ describe('supply chain policy (#1351)', () => {
     expect(read('scripts/ci/python_audit.js')).toContain("'requirements.txt'");
   });
 
+  it('enforces SHA-pinned dependency review with moderate severity and AGPL-compatible license policy on pull requests', () => {
+    const mainWorkflow = read('.github/workflows/main.yml');
+    const lines = mainWorkflow.split(/\r?\n/);
+    const startIdx = lines.findIndex((line) => line === '  dependency-review:');
+    expect(startIdx, 'main.yml must declare a dependency-review job').toBeGreaterThan(-1);
+    const nextJobOffset = lines.slice(startIdx + 1).findIndex((line) => /^ {2}[a-z0-9-]+:$/.test(line));
+    const endIdx = nextJobOffset === -1 ? lines.length : startIdx + 1 + nextJobOffset;
+    const depReviewJob = lines.slice(startIdx + 1, endIdx).join('\n');
+
+    expect(depReviewJob).toContain("if: needs.plan.outputs.dependency_review == 'true'");
+    expect(depReviewJob).toMatch(/permissions:\r?\n\s+contents: read/);
+    expect(depReviewJob).not.toMatch(/:\s*write\b/);
+    expect(depReviewJob).toMatch(/timeout-minutes:\s*[1-9]\d*/);
+    expect(depReviewJob).toContain('persist-credentials: false');
+    expect(depReviewJob).toMatch(/uses: actions\/dependency-review-action@[0-9a-f]{40}\s+#\s+v\d+\.\d+\.\d+/);
+    expect(depReviewJob).toContain('fail-on-severity: moderate');
+    expect(depReviewJob).toContain('comment-summary-in-pr: never');
+    expect(depReviewJob).toMatch(/deny-licenses:\s*.+GPL-2\.0-only/);
+    expect(depReviewJob).toMatch(/deny-licenses:\s*.+SSPL-1\.0/);
+    expect(depReviewJob).toMatch(/deny-licenses:\s*.+BUSL-1\.1/);
+
+    const securityDoc = read('docs/SECURITY.md');
+    expect(securityDoc).toContain('dependency-review');
+    expect(securityDoc).toContain('actions/dependency-review-action');
+  });
+
   it('pins the devcontainer base image and every remote OCI feature to an immutable SHA-256 digest', () => {
     const devcontainer = JSON.parse(read('.devcontainer/devcontainer.json')) as DevcontainerConfig;
 
