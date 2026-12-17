@@ -1522,7 +1522,7 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
               ['`@/packages/core/security`', '`isDangerousUrl`, `sanitizeSvg`, upload limits and Trusted Types helpers.'],
               ['`@/packages/core/site`', '`getPublicDomain` canonical site origin.'],
               ['`@/packages/core/types`', '`QRConfig`, `QRType`, `QRStyle`, `QRErrorCorrectionLevel`, `QRModules` and Wi-Fi types.'],
-              ['`@/packages/core/url`', 'URL normalization utilities.'],
+              ['`@/packages/core/url`', '`isDangerousUrl` and URL normalization utilities.'],
               ['`@/packages/core/worker`', '`attachWorkerListeners`, `createSupervisedWorker` and `runOneShotWorker` Web Worker lifecycle supervision.'],
               ['`@/packages/core/zip`', '`createZip`, `ZipEntry` and `CreateZipOptions` stored archive writer.'],
             ],

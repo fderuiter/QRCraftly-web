@@ -20,7 +20,7 @@ import { BookOpen, Code2, ExternalLink, Lock } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { SectionHeading } from '@/components/ui/SectionHeading';
 import { getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 
 interface RustCrateSummary {
   name: string;

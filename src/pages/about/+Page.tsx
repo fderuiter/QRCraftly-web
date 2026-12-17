@@ -22,7 +22,7 @@ import { PLEDGE_COMMITMENT, PLEDGE_HEADLINE } from '@/data/pledge';
 import { CONTACT_ADDRESS } from '@/data/contact';
 import { GENERATOR_FOOTER_LINKS, TOOL_LINKS } from '@/data/navigation';
 import { REPOSITORY_URL } from '@/data/repository';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 import { ButtonLink } from '@/components/ui/Button';
 import { PageFaq } from '@/components/PageFaq';
 import { copy } from '@/data/copy/about';

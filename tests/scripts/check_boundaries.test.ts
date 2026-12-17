@@ -16,6 +16,7 @@ const RULE_NAMES = [
   'core-is-a-leaf',
   'cross-package-imports-use-alias',
   'page-content-stays-on-server',
+  'shell-imports-stay-leaf',
 ];
 
 /** A runtime (value) import edge, relative unless `aliased` is set. */
@@ -160,6 +161,33 @@ describe('boundary rules', () => {
     expect(forbidden('page-content-stays-on-server', edge(from, to, { typeOnly: true }))).toBe(false);
     expect(forbidden('page-content-stays-on-server', edge('src/layouts/Head.tsx', to))).toBe(false);
     expect(forbidden('page-content-stays-on-server', edge('src/components/QRTool.test.tsx', to))).toBe(false);
+  });
+
+  describe('shell-imports-stay-leaf', () => {
+    const shellFiles = [
+      'src/components/AppShell.tsx',
+      'src/components/ui/PrimaryNav.tsx',
+      'src/components/ui/Button.tsx',
+      'src/layouts/LayoutDefault.tsx',
+    ];
+
+    it.each(shellFiles)('forbids %s from importing pledge, core/security, or runtime core/types', (from) => {
+      expect(forbidden('shell-imports-stay-leaf', edge(from, 'src/data/pledge.ts'))).toBe(true);
+      expect(forbidden('shell-imports-stay-leaf', edge(from, 'src/packages/core/security.ts'))).toBe(true);
+      expect(forbidden('shell-imports-stay-leaf', edge(from, 'src/packages/core/types.ts'))).toBe(true);
+    });
+
+    it.each(shellFiles)('allows %s to import leaf modules and type-only core/types', (from) => {
+      expect(forbidden('shell-imports-stay-leaf', edge(from, 'src/data/pledgeTagline.ts'))).toBe(false);
+      expect(forbidden('shell-imports-stay-leaf', edge(from, 'src/packages/core/url.ts'))).toBe(false);
+      expect(forbidden('shell-imports-stay-leaf', edge(from, 'src/packages/core/types.ts', { typeOnly: true }))).toBe(false);
+    });
+
+    it('does not constrain non-shell pages or components', () => {
+      expect(forbidden('shell-imports-stay-leaf', edge('src/pages/free-forever/+Page.tsx', 'src/data/pledge.ts'))).toBe(false);
+      expect(forbidden('shell-imports-stay-leaf', edge('src/components/InputPanel.tsx', 'src/packages/core/security.ts'))).toBe(false);
+      expect(forbidden('shell-imports-stay-leaf', edge('src/components/QRTool.tsx', 'src/packages/core/types.ts'))).toBe(false);
+    });
   });
 });
 

@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { QRType } from '@/packages/core/types';
+import type { QRType } from '@/packages/core/types';
 
 /** Stable identifiers for the five top-level primary navigation slots. */
 export type PrimaryNavId = 'create' | 'tools' | 'transfer' | 'about' | 'security';
@@ -49,19 +49,19 @@ export type PrimaryNavItem =
  * so the URL, metadata and the selected type always come from the same route.
  */
 export const QR_TYPE_ROUTES: Record<QRType, string> = {
-  [QRType.URL]: '/',
-  [QRType.TEXT]: '/text-qr-code',
-  [QRType.WIFI]: '/wifi-qr-code',
-  [QRType.EVENT]: '/event-qr-code',
-  [QRType.VCARD]: '/vcard-qr-code',
-  [QRType.EMAIL]: '/email-qr-code',
-  [QRType.PHONE]: '/phone-qr-code',
-  [QRType.SMS]: '/sms-qr-code',
-  [QRType.PAYMENT]: '/payment-qr-code',
-  [QRType.LOCATION]: '/location-qr-code',
-  [QRType.MEETING]: '/meeting-qr-code',
-  [QRType.SOCIAL]: '/social-qr-code',
-  [QRType.BULK_CSV]: '/bulk-csv-qr-code',
+  URL: '/',
+  TEXT: '/text-qr-code',
+  WIFI: '/wifi-qr-code',
+  EVENT: '/event-qr-code',
+  VCARD: '/vcard-qr-code',
+  EMAIL: '/email-qr-code',
+  PHONE: '/phone-qr-code',
+  SMS: '/sms-qr-code',
+  PAYMENT: '/payment-qr-code',
+  LOCATION: '/location-qr-code',
+  MEETING: '/meeting-qr-code',
+  SOCIAL: '/social-qr-code',
+  BULK_CSV: '/bulk-csv-qr-code',
 };
 
 /**
@@ -72,7 +72,7 @@ export const TOOLS_MENU_LINKS: readonly (readonly [label: string, href: string])
   ['Scanner', '/qr-code-scanner'],
   ['Checker', '/qr-code-checker'],
   ['Size Calculator', '/qr-code-size-calculator'],
-  ['Bulk CSV', QR_TYPE_ROUTES[QRType.BULK_CSV]],
+  ['Bulk CSV', QR_TYPE_ROUTES.BULK_CSV],
   ['Arcade', '/arcade'],
 ];
 
@@ -91,19 +91,19 @@ export const PRIMARY_NAV_ITEMS: readonly PrimaryNavItem[] = [
 
 /** Generator links listed in the app shell footer, one per QR type route. */
 export const GENERATOR_FOOTER_LINKS: readonly (readonly [label: string, href: string])[] = [
-  ['URL QR Code', QR_TYPE_ROUTES[QRType.URL]],
-  ['Text QR Code', QR_TYPE_ROUTES[QRType.TEXT]],
-  ['WiFi QR Code', QR_TYPE_ROUTES[QRType.WIFI]],
-  ['Contact (vCard) QR Code', QR_TYPE_ROUTES[QRType.VCARD]],
-  ['Email QR Code', QR_TYPE_ROUTES[QRType.EMAIL]],
-  ['Phone QR Code', QR_TYPE_ROUTES[QRType.PHONE]],
-  ['SMS QR Code', QR_TYPE_ROUTES[QRType.SMS]],
-  ['Payment QR Code', QR_TYPE_ROUTES[QRType.PAYMENT]],
-  ['Event QR Code', QR_TYPE_ROUTES[QRType.EVENT]],
-  ['Location QR Code', QR_TYPE_ROUTES[QRType.LOCATION]],
-  ['Meeting QR Code', QR_TYPE_ROUTES[QRType.MEETING]],
-  ['Social QR Code', QR_TYPE_ROUTES[QRType.SOCIAL]],
-  ['Bulk CSV QR Codes', QR_TYPE_ROUTES[QRType.BULK_CSV]],
+  ['URL QR Code', QR_TYPE_ROUTES.URL],
+  ['Text QR Code', QR_TYPE_ROUTES.TEXT],
+  ['WiFi QR Code', QR_TYPE_ROUTES.WIFI],
+  ['Contact (vCard) QR Code', QR_TYPE_ROUTES.VCARD],
+  ['Email QR Code', QR_TYPE_ROUTES.EMAIL],
+  ['Phone QR Code', QR_TYPE_ROUTES.PHONE],
+  ['SMS QR Code', QR_TYPE_ROUTES.SMS],
+  ['Payment QR Code', QR_TYPE_ROUTES.PAYMENT],
+  ['Event QR Code', QR_TYPE_ROUTES.EVENT],
+  ['Location QR Code', QR_TYPE_ROUTES.LOCATION],
+  ['Meeting QR Code', QR_TYPE_ROUTES.MEETING],
+  ['Social QR Code', QR_TYPE_ROUTES.SOCIAL],
+  ['Bulk CSV QR Codes', QR_TYPE_ROUTES.BULK_CSV],
 ];
 
 /** The tools beyond the generators, listed in the footer, on About and on the 404 page. */

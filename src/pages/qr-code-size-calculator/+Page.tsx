@@ -22,7 +22,7 @@ import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { usePageContent } from '@/data/PageContentContext';
 import { getRepositoryTreeUrl } from '@/data/repository';
 import type { ToolCopy } from '@/data/copy/types';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 
 const LINK_CLASSES = 'inline-flex min-h-6 items-center font-medium text-accent underline-offset-2 hover:underline';
 const ENCODER_SOURCE_URL = getRepositoryTreeUrl('crates/qr-encode');

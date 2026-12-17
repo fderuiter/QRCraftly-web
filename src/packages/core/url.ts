@@ -222,6 +222,17 @@ export const SafeUrlPipeline = {
 };
 
 /**
+ * Checks whether the given URL contains dangerous schemes or matches suspicious patterns.
+ * Directly calls the SafeUrlPipeline without any translation wrappers.
+ *
+ * @param url The input URL to evaluate.
+ * @returns True if the URL is dangerous and should be blocked, false otherwise.
+ */
+export const isDangerousUrl = (url: string | undefined): boolean => {
+  return SafeUrlPipeline.isDangerous(url);
+};
+
+/**
  * Normalizes a URL string to ensure it is valid and properly encoded.
  * Uses native URL API to handle spaces and missing protocols. Inputs without a
  * scheme (including `host:port` forms such as `localhost:3000`) default to `https://`.

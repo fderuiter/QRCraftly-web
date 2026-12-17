@@ -20,7 +20,7 @@ import type { ReactNode } from 'react';
 import shippedPackages, { licensesFile } from 'virtual:shipped-packages';
 import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components/ArticleLayout';
 import { REPOSITORY_URL } from '@/data/repository';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 
 const SECTIONS: readonly ArticleSection[] = [
   { id: 'packages', label: 'What ships to your browser' },

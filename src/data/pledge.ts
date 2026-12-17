@@ -23,8 +23,11 @@
  * repository.
  */
 
-/** One-line summary used in site footers. */
-export const PLEDGE_TAGLINE = 'No ads. No tracking. Free forever.';
+/**
+ * One-line summary used in site footers.
+ * @publicApi
+ */
+export { PLEDGE_TAGLINE } from './pledgeTagline';
 
 /** The headline promise. */
 export const PLEDGE_HEADLINE = 'QRCraftly is not ad supported, and it never will be.';

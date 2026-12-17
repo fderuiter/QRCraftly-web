@@ -19,7 +19,7 @@
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { formatGuideDate } from '@/components/GuideArticle';
 import { usePageContent } from '@/data/PageContentContext';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 
 /**
  * The `/guides` index (#1038): every guide with its summary, date and reading time.

@@ -1,4 +1,4 @@
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 import { formatPathName } from '@/utils/metadataEngine';
 
 interface BreadcrumbsProps {

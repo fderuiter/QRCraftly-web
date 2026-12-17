@@ -23,7 +23,7 @@ import { ArticleHeading, ArticleLayout } from '@/components/ArticleLayout';
 import type { GuideArticleContent, GuideBlock } from '@/data/guides';
 import { usePageContent } from '@/data/PageContentContext';
 import { getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 
 const INLINE_PATTERN = /`([^`\n]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
 const CODE_PATTERN = /`([^`\n]+)`/g;

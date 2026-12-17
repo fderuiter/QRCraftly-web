@@ -23,7 +23,7 @@ import { GuideLinks } from '@/components/GuideLinks';
 import { PageFaq } from '@/components/PageFaq';
 import { copy } from '@/data/copy/free-forever';
 import { REPOSITORY_URL } from '@/data/repository';
-import { isDangerousUrl } from '@/packages/core/security';
+import { isDangerousUrl } from '@/packages/core/url';
 import { Ban, EyeOff, Laptop, Gift } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import {
