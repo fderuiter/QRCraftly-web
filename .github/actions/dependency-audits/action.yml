@@ -1,0 +1,26 @@
+name: "Dependency Audits"
+description: "Runs Node and Python dependency audits with continue-on-error so both results are reported, then fails if either audit failed."
+runs:
+  using: "composite"
+  steps:
+    # Run dependency audits with continue-on-error so a newly published upstream
+    # advisory in one ecosystem never hides findings from the other audit.
+    - name: Audit Node Dependencies
+      id: node-audit
+      continue-on-error: true
+      run: pnpm audit --audit-level=high
+      shell: bash
+
+    - name: Audit Python Dependencies
+      id: python-audit
+      continue-on-error: true
+      # Uses centralized CVE suppressions in scripts/ci/python_audit_ignores.json.
+      run: node scripts/ci/python_audit.js
+      shell: bash
+
+    - name: Fail When Dependency Audit Failed
+      if: ${{ steps.node-audit.outcome == 'failure' || steps.python-audit.outcome == 'failure' }}
+      run: |
+        echo "::error::Dependency audit found a high or critical vulnerability."
+        exit 1
+      shell: bash

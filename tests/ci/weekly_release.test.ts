@@ -207,7 +207,7 @@ describe('release.yml weekly-release structural invariants', () => {
     expect(WORKFLOW).not.toContain('CLOUDFLARE_ACCOUNT_ID');
   });
 
-  it('runs pre-release CI quality gates with WASM checks before opening a release PR', () => {
+  it('runs pre-release CI quality gates with shared composite actions, coverage, Rust checks, and deferred audits before opening a release PR', () => {
     const verifyStart = WORKFLOW.indexOf('\n  verify:');
     const prepareStart = WORKFLOW.indexOf('\n  prepare-release-pr:');
     const buildStart = WORKFLOW.indexOf('\n  build:');
@@ -217,13 +217,41 @@ describe('release.yml weekly-release structural invariants', () => {
 
     const verifyJob = WORKFLOW.slice(verifyStart, prepareStart);
     expect(verifyJob).toContain("ensure-wasm: 'true'");
-    expect(verifyJob).toContain('pnpm audit --audit-level=high');
-    expect(verifyJob).toContain('pnpm run lint');
-    expect(verifyJob).toContain('pnpm exec vitest run');
-    expect(verifyJob).toContain('pnpm run wasm:check');
+    expect(verifyJob).toContain('uses: ./.github/actions/static-security-checks');
+    expect(verifyJob).toContain('VITEST_COVERAGE: "true"');
+    expect(verifyJob).toContain('pnpm exec vitest run --coverage');
+    expect(verifyJob).toContain('node scripts/ci/ci_gate.js coverage');
+    expect(verifyJob).not.toContain('VITEST_SHARD_RUN');
+    expect(verifyJob).toContain('uses: ./.github/actions/rust-checks');
     expect(verifyJob).toContain('pnpm run build');
     expect(verifyJob).toContain('node scripts/check-bundle-size.js');
     expect(verifyJob).toContain('pnpm run test:build');
+    expect(verifyJob).toContain('uses: ./.github/actions/dependency-audits');
+
+    // No duplicated inline static, security, Rust, or audit commands in verify.
+    expect(verifyJob).not.toContain('pnpm audit');
+    expect(verifyJob).not.toContain('pnpm run lint');
+    expect(verifyJob).not.toContain('shellcheck');
+    expect(verifyJob).not.toContain('semgrep');
+    expect(verifyJob).not.toContain('cargo ');
+    expect(verifyJob).not.toContain('pnpm run wasm:check');
+
+    // Dependency audits run last so an upstream advisory never skips earlier gates.
+    const staticIdx = verifyJob.indexOf('uses: ./.github/actions/static-security-checks');
+    const coverageIdx = verifyJob.indexOf('pnpm exec vitest run --coverage');
+    const coverageGateIdx = verifyJob.indexOf('node scripts/ci/ci_gate.js coverage');
+    const rustIdx = verifyJob.indexOf('uses: ./.github/actions/rust-checks');
+    const buildIdx = verifyJob.indexOf('pnpm run build');
+    const testBuildIdx = verifyJob.indexOf('pnpm run test:build');
+    const auditsIdx = verifyJob.indexOf('uses: ./.github/actions/dependency-audits');
+    expect(staticIdx).toBeGreaterThan(-1);
+    expect(coverageIdx).toBeGreaterThan(staticIdx);
+    expect(coverageGateIdx).toBeGreaterThan(coverageIdx);
+    expect(rustIdx).toBeGreaterThan(coverageGateIdx);
+    expect(buildIdx).toBeGreaterThan(rustIdx);
+    expect(testBuildIdx).toBeGreaterThan(buildIdx);
+    expect(auditsIdx).toBeGreaterThan(testBuildIdx);
+    expect(verifyJob.slice(auditsIdx)).not.toMatch(/\n {6}- name:/);
 
     const prepareJob = WORKFLOW.slice(prepareStart, buildStart);
     expect(prepareJob).toContain('needs: [weekly-plan, verify]');

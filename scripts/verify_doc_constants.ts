@@ -1,11 +1,12 @@
 /**
- * Verifies that documented limits and release versions in README.md, product.md,
- * docs/public/SCALING.md, docs/public/SELF_HOSTING.md, and docs/RUST.md match
- * the canonical TypeScript, package.json, and build-script constants.
+ * Verifies that documented limits, guardrail settings, and release versions in
+ * README.md, product.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md,
+ * docs/RUST.md, AGENTS.md, and CONTRIBUTING.md match the canonical TypeScript,
+ * package.json, config, hook, and build-script constants.
  *
  * Run via `pnpm run docs:lint` (and therefore `static-validation`) as well as
- * `tests/constants.test.ts` so docs-only PRs still fail CI if a documented limit
- * or release tag drifts from code.
+ * `tests/constants.test.ts` so docs-only PRs still fail CI if a documented limit,
+ * guardrail flag, or release tag drifts from code.
  *
  * Usage: node --import ./scripts/utils/register-ts.js scripts/verify_doc_constants.ts
  */
@@ -383,6 +384,76 @@ function readPackageJsonVersion(repoRoot: string): string {
 }
 
 /**
+ * Reads the numeric duplication threshold from .jscpd.json.
+ */
+function readJscpdThreshold(repoRoot: string): number {
+  const raw = fs.readFileSync(path.join(repoRoot, '.jscpd.json'), 'utf8');
+  const parsed: unknown = JSON.parse(raw);
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('threshold' in parsed) ||
+    typeof parsed.threshold !== 'number'
+  ) {
+    throw new Error('.jscpd.json is missing a numeric "threshold" field.');
+  }
+  return parsed.threshold;
+}
+
+/**
+ * Extracts the active production Knip command from .githooks/pre-push.
+ */
+export function extractPrePushProductionKnipCommand(prePushContent: string): string {
+  for (const line of prePushContent.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('pnpm exec knip --production')) {
+      return trimmed;
+    }
+  }
+  throw new Error('.githooks/pre-push is missing a "pnpm exec knip --production" command.');
+}
+
+/**
+ * Verifies that AGENTS.md cites the active .jscpd.json duplication threshold and
+ * that CONTRIBUTING.md documents the active production Knip command from
+ * .githooks/pre-push without the stale `--include files` flag.
+ */
+export function verifyGuardrailDocs(
+  agentsMdContent: string,
+  contributingMdContent: string,
+  jscpdThreshold: number,
+  prePushContent: string,
+): DocConstantIssue[] {
+  const issues: DocConstantIssue[] = [];
+
+  const thresholdSnippet = `below \`${jscpdThreshold}\` (\`.jscpd.json\`)`;
+  if (!agentsMdContent.includes(thresholdSnippet)) {
+    issues.push({
+      file: 'AGENTS.md',
+      message: `Missing expected duplication threshold "${thresholdSnippet}".`,
+      hint: `Update AGENTS.md to cite the active .jscpd.json threshold (${jscpdThreshold}).`,
+    });
+  }
+
+  const expectedKnipCommand = extractPrePushProductionKnipCommand(prePushContent);
+  if (!expectedKnipCommand.includes('--include files') && /\bknip\s+--production\s+--include\s+files\b/.test(contributingMdContent)) {
+    issues.push({
+      file: 'CONTRIBUTING.md',
+      message: 'Found stale "knip --production --include files" flag.',
+      hint: `Replace the stale Knip command in CONTRIBUTING.md with \`${expectedKnipCommand}\` to match .githooks/pre-push and scripts/lint.js.`,
+    });
+  } else if (!contributingMdContent.includes(`\`${expectedKnipCommand}\``)) {
+    issues.push({
+      file: 'CONTRIBUTING.md',
+      message: `Missing expected pre-push Knip command "\`${expectedKnipCommand}\`".`,
+      hint: `Update CONTRIBUTING.md to document \`${expectedKnipCommand}\` matching .githooks/pre-push and scripts/lint.js.`,
+    });
+  }
+
+  return issues;
+}
+
+/**
  * Runs all documentation constant checks against the given repository root.
  */
 export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocConstantIssue[] {
@@ -391,7 +462,11 @@ export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocCon
   const scalingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SCALING.md'), 'utf8');
   const selfHostingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SELF_HOSTING.md'), 'utf8');
   const rustMdContent = fs.readFileSync(path.join(repoRoot, 'docs/RUST.md'), 'utf8');
+  const agentsMdContent = fs.readFileSync(path.join(repoRoot, 'AGENTS.md'), 'utf8');
+  const contributingMdContent = fs.readFileSync(path.join(repoRoot, 'CONTRIBUTING.md'), 'utf8');
+  const prePushContent = fs.readFileSync(path.join(repoRoot, '.githooks/pre-push'), 'utf8');
   const packageJsonVersion = readPackageJsonVersion(repoRoot);
+  const jscpdThreshold = readJscpdThreshold(repoRoot);
   const wasmReport = checkWasmModuleBudgets(path.join(repoRoot, 'src/wasm'));
 
   return [
@@ -401,6 +476,7 @@ export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocCon
     ...verifySelfHostingReleaseVersion(selfHostingContent, packageJsonVersion),
     ...verifyRustWasmDocs(rustMdContent, wasmReport),
     ...verifyReadmeWasmRange(readmeContent, wasmReport),
+    ...verifyGuardrailDocs(agentsMdContent, contributingMdContent, jscpdThreshold, prePushContent),
   ];
 }
 
@@ -414,6 +490,6 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === import.meta.filename
     process.exit(1);
   }
   console.log(
-    '[doc-constants] Documented constants in README.md, product.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md, and docs/RUST.md pass.',
+    '[doc-constants] Documented constants in README.md, product.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md, docs/RUST.md, AGENTS.md, and CONTRIBUTING.md pass.',
   );
 }

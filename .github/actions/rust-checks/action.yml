@@ -1,0 +1,26 @@
+name: "Rust & WebAssembly Checks"
+description: "Runs cargo fmt, Clippy (host and wasm32-unknown-unknown), Rust unit tests, and WebAssembly reproducibility verification against the crates workspace."
+runs:
+  using: "composite"
+  steps:
+    - name: Check formatting
+      working-directory: crates
+      run: cargo fmt --all --check
+      shell: bash
+
+    - name: Run Clippy
+      working-directory: crates
+      run: |
+        set -euo pipefail
+        cargo clippy --locked --all-targets -- -D warnings
+        cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+      shell: bash
+
+    - name: Run Rust tests
+      working-directory: crates
+      run: cargo test --locked
+      shell: bash
+
+    - name: Rebuild and compare the committed modules
+      run: pnpm run wasm:check
+      shell: bash

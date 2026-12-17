@@ -413,9 +413,15 @@ describe('Foundry canary switches', () => {
 
 describe('CI wiring', () => {
   const workflow = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/main.yml'), 'utf8');
+  const rustChecksAction = fs.readFileSync(path.resolve(__dirname, '../.github/actions/rust-checks/action.yml'), 'utf8');
 
-  it('rebuilds the committed modules in a required job', () => {
-    expect(workflow).toContain('run: pnpm run wasm:check');
+  it('rebuilds the committed modules and runs Rust checks via the shared composite action in a required job', () => {
+    expect(workflow).toContain('uses: ./.github/actions/rust-checks');
+    expect(rustChecksAction).toContain('cargo fmt --all --check');
+    expect(rustChecksAction).toContain('cargo clippy --locked --all-targets -- -D warnings');
+    expect(rustChecksAction).toContain('cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings');
+    expect(rustChecksAction).toContain('cargo test --locked');
+    expect(rustChecksAction).toContain('run: pnpm run wasm:check');
     expect(workflow).toMatch(/needs: \[[^\]]*\bwasm-reproducible\b[^\]]*\]/);
     // No paths filter, so a change to crates/ alone still runs it (ADR 0050).
     expect(workflow).not.toMatch(/^\s+paths:/m);
@@ -431,7 +437,7 @@ describe('CI wiring', () => {
     expect(workflow).toContain('workspaces: crates');
   });
 
-  it('verifies all WASM modules with wasm:check in release.yml build and verify jobs', () => {
+  it('verifies Rust and WASM modules in release.yml build and verify jobs', () => {
     const releaseWorkflow = fs.readFileSync(path.join(import.meta.dirname, '../.github/workflows/release.yml'), 'utf8');
     const buildStart = releaseWorkflow.indexOf('\n  build:');
     const buildJob = releaseWorkflow.slice(buildStart);
@@ -445,7 +451,7 @@ describe('CI wiring', () => {
     const verifyJob = releaseWorkflow.slice(verifyStart, prepareStart);
 
     expect(verifyJob).toContain("ensure-wasm: 'true'");
-    expect(verifyJob).toContain('run: pnpm run wasm:check');
+    expect(verifyJob).toContain('uses: ./.github/actions/rust-checks');
     expect(releaseWorkflow).not.toContain('\n  deploy-cloudflare:');
   });
 });
