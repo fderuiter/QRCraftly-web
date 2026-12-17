@@ -477,6 +477,7 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(formatted).toContain('</details>');
     expect(formatted).toContain('sha256sum -c SHA256SUMS');
     expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
+    expect(formatted).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
   });
 
   it('omits the compare link when no previous version is provided', () => {
@@ -512,6 +513,7 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(formatted).not.toContain('### Highlights');
     expect(formatted).not.toContain('/compare/');
     expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
+    expect(formatted).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
   });
 
   it('emits enriched release notes from the CLI for 0.16.0', () => {
@@ -530,6 +532,7 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(stdout).not.toContain('- fix(');
     expect(stdout).toContain('sha256sum -c SHA256SUMS');
     expect(stdout).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
+    expect(stdout).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
   });
 
   it('supports --changelog <path> in CLI --notes mode', () => {

@@ -583,11 +583,12 @@ export function formatReleaseNotes(version, changelogBody, previousVersion = nul
     '',
     '### Verification',
     '',
-    'Verify archive integrity and SLSA build provenance:',
+    'Verify release archive and `MANIFEST.sha256` integrity and SLSA build provenance:',
     '',
     '```bash',
     'sha256sum -c SHA256SUMS',
     `gh attestation verify ${archive} --repo fderuiter/QRCraftly-web`,
+    'gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web',
     '```',
   ].join('\n');
 }
