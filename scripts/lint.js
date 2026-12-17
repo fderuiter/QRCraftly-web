@@ -7,7 +7,7 @@
  * block, in the order below, followed by a summary; the run fails if any command failed, and
  * the summary names every one that did.
  *
- * Usage: node scripts/lint.js
+ * Usage: node scripts/lint.js [--all]
  */
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -36,6 +36,28 @@ export const LINT_GROUPS = [
     ['node', 'scripts/check-duplication.js'],
   ],
 ];
+
+/**
+ * Additional external-tool parity checks appended by `node scripts/lint.js --all`
+ * (`pnpm run lint:all`), keeping default `pnpm run lint` Node-only for CI `static-validation`.
+ */
+export const LINT_ALL_EXTRA_GROUPS = [
+  [
+    ['pnpm', 'run', 'check:shellcheck'],
+    ['pnpm', 'run', 'check:semgrep'],
+    ['pnpm', 'run', 'check:rust'],
+  ],
+];
+
+/**
+ * Selects the lint command groups for the given CLI arguments.
+ *
+ * @param {string[]} [argv] CLI arguments (e.g. `process.argv.slice(2)`).
+ * @returns {string[][][]}
+ */
+export function getLintGroups(argv = []) {
+  return argv.includes('--all') ? [...LINT_GROUPS, ...LINT_ALL_EXTRA_GROUPS] : LINT_GROUPS;
+}
 
 /**
  * Runs one lint command, resolving `node` and local package binaries to `process.execPath`
@@ -95,6 +117,6 @@ export function report(results, print = (line) => console.log(line)) {
 }
 
 if (process.argv[1] && process.argv[1] === import.meta.filename) {
-  const failed = report(await runLintGroups(LINT_GROUPS));
+  const failed = report(await runLintGroups(getLintGroups(process.argv.slice(2))));
   process.exitCode = failed.length > 0 ? 1 : 0;
 }

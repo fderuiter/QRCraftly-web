@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import ts from 'typescript';
 import stagedRules from '../scripts/hooks/staged.config.js';
-import { LINT_GROUPS, report, runLintGroups } from '../scripts/lint.js';
+import { LINT_ALL_EXTRA_GROUPS, LINT_GROUPS, getLintGroups, report, runLintGroups } from '../scripts/lint.js';
 import { scanFileForPathInvariants } from '../scripts/path_invariance_auditor.js';
 import { formatAuditPath, runFileAudit } from '../scripts/utils/auditRunner.js';
 import { resolveCommand, resolveExecutable } from '../scripts/utils/execHelper.js';
@@ -753,8 +753,22 @@ describe('lint runs its checks in parallel groups (#1616)', () => {
 
   it('is the only lint entry point', () => {
     expect(pkg.scripts.lint).toBe('node scripts/lint.js');
+    expect(pkg.scripts['lint:all']).toBe('node scripts/lint.js --all');
+    expect(pkg.scripts['check:rust']).toBe('node scripts/hooks/rust.js --check');
+    expect(pkg.scripts['check:semgrep']).toBe('node scripts/hooks/semgrep.js --check');
+    expect(pkg.scripts['check:shellcheck']).toBe('node scripts/hooks/shellcheck.js --all');
     expect(pkg.scripts['audit:paths']).toBeUndefined();
     expect(pkg.scripts['format:check']).toBeUndefined();
+  });
+
+  it('keeps default lint Node-only and appends external parity checks when --all is passed', () => {
+    expect(getLintGroups([])).toEqual(LINT_GROUPS);
+    expect(getLintGroups(['--all'])).toEqual([...LINT_GROUPS, ...LINT_ALL_EXTRA_GROUPS]);
+    expect(LINT_ALL_EXTRA_GROUPS.flat().map((command) => command.join(' '))).toEqual([
+      'pnpm run check:shellcheck',
+      'pnpm run check:semgrep',
+      'pnpm run check:rust',
+    ]);
   });
 
   it('runs exactly the commands of the old chain, each once', () => {
@@ -1109,6 +1123,9 @@ describe('Fail-open catch invariant across CI and pre-commit guardrail scripts',
     expect(guardrailScripts).toContain('scripts/write_build_info.js');
     expect(guardrailScripts).toContain('scripts/generate_sitemap.ts');
     expect(guardrailScripts).toContain('scripts/generate_social_images.ts');
+    expect(guardrailScripts).toContain('scripts/hooks/shellcheck.js');
+    expect(guardrailScripts).toContain('scripts/hooks/rust.js');
+    expect(guardrailScripts).toContain('scripts/hooks/semgrep.js');
 
     const allViolations = guardrailScripts.flatMap((relPath) => findFailOpenCatches(read(relPath), relPath));
     expect(allViolations, allViolations.map((v) => v.reason).join('\n')).toEqual([]);
@@ -1350,11 +1367,15 @@ describe('Windows shell handling and local lint binary resolution', () => {
     expect(runBinaryMock).toHaveBeenNthCalledWith(6, 'pnpm', ['run', 'docs:lint']);
   });
 
-  it('passes path-invariance checks on execHelper.js, lint.js, and staged.js', () => {
+  it('passes path-invariance checks on execHelper.js, lint.js, and hook scripts', () => {
     for (const segments of [
       ['scripts', 'utils', 'execHelper.js'],
       ['scripts', 'lint.js'],
       ['scripts', 'hooks', 'staged.js'],
+      ['scripts', 'hooks', 'gate.js'],
+      ['scripts', 'hooks', 'shellcheck.js'],
+      ['scripts', 'hooks', 'rust.js'],
+      ['scripts', 'hooks', 'semgrep.js'],
     ]) {
       expect(scanFileForPathInvariants(path.join(root, ...segments))).toEqual([]);
     }

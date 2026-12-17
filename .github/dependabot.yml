@@ -9,7 +9,6 @@ updates:
       timezone: "UTC"
     cooldown:
       default-days: 1
-      semver-major-days: 7
     open-pull-requests-limit: 3
     labels:
       - "dependencies"
@@ -94,7 +93,6 @@ updates:
       timezone: "UTC"
     cooldown:
       default-days: 1
-      semver-major-days: 7
     open-pull-requests-limit: 3
     labels:
       - "dependencies"

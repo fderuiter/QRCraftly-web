@@ -49,18 +49,22 @@ See `docs/agents/docs-maintenance.md`.
 
 ### Fast loop
 
-The full gate (`pnpm run lint`, about 2 minutes, and `pnpm test --run`, 4 to 6) is for the end. While you work, run the check that covers what you changed (times measured on a cloud session, 2026-10-24):
+The full gate (`pnpm run lint`, about 2 minutes, `pnpm run lint:all` for full local CI parity including ShellCheck, Semgrep, and Rust/WASM, and `pnpm test --run`, 4 to 6) is for the end. While you work, run the check that covers what you changed (times measured on a cloud session, 2026-10-24):
 
-| Change                   | Command                               | Time                   |
-| ------------------------ | ------------------------------------- | ---------------------- |
-| Any code or test         | `pnpm exec vitest run <test-file>...` | a few seconds per file |
-| TypeScript types         | `pnpm run typecheck`                  | ~20 s                  |
-| Imports between packages | `pnpm run lint:boundaries`            | ~4 s                   |
-| UI classes or colours    | `pnpm exec eslint <paths>`            | ~3 s per package       |
-| Code style in a folder   | `pnpm exec eslint <paths>`            | ~3 s per package       |
-| Markdown                 | `pnpm run docs:lint`                  | ~3 s                   |
+| Change                      | Command                               | Time                   |
+| --------------------------- | ------------------------------------- | ---------------------- |
+| Any code or test            | `pnpm exec vitest run <test-file>...` | a few seconds per file |
+| TypeScript types            | `pnpm run typecheck`                  | ~20 s                  |
+| Imports between packages    | `pnpm run lint:boundaries`            | ~4 s                   |
+| UI classes or colours       | `pnpm exec eslint <paths>`            | ~3 s per package       |
+| Code style in a folder      | `pnpm exec eslint <paths>`            | ~3 s per package       |
+| Markdown                    | `pnpm run docs:lint`                  | ~3 s                   |
+| Shell scripts or git hooks  | `pnpm run check:shellcheck`           | ~1 s                   |
+| Semgrep rules or JS/TS SAST | `pnpm run check:semgrep`              | ~10 s                  |
+| Rust crates or WebAssembly  | `pnpm run check:rust`                 | ~30 s                  |
+| All static + external tools | `pnpm run lint:all`                   | ~2–3 min               |
 
-The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/staged.config.js`), plus `typecheck` and `vitest related --run` when code files are staged (skipping both on docs-only commits). The `.githooks/pre-push` hook runs `node scripts/git_lineage_auditor.js --branch`, `knip`, `knip --production`, `validate:duplication`, `typecheck`, and the full `pnpm test --run` suite on non-doc pushes. Local `pnpm run lint` checks both committed branch files and uncommitted changes. Run the full `pnpm run lint` and `pnpm test --run` before a PR leaves draft (Definition of Done below).
+The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/staged.config.js`, including fail-closed ShellCheck, `cargo fmt --all --check` on Rust/WASM changes, scoped Semgrep SAST on staged JS/TS files, and Semgrep rule tests when `semgrep.yml` or `tests/semgrep/semgrep.tsx` changes), plus `typecheck` and `vitest related --run` when code files are staged (skipping both on docs-only commits). The `.githooks/pre-push` hook runs `node scripts/git_lineage_auditor.js --branch`, `knip`, `knip --production`, `validate:duplication`, `typecheck`, `check:semgrep`, path-gated `check:shellcheck` (when shell scripts or hooks change), path-gated `check:rust` (when `WASM_PATHS` change), and the full `pnpm test --run` suite on non-doc pushes. Local `pnpm run lint` checks both committed branch files and uncommitted changes. Run `pnpm run lint:all` (or `pnpm run lint` plus any applicable `check:*` scripts) and `pnpm test --run` before a PR leaves draft (Definition of Done below).
 
 ## Architecture & Deep Topic Pointers
 
@@ -77,7 +81,7 @@ The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/stag
 - **Accessibility (a11y)**: Validate WCAG 2.1 SC 1.4.11 contrast compliance for UI states and generated QR codes. Test components with the axe helper in `tests/utils/axe.ts` (`expect(await axe(container)).toHaveNoViolations()`) and screen-reader accessible labels. Validation errors and live regions must not fire while the user is still typing a value that could become valid.
 - **Tests**: Test behaviour, not CSS class names. Count calls when the contract says "only on change", and cover blank, whitespace and boundary input.
 - **Tailwind Formatting**: Run `pnpm run format:classes` to put classes in Tailwind's official order. It runs our `qrcraftly/tailwind-classes` ESLint rule's fixer, so it agrees with `eslint --fix` (ADR 0046).
-- **Git Guardrails**: Our own `.githooks/pre-commit` and `.githooks/pre-push` hooks (installed by `pnpm install` through `scripts/hooks/install.js` via `core.hooksPath .githooks`) split fast per-commit and heavy pre-push checks: `pre-commit` runs the staged-file checks in `scripts/hooks/staged.config.js` (plus `typecheck` and `vitest related --run` on code commits, skipping both for docs-only commits), and `pre-push` runs `node scripts/git_lineage_auditor.js --branch`, `knip`, `knip --production`, `validate:duplication`, `typecheck`, and `pnpm test --run` for non-doc pushes. Read `docs/adr/0044-own-git-hooks-and-staged-file-runner.md`.
+- **Git Guardrails**: Our own `.githooks/pre-commit` and `.githooks/pre-push` hooks (installed by `pnpm install` through `scripts/hooks/install.js` via `core.hooksPath .githooks`) split fast per-commit and heavy pre-push checks: `pre-commit` runs the staged-file checks in `scripts/hooks/staged.config.js` (including fail-closed ShellCheck via `scripts/hooks/shellcheck.js`, `cargo fmt --all --check` via `scripts/hooks/rust.js`, scoped Semgrep SAST and rule tests via `scripts/hooks/semgrep.js`, plus `typecheck` and `vitest related --run` on code commits, skipping both for docs-only commits), and `pre-push` runs `node scripts/git_lineage_auditor.js --branch`, `knip`, `knip --production`, `validate:duplication`, `typecheck`, `pnpm run check:semgrep`, path-gated `pnpm run check:shellcheck` (via `gate.js --pre-push-shell`), path-gated `pnpm run check:rust` (via `gate.js --pre-push-rust` on `WASM_PATHS`), and `pnpm test --run` for non-doc pushes. External tool wrappers (`shellcheck`, `semgrep` installed via `pip install --require-hashes -r requirements.txt`, and `rustup` for the pinned toolchain in `crates/rust-toolchain.toml`) fail closed with install instructions when a triggered rule requires them. Read `docs/adr/0044-own-git-hooks-and-staged-file-runner.md`.
 - **Test Concurrency & File Isolation**: Tests interacting with build artifacts or script outputs (e.g. sitemaps) must isolate output paths via environment variables (such as `SITEMAP_OUTPUT_PATH` and `SITEMAP_DIST_DIR`) to avoid race conditions and file collisions during parallel Vitest executions; they never write into or delete the real `dist/`. Tests that run git in a temp repository first remove inherited `GIT_*` variables, which a git hook would otherwise point at the real repository.
 
 ## Verification & Definition of Done
@@ -85,12 +89,13 @@ The `.githooks/pre-commit` hook runs the staged-file checks (`scripts/hooks/stag
 Before declaring any implementation task complete, verify your changes using the checks that match what you touched:
 
 1. **Standard Code Changes**: Run and ensure passing:
-   - `pnpm run lint` (runs dependency license compliance, the Rust no-dependency check, the git lineage (code-to-doc pairing) audit, AST storage checks, the path invariance audit, UI catalog validation, markdown audits, static SVG path tracking, TypeScript type-checking, the package-boundary check (`scripts/check_boundaries.js`), ESLint, Knip, contrast checks, the design token audit, Prettier, and duplication checks)
+   - `pnpm run lint` (Node-only static suite matching CI `static-validation`: dependency license compliance, the Rust no-dependency check, the git lineage (code-to-doc pairing) audit, AST storage checks, the path invariance audit, UI catalog validation, markdown audits, static SVG path tracking, TypeScript type-checking, the package-boundary check (`scripts/check_boundaries.js`), ESLint, Knip, contrast checks, the design token audit, Prettier, and duplication checks)
+   - `pnpm run lint:all` for full local CI parity (runs `pnpm run lint` plus `pnpm run check:shellcheck`, `pnpm run check:semgrep`, and `pnpm run check:rust`; requires `shellcheck`, `semgrep` from `requirements.txt`, and `rustup` for `crates/rust-toolchain.toml`)
    - `pnpm test` (Vitest test suite; use `pnpm test --run` for a single non-watch pass)
    - `pnpm run secret-scanner` (scans changed or tracked files for leaked secrets; CI passes `ALL_CHANGED_FILES`)
 2. **Shell Scripts, Security Rules, or Dependency Changes**: In addition to standard checks, run:
-   - `shellcheck scripts/ci/*.sh scripts/wizards/*.sh .githooks/pre-commit .githooks/pre-push` (when editing shell scripts or git hooks)
-   - `SEMGREP_APP_TOKEN="" semgrep ci --config=semgrep.yml --metrics=off --disable-version-check` and `pnpm run test:semgrep` (when editing `semgrep.yml`, `tests/semgrep/`, or security-sensitive sinks)
+   - `pnpm run check:shellcheck` (wraps `shellcheck` across `scripts/ci/*.sh`, `scripts/wizards/*.sh`, and `.githooks/*` when editing shell scripts or git hooks)
+   - `pnpm run check:semgrep` (wraps `SEMGREP_APP_TOKEN="" semgrep ci --config=semgrep.yml --metrics=off --disable-version-check` and `pnpm run test:semgrep` when editing `semgrep.yml`, `tests/semgrep/`, or security-sensitive sinks)
    - `pnpm audit --audit-level=high` (when editing `package.json` or `pnpm-lock.yaml`)
    - `node scripts/ci/python_audit.js` (when editing `requirements.txt`, `requirements.in`, or `scripts/ci/python_audit_ignores.json`)
 3. **Build, Routing, or Core Generator Changes**: In addition to standard checks, run:
@@ -100,7 +105,6 @@ Before declaring any implementation task complete, verify your changes using the
    - `pnpm test:e2e` and `pnpm run test:e2e:dev` (Playwright end-to-end and development hydration verification, when modifying navigation, rendering, or input flows)
 4. **Optical Transfer, Scanner, or Slow-Test Changes**: Run:
    - `pnpm run test:slow` (runs `*.slow.test.ts` and `*.bench.ts` suites; triggered in CI by `SLOW_TEST_PATHS` in `scripts/ci/ci_plan.js`: `src/packages/optical-modem/`, `src/packages/optical-transfer/`, `src/packages/qr-matrix/`, `src/packages/wasm-runtime/`, `src/wasm/modem.wasm.sha256`, `src/wasm/qr-decode.wasm`, `crates/core/`, `crates/modem/`, `crates/qr-decode/`, `tests/fixtures/modem-golden.json.gz`, `tests/foundry/differential.ts`, `tests/foundry/modemBattery.ts`, `tests/foundry/modemCorpus.ts`, `tests/utils/colourBench.ts`, `vitest.slow.config.ts`, or any `*.slow.test.ts` or `*.bench.ts` file)
-5. **Rust or WebAssembly Changes** (triggered in CI by `WASM_PATHS` in `scripts/ci/ci_plan.js`: `crates/`, `src/wasm/`, `scripts/build_wasm.js`, `scripts/utils/execHelper.js`, `scripts/utils/rustWorkspace.js`, `scripts/rust_no_deps_check.js`, `package.json`, `.github/actions/setup/action.yml`, `.github/workflows/main.yml`):
-   - From `crates/`: `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings`, and `cargo test --locked`
-   - From the repository root: `pnpm run wasm:check` (rebuilds and verifies committed `src/wasm/*.wasm` modules byte-for-byte)
+5. **Rust or WebAssembly Changes** (triggered in CI by `WASM_PATHS` in `scripts/ci/ci_plan.js`: `crates/`, `src/wasm/`, `scripts/build_wasm.js`, `scripts/utils/execHelper.js`, `scripts/utils/rustWorkspace.js`, `scripts/rust_no_deps_check.js`, `package.json`, `.github/actions/setup/action.yml`, `.github/actions/rust-checks/action.yml`, `.github/workflows/main.yml`):
+   - `pnpm run check:rust` (runs `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings`, `cargo test --locked` in `crates/`, and `pnpm run wasm:check` to rebuild and verify committed `src/wasm/*.wasm` modules byte-for-byte)
 6. **CI runs in tiers** ([ADR 0055](./docs/adr/0055-public-repository-ci-tiers.md)): CI tiers stay in place on the public repository to keep PR feedback fast. Run the checks above locally before pushing, keep a PR in draft until it is ready (drafts skip unit tests, E2E and Lighthouse), and add the `full-e2e` label when a change may behave differently in Firefox or WebKit, since ready PRs run Chromium E2E only.

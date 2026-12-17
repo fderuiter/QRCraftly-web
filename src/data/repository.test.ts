@@ -17,7 +17,7 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from './repository';
+import { getRepositoryDiscussionsUrl, getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from './repository';
 
 describe('repository URL helpers', () => {
   it('builds canonical tree/main URLs for repository subpaths', () => {
@@ -33,5 +33,9 @@ describe('repository URL helpers', () => {
 
   it('builds the canonical new-issue URL from REPOSITORY_URL', () => {
     expect(getRepositoryIssueUrl()).toBe(`${REPOSITORY_URL}/issues/new`);
+  });
+
+  it('builds the canonical discussions URL from REPOSITORY_URL', () => {
+    expect(getRepositoryDiscussionsUrl()).toBe(`${REPOSITORY_URL}/discussions`);
   });
 });

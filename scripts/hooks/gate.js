@@ -7,12 +7,17 @@
  * - `--run-related-tests`: runs `vitest related --run --passWithNoTests` on staged code files.
  * - `--pre-push`: reads git's pre-push stdin (`<localRef> <localSha> <remoteRef> <remoteSha>`),
  *   prints `skip` when all pushed changes are docs-only (or deletions only), else `run`.
+ * - `--pre-push-rust`: prints `run` when the pushed diff touches `WASM_PATHS` or cannot be
+ *   computed, else `skip`.
+ * - `--pre-push-shell`: prints `run` when the pushed diff touches shell scripts or git hooks
+ *   or cannot be computed, else `skip`.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isDocsOnlyFile } from '../ci/ci_plan.js';
+import { isDocsOnlyFile, isWasmTrigger } from '../ci/ci_plan.js';
 import { execBinary, resolveExecutable } from '../utils/execHelper.js';
+import { isShellcheckTarget } from './shellcheck.js';
 import { splitNul } from './staged.js';
 
 export const ZERO_SHA = '0'.repeat(40);
@@ -41,6 +46,24 @@ function runGit(args, cwd) {
  */
 export function hasCodeFiles(files) {
   return files.some((file) => !isDocsOnlyFile(file));
+}
+
+/**
+ * Whether any path in a list triggers Rust/WebAssembly verification (`WASM_PATHS`).
+ * @param {string[]} files POSIX paths relative to the repository root.
+ * @returns {boolean}
+ */
+export function hasWasmTriggerFiles(files) {
+  return files.some((file) => isWasmTrigger(file));
+}
+
+/**
+ * Whether any path in a list is a ShellCheck-checked shell script or git hook.
+ * @param {string[]} files POSIX paths relative to the repository root.
+ * @returns {boolean}
+ */
+export function hasShellFiles(files) {
+  return files.some((file) => isShellcheckTarget(file));
 }
 
 /**
@@ -103,13 +126,18 @@ export function decidePreCommit({ root, git = runGit }) {
 }
 
 /**
- * Decides whether `.githooks/pre-push` should run heavy whole-repository checks.
- * Fails safe to `'run'` whenever a diff range cannot be computed.
+ * Evaluates pushed diff ranges against a file-list predicate, failing safe to `'run'`
+ * whenever a diff range cannot be computed.
  *
- * @param {{ stdinText: string, root: string, git?: (args: string[], cwd: string) => string }} options
+ * @param {{
+ *   stdinText: string,
+ *   root: string,
+ *   git?: (args: string[], cwd: string) => string,
+ *   predicate: (files: string[]) => boolean,
+ * }} options
  * @returns {'run' | 'skip'}
  */
-export function decidePrePush({ stdinText, root, git = runGit }) {
+function decidePrePushWithPredicate({ stdinText, root, git = runGit, predicate }) {
   const refs = parsePrePushRefs(stdinText);
 
   if (refs.length === 0) {
@@ -117,7 +145,7 @@ export function decidePrePush({ stdinText, root, git = runGit }) {
     if (!baseRef) return 'run';
     try {
       const files = splitNul(git(['diff', '--name-only', '-z', `${baseRef}...HEAD`], root));
-      return hasCodeFiles(files) ? 'run' : 'skip';
+      return predicate(files) ? 'run' : 'skip';
     } catch {
       // fail-open: allow -- fail safe by running pre-push checks when git diff cannot be computed
       return 'run';
@@ -145,7 +173,7 @@ export function decidePrePush({ stdinText, root, git = runGit }) {
 
     try {
       const files = splitNul(git(['diff', '--name-only', '-z', range], root));
-      if (hasCodeFiles(files)) return 'run';
+      if (predicate(files)) return 'run';
     } catch {
       // fail-open: allow -- fail safe by running pre-push checks when git diff cannot be computed
       return 'run';
@@ -153,6 +181,39 @@ export function decidePrePush({ stdinText, root, git = runGit }) {
   }
 
   return 'skip';
+}
+
+/**
+ * Decides whether `.githooks/pre-push` should run heavy whole-repository checks.
+ * Fails safe to `'run'` whenever a diff range cannot be computed.
+ *
+ * @param {{ stdinText: string, root: string, git?: (args: string[], cwd: string) => string }} options
+ * @returns {'run' | 'skip'}
+ */
+export function decidePrePush({ stdinText, root, git = runGit }) {
+  return decidePrePushWithPredicate({ stdinText, root, git, predicate: hasCodeFiles });
+}
+
+/**
+ * Decides whether `.githooks/pre-push` should run `pnpm run check:rust` (`WASM_PATHS`).
+ * Fails safe to `'run'` whenever a diff range cannot be computed.
+ *
+ * @param {{ stdinText: string, root: string, git?: (args: string[], cwd: string) => string }} options
+ * @returns {'run' | 'skip'}
+ */
+export function decidePrePushRust({ stdinText, root, git = runGit }) {
+  return decidePrePushWithPredicate({ stdinText, root, git, predicate: hasWasmTriggerFiles });
+}
+
+/**
+ * Decides whether `.githooks/pre-push` should run `pnpm run check:shellcheck`.
+ * Fails safe to `'run'` whenever a diff range cannot be computed.
+ *
+ * @param {{ stdinText: string, root: string, git?: (args: string[], cwd: string) => string }} options
+ * @returns {'run' | 'skip'}
+ */
+export function decidePrePushShell({ stdinText, root, git = runGit }) {
+  return decidePrePushWithPredicate({ stdinText, root, git, predicate: hasShellFiles });
 }
 
 /**
@@ -200,13 +261,21 @@ function main() {
     return;
   }
 
-  if (mode === '--pre-push') {
+  if (mode === '--pre-push' || mode === '--pre-push-rust' || mode === '--pre-push-shell') {
     const stdinText = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8');
-    console.log(decidePrePush({ stdinText, root }));
+    if (mode === '--pre-push') {
+      console.log(decidePrePush({ stdinText, root }));
+    } else if (mode === '--pre-push-rust') {
+      console.log(decidePrePushRust({ stdinText, root }));
+    } else {
+      console.log(decidePrePushShell({ stdinText, root }));
+    }
     return;
   }
 
-  console.error(`Usage: node scripts/hooks/gate.js <--pre-commit|--run-related-tests|--pre-push>`);
+  console.error(
+    `Usage: node scripts/hooks/gate.js <--pre-commit|--run-related-tests|--pre-push|--pre-push-rust|--pre-push-shell>`,
+  );
   process.exit(1);
 }
 
