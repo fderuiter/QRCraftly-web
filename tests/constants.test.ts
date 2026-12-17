@@ -1,12 +1,15 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
+  MIN_SELF_HOSTING_RELEASE_VERSION,
+  extractSelfHostingExampleTags,
   verifyDocConstants,
   verifyReadmeAndProductBundleLimits,
   verifyReadmeUploadLimits,
   verifyReadmeWasmRange,
   verifyRustWasmDocs,
   verifyScalingBundleLimits,
+  verifySelfHostingReleaseVersion,
 } from '../scripts/verify_doc_constants';
 import { SYSTEM_LIMITS } from '../src/packages/scannability';
 import { IMAGE_UPLOAD_LIMITS } from '../src/packages/core/security';
@@ -149,6 +152,92 @@ describe('Automated Unit Test Verification for Centralized Constants', () => {
     );
     expect(verifyReadmeWasmRange(driftedReadmeRange, wasmReport)).toEqual([
       expect.objectContaining({ file: 'README.md' }),
+    ]);
+  });
+
+  it('verifies self-hosting example release tags against minimum asset version and package.json version', () => {
+    const selfHostingContent = readFileSync(join(import.meta.dirname, '../docs/public/SELF_HOSTING.md'), 'utf8');
+    const pkgParsed: unknown = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'));
+    const pkgVersion =
+      typeof pkgParsed === 'object' && pkgParsed !== null && 'version' in pkgParsed && typeof pkgParsed.version === 'string'
+        ? pkgParsed.version
+        : '';
+    expect(pkgVersion).not.toBe('');
+
+    expect(extractSelfHostingExampleTags(selfHostingContent)).toEqual([MIN_SELF_HOSTING_RELEASE_VERSION]);
+    expect(verifySelfHostingReleaseVersion(selfHostingContent, pkgVersion)).toEqual([]);
+    expect(verifySelfHostingReleaseVersion(selfHostingContent, '0.18.0')).toEqual([]);
+    expect(verifySelfHostingReleaseVersion(selfHostingContent, '0.19.0')).toEqual([]);
+  });
+
+  it('rejects self-hosting example tags older than v0.18.0 or newer than package.json version', () => {
+    const selfHostingContent = readFileSync(join(import.meta.dirname, '../docs/public/SELF_HOSTING.md'), 'utf8');
+
+    const staleExample = selfHostingContent.replace('(for example `v0.18.0`)', '(for example `v0.17.0`)');
+    expect(verifySelfHostingReleaseVersion(staleExample, '0.18.0')).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('older than the minimum supported asset release version'),
+      }),
+    ]);
+
+    const futureExample = selfHostingContent.replace('(for example `v0.18.0`)', '(for example `v0.19.0`)');
+    expect(verifySelfHostingReleaseVersion(futureExample, '0.18.0')).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('exceeds the current package.json version'),
+      }),
+    ]);
+    expect(verifySelfHostingReleaseVersion(futureExample, '0.17.0')).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('exceeds the current package.json version'),
+      }),
+    ]);
+    expect(verifySelfHostingReleaseVersion(futureExample, '0.19.0')).toEqual([]);
+
+    const staleShellVar = `${selfHostingContent}\n\`\`\`bash\nVERSION=v0.17.0\n\`\`\`\n`;
+    expect(verifySelfHostingReleaseVersion(staleShellVar, '0.18.0')).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('"v0.17.0"'),
+      }),
+    ]);
+
+    const staleGhDownload = `${selfHostingContent}\n\`\`\`bash\ngh release download v0.17.0 --repo fderuiter/QRCraftly-web\n\`\`\`\n`;
+    expect(verifySelfHostingReleaseVersion(staleGhDownload, '0.18.0')).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('"v0.17.0"'),
+      }),
+    ]);
+
+    const staleArchiveUrl = `${selfHostingContent}\nhttps://github.com/fderuiter/QRCraftly-web/releases/download/v0.16.0/qrcraftly-v0.16.0.tar.gz\n`;
+    const archiveIssues = verifySelfHostingReleaseVersion(staleArchiveUrl, '0.18.0');
+    expect(archiveIssues.length).toBeGreaterThanOrEqual(2);
+    expect(archiveIssues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          file: 'docs/public/SELF_HOSTING.md',
+          message: expect.stringContaining('"v0.16.0"'),
+        }),
+      ]),
+    );
+
+    const missingExample = selfHostingContent.replace('(for example `v0.18.0`)', '');
+    expect(verifySelfHostingReleaseVersion(missingExample, '0.18.0')).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('No concrete example release tag found'),
+      }),
+    ]);
+
+    const missingMinVersion = 'Replace `vX.Y.Z` with a release tag (for example `v0.19.0`).';
+    expect(verifySelfHostingReleaseVersion(missingMinVersion, '0.19.0')).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('Missing minimum asset release version'),
+      }),
     ]);
   });
 });

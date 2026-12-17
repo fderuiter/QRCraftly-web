@@ -23,7 +23,7 @@ For Nginx, Caddy, and air-gapped hosts, deploy directly from a verified [GitHub 
 
 ## Deploying from a verified GitHub Release (recommended)
 
-Every published [GitHub Release](https://github.com/fderuiter/QRCraftly-web/releases) ships:
+Starting with `v0.18.0`, every published [GitHub Release](https://github.com/fderuiter/QRCraftly-web/releases) ships:
 
 - `qrcraftly-vX.Y.Z.tar.gz` — unified release archive containing both:
   - `client/` — the complete pre-rendered static site to serve (HTML, CSS, JS, `.wasm`, icons, `sw.js`, `404.html`, `version.json`, `_headers`, `_redirects`).
@@ -33,9 +33,11 @@ Every published [GitHub Release](https://github.com/fderuiter/QRCraftly-web/rele
 - `MANIFEST.sha256` — full 64-character SHA-256 digests for every shipped file in `client/`.
 - A cryptographic SLSA build provenance attestation signed by GitHub's OIDC issuer covering `qrcraftly-vX.Y.Z.tar.gz`.
 
+> **Note:** Releases `v0.17.0` and earlier include `client/` inside `qrcraftly-vX.Y.Z.tar.gz` and `SHA256SUMS` only (without `MANIFEST.sha256` or bundled `deploy/` configs). If you need to stay on `v0.17.0` or earlier, use [Building from source and deploying to Cloudflare Workers or Pages](#building-from-source-and-deploying-to-cloudflare-workers-or-pages) to generate matching server configs.
+
 ### 1. Download the release assets
 
-Replace `vX.Y.Z` with the release tag you want to deploy (for example `v0.17.0`):
+Replace `vX.Y.Z` with a release tag from `v0.18.0` onward (for example `v0.18.0`):
 
 ```bash
 VERSION=vX.Y.Z

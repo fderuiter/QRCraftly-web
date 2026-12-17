@@ -149,7 +149,7 @@ A release is what updates production: it bumps the version, writes the changelog
 
 ### Verifying release archives and build provenance
 
-Every published GitHub Release includes a compressed release archive (`qrcraftly-vX.Y.Z.tar.gz`, containing both `client/` static assets and generated `deploy/` Nginx and Caddy configs), a `SHA256SUMS` tarball checksum, a `MANIFEST.sha256` per-file manifest (full 64-character SHA-256 digests for all shipped files in `client/`), and a cryptographic SLSA build provenance attestation signed by GitHub's OIDC issuer.
+Starting with `v0.18.0`, every published GitHub Release includes a compressed release archive (`qrcraftly-vX.Y.Z.tar.gz`, containing both `client/` static assets and generated `deploy/` Nginx and Caddy configs), a `SHA256SUMS` tarball checksum, a `MANIFEST.sha256` per-file manifest (full 64-character SHA-256 digests for all shipped files in `client/`), and a cryptographic SLSA build provenance attestation signed by GitHub's OIDC issuer. Releases `v0.17.0` and earlier ship `client/` inside the archive and `SHA256SUMS` only.
 
 Consumers and staging deployments can verify artifact integrity and authentic build provenance with the following commands:
 
