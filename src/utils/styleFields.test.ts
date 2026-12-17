@@ -9,7 +9,13 @@ import {
   TemplateStyle,
   type QRConfig,
 } from '@/packages/core/types';
-import { isStyleAtBaseline, pickStyle, resetStylePatch, STYLE_BASELINE } from './styleFields';
+import {
+  isStyleAtBaseline,
+  MAX_GRADIENT_COLOR_STOPS,
+  pickStyle,
+  resetStylePatch,
+  STYLE_BASELINE,
+} from './styleFields';
 
 describe('resetStylePatch and isStyleAtBaseline', () => {
   it('treats DEFAULT_CONFIG and custom content payloads as baseline style', () => {
@@ -142,5 +148,36 @@ describe('pickStyle transparent template background', () => {
 
     expect(result.skipped).toBe(1);
     expect(result.style.templateBgColor).toBeUndefined();
+  });
+});
+
+describe('pickStyle gradientColorStops cap', () => {
+  const buildStops = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      offset: count === 1 ? 0 : index / (count - 1),
+      color: index % 2 === 0 ? '#112233' : '#334455',
+    }));
+
+  it('accepts gradientColorStops up to MAX_GRADIENT_COLOR_STOPS', () => {
+    const stops = buildStops(MAX_GRADIENT_COLOR_STOPS);
+    const result = pickStyle({
+      gradientType: 'linear',
+      gradientColorStops: stops,
+    });
+
+    expect(result.skipped).toBe(0);
+    expect(result.style.gradientType).toBe('linear');
+    expect(result.style.gradientColorStops).toEqual(stops);
+  });
+
+  it('rejects gradientColorStops exceeding MAX_GRADIENT_COLOR_STOPS and increments skipped', () => {
+    const result = pickStyle({
+      gradientType: 'linear',
+      gradientColorStops: buildStops(MAX_GRADIENT_COLOR_STOPS + 1),
+    });
+
+    expect(result.skipped).toBe(1);
+    expect(result.style.gradientType).toBe('linear');
+    expect(result.style.gradientColorStops).toBeUndefined();
   });
 });

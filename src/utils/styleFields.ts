@@ -13,6 +13,9 @@ const enumOf = (values: readonly string[]): FieldRule => ({ kind: 'enum', values
 /** Frame and ball shapes share one rule; an unset shape means "match the pattern". */
 const EYE_SHAPE_RULE = enumOf(Object.values(EyeShape));
 
+/** Maximum number of gradient color stops accepted from a style file or brand template. */
+export const MAX_GRADIENT_COLOR_STOPS = 16;
+
 /**
  * Every setting a style file or brand template may carry, with the values each accepts. Anything else in a file
  * is ignored, and so are values outside these rules. Content (the QR value, type and text) and
@@ -211,7 +214,7 @@ function cleanValue(rule: FieldRule, value: unknown): string | number | boolean 
     case 'boolean':
       return typeof value === 'boolean' ? value : undefined;
     case 'colorStops': {
-      if (!Array.isArray(value)) return undefined;
+      if (!Array.isArray(value) || value.length > MAX_GRADIENT_COLOR_STOPS) return undefined;
       const stops: ColorStop[] = [];
       for (const item of value) {
         if (typeof item === 'object' && item !== null && typeof (item as { offset?: unknown }).offset === 'number' && typeof (item as { color?: unknown }).color === 'string') {

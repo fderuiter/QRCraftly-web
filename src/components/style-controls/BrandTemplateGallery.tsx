@@ -16,6 +16,7 @@ import {
   exportTemplateToJson,
   applyTemplateToConfig,
   MAX_CUSTOM_TEMPLATES,
+  MAX_TEMPLATE_FILE_BYTES,
 } from '../../utils/brandTemplateManager';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
@@ -134,6 +135,10 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
   };
 
   const processImportFile = (file: File) => {
+    if (file.size > MAX_TEMPLATE_FILE_BYTES) {
+      showFeedback('That file is too large to be a QRCraftly brand template (16 KB max).', 'error');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (event) => {
       let parsed: unknown;
