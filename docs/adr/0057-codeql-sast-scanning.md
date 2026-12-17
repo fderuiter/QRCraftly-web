@@ -14,14 +14,17 @@ Because the repository is public under the GNU AGPL v3.0, GitHub Code Scanning w
 
 ## Decision
 
-This ADR amends [ADR 0055](./0055-public-repository-ci-tiers.md) to opt back into GitHub CodeQL static analysis on the public repository using GitHub's managed **Default CodeQL Setup**:
+This ADR amends [ADR 0055](./0055-public-repository-ci-tiers.md) to opt back into GitHub CodeQL static analysis on the public repository:
 
-- **Use GitHub's Default CodeQL Setup for `javascript-typescript`, `actions`, and `rust`.** GitHub automatically runs CodeQL on pull requests to `main`, pushes to `main`, and on a regular schedule without a custom `.github/workflows/codeql.yml` workflow file. Because GitHub Code Scanning rejects SARIF uploads from advanced-setup workflow files whenever Default Setup is enabled (`CodeQL analyses from advanced configurations cannot be processed when the default setup is enabled`), no `.github/workflows/codeql.yml` workflow is committed alongside Default Setup.
+- **Add `.github/workflows/codeql.yml` for `javascript-typescript` and `actions`.** The workflow analyzes both languages in a matrix with `fail-fast: false` and `build-mode: none`, running in parallel with `.github/workflows/main.yml` on `pull_request` to `main`, `push` to `main`, a weekly `schedule` (Monday 05:17 UTC), and `workflow_dispatch`.
+- **Enforce all repository workflow hardening invariants.** `.github/workflows/codeql.yml` declares top-level `permissions: contents: read` (granting `security-events: write`, `actions: read`, and `contents: read` only at the `analyze` job level for SARIF upload), top-level `concurrency` cancelling in-progress runs only on `pull_request`, explicit job-level `timeout-minutes`, `persist-credentials: false` on `actions/checkout`, 40-character lowercase hex commit SHA pinning on every external action (`actions/checkout`, `github/codeql-action/init`, `github/codeql-action/analyze`), and zero inline `${{ ... }}` interpolation inside `run:` or `script:` blocks.
 - **Keep existing custom Semgrep rules active.** `.github/workflows/main.yml` and `semgrep.yml` remain unchanged so QRCraftly's domain-specific invariants (`require-isdangerousurl`, `require-safejsonldstringify`, `enforce-cleanphonenumber`) continue to be enforced alongside CodeQL.
 - **Keep `code_scanning` ruleset blocking optional until baseline triage finishes.** `.github/rulesets/main.json` does not add a blocking `code_scanning` rule in the initial rollout so pre-existing baseline findings can be triaged without blocking unrelated pull requests.
+- **Defer Rust crate analysis.** Analyzing `crates/` with CodeQL requires compiled build-mode configuration and separate toolchain tuning, and remains out of scope for this ADR.
 
 ## Consequences
 
-- Pull requests and pushes to `main` receive interprocedural TypeScript, Rust, and GitHub Actions workflow security alerts in the GitHub Security Code Scanning tab and directly on pull request diffs.
-- GitHub manages CodeQL query packs and runner updates automatically without conflicting duplicate SARIF uploads.
+- Pull requests and pushes to `main` receive interprocedural TypeScript and GitHub Actions workflow security alerts in the GitHub Security Code Scanning tab and directly on pull request diffs.
+- Weekly scheduled runs on `main` catch newly published CodeQL query packs even when older modules are not touched by pull requests.
+- Dependabot automatically opens weekly pull requests to update the pinned `github/codeql-action` commit SHAs alongside other GitHub Actions.
 - Maintainers will triage initial baseline alerts before deciding in a future change whether to enable blocking `code_scanning` rules in `.github/rulesets/main.json`.
