@@ -86,4 +86,9 @@ export type RenderSurface = Pick<
   | 'translate'
 > &
   SurfaceOverrides &
-  Partial<Pick<CanvasRenderingContext2D, 'getImageData' | 'globalCompositeOperation' | 'lineCap' | 'lineJoin'>>;
+  Partial<
+    Pick<
+      CanvasRenderingContext2D,
+      'getImageData' | 'globalCompositeOperation' | 'imageSmoothingEnabled' | 'lineCap' | 'lineJoin'
+    >
+  >;
