@@ -30,13 +30,32 @@ async function open(page: Page, path: string): Promise<void> {
 }
 
 test.describe('Landing pages that preset the generator', () => {
-  test('the logo and image pages open with the Logo section expanded', async ({ page }) => {
-    for (const path of ['/qr-code-with-logo', '/mosaic-qr-code']) {
-      await open(page, path);
-      await expect(page.getByRole('button', { name: 'Logo', exact: true })).toHaveAttribute('aria-expanded', 'true');
-    }
+  test('the logo and mosaic pages open with their matching section expanded', async ({ page }) => {
+    await open(page, '/qr-code-with-logo');
+    await expect(page.getByRole('button', { name: 'Logo', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('button', { name: 'Mosaic Image', exact: true })).toHaveAttribute('aria-expanded', 'false');
+
+    await open(page, '/mosaic-qr-code');
+    await expect(page.getByRole('button', { name: 'Mosaic Image', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('button', { name: 'Logo', exact: true })).toHaveAttribute('aria-expanded', 'false');
+
+    // Wait for lazy MosaicControls to mount, then verify Add your picture opens the file picker on first click without scrolling Live Preview off-screen
+    await expect(page.locator('#mosaic-file-input')).toBeAttached();
+    const cta = page.getByRole('button', { name: 'Add your picture' });
+    await cta.scrollIntoViewIfNeeded();
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      cta.click(),
+    ]);
+    expect(fileChooser.isMultiple()).toBe(false);
+    const scrollAfter = await page.evaluate(() => window.scrollY);
+    expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(5);
+    await expect(page.getByRole('heading', { name: 'Live Preview' })).toBeInViewport();
+
     await open(page, '/menu-qr-code');
     await expect(page.getByRole('button', { name: 'Logo', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('button', { name: 'Mosaic Image', exact: true })).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('the mosaic page shows both example pictures and the WhatsApp page presets the WhatsApp social builder', async ({ page }) => {

@@ -157,7 +157,7 @@ describe('LayoutControls - Contrast Warnings', () => {
     expect(mockOnChange).toHaveBeenCalledWith({ templateHeadline: 'New Scan' });
   });
 
-  it('allows selecting the Wi-Fi Card template option when type is WIFI', () => {
+  it('allows selecting the Wi-Fi Card style option when type is WIFI', () => {
     const config: QRConfig = {
       ...(DEFAULT_CONFIG as QRConfig),
       type: QRType.WIFI,
@@ -166,7 +166,7 @@ describe('LayoutControls - Contrast Warnings', () => {
 
     render(<LayoutControls config={config} onChange={mockOnChange} />);
 
-    const wifiCardButton = screen.getByRole('radio', { name: /Select Wi-Fi Card template/i });
+    const wifiCardButton = screen.getByRole('radio', { name: /Select Wi-Fi Card card style/i });
     expect(wifiCardButton).toBeInTheDocument();
 
     fireEvent.click(wifiCardButton);
@@ -182,7 +182,7 @@ describe('LayoutControls - Contrast Warnings', () => {
 
     render(<LayoutControls config={config} onChange={mockOnChange} />);
 
-    expect(screen.queryByRole('radio', { name: /Select Wi-Fi Card template/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /Select Wi-Fi Card card style/i })).not.toBeInTheDocument();
     expect(mockOnChange).toHaveBeenCalledWith({ templateStyle: TemplateStyle.SOLID_FRAME });
   });
 

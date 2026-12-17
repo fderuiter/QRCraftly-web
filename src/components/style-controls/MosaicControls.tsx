@@ -72,7 +72,7 @@ export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-fg-soft">Mosaic</h3>
+        <h4 className="text-sm font-semibold text-fg-soft">Mosaic</h4>
         {config.mosaicImageUrl && (
           <Button
             ref={removeButtonRef}
@@ -147,6 +147,7 @@ export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange
         </Card>
       )}
       <input
+        id="mosaic-file-input"
         ref={fileInputRef}
         type="file"
         accept={IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.join(',')}

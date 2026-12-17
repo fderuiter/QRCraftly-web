@@ -17,38 +17,41 @@
 */
 
 
-import React, { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { Redo2, RotateCcw, Undo2 } from 'lucide-react';
+import React, { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Dices, Redo2, RotateCcw, Undo2 } from 'lucide-react';
 import type { QRConfig } from '@/packages/core/types';
+import { PATTERNS, PRESET_COLORS, buildPresetColorPatch } from '../constants';
 import type { LandingPrimaryAction } from '../data/landingPages';
 import { useOptionalQRStore, useOptionalQRStoreSelector } from '../context/QRContext';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useUndoToast } from '../hooks/useUndoToast';
 import { isStyleAtBaseline, resetStylePatch } from '../utils/styleFields';
+import { surpriseStyle, type StyleChoice } from '../utils/styleGallery';
 import { PatternControls } from './style-controls/PatternControls';
 import { ColorControls } from './style-controls/ColorControls';
 import { AdvancedControls } from './style-controls/AdvancedControls';
 import { Accordion, AccordionItem } from './ui/Accordion';
 import { Button } from './ui/Button';
 import { Skeleton } from './ui/Skeleton';
+import { ToggleSwitch } from './ui/ToggleSwitch';
 import { Tooltip } from './ui/Tooltip';
 
-// The gallery draws a thumbnail of the person's QR for every look, so it loads (and draws)
-// only once its section is first opened.
-const StyleGallery = lazy(() => import('./style-controls/StyleGallery'));
+// Live QR thumbnails draw the person's QR code for every pattern and preset, so they load only
+// when the person toggles them on inside Pattern & Colors.
+const LiveStyleThumbnails = lazy(() => import('./style-controls/LiveStyleThumbnails'));
 
-// No landing page opens Layout & Border, so its three panels load once it is first opened and stay
-// out of every page's first load (#1465).
+// No landing page opens Layout, Border & Frame, so its three panels load once it is first opened
+// and stay out of every page's first load (#1465).
 const LayoutControls = lazy(() => import('./style-controls/LayoutControls').then((module) => ({ default: module.LayoutControls })));
 const BorderControls = lazy(() => import('./style-controls/BorderControls').then((module) => ({ default: module.BorderControls })));
 const FrameControls = lazy(() => import('./style-controls/FrameControls').then((module) => ({ default: module.FrameControls })));
 
-// The logo panel carries the preset marks' markup and MosaicControls, so both load with the Logo
-// section rather than with every page (#1554).
+// Logo and Mosaic Image each load lazily when their respective section opens or is requested by a
+// landing preset, keeping both out of every page's first load (#1554).
 const LogoControls = lazy(() => import('./style-controls/LogoControls').then((module) => ({ default: module.LogoControls })));
 const MosaicControls = lazy(() => import('./style-controls/MosaicControls').then((module) => ({ default: module.MosaicControls })));
 
-// Templates starts closed on every page, so its gallery loads when the section is first opened.
+// Brand Templates starts closed on every page, so its gallery loads when the section is first opened.
 const BrandTemplateGallery = lazy(() => import('./style-controls/BrandTemplateGallery').then((module) => ({ default: module.BrandTemplateGallery })));
 
 /**
@@ -56,19 +59,20 @@ const BrandTemplateGallery = lazy(() => import('./style-controls/BrandTemplateGa
  * only (never persisted), so the open sections survive switching QR type without a reload.
  */
 const sectionOpenState = new Map<string, boolean>([
-  ['Templates', false],
+  ['Brand Templates', false],
   ['Pattern & Colors', true]
 ]);
 
 /**
  * Appearance sections a landing page asks to start expanded (for example Logo on the logo
- * page). A section the person already opened or closed this visit keeps that choice.
+ * page or Mosaic Image on the mosaic page). A section the person already opened or closed this
+ * visit keeps that choice.
  */
 export const PresetOpenSections = createContext<readonly string[]>([]);
 
 /**
  * The call to action a landing page shows above its controls, or null. Clicking it opens the
- * section, scrolls to the control and focuses it.
+ * section and triggers its file input or focuses its control.
  */
 export const PresetPrimaryAction = createContext<LandingPrimaryAction | null>(null);
 
@@ -80,6 +84,18 @@ export const PresetPrimaryAction = createContext<LandingPrimaryAction | null>(nu
 const rememberSection = (title: string) => (open: boolean) => {
   sectionOpenState.set(title, open);
 };
+
+const choiceOf = (config: QRConfig): StyleChoice => ({
+  style: config.style,
+  fgColor: config.fgColor,
+  bgColor: config.bgColor,
+  eyeColor: config.eyeColor,
+  eyeFrameColor: config.eyeFrameColor,
+  eyeBallColor: config.eyeBallColor,
+  isCustomEyeColor: config.isCustomEyeColor,
+  gradientType: config.gradientType,
+  gradientColorStops: config.gradientColorStops,
+});
 
 /**
  * Props for the StyleControls component.
@@ -93,7 +109,7 @@ interface StyleControlsProps {
 
 /**
  * A component providing UI controls for styling the QR code.
- * Allows users to change patterns, colors, and upload logos.
+ * Allows users to change patterns, colors, logos, mosaic images, layouts, borders, and frames.
  * Also checks and warns about low contrast ratios.
  * @param props - The component props.
  * @param props.config - The current configuration.
@@ -109,32 +125,120 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
   const presetOpen = useContext(PresetOpenSections);
   const primaryAction = useContext(PresetPrimaryAction);
   const reduceMotion = usePrefersReducedMotion();
-  const [galleryOpened, setGalleryOpened] = useState(false);
-  const [templatesOpened, setTemplatesOpened] = useState(sectionOpenState.get('Templates') ?? false);
-  const layoutOpenAtStart = sectionOpenState.get('Layout & Border') ?? presetOpen.includes('Layout & Border');
+
+  const [showLiveThumbnails, setShowLiveThumbnails] = useState(false);
+  const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
+  // While a tile is hover-previewed, keep the underlying committed style so checked state and thumbnails stay stable.
+  const [baseChoice, setBaseChoice] = useState<StyleChoice | null>(null);
+  const committedConfig = useMemo<QRConfig>(() => (baseChoice ? { ...config, ...baseChoice } : config), [config, baseChoice]);
+
+  const [templatesOpened, setTemplatesOpened] = useState(sectionOpenState.get('Brand Templates') ?? false);
+  const layoutOpenAtStart = sectionOpenState.get('Layout, Border & Frame') ?? presetOpen.includes('Layout, Border & Frame');
   const [layoutOpened, setLayoutOpened] = useState(layoutOpenAtStart);
   const logoOpenAtStart = sectionOpenState.get('Logo') ?? presetOpen.includes('Logo');
   const [logoOpened, setLogoOpened] = useState(logoOpenAtStart);
+  const mosaicOpenAtStart = sectionOpenState.get('Mosaic Image') ?? presetOpen.includes('Mosaic Image');
+  const [mosaicOpened, setMosaicOpened] = useState(mosaicOpenAtStart);
   const containerRef = useRef<HTMLDivElement>(null);
   // Each press of the call to action counts up, so the section reopens even after the person closed it.
-  const [openRequest, setOpenRequest] = useState<{ section: string; count: number } | null>(null);
+  const [openRequest, setOpenRequest] = useState<{ section: string; count: number; triggeredInput: boolean } | null>(null);
   const requestFor = (title: string) => (openRequest?.section === title ? openRequest.count : undefined);
+
+  const handleThumbnails = useCallback((updates: Record<string, string>) => {
+    setThumbnails((prev) => ({ ...prev, ...updates }));
+  }, []);
+
+  const endPreview = useCallback(() => {
+    store?.preview(null);
+    setBaseChoice(null);
+  }, [store]);
+
+  useEffect(() => () => store?.preview(null), [store]);
+
+  const handleStyleChange = useCallback(
+    (updates: Partial<QRConfig>) => {
+      endPreview();
+      onChange(updates);
+    },
+    [endPreview, onChange]
+  );
+
+  const handleTilePointerOver = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!store || event.pointerType !== 'mouse') return;
+    if (!(event.target instanceof Element)) return;
+    const choiceId = event.target.closest('[role="radio"]')?.querySelector('[data-choice]')?.getAttribute('data-choice');
+    if (!choiceId) {
+      endPreview();
+      return;
+    }
+    if (choiceId.startsWith('pattern:')) {
+      const patternId = choiceId.slice('pattern:'.length);
+      const pattern = PATTERNS.find((p) => p.id === patternId);
+      if (!pattern) {
+        endPreview();
+        return;
+      }
+      setBaseChoice((current) => current ?? choiceOf(config));
+      store.preview({ style: pattern.id });
+      return;
+    }
+    if (choiceId.startsWith('color:')) {
+      const presetLabel = choiceId.slice('color:'.length);
+      const preset = PRESET_COLORS.find((c) => c.label === presetLabel);
+      if (!preset) {
+        endPreview();
+        return;
+      }
+      setBaseChoice((current) => current ?? choiceOf(config));
+      store.preview(buildPresetColorPatch(preset, committedConfig));
+    }
+  };
+
+  const handleSurpriseMe = () => {
+    endPreview();
+    onChange(surpriseStyle(Math.random, choiceOf(config)));
+    notifyUndo('New style applied');
+  };
 
   const handleResetStyle = () => {
     if (isAtBaseline) return;
+    endPreview();
     onChange(resetStylePatch());
     notifyUndo('Style reset');
   };
 
+  const handlePrimaryActionClick = () => {
+    if (!primaryAction) return;
+    // Trigger hidden file inputs synchronously inside the click handler so browsers keep user activation
+    // and open the native file dialog on the first click without scrolling Live Preview off-screen.
+    let triggeredInput = false;
+    if (primaryAction.triggerInputId) {
+      const fileInput = document.getElementById(primaryAction.triggerInputId);
+      if (fileInput instanceof HTMLInputElement) {
+        fileInput.click();
+        triggeredInput = true;
+      }
+    }
+    setOpenRequest((prev) => ({
+      section: primaryAction.section,
+      count: (prev?.count ?? 0) + 1,
+      triggeredInput,
+    }));
+  };
+
   // Runs after the section has opened (its request renders first), so the control is visible.
-  // If the target lives inside a lazy panel that is still resolving (e.g. MosaicControls),
-  // observe the container until the element mounts and then scroll and focus it.
+  // When a primary action already triggered a file input synchronously, skip scrolling so Live Preview
+  // stays visible at the top of the workspace. If a lazy panel is still resolving, observe until it mounts.
   useEffect(() => {
     if (!openRequest || !primaryAction) return;
+    if (openRequest.triggeredInput) return;
+    const shouldScroll = !primaryAction.triggerInputId;
     const focusTarget = () => {
       const target = document.getElementById(primaryAction.focusId);
       if (!target || target.closest('[hidden]')) return false;
-      target.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+      if (shouldScroll) {
+        target.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+      }
       target.focus({ preventScroll: true });
       return true;
     };
@@ -200,25 +304,23 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
             variant="primary"
             size="lg"
             fullWidth
-            onClick={() =>
-              setOpenRequest((prev) => ({ section: primaryAction.section, count: (prev?.count ?? 0) + 1 }))
-            }
+            onClick={handlePrimaryActionClick}
           >
             {primaryAction.label}
           </Button>
         </div>
       )}
 
-      {/* Brand Template Gallery */}
+      {/* 1. Brand Templates */}
       <AccordionItem
-        title="Templates"
+        title="Brand Templates"
         headingLevel={3}
-        defaultOpen={sectionOpenState.get('Templates') ?? false}
+        defaultOpen={sectionOpenState.get('Brand Templates') ?? presetOpen.includes('Brand Templates')}
         onOpenChange={(open) => {
-          rememberSection('Templates')(open);
+          rememberSection('Brand Templates')(open);
           if (open) setTemplatesOpened(true);
         }}
-        openRequest={requestFor('Templates')}
+        openRequest={requestFor('Brand Templates')}
       >
         <div className="pt-1">
           {templatesOpened && (
@@ -229,37 +331,105 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
         </div>
       </AccordionItem>
 
-      {/* Live gallery: pattern and colour looks on the person's own QR code, loaded when first opened. */}
-      <AccordionItem title="Style Gallery" headingLevel={3} defaultOpen={false} onOpenChange={(open) => open && setGalleryOpened(true)}>
-        <div className="pt-1">
-          {galleryOpened && (
-            <Suspense fallback={<Skeleton className="h-40 w-full" />}>
-              <StyleGallery config={config} onChange={onChange} />
+      {/* 2. Pattern & Colors: expanded by default, with unified Surprise me, hover preview, and optional live QR thumbnails. */}
+      <AccordionItem
+        title="Pattern & Colors"
+        headingLevel={3}
+        defaultOpen={sectionOpenState.get('Pattern & Colors') ?? presetOpen.includes('Pattern & Colors')}
+        onOpenChange={rememberSection('Pattern & Colors')}
+        openRequest={requestFor('Pattern & Colors')}
+      >
+        <div className="space-y-6 pt-1" onPointerOver={handleTilePointerOver} onPointerLeave={endPreview}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button variant="secondary" size="sm" onClick={handleSurpriseMe}>
+              <Dices className="size-4" aria-hidden="true" />
+              Surprise me
+            </Button>
+            <ToggleSwitch
+              id="live-style-thumbnails"
+              label="Live QR thumbnails"
+              checked={showLiveThumbnails}
+              onChange={setShowLiveThumbnails}
+              labelClassName="text-xs font-medium text-fg-muted"
+            />
+          </div>
+
+          <PatternControls
+            config={config}
+            onChange={handleStyleChange}
+            selectedStyle={committedConfig.style}
+            showLiveThumbnails={showLiveThumbnails}
+            thumbnails={thumbnails}
+          />
+
+          <div className="border-t border-line pt-5">
+            <ColorControls
+              config={config}
+              onChange={handleStyleChange}
+              displayConfig={committedConfig}
+              showLiveThumbnails={showLiveThumbnails}
+              thumbnails={thumbnails}
+            />
+          </div>
+
+          {showLiveThumbnails && (
+            <Suspense fallback={<Skeleton className="h-10 w-full" />}>
+              <LiveStyleThumbnails config={committedConfig} onThumbnails={handleThumbnails} />
             </Suspense>
           )}
         </div>
       </AccordionItem>
 
-      {/* Primary appearance controls: expanded by default. */}
-      <AccordionItem title="Pattern & Colors" headingLevel={3} defaultOpen={sectionOpenState.get('Pattern & Colors') ?? presetOpen.includes('Pattern & Colors')} onOpenChange={rememberSection('Pattern & Colors')} openRequest={requestFor('Pattern & Colors')}>
-        <div className="space-y-6 pt-1">
-          <PatternControls config={config} onChange={onChange} />
-          <div className="border-t border-line pt-5">
-            <ColorControls config={config} onChange={onChange} />
-          </div>
-        </div>
+      {/* 3. Logo */}
+      <AccordionItem
+        title="Logo"
+        headingLevel={3}
+        defaultOpen={logoOpenAtStart}
+        onOpenChange={(open) => {
+          rememberSection('Logo')(open);
+          if (open) setLogoOpened(true);
+        }}
+        openRequest={requestFor('Logo')}
+      >
+        {logoOpened && (
+          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+            <div className="pt-1">
+              <LogoControls config={config} onChange={onChange} />
+            </div>
+          </Suspense>
+        )}
       </AccordionItem>
 
-      {/* Export layout (social media templates) and border */}
+      {/* 4. Mosaic Image */}
       <AccordionItem
-        title="Layout & Border"
+        title="Mosaic Image"
+        headingLevel={3}
+        defaultOpen={mosaicOpenAtStart}
+        onOpenChange={(open) => {
+          rememberSection('Mosaic Image')(open);
+          if (open) setMosaicOpened(true);
+        }}
+        openRequest={requestFor('Mosaic Image')}
+      >
+        {mosaicOpened && (
+          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+            <div className="pt-1">
+              <MosaicControls config={config} onChange={onChange} />
+            </div>
+          </Suspense>
+        )}
+      </AccordionItem>
+
+      {/* 5. Layout, Border & Frame */}
+      <AccordionItem
+        title="Layout, Border & Frame"
         headingLevel={3}
         defaultOpen={layoutOpenAtStart}
         onOpenChange={(open) => {
-          rememberSection('Layout & Border')(open);
+          rememberSection('Layout, Border & Frame')(open);
           if (open) setLayoutOpened(true);
         }}
-        openRequest={requestFor('Layout & Border')}
+        openRequest={requestFor('Layout, Border & Frame')}
       >
         {layoutOpened && (
           <Suspense fallback={<Skeleton className="h-40 w-full" />}>
@@ -276,29 +446,7 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
         )}
       </AccordionItem>
 
-      <AccordionItem
-        title="Logo"
-        headingLevel={3}
-        defaultOpen={logoOpenAtStart}
-        onOpenChange={(open) => {
-          rememberSection('Logo')(open);
-          if (open) setLogoOpened(true);
-        }}
-        openRequest={requestFor('Logo')}
-      >
-        {logoOpened && (
-          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
-            <div className="pt-1">
-              <LogoControls config={config} onChange={onChange} />
-              <div className="border-t border-line pt-5">
-                <MosaicControls config={config} onChange={onChange} />
-              </div>
-            </div>
-          </Suspense>
-        )}
-      </AccordionItem>
-
-      {/* Advanced Mode (error correction, maze overlay) */}
+      {/* 6. Advanced Mode (error correction, quiet zone margin) */}
       <AdvancedControls config={config} onChange={onChange} />
       </Accordion>
     </div>

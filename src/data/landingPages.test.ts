@@ -80,13 +80,14 @@ describe('landing pages (#1035, #1036, #1037)', () => {
     }
   });
 
-  it('offers the "Add your picture" call to action only on the mosaic page, and it opens the Logo section', () => {
+  it('offers the "Add your picture" call to action only on the mosaic page, and it opens the Mosaic Image section', () => {
     expect(LANDING_PRESETS['mosaic-qr-code'].primaryAction).toEqual({
       label: 'Add your picture',
-      section: 'Logo',
+      section: 'Mosaic Image',
       focusId: 'mosaic-upload-button',
+      triggerInputId: 'mosaic-file-input',
     });
-    expect(LANDING_PRESETS['mosaic-qr-code'].openSections).toContain('Logo');
+    expect(LANDING_PRESETS['mosaic-qr-code'].openSections).toContain('Mosaic Image');
     for (const id of Object.keys(LANDING_PRESETS).filter((key) => key !== 'mosaic-qr-code')) {
       expect(LANDING_PRESETS[id].primaryAction).toBeUndefined();
     }

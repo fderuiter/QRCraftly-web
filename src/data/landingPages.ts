@@ -19,7 +19,7 @@
 import { QRErrorCorrectionLevel, QRType, type QRConfig } from '@/packages/core/types';
 import { SocialPlatform } from '@/packages/qr-payload/core';
 
-/** A call to action above the generator's controls: opens an appearance section and focuses one control in it. */
+/** A call to action above the generator's controls: opens an appearance section and triggers or focuses one control in it. */
 export interface LandingPrimaryAction {
   /** Button text, such as "Add your picture". */
   label: string;
@@ -27,6 +27,8 @@ export interface LandingPrimaryAction {
   section: string;
   /** Id of the control to focus once the section is open. */
   focusId: string;
+  /** Optional file input id to click synchronously inside the user click handler without scrolling. */
+  triggerInputId?: string;
 }
 
 /** What a landing page asks of the generator it opens (#1035, #1037). */
@@ -45,10 +47,16 @@ export interface LandingPreset {
   title: string;
 }
 
-/** High error correction and the Logo section open: the preset of both picture-in-code pages. */
+/** High error correction and the Logo section open: the preset for the logo page. */
 const HIGH_EC_LOGO: Pick<LandingPreset, 'presetConfig' | 'openSections'> = {
   presetConfig: { errorCorrectionLevel: QRErrorCorrectionLevel.H },
   openSections: ['Logo'],
+};
+
+/** High error correction and the Mosaic Image section open: the preset for the mosaic image page. */
+const HIGH_EC_MOSAIC: Pick<LandingPreset, 'presetConfig' | 'openSections'> = {
+  presetConfig: { errorCorrectionLevel: QRErrorCorrectionLevel.H },
+  openSections: ['Mosaic Image'],
 };
 
 /**
@@ -59,8 +67,13 @@ export const LANDING_PRESETS: Readonly<Record<string, LandingPreset>> = {
   'mosaic-qr-code': {
     type: QRType.URL,
     title: 'Image QR Code',
-    ...HIGH_EC_LOGO,
-    primaryAction: { label: 'Add your picture', section: 'Logo', focusId: 'mosaic-upload-button' },
+    ...HIGH_EC_MOSAIC,
+    primaryAction: {
+      label: 'Add your picture',
+      section: 'Mosaic Image',
+      focusId: 'mosaic-upload-button',
+      triggerInputId: 'mosaic-file-input',
+    },
   },
   'qr-code-with-logo': { type: QRType.URL, title: 'QR Code with Logo', ...HIGH_EC_LOGO },
   'google-review-qr-code': { type: QRType.URL, title: 'Google Review QR Code' },

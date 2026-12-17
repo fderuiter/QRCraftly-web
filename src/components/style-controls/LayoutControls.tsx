@@ -62,7 +62,7 @@ const TEMPLATE_OPTIONS: Array<{ id: TemplateStyle; label: string }> = [
   { id: TemplateStyle.NONE, label: 'None' },
   { id: TemplateStyle.MINIMALIST, label: 'Minimalist' },
   { id: TemplateStyle.GRADIENT_BLUR, label: 'Gradient' },
-  { id: TemplateStyle.SOLID_FRAME, label: 'Solid Frame' },
+  { id: TemplateStyle.SOLID_FRAME, label: 'Solid Card' },
   { id: TemplateStyle.WIFI_CARD, label: 'Wi-Fi Card' },
 ];
 
@@ -117,9 +117,9 @@ export const LayoutControls: React.FC<LayoutControlsProps> = ({ config, onChange
         />
       </div>
 
-      {/* Template Style Selector */}
+      {/* Card Style Selector */}
       <div>
-        <p id="template-style-label" className="mb-2 text-sm font-medium text-fg-muted">Template</p>
+        <p id="template-style-label" className="mb-2 text-sm font-medium text-fg-muted">Card Style</p>
         <SegmentedControl<TemplateStyle>
           appearance="tiles"
           labelledBy="template-style-label"
@@ -128,7 +128,7 @@ export const LayoutControls: React.FC<LayoutControlsProps> = ({ config, onChange
           onChange={(templateStyle) => onChange({ templateStyle })}
           options={TEMPLATE_OPTIONS.filter((opt) => opt.id !== TemplateStyle.WIFI_CARD || config.type === QRType.WIFI).map((opt) => ({
             value: opt.id,
-            ariaLabel: `Select ${opt.label} template`,
+            ariaLabel: `Select ${opt.label} card style`,
             label: opt.label,
           }))}
         />

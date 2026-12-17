@@ -46,8 +46,8 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto('/');
   await page.waitForSelector('main[data-hydrated="true"]');
-  // StyleControls lazy-loads; Export Layout lives in the collapsed "Layout & Border" accordion section.
-  await page.getByRole('button', { name: 'Layout & Border' }).click();
+  // StyleControls lazy-loads; Export Layout lives in the collapsed "Layout, Border & Frame" accordion section.
+  await page.getByRole('button', { name: 'Layout, Border & Frame' }).click();
   await page.getByText('Export Layout').waitFor({ state: 'visible' });
 });
 
@@ -67,17 +67,17 @@ test.describe('Export Layout section', () => {
     await expect(page.getByRole('radio', { name: 'Story 9:16' })).toBeVisible();
   });
 
-  test('renders Template label and four style buttons', async ({ page }) => {
-    await expect(page.getByText('Template', { exact: true })).toBeVisible();
-    await expect(page.getByRole('radio', { name: /Select None template/i })).toBeVisible();
-    await expect(page.getByRole('radio', { name: /Select Minimalist template/i })).toBeVisible();
-    await expect(page.getByRole('radio', { name: /Select Gradient template/i })).toBeVisible();
-    await expect(page.getByRole('radio', { name: /Select Solid Frame template/i })).toBeVisible();
+  test('renders Card Style label and four style buttons', async ({ page }) => {
+    await expect(page.getByText('Card Style', { exact: true })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /Select None card style/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /Select Minimalist card style/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /Select Gradient card style/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /Select Solid Card card style/i })).toBeVisible();
   });
 
   test('Square and None are selected by default (aria-checked=true)', async ({ page }) => {
     await expect(page.getByRole('radio', { name: 'Square 1:1' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: /Select None template/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /Select None card style/i })).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -185,31 +185,31 @@ test.describe('Canvas internal pixel dimensions', () => {
 
 test.describe('Template style selection', () => {
   test('clicking Minimalist marks it as pressed and deselects None', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
 
-    await expect(page.getByRole('radio', { name: /Select Minimalist template/i })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: /Select None template/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('radio', { name: /Select Minimalist card style/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /Select None card style/i })).toHaveAttribute('aria-checked', 'false');
   });
 
   test('clicking Gradient marks it as pressed', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Gradient template/i }).click();
+    await page.getByRole('radio', { name: /Select Gradient card style/i }).click();
 
-    await expect(page.getByRole('radio', { name: /Select Gradient template/i })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: /Select None template/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('radio', { name: /Select Gradient card style/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /Select None card style/i })).toHaveAttribute('aria-checked', 'false');
   });
 
   test('clicking Solid Frame marks it as pressed', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Solid Frame template/i }).click();
+    await page.getByRole('radio', { name: /Select Solid Card card style/i }).click();
 
-    await expect(page.getByRole('radio', { name: /Select Solid Frame template/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /Select Solid Card card style/i })).toHaveAttribute('aria-checked', 'true');
   });
 
   test('clicking None after Minimalist restores None as pressed', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
-    await page.getByRole('radio', { name: /Select None template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
+    await page.getByRole('radio', { name: /Select None card style/i }).click();
 
-    await expect(page.getByRole('radio', { name: /Select None template/i })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: /Select Minimalist template/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('radio', { name: /Select None card style/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /Select Minimalist card style/i })).toHaveAttribute('aria-checked', 'false');
   });
 });
 
@@ -224,37 +224,37 @@ test.describe('Headline and subtext inputs', () => {
   });
 
   test('headline and subtext inputs appear when Minimalist is selected', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
 
     await expect(page.getByLabel('Template headline')).toBeVisible();
     await expect(page.getByLabel('Template subtext')).toBeVisible();
   });
 
   test('headline and subtext inputs appear when Gradient is selected', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Gradient template/i }).click();
+    await page.getByRole('radio', { name: /Select Gradient card style/i }).click();
 
     await expect(page.getByLabel('Template headline')).toBeVisible();
     await expect(page.getByLabel('Template subtext')).toBeVisible();
   });
 
   test('headline and subtext inputs appear when Solid Frame is selected', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Solid Frame template/i }).click();
+    await page.getByRole('radio', { name: /Select Solid Card card style/i }).click();
 
     await expect(page.getByLabel('Template headline')).toBeVisible();
     await expect(page.getByLabel('Template subtext')).toBeVisible();
   });
 
   test('inputs are hidden again when switching back to None', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
     await expect(page.getByLabel('Template headline')).toBeVisible();
 
-    await page.getByRole('radio', { name: /Select None template/i }).click();
+    await page.getByRole('radio', { name: /Select None card style/i }).click();
     await expect(page.getByLabel('Template headline')).not.toBeVisible();
     await expect(page.getByLabel('Template subtext')).not.toBeVisible();
   });
 
   test('headline input accepts text and reflects the value', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
 
     const headlineInput = page.getByLabel('Template headline');
     await headlineInput.fill('Scan Me!');
@@ -262,7 +262,7 @@ test.describe('Headline and subtext inputs', () => {
   });
 
   test('subtext input accepts text and reflects the value', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Gradient template/i }).click();
+    await page.getByRole('radio', { name: /Select Gradient card style/i }).click();
 
     const subtextInput = page.getByLabel('Template subtext');
     await subtextInput.fill('@qrcraftly');
@@ -270,13 +270,13 @@ test.describe('Headline and subtext inputs', () => {
   });
 
   test('headline input has correct placeholder text', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Solid Frame template/i }).click();
+    await page.getByRole('radio', { name: /Select Solid Card card style/i }).click();
 
     await expect(page.getByLabel('Template headline')).toHaveAttribute('placeholder', /Headline/i);
   });
 
   test('subtext input has correct placeholder text', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Solid Frame template/i }).click();
+    await page.getByRole('radio', { name: /Select Solid Card card style/i }).click();
 
     await expect(page.getByLabel('Template subtext')).toHaveAttribute('placeholder', /Subtext/i);
   });
@@ -302,32 +302,32 @@ test.describe('Live QR canvas after format/template changes', () => {
   });
 
   test('QR canvas is visible after selecting Minimalist template', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
 
     await expect(page.getByRole('img', { name: /QR Code for/i })).toBeVisible();
   });
 
   test('QR canvas is visible after selecting Gradient Blur template', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Gradient template/i }).click();
+    await page.getByRole('radio', { name: /Select Gradient card style/i }).click();
 
     await expect(page.getByRole('img', { name: /QR Code for/i })).toBeVisible();
   });
 
   test('QR canvas is visible after selecting Solid Frame template', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Solid Frame template/i }).click();
+    await page.getByRole('radio', { name: /Select Solid Card card style/i }).click();
 
     await expect(page.getByRole('img', { name: /QR Code for/i })).toBeVisible();
   });
 
   test('QR canvas still visible after Story format + Minimalist template combination', async ({ page }) => {
     await page.getByRole('radio', { name: 'Story 9:16' }).click();
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
 
     await expect(page.getByRole('img', { name: /QR Code for/i })).toBeVisible();
   });
 
   test('QR canvas updates when headline text is entered', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
     await page.getByLabel('Template headline').fill('Hello World');
 
     // Canvas should still be alive with a scannable image
@@ -355,14 +355,14 @@ test.describe('Format and template persist across QR type changes', () => {
   });
 
   test('selected template is preserved when switching QR type', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Gradient template/i }).click();
-    await expect(page.getByRole('radio', { name: /Select Gradient template/i })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', { name: /Select Gradient card style/i }).click();
+    await expect(page.getByRole('radio', { name: /Select Gradient card style/i })).toHaveAttribute('aria-checked', 'true');
 
     await page.getByRole('navigation', { name: 'QR code types' }).getByRole('link', { name: 'Location' }).click();
     await page.waitForURL(/\/location-qr-code$/);
     await page.getByText('Export Layout').waitFor({ state: 'visible' });
 
-    await expect(page.getByRole('radio', { name: /Select Gradient template/i })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /Select Gradient card style/i })).toHaveAttribute('aria-checked', 'true');
   });
 });
 
@@ -410,7 +410,7 @@ test.describe('SVG download', () => {
   });
 
   test('SVG with Minimalist template still produces a download', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -430,7 +430,7 @@ test.describe('SVG download', () => {
   });
 
   test('SVG template headline renders at its font size, matching the PNG (#1467)', async ({ page }) => {
-    await page.getByRole('radio', { name: /Select Minimalist template/i }).click();
+    await page.getByRole('radio', { name: /Select Minimalist card style/i }).click();
     await page.getByLabel('Template headline').fill('Scan for the menu');
 
     const [download] = await Promise.all([
@@ -530,9 +530,9 @@ test.describe('Keyboard accessibility for layout controls', () => {
     await expect(storyBtn).toHaveAttribute('aria-checked');
   });
 
-  test('template buttons have aria-checked attribute', async ({ page }) => {
-    for (const name of ['None', 'Minimalist', 'Gradient', 'Solid Frame']) {
-      const btn = page.getByRole('radio', { name: new RegExp(`Select ${name} template`, 'i') });
+  test('card style buttons have aria-checked attribute', async ({ page }) => {
+    for (const name of ['None', 'Minimalist', 'Gradient', 'Solid Card']) {
+      const btn = page.getByRole('radio', { name: new RegExp(`Select ${name} card style`, 'i') });
       await expect(btn).toHaveAttribute('aria-checked');
     }
   });
@@ -552,7 +552,7 @@ test.describe('Keyboard accessibility for layout controls', () => {
   });
 
   test('pressing Enter on a template button activates it', async ({ page }) => {
-    const minimalistBtn = page.getByRole('radio', { name: /Select Minimalist template/i });
+    const minimalistBtn = page.getByRole('radio', { name: /Select Minimalist card style/i });
     await minimalistBtn.focus();
     await minimalistBtn.press('Enter');
 
@@ -570,8 +570,8 @@ test.describe('ARIA roles and groups', () => {
     await expect(group).toBeVisible();
   });
 
-  test('Template options form a labelled radiogroup', async ({ page }) => {
-    const group = page.getByRole('radiogroup', { name: 'Template', exact: true });
+  test('Card Style options form a labelled radiogroup', async ({ page }) => {
+    const group = page.getByRole('radiogroup', { name: 'Card Style', exact: true });
     await expect(group).toBeVisible();
   });
 });

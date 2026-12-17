@@ -334,7 +334,7 @@ describe('StyleControls Component', () => {
   it('handles border logo upload and removal', async () => {
       const user = userEvent.setup();
       const borderConfig = { ...DEFAULT_CONFIG, isBorderEnabled: true };
-      const { container } = render(<StyleControls config={borderConfig} onChange={mockOnChange} />);
+      render(<StyleControls config={borderConfig} onChange={mockOnChange} />);
       expandAppearanceSections();
 
       const offThreadSpy = vi.spyOn(imageResizeHelper, 'isOffThreadSupported').mockReturnValue(false);
@@ -343,9 +343,9 @@ describe('StyleControls Component', () => {
       try {
         // Click "Add Logo" or "Change" - trigger file input interaction
         // The button clicks the hidden input ref. We can just interact with the input directly for testing.
-        // There are two file inputs now: border logo input (first) and main logo input (second).
-        const fileInputs = container.querySelectorAll('input[type="file"]');
-        const borderLogoInput = fileInputs[0];
+        const layoutRegion = screen.getByRole('region', { name: 'Layout, Border & Frame' });
+        const borderLogoInput = layoutRegion.querySelector('input[type="file"]');
+        expect(borderLogoInput).not.toBeNull();
 
         const file = new File(['foo'], 'border.png', { type: 'image/png' });
         await user.upload(borderLogoInput as HTMLElement, file);
@@ -534,13 +534,13 @@ describe('LayoutControls (via StyleControls)', () => {
     expect(screen.getByRole('radio', { name: 'Story 9:16' })).toBeInTheDocument();
   });
 
-  it('renders template style buttons', () => {
+  it('renders card style buttons', () => {
     render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={mockOnChange} />);
     expandAppearanceSections();
-    expect(screen.getByRole('radio', { name: /None template/i })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Minimalist template/i })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Gradient template/i })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Solid Frame template/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /None card style/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Minimalist card style/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Gradient card style/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Solid Card card style/i })).toBeInTheDocument();
   });
 
   it('calls onChange with STORY_9_16 when Story button is clicked', async () => {
@@ -563,7 +563,7 @@ describe('LayoutControls (via StyleControls)', () => {
     const user = userEvent.setup();
     render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={mockOnChange} />);
     expandAppearanceSections();
-    await user.click(screen.getByRole('radio', { name: /Minimalist template/i }));
+    await user.click(screen.getByRole('radio', { name: /Minimalist card style/i }));
     expect(mockOnChange).toHaveBeenCalledWith({ templateStyle: TemplateStyle.MINIMALIST });
   });
 
@@ -834,32 +834,37 @@ describe('Advanced Template Settings (via StyleControls)', () => {
 describe('Appearance sections remember their state during the visit (#802)', () => {
   it('keeps a section expanded or collapsed after StyleControls remounts, e.g. on QR type change', () => {
     const first = render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={vi.fn()} />);
-    const toggle = screen.getByRole('button', { name: 'Layout & Border' });
+    const toggle = screen.getByRole('button', { name: 'Layout, Border & Frame' });
     if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     first.unmount();
 
     const second = render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={vi.fn()} />);
-    const remounted = screen.getByRole('button', { name: 'Layout & Border' });
+    const remounted = screen.getByRole('button', { name: 'Layout, Border & Frame' });
     expect(remounted).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(remounted);
     second.unmount();
 
     render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Layout & Border' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Layout, Border & Frame' })).toHaveAttribute('aria-expanded', 'false');
   });
 });
 
-describe('Style Gallery section (#1059)', () => {
-  it('starts collapsed and loads the gallery only when it is first opened', async () => {
+describe('Consolidated Appearance accordions and unified Pattern & Colors', () => {
+  it('renders six distinct non-overlapping sections without a standalone Style Gallery accordion', () => {
     render(<StyleControls config={DEFAULT_CONFIG as QRConfig} onChange={vi.fn()} />);
-    const toggle = screen.getByRole('button', { name: 'Style Gallery' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('radiogroup', { name: 'Patterns' })).not.toBeInTheDocument();
-
-    fireEvent.click(toggle);
-    expect(await screen.findByRole('radiogroup', { name: 'Patterns' })).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual([
+      'Brand Templates',
+      'Pattern & Colors',
+      'Logo',
+      'Mosaic Image',
+      'Layout, Border & Frame',
+      'Advanced Mode',
+    ]);
+    expect(screen.queryByRole('button', { name: 'Style Gallery' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Surprise me/ })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Live QR thumbnails' })).not.toBeChecked();
   });
 });
 
@@ -979,19 +984,20 @@ describe('Appearance recovery toolbar', () => {
     );
   }
 
-  it('renders Undo, Redo, and Reset style above all accordions without opening Style Gallery', async () => {
+  it('renders Undo, Redo, and Reset style above all accordions with live thumbnails off by default', async () => {
     const { container } = render(<StudioHarness />);
     const toolbar = screen.getByRole('group', { name: 'Appearance actions' });
     expect(within(toolbar).getByRole('button', { name: 'Undo style change' })).toBeDisabled();
     expect(within(toolbar).getByRole('button', { name: 'Redo style change' })).toBeDisabled();
     expect(within(toolbar).getByRole('button', { name: 'Reset style' })).toBeDisabled();
 
-    // Style Gallery remains collapsed and unloaded
-    expect(screen.getByRole('button', { name: 'Style Gallery' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('radiogroup', { name: 'Patterns' })).not.toBeInTheDocument();
+    // Live QR thumbnails start off and unloaded
+    expect(screen.getByRole('switch', { name: 'Live QR thumbnails' })).not.toBeChecked();
+    const patternColorsRegion = screen.getByRole('region', { name: 'Pattern & Colors' });
+    expect(patternColorsRegion.querySelectorAll('img')).toHaveLength(0);
 
     // Toolbar sits before the first accordion heading in DOM order
-    const templatesToggle = screen.getByRole('button', { name: 'Templates' });
+    const templatesToggle = screen.getByRole('button', { name: 'Brand Templates' });
     expect(toolbar.compareDocumentPosition(templatesToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     expect(await axe(container)).toHaveNoViolations();
@@ -1087,29 +1093,33 @@ describe('Appearance recovery toolbar', () => {
   });
 });
 
-describe('Logo accordion guard and async MosaicControls focus', () => {
-  it('does not mount LogoControls or MosaicControls while Logo starts collapsed, then loads both when opened', async () => {
+describe('Logo and Mosaic Image accordion guards and direct primary action', () => {
+  it('loads LogoControls only when Logo opens and MosaicControls only when Mosaic Image opens', async () => {
     vi.resetModules();
     const { default: FreshStyleControls } = await import('./StyleControls');
 
     render(<FreshStyleControls config={DEFAULT_CONFIG} onChange={vi.fn()} />);
 
     const logoToggle = screen.getByRole('button', { name: 'Logo' });
+    const mosaicToggle = screen.getByRole('button', { name: 'Mosaic Image' });
     expect(logoToggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Upload logo')).not.toBeInTheDocument();
+    expect(mosaicToggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByLabelText('Upload logo image')).not.toBeInTheDocument();
     expect(document.getElementById('mosaic-upload-button')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Upload mosaic design')).not.toBeInTheDocument();
 
     fireEvent.click(logoToggle);
-
     expect(logoToggle).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByLabelText('Upload logo image')).toBeInTheDocument();
+    // MosaicControls stays unloaded while Mosaic Image is collapsed
+    expect(document.getElementById('mosaic-upload-button')).not.toBeInTheDocument();
+
+    fireEvent.click(mosaicToggle);
+    expect(mosaicToggle).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByLabelText('Upload mosaic design')).toBeInTheDocument();
     expect(document.getElementById('mosaic-upload-button')).toBeInTheDocument();
   });
 
-  it('focuses #mosaic-upload-button when PresetPrimaryAction is clicked even if MosaicControls resolves asynchronously', async () => {
+  it('focuses #mosaic-upload-button without scrolling when PresetPrimaryAction is clicked before MosaicControls resolves', async () => {
     vi.resetModules();
     let resolveMosaic!: (mod: { MosaicControls: React.FC<{ config: QRConfig; onChange: (u: Partial<QRConfig>) => void }> }) => void;
     const mosaicPromise = new Promise<{ MosaicControls: React.FC<{ config: QRConfig; onChange: (u: Partial<QRConfig>) => void }> }>((resolve) => {
@@ -1123,8 +1133,15 @@ describe('Logo accordion guard and async MosaicControls focus', () => {
 
     try {
       render(
-        <PresetOpenSections.Provider value={['Logo']}>
-          <PresetPrimaryAction.Provider value={{ label: 'Add your picture', section: 'Logo', focusId: 'mosaic-upload-button' }}>
+        <PresetOpenSections.Provider value={['Mosaic Image']}>
+          <PresetPrimaryAction.Provider
+            value={{
+              label: 'Add your picture',
+              section: 'Mosaic Image',
+              focusId: 'mosaic-upload-button',
+              triggerInputId: 'mosaic-file-input',
+            }}
+          >
             <FreshStyleControls config={DEFAULT_CONFIG} onChange={vi.fn()} />
           </PresetPrimaryAction.Provider>
         </PresetOpenSections.Provider>
@@ -1144,7 +1161,7 @@ describe('Logo accordion guard and async MosaicControls focus', () => {
       await waitFor(() => {
         expect(uploadButton).toHaveFocus();
       });
-      expect(scrollIntoView).toHaveBeenCalled();
+      expect(scrollIntoView).not.toHaveBeenCalled();
     } finally {
       vi.doUnmock('./style-controls/MosaicControls');
     }

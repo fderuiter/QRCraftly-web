@@ -37,7 +37,7 @@ function renderLanding(id: string) {
   );
 }
 
-const logoButton = () => screen.getByRole('button', { name: 'Logo' });
+const mosaicButton = () => screen.getByRole('button', { name: 'Mosaic Image' });
 
 describe('landing pages that preset the generator (#1035, #1037)', () => {
   it('sets high error correction on the logo and mosaic pages, even after another route changed it', () => {
@@ -131,44 +131,35 @@ describe('landing pages that preset the generator (#1035, #1037)', () => {
 
   describe('"Add your picture" call to action on the mosaic page', () => {
     const addPicture = () => screen.getByRole('button', { name: 'Add your picture' });
-    const uploadButton = () => screen.getByRole('button', { name: /Upload mosaic design/ });
 
-    it('opens the Logo section, scrolls to the upload and focuses it', async () => {
+    it('opens Mosaic Image by default and triggers the hidden mosaic file input on the first click without scrolling', async () => {
       const user = userEvent.setup();
       const scrollIntoView = vi.fn();
       Element.prototype.scrollIntoView = scrollIntoView;
-      clearRetainedAppearance();
-      renderLanding('mosaic-qr-code');
+      const clickedIds: string[] = [];
+      const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+        clickedIds.push(this.id);
+      });
 
-      // The preset opens Logo, so close it first to show that the call to action opens it again.
-      await user.click(logoButton());
-      expect(logoButton()).toHaveAttribute('aria-expanded', 'false');
-
-      await user.click(addPicture());
-      expect(logoButton()).toHaveAttribute('aria-expanded', 'true');
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
-      await waitFor(() => expect(uploadButton()).toHaveFocus());
-    });
-
-    it('scrolls without animation when the visitor prefers reduced motion', async () => {
-      const user = userEvent.setup();
-      const scrollIntoView = vi.fn();
-      Element.prototype.scrollIntoView = scrollIntoView;
-      const originalMatchMedia = window.matchMedia;
-      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-        matches: query === '(prefers-reduced-motion: reduce)',
-        media: query,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      }));
       try {
         clearRetainedAppearance();
         renderLanding('mosaic-qr-code');
-        await user.click(logoButton());
+
+        // Mosaic Image starts expanded on /mosaic-qr-code while Logo stays collapsed.
+        expect(mosaicButton()).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('button', { name: 'Logo' })).toHaveAttribute('aria-expanded', 'false');
+        await screen.findByRole('button', { name: /Upload mosaic design/ });
+
+        // Collapse Mosaic Image first to verify the CTA reopens it and still triggers the file picker directly.
+        await user.click(mosaicButton());
+        expect(mosaicButton()).toHaveAttribute('aria-expanded', 'false');
+
         await user.click(addPicture());
-        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' });
+        expect(mosaicButton()).toHaveAttribute('aria-expanded', 'true');
+        expect(clickedIds).toContain('mosaic-file-input');
+        expect(scrollIntoView).not.toHaveBeenCalled();
       } finally {
-        window.matchMedia = originalMatchMedia;
+        clickSpy.mockRestore();
       }
     });
   });

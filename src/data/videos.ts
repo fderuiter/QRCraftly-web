@@ -301,7 +301,7 @@ export const SITE_VIDEOS: readonly SiteVideo[] = [
   {
     id: 'surprise-me',
     title: 'Surprise me',
-    description: 'The Style Gallery’s Surprise me button picks look after look, and the scannability badge flags when one is fragile.',
+    description: 'The Surprise me button in Pattern & Colors picks look after look, and the scannability badge flags when one is fragile.',
     width: 720,
     height: 1280,
     seconds: 13,

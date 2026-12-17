@@ -52,4 +52,18 @@ describe('surpriseStyle', () => {
     const picks = new Set(Array.from({ length: 50 }, (_, i) => JSON.stringify(surpriseStyle(seeded(i + 1)))));
     expect(picks.size).toBeGreaterThan(5);
   });
+
+  it('clears active gradients and custom eye colors', () => {
+    const pick = surpriseStyle(seeded(7), {
+      ...classic,
+      gradientType: 'linear',
+      isCustomEyeColor: true,
+      eyeFrameColor: '#ff0000',
+      eyeBallColor: '#00ff00',
+    });
+    expect(pick.gradientType).toBe('none');
+    expect(pick.isCustomEyeColor).toBeUndefined();
+    expect(pick.eyeFrameColor).toBe(pick.eyeColor);
+    expect(pick.eyeBallColor).toBe(pick.eyeColor);
+  });
 });
