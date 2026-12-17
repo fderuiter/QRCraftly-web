@@ -7,8 +7,12 @@ import {
   ZERO_SHA,
   decidePreCommit,
   decidePrePush,
+  decidePrePushRust,
+  decidePrePushShell,
   getRelatedTestTargets,
   hasCodeFiles,
+  hasShellFiles,
+  hasWasmTriggerFiles,
   parsePrePushRefs,
   runRelatedTests,
 } from '../../scripts/hooks/gate.js';
@@ -25,6 +29,19 @@ describe('scripts/hooks/gate.js pure helpers', () => {
     expect(hasCodeFiles(['docs/SECURITY.md'])).toBe(true);
     expect(hasCodeFiles(['src/App.tsx'])).toBe(true);
     expect(hasCodeFiles(['.githooks/pre-push'])).toBe(true);
+  });
+
+  it('detects WASM_PATHS triggers and shell script targets cleanly', () => {
+    expect(hasWasmTriggerFiles(['src/App.tsx', 'README.md'])).toBe(false);
+    expect(hasWasmTriggerFiles(['crates/core/src/lib.rs'])).toBe(true);
+    expect(hasWasmTriggerFiles(['src/wasm/qr-decode.wasm'])).toBe(true);
+    expect(hasWasmTriggerFiles(['scripts/build_wasm.js'])).toBe(true);
+    expect(hasWasmTriggerFiles(['package.json'])).toBe(true);
+
+    expect(hasShellFiles(['src/App.tsx', 'scripts/lint.js'])).toBe(false);
+    expect(hasShellFiles(['.githooks/pre-push'])).toBe(true);
+    expect(hasShellFiles(['scripts/ci/release_preview.sh'])).toBe(true);
+    expect(hasShellFiles(['scripts/wizards/setup-local-dev.sh'])).toBe(true);
   });
 
   it('filters related test targets to non-doc files', () => {
@@ -203,5 +220,74 @@ describe('scripts/hooks/gate.js git integration', () => {
     git('add', 'src/app.ts');
     git('commit', '--quiet', '-m', 'manual code');
     expect(decidePrePush({ root: repo, stdinText: '' })).toBe('run');
+  });
+
+  it('gates pre-push Rust/WASM checks on WASM_PATHS and fails safe when diff cannot be computed', () => {
+    const baseSha = git('rev-parse', 'HEAD');
+    write('src/app.ts', 'export const x = 10;\n');
+    git('add', 'src/app.ts');
+    git('commit', '--quiet', '-m', 'js only');
+    const jsSha = git('rev-parse', 'HEAD');
+
+    expect(
+      decidePrePushRust({
+        root: repo,
+        stdinText: `refs/heads/main ${jsSha} refs/heads/main ${baseSha}\n`,
+      }),
+    ).toBe('skip');
+
+    write('crates/core/src/lib.rs', 'pub fn x() -> u8 { 1 }\n');
+    git('add', 'crates/core/src/lib.rs');
+    git('commit', '--quiet', '-m', 'rust change');
+    const rustSha = git('rev-parse', 'HEAD');
+
+    expect(
+      decidePrePushRust({
+        root: repo,
+        stdinText: `refs/heads/main ${rustSha} refs/heads/main ${jsSha}\n`,
+      }),
+    ).toBe('run');
+
+    expect(
+      decidePrePushRust({
+        root: repo,
+        stdinText: `(delete) ${ZERO_SHA} refs/heads/old ${rustSha}\n`,
+      }),
+    ).toBe('skip');
+
+    const missingSha = 'e'.repeat(40);
+    expect(
+      decidePrePushRust({
+        root: repo,
+        stdinText: `refs/heads/main ${rustSha} refs/heads/main ${missingSha}\n`,
+      }),
+    ).toBe('run');
+  });
+
+  it('gates pre-push ShellCheck checks on shell scripts and git hooks', () => {
+    const baseSha = git('rev-parse', 'HEAD');
+    write('src/app.ts', 'export const x = 11;\n');
+    git('add', 'src/app.ts');
+    git('commit', '--quiet', '-m', 'js only');
+    const jsSha = git('rev-parse', 'HEAD');
+
+    expect(
+      decidePrePushShell({
+        root: repo,
+        stdinText: `refs/heads/main ${jsSha} refs/heads/main ${baseSha}\n`,
+      }),
+    ).toBe('skip');
+
+    write('.githooks/pre-push', '#!/bin/sh\nset -eu\n');
+    git('add', '.githooks/pre-push');
+    git('commit', '--quiet', '-m', 'hook change');
+    const hookSha = git('rev-parse', 'HEAD');
+
+    expect(
+      decidePrePushShell({
+        root: repo,
+        stdinText: `refs/heads/main ${hookSha} refs/heads/main ${jsSha}\n`,
+      }),
+    ).toBe('run');
   });
 });

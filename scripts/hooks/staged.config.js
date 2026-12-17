@@ -17,6 +17,8 @@
  * Rules run in table order, and the run stops at the first failing command.
  */
 
+import { isShellcheckTarget } from './shellcheck.js';
+
 /** @typedef {{ label: string, run: string[], check?: string[], files?: boolean }} StagedCommand */
 /** @typedef {{ name: string, match: (file: string) => boolean, commands: StagedCommand[] }} StagedRule */
 
@@ -110,6 +112,32 @@ export default [
         run: ['node', 'scripts/rust_no_deps_check.js'],
         files: false,
       },
+      {
+        label: 'Cargo fmt check',
+        run: ['node', 'scripts/hooks/rust.js', '--fmt-check'],
+        files: false,
+      },
+    ],
+  },
+  {
+    name: 'Semgrep SAST',
+    match: (file) => /\.(?:js|jsx|ts|tsx|mjs|cjs)$/.test(file) && !file.startsWith('tests/semgrep/'),
+    commands: [
+      {
+        label: 'Semgrep',
+        run: ['node', 'scripts/hooks/semgrep.js', '--staged'],
+      },
+    ],
+  },
+  {
+    name: 'Semgrep rules',
+    match: (file) => file === 'semgrep.yml' || file === 'tests/semgrep/semgrep.tsx',
+    commands: [
+      {
+        label: 'Semgrep rule tests',
+        run: ['node', 'scripts/hooks/semgrep.js', '--test'],
+        files: false,
+      },
     ],
   },
   {
@@ -151,7 +179,7 @@ export default [
   },
   {
     name: 'Shell scripts and git hooks',
-    match: (file) => /^scripts\/(?:ci|wizards)\/[^/]+\.sh$/.test(file) || /^\.githooks\/[^/]+$/.test(file),
+    match: isShellcheckTarget,
     commands: [
       {
         label: 'ShellCheck',
