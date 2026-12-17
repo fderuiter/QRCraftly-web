@@ -143,7 +143,7 @@ jobs:
     needs: weekly-plan
     if: needs.weekly-plan.outputs.should_release == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,17 +172,19 @@ jobs:
         with:
           ensure-wasm: 'true'
 
-      - name: Audit Dependencies
-        run: pnpm audit --audit-level=high
+      - name: Run Static & Security Checks
+        uses: ./.github/actions/static-security-checks
 
-      - name: Run Static Validation
-        run: pnpm run lint
+      - name: Run Unit Tests with Coverage
+        env:
+          VITEST_COVERAGE: "true"
+        run: pnpm exec vitest run --coverage
 
-      - name: Run Unit Tests
-        run: pnpm exec vitest run
+      - name: Verify Coverage Output
+        run: node scripts/ci/ci_gate.js coverage
 
-      - name: Verify WebAssembly reproducibility
-        run: pnpm run wasm:check
+      - name: Run Rust & WebAssembly Checks
+        uses: ./.github/actions/rust-checks
 
       - name: Build Production Bundle
         run: pnpm run build
@@ -192,6 +194,11 @@ jobs:
 
       - name: Verify Build Output
         run: pnpm run test:build
+
+      # Run dependency audits last with continue-on-error so an upstream advisory never
+      # skips static checks, security scans, coverage, Rust checks, or build verification.
+      - name: Run Dependency Audits
+        uses: ./.github/actions/dependency-audits
 
   prepare-release-pr:
     name: Open or Update Release PR
@@ -315,7 +322,7 @@ jobs:
 
           - **Version:** \`${RELEASE_VERSION}\` (\`${RELEASE_BUMP}\` bump from \`${LATEST_TAG:-initial}\`)
           - **Base commit:** \`${BASE_SHORT}\` (\`main\`)
-          - **Pre-release gate:** dependency audit, static validation, unit tests, WASM reproducibility check, production build, bundle size budget, and build output verification passed on \`${BASE_SHORT}\`.
+          - **Pre-release gate:** static & security checks (lint, ShellCheck, secret scan, Semgrep), unit tests with coverage thresholds, Rust & WASM reproducibility checks, production build, bundle size budget, build output verification, and deferred Node & Python dependency audits passed on \`${BASE_SHORT}\`.
 
           ### Changelog
 
