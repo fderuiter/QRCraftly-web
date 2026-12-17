@@ -9,6 +9,9 @@ export const BRAND_TEMPLATES_STORAGE_KEY = 'qrcraftly:brand-templates';
 /** Maximum allowed custom templates in browser persistent storage. */
 export const MAX_CUSTOM_TEMPLATES = 50;
 
+/** Maximum allowed brand template file size in bytes (16 KiB), matching style files. */
+export const MAX_TEMPLATE_FILE_BYTES = 16 * 1024;
+
 /** Shown when the browser blocks or fills site storage, so templates cannot be kept. */
 export const TEMPLATE_STORAGE_ERROR =
   'Your browser is blocking or has filled site storage, so templates cannot be saved here.';
