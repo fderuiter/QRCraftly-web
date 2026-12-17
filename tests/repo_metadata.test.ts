@@ -406,8 +406,17 @@ describe('scripts/ci/metadata_issue.js alert lifecycle', () => {
 describe('sync-repo-metadata.yml workflow invariants', () => {
   const workflow = read('.github/workflows/sync-repo-metadata.yml');
 
-  it('triggers on pushes to main touching .github/repo-metadata.json, weekly schedule, and workflow_dispatch', () => {
-    expect(workflow).toMatch(/push:\r?\n\s+branches: \[main\]\r?\n\s+paths:\r?\n\s+- '\.github\/repo-metadata\.json'/);
+  it('triggers on pushes to main touching metadata, workflow, CI scripts, or social preview, plus weekly schedule and workflow_dispatch', () => {
+    const pushPathsBlock =
+      workflow.match(/push:\r?\n\s+branches: \[main\]\r?\n\s+paths:\r?\n((?:\s+- '[^']+'\r?\n)+)/)?.[1] ?? '';
+    const pushPaths = [...pushPathsBlock.matchAll(/^\s+- '([^']+)'$/gm)].map((match) => match[1]);
+    expect(pushPaths).toEqual([
+      '.github/repo-metadata.json',
+      '.github/workflows/sync-repo-metadata.yml',
+      'scripts/ci/repo_metadata.js',
+      'scripts/ci/metadata_issue.js',
+      'docs/assets/social-preview.png',
+    ]);
     expect(workflow).toMatch(/schedule:\r?\n\s+- cron: '[^']+'/);
     expect(workflow).toContain('workflow_dispatch:');
   });

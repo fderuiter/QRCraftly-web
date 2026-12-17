@@ -1,9 +1,11 @@
 name: Sync Repository Metadata
 
 # Checks live GitHub repository metadata and Social preview parity against `.github/repo-metadata.json`
-# on a weekly schedule using the built-in GITHUB_TOKEN (no personal access token required, ADR 0054).
-# When live settings drift, `check-drift` opens or updates one tracking issue with copy-paste
-# remediation steps (`pnpm run repo:sync-metadata`) and closes it automatically once parity returns.
+# on pushes to `main` touching metadata, workflow, sync scripts, or the Social preview asset, on a
+# weekly schedule, and on manual dispatches using the built-in GITHUB_TOKEN (no personal access token
+# required, ADR 0054). When live settings drift, `check-drift` opens or updates one tracking issue
+# with copy-paste remediation steps (`pnpm run repo:sync-metadata`) and closes it automatically once
+# parity returns.
 #
 # If optional repository secret `REPO_METADATA_TOKEN` (fine-grained PAT or GitHub App token scoped
 # to `fderuiter/QRCraftly-web` Administration: Read and write) is configured, the `sync` job also
@@ -14,6 +16,10 @@ on:
     branches: [main]
     paths:
       - '.github/repo-metadata.json'
+      - '.github/workflows/sync-repo-metadata.yml'
+      - 'scripts/ci/repo_metadata.js'
+      - 'scripts/ci/metadata_issue.js'
+      - 'docs/assets/social-preview.png'
   schedule:
     - cron: '0 6 * * 1' # Every Monday at 06:00 UTC
   workflow_dispatch:
