@@ -42,16 +42,16 @@ test.describe('Generator power features (#1059, #1061)', () => {
     await expect(page.getByRole('radio', { name: 'Select Standard Industrial pattern' })).toBeChecked();
   });
 
-  test('the style gallery draws the visitor\'s QR in each look and applies one with a click', async ({ page }) => {
+  test('live QR thumbnails draw the visitor\'s QR in each look inside Pattern & Colors and apply one with a click', async ({ page }) => {
     await gotoHydrated(page, '/');
-    await page.getByRole('button', { name: 'Style Gallery' }).click();
-    const patterns = page.getByRole('radiogroup', { name: 'Patterns' });
+    await page.getByText('Live QR thumbnails').click();
+    const patterns = page.getByRole('radiogroup', { name: 'Pattern Style' });
     await expect(patterns.locator('img')).toHaveCount(8);
 
     await patterns.getByRole('radio', { name: /Modern Soft pattern/ }).click();
-    await expect(page.getByRole('radio', { name: 'Select Modern Soft pattern' })).toBeChecked();
+    await expect(patterns.getByRole('radio', { name: /Modern Soft pattern/ })).toBeChecked();
     await page.getByRole('button', { name: 'Undo style change' }).click();
-    await expect(page.getByRole('radio', { name: 'Select Standard Industrial pattern' })).toBeChecked();
+    await expect(patterns.getByRole('radio', { name: /Standard Industrial pattern/ })).toBeChecked();
   });
 
   test('the cheat sheet ignores bare ? and opens with Ctrl+/', async ({ page }) => {

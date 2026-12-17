@@ -1,7 +1,9 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import type { QRConfig, QRStyle } from '@/packages/core/types';
 import { PATTERNS } from '../../constants';
 import { LOW_RELIABILITY_PATTERNS } from '@/packages/scannability/policy';
+import { styleScanTone } from '../../utils/styleGallery';
 import { PatternModule } from '../ui/PatternModule';
 import { Alert } from '../ui/Alert';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -17,9 +19,22 @@ const EyeShapePlaceholder = () => <Skeleton className="mt-5 h-52 w-full" />;
 interface PatternControlsProps {
   config: QRConfig;
   onChange: (updates: Partial<QRConfig>) => void;
+  /** Committed style shown as checked while another tile is hover-previewed. */
+  selectedStyle?: QRStyle;
+  /** Whether live QR thumbnails and scan outlook indicators are enabled. */
+  showLiveThumbnails?: boolean;
+  /** Generated thumbnail SVG data URLs keyed by `pattern:<id>`. */
+  thumbnails?: Readonly<Record<string, string>>;
 }
 
-export const PatternControls: React.FC<PatternControlsProps> = ({ config, onChange }) => {
+export const PatternControls: React.FC<PatternControlsProps> = ({
+  config,
+  onChange,
+  selectedStyle,
+  showLiveThumbnails = false,
+  thumbnails,
+}) => {
+  const activeStyle = selectedStyle ?? config.style;
   const isLowReliability = LOW_RELIABILITY_PATTERNS.includes(config.style);
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => {
@@ -41,23 +56,49 @@ export const PatternControls: React.FC<PatternControlsProps> = ({ config, onChan
       <SegmentedControl<QRStyle>
         appearance="tiles"
         label="Pattern Style"
-        className="grid-cols-4"
-        value={config.style}
+        className={showLiveThumbnails ? 'grid-cols-3 text-xs' : 'grid-cols-4'}
+        value={activeStyle}
         onChange={(style) => onChange({ style })}
-        options={PATTERNS.map((pattern) => ({
-          value: pattern.id,
-          ariaLabel: `Select ${pattern.label} pattern`,
-          label: (
-            <>
-              <span className="grid size-8 grid-cols-2 gap-0.5 p-1" aria-hidden="true">
-                {[1, 2, 3, 4].map((i) => (
-                  <PatternModule key={i} style={pattern.id} />
-                ))}
+        options={PATTERNS.map((pattern) => {
+          const tileId = `pattern:${pattern.id}`;
+          const tone = styleScanTone({
+            style: pattern.id,
+            fgColor: config.fgColor,
+            bgColor: config.bgColor,
+            eyeColor: config.eyeColor,
+          });
+          const src = thumbnails?.[tileId];
+          return {
+            value: pattern.id,
+            ariaLabel: showLiveThumbnails
+              ? `Select ${pattern.label} pattern, ${tone === 'good' ? 'expected to scan' : 'test before printing'}`
+              : `Select ${pattern.label} pattern`,
+            label: showLiveThumbnails ? (
+              <span data-choice={tileId} className="flex w-full flex-col items-center gap-1">
+                <span className="relative block size-16 overflow-hidden rounded-md bg-surface-sunken ring-1 ring-line">
+                  {src && <img src={src} alt="" width={64} height={64} className="size-full" draggable={false} />}
+                </span>
+                <span className="flex items-center gap-1 text-center leading-tight">
+                  {tone === 'good' ? (
+                    <CircleCheck className="size-3 shrink-0 text-success" aria-hidden="true" />
+                  ) : (
+                    <TriangleAlert className="size-3 shrink-0 text-warning" aria-hidden="true" />
+                  )}
+                  {pattern.label}
+                </span>
               </span>
-              <span className="leading-tight">{pattern.label}</span>
-            </>
-          ),
-        }))}
+            ) : (
+              <span data-choice={tileId} className="flex w-full flex-col items-center gap-1">
+                <span className="grid size-8 grid-cols-2 gap-0.5 p-1" aria-hidden="true">
+                  {[1, 2, 3, 4].map((i) => (
+                    <PatternModule key={i} style={pattern.id} />
+                  ))}
+                </span>
+                <span className="leading-tight">{pattern.label}</span>
+              </span>
+            ),
+          };
+        })}
       />
 
       {isMounted ? (

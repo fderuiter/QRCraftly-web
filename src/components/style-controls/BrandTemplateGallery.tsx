@@ -239,7 +239,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
         id="brand-templates-panel"
         role="tabpanel"
         aria-labelledby={`brand-templates-tab-${activeTab}`}
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+        className="grid grid-cols-1 gap-3"
       >
         {(activeTab === 'presets' ? PREBUILT_TEMPLATES : customTemplates).map((template) => {
           const isSelected = selectedId === template.id;
@@ -293,8 +293,8 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
 
                 {/* Name & Metadata */}
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <h4 className="truncate text-sm font-semibold text-fg">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h4 className="text-sm leading-snug font-semibold text-fg">
                       {template.name}
                     </h4>
                     {isSelected && (
@@ -304,7 +304,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
                     )}
                   </div>
                   {template.description && (
-                    <p className="line-clamp-2 text-xs text-fg-muted">
+                    <p className="mt-0.5 text-xs text-fg-muted">
                       {template.description}
                     </p>
                   )}

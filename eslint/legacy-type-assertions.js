@@ -12,7 +12,6 @@ export const LEGACY_TYPE_ASSERTION_BUDGETS = Object.freeze({
   "src/components/inputs/WifiInput.tsx": 3,
   "src/components/style-controls/BorderControls.tsx": 3,
   "src/components/style-controls/FrameControls.tsx": 3,
-  "src/components/style-controls/StyleGallery.tsx": 3,
   "src/context/QRContext.tsx": 3,
   "src/hooks/useDynamicFocus.ts": 3,
   "src/packages/qr-matrix/lib/mazeContract.ts": 3,

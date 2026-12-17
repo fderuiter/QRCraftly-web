@@ -970,7 +970,7 @@ describe('Generator workspace structure (#795, #802)', { timeout: 20000 }, () =>
   it('groups appearance into disclosure sections that expose state and keep their content mounted', async () => {
     render(<ToastProvider><QRTool /></ToastProvider>);
     const patterns = await screen.findByRole('button', { name: 'Pattern & Colors' }, { timeout: 10000 });
-    const layout = screen.getByRole('button', { name: 'Layout & Border' });
+    const layout = screen.getByRole('button', { name: 'Layout, Border & Frame' });
     const logo = screen.getByRole('button', { name: 'Logo' });
 
     expect(patterns).toHaveAttribute('aria-expanded', 'true');
@@ -980,7 +980,7 @@ describe('Generator workspace structure (#795, #802)', { timeout: 20000 }, () =>
     fireEvent.click(layout);
     expect(layout).toHaveAttribute('aria-expanded', 'true');
     // The section's controls load on first open, then stay mounted.
-    const headline = await screen.findByRole('radio', { name: /Minimalist template/i });
+    const headline = await screen.findByRole('radio', { name: /Minimalist card style/i });
     fireEvent.click(headline);
     const headlineInput = screen.getByLabelText('Template headline');
     fireEvent.change(headlineInput, { target: { value: 'Scan me' } });

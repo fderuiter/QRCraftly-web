@@ -65,6 +65,7 @@ export function buildPresetColorPatch(
     eyeFrameColor: preset.eye,
     eyeBallColor: preset.eye,
     ...resetCustomEyeFlag,
+    gradientType: 'none',
     gradientColorStops: [
       { offset: 0, color: preset.fg },
       { offset: 1, color: stop1 },

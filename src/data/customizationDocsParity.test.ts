@@ -176,9 +176,10 @@ describe('customization and export documentation parity', () => {
       'Square (1:1)',
       'Portrait (4:5)',
       'Story (9:16)',
+      'Card Style',
       'Minimalist',
       'Gradient',
-      'Solid Frame',
+      'Solid Card',
       'Wi-Fi Card',
       'Dashed',
       'Dotted',
@@ -199,7 +200,11 @@ describe('customization and export documentation parity', () => {
     const guide = getGuide('qr-code-customization-parameters')!;
     const text = collectGuideText(guide);
 
-    // Brand templates & Style Gallery
+    // Brand Templates & Live QR thumbnails inside Pattern & Colors
+    expect(text).toContain('Brand Templates');
+    expect(text).toContain('Live QR thumbnails');
+    expect(text).toContain('Mosaic Image');
+    expect(text).toContain('Layout, Border & Frame');
     expect(text).toContain(`${PREBUILT_TEMPLATES.length} ready-made presets`);
     expect(text).toContain(`up to ${MAX_CUSTOM_TEMPLATES} custom templates`);
     expect(text).toContain(BRAND_TEMPLATES_STORAGE_KEY);

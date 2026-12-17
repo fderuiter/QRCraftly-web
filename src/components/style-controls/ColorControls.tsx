@@ -1,9 +1,11 @@
 import React, { useMemo } from 'react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { hasCustomEyeColor } from '@/packages/core/config';
 import type { GradientType, QRConfig } from '@/packages/core/types';
 import { PRESET_COLORS, MIN_CONTRAST_THRESHOLD, buildPresetColorPatch, DEFAULT_GRADIENT_END_COLOR } from '../../constants';
 import { getContrastRatio } from '@/packages/core/encoding';
 import { announcePolitely } from '../../utils/a11y';
+import { styleScanTone } from '../../utils/styleGallery';
 import { ColorInput } from '../ui/ColorInput';
 import { RangeInput } from '../ui/RangeInput';
 import { SegmentedControl } from '../ui/SegmentedControl';
@@ -13,6 +15,12 @@ import { ContrastBadge, ContrastBanner } from './ContrastWarning';
 interface ColorControlsProps {
   config: QRConfig;
   onChange: (updates: Partial<QRConfig>) => void;
+  /** Committed configuration used to keep the checked preset stable during mouse hover previews. */
+  displayConfig?: QRConfig;
+  /** Whether live QR thumbnails and scan outlook indicators are enabled. */
+  showLiveThumbnails?: boolean;
+  /** Generated thumbnail SVG data URLs keyed by `color:<label>`. */
+  thumbnails?: Readonly<Record<string, string>>;
 }
 
 /** The background colour, with a switch for a transparent background. */
@@ -38,11 +46,11 @@ const BackgroundColorField: React.FC<ColorControlsProps> = ({ config, onChange }
   );
 };
 
-const PRESET_OPTIONS = PRESET_COLORS.map((preset) => ({
+const STATIC_PRESET_OPTIONS = PRESET_COLORS.map((preset) => ({
   value: preset.label,
   ariaLabel: `Select ${preset.label} theme`,
   label: (
-    <>
+    <span data-choice={`color:${preset.label}`} className="flex w-full flex-col items-center gap-1">
       {/* Use SVG presentation attributes instead of inline styles for CSP compliance */}
       <svg viewBox="0 0 40 40" className="size-7 shrink-0 rounded ring-1 ring-line-strong" aria-hidden="true">
         <rect width="40" height="40" fill={preset.bg} />
@@ -50,7 +58,7 @@ const PRESET_OPTIONS = PRESET_COLORS.map((preset) => ({
         <rect x="11" y="11" width="18" height="18" rx="1" fill={preset.eye} />
       </svg>
       <span className="min-w-0 leading-tight">{preset.label}</span>
-    </>
+    </span>
   ),
 }));
 
@@ -60,7 +68,16 @@ const FILL_MODE_OPTIONS: Array<{ value: GradientType; label: string }> = [
   { value: 'radial', label: 'Radial' },
 ];
 
-export const ColorControls: React.FC<ColorControlsProps> = ({ config, onChange }) => {
+export const ColorControls: React.FC<ColorControlsProps> = ({
+  config,
+  onChange,
+  displayConfig,
+  showLiveThumbnails = false,
+  thumbnails,
+}) => {
+  const selectionConfig = displayConfig ?? config;
+  const selectionGradientType: GradientType = selectionConfig.gradientType || 'none';
+  const selectionHasCustomEyes = hasCustomEyeColor(selectionConfig);
 
   const activeGradientType: GradientType = config.gradientType || 'none';
   const colorStops = (config.gradientColorStops && config.gradientColorStops.length > 0)
@@ -98,21 +115,54 @@ export const ColorControls: React.FC<ColorControlsProps> = ({ config, onChange }
     contrastRatios.eyeFrame < MIN_CONTRAST_THRESHOLD ||
     contrastRatios.eyeBall < MIN_CONTRAST_THRESHOLD;
   const worstContrast = Math.min(contrastRatios.fg, contrastRatios.eyeFrame, contrastRatios.eyeBall);
-  const selectedPreset = activeGradientType === 'none'
+  const selectedPreset = selectionGradientType === 'none'
     ? PRESET_COLORS.find((preset) => {
         const presetHasCustomEyes = preset.eye.toLowerCase() !== preset.fg.toLowerCase();
-        if (config.fgColor !== preset.fg || config.bgColor !== preset.bg || isCustomEyes !== presetHasCustomEyes) {
+        if (selectionConfig.fgColor !== preset.fg || selectionConfig.bgColor !== preset.bg || selectionHasCustomEyes !== presetHasCustomEyes) {
           return false;
         }
-        if (!isCustomEyes) {
+        if (!selectionHasCustomEyes) {
           return true;
         }
         return (
-          (config.eyeFrameColor || config.eyeColor) === preset.eye &&
-          (config.eyeBallColor || config.eyeColor) === preset.eye
+          (selectionConfig.eyeFrameColor || selectionConfig.eyeColor) === preset.eye &&
+          (selectionConfig.eyeBallColor || selectionConfig.eyeColor) === preset.eye
         );
       })
     : undefined;
+
+  const presetOptions = useMemo(() => {
+    if (!showLiveThumbnails) return STATIC_PRESET_OPTIONS;
+    return PRESET_COLORS.map((preset) => {
+      const tileId = `color:${preset.label}`;
+      const tone = styleScanTone({
+        style: selectionConfig.style,
+        fgColor: preset.fg,
+        bgColor: preset.bg,
+        eyeColor: preset.eye,
+      });
+      const src = thumbnails?.[tileId];
+      return {
+        value: preset.label,
+        ariaLabel: `Select ${preset.label} theme, ${tone === 'good' ? 'expected to scan' : 'test before printing'}`,
+        label: (
+          <span data-choice={tileId} className="flex w-full flex-col items-center gap-1">
+            <span className="relative block size-16 overflow-hidden rounded-md bg-surface-sunken ring-1 ring-line">
+              {src && <img src={src} alt="" width={64} height={64} className="size-full" draggable={false} />}
+            </span>
+            <span className="flex items-center gap-1 text-center leading-tight">
+              {tone === 'good' ? (
+                <CircleCheck className="size-3 shrink-0 text-success" aria-hidden="true" />
+              ) : (
+                <TriangleAlert className="size-3 shrink-0 text-warning" aria-hidden="true" />
+              )}
+              {preset.label}
+            </span>
+          </span>
+        ),
+      };
+    });
+  }, [showLiveThumbnails, selectionConfig.style, thumbnails]);
 
   return (
     <div>
@@ -124,18 +174,15 @@ export const ColorControls: React.FC<ColorControlsProps> = ({ config, onChange }
       <SegmentedControl<string>
         appearance="tiles"
         label="Color Presets"
-        className="mb-5 grid-cols-3"
+        className={showLiveThumbnails ? 'mb-5 grid-cols-3 text-xs' : 'mb-5 grid-cols-3'}
         value={selectedPreset?.label ?? ''}
         onChange={(label) => {
           const preset = PRESET_COLORS.find((p) => p.label === label);
           if (preset) {
-            onChange({
-              ...buildPresetColorPatch(preset, config),
-              gradientType: 'none',
-            });
+            onChange(buildPresetColorPatch(preset, selectionConfig));
           }
         }}
-        options={PRESET_OPTIONS}
+        options={presetOptions}
       />
 
       <div className="mb-4">

@@ -1592,7 +1592,7 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
     seoTitle: 'QR Code Customization Guide: Styles, Colors & Logos | QRCraftly',
     description:
       'Reference for QR code visual styling: templates, 8 patterns, gradients, 4.5:1 contrast, layouts, borders, CTA frames, logo width caps and Mosaic.',
-    lead: 'Every control under Customize Appearance changes how a camera reads your QR code. This reference covers every visual styling setting in the studio, including brand templates, the live Style Gallery, module patterns, locator eye shapes, gradients, 4.5:1 contrast rules, export layouts, borders, CTA frames, center logo cutouts, Mosaic image tiling, and quiet zone margins.',
+    lead: 'Every control under Customize Appearance changes how a camera reads your QR code. This reference covers every visual styling setting in the studio, including Brand Templates, Pattern & Colors with Live QR thumbnails, module patterns, locator eye shapes, gradients, 4.5:1 contrast rules, export layouts, borders, CTA frames, center logo cutouts, Mosaic Image tiling, and quiet zone margins.',
     datePublished: '2026-11-16',
     dateModified: '2026-11-19',
     sections: [
@@ -1621,19 +1621,19 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
       },
       {
         id: 'templates-and-style-gallery',
-        heading: 'Brand templates and the live Style Gallery',
+        heading: 'Brand Templates and Live QR thumbnails',
         blocks: [
           {
             type: 'p',
-            text: 'The top of Customize Appearance gives you two fast starting points before you tune individual sliders: reusable Templates and the live Style Gallery.',
+            text: 'The top of Customize Appearance gives you two fast starting points before you tune individual sliders: reusable Brand Templates and the unified Pattern & Colors section.',
           },
           {
             type: 'ul',
             items: [
-              'Presets and My Templates: The Templates panel includes 8 ready-made presets under Presets and stores up to 50 custom templates under My Templates in your browser’s local storage (key qrcraftly:brand-templates).',
+              'Ready-made and My templates: The Brand Templates panel includes 8 ready-made presets under Ready-made and stores up to 50 custom templates under My templates in your browser’s local storage (key qrcraftly:brand-templates).',
               'Save, Import JSON, and Export JSON: Use “Save as template” to store your current visual settings, “Export JSON” to download a portable template file, and “Import JSON” to load a saved template on another device. Templates save visual style fields only: QR payload content, headline or badge text, and uploaded logo or Mosaic images are stripped so private content is never written to template files.',
-              'Live Style Gallery thumbnails: Style Gallery draws 17 live previews directly on your own QR code content across two tabs: 8 module styles under Patterns and 9 palettes under Colors. Hovering a tile with a mouse previews that look on the main canvas without committing it.',
-              'Surprise me and Undo / Redo: Clicking “Surprise me” picks a randomized pattern and color combination that satisfies contrast and scan checks. Every gallery pick or slider edit can be stepped back or forward with the “Undo style change” and “Redo style change” buttons.',
+              'Live QR thumbnails: Turn on Live QR thumbnails inside Pattern & Colors to draw 17 live previews directly on your own QR code content across 8 module styles and 9 palettes. Hovering any pattern or color preset tile with a mouse previews that look on the main canvas without committing it.',
+              'Surprise me and Undo / Redo: Clicking “Surprise me” picks a randomized pattern and color combination that satisfies contrast and scan checks. Every pick or slider edit can be stepped back or forward with the “Undo style change” and “Redo style change” buttons.',
             ],
           },
         ],
@@ -1649,7 +1649,7 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
           {
             type: 'table',
             caption: 'QR code pattern styles and scan characteristics',
-            head: ['Pattern (Style Gallery name)', 'Visual geometry', 'Recommended use'],
+            head: ['Pattern (Pattern Style name)', 'Visual geometry', 'Recommended use'],
             rows: [
               ['Standard (Standard Industrial)', 'Solid square modules with sharp corners', 'Highest scanner compatibility, small labels, long distances'],
               ['Modern (Modern Soft)', 'Rounded squares with softened corners', 'Business cards, product packaging, clean interfaces'],
@@ -1703,14 +1703,14 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
         blocks: [
           {
             type: 'p',
-            text: 'The Layout & Border accordion groups three outer presentation layers that wrap around the QR code without altering its internal matrix:',
+            text: 'The Layout, Border & Frame accordion groups three outer presentation layers that wrap around the QR code without altering its internal matrix:',
           },
           {
             type: 'table',
             caption: 'Outer layout, border, and CTA badge parameters',
             head: ['Control group', 'Available options and ranges', 'Behavior and scan notes'],
             rows: [
-              ['Export Layout', 'Aspect ratios: Square (1:1), Portrait (4:5), Story (9:16). Templates: None, Minimalist, Gradient, Solid Frame, and Wi-Fi Card. QR Scale: 50% to 150% (default 100%).', 'Adds a styled card canvas with optional Headline and Subtext. Wi-Fi Card is available for Wi-Fi codes and resets to Solid Frame if you switch to another QR type. Template Background and Template Text Color each toggle between Inherit and Custom (checked against 4.5:1 text contrast).'],
+              ['Export Layout', 'Aspect ratios: Square (1:1), Portrait (4:5), Story (9:16). Card Style: None, Minimalist, Gradient, Solid Card, and Wi-Fi Card. QR Scale: 50% to 150% (default 100%).', 'Adds a styled card canvas with optional Headline and Subtext. Wi-Fi Card is available for Wi-Fi codes and resets to Solid Card if you switch to another QR type. Template Background and Template Text Color each toggle between Inherit and Custom (checked against 4.5:1 text contrast).'],
               ['Border', 'Enable Border switch. Border Style: Solid, Dashed, Dotted, Double. Border Width: 1.0% to 15.0% (default 5.0%). Border Color, Border text (Top Center or Bottom Center) with Border Text Color, plus secondary border logo (Bottom Center or Bottom Right).', 'Drawn outside the quiet zone margin so a dark border never touches or crowds the three corner finder patterns. Secondary border logos accept JPEG, PNG, WebP, or SVG up to 2 MB via Add Logo / Change, and Border Text Color warns below 4.5:1 against Solid borders.'],
               ['Frame & CTA Badge', 'Frame Shape: None, Pill Badge, Banner Bar, Speech Bubble, Full Card. Position: Bottom, Top, Left, Right (4 positions). Badge Icon: None plus 6 icons (QR Scan, Camera, Star, Heart, Info, Phone). Call-to-Action Text with 4 presets (SCAN ME, VISIT US, DOWNLOAD APP, VIEW MENU). Badge Font: 5 options (Sans Serif, Serif, Monospace, Display, Cursive).', 'Pairs a call-to-action label with Frame Background and Text & Icon Color (checked for 4.5:1 contrast). Note that PDF and EPS vector exports always substitute Helvetica for Badge Font so print prepress Rip workflows never fail on missing system fonts.'],
             ],
@@ -1743,7 +1743,7 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
         blocks: [
           {
             type: 'p',
-            text: 'Inside the Logo accordion, the Mosaic section blends a photograph or illustration across the QR matrix in your browser (also available on the [image QR code](/mosaic-qr-code) page). Uploads accept JPEG, PNG, WebP, or SVG up to 2 MB, stay strictly in volatile browser memory, and automatically promote Error Correction Level to H.',
+            text: 'The top-level Mosaic Image accordion blends a photograph or illustration across the QR matrix in your browser (also available on the [image QR code](/mosaic-qr-code) page). Uploads accept JPEG, PNG, WebP, or SVG up to 2 MB, stay strictly in volatile browser memory, and automatically promote Error Correction Level to H.',
           },
           {
             type: 'ul',

@@ -134,9 +134,9 @@ test.describe('Automated Workbox Precaching and Offline Readiness', () => {
   });
 
   test('Constraint 2: Mosaic QR designs are transient and fully cleared on page refresh', async ({ page }) => {
-    // Mosaic QR lives in the Logo section of the appearance accordion
-    await page.getByRole('button', { name: 'Logo', exact: true }).click();
-    const fileInput = page.getByRole('region', { name: 'Logo' }).getByLabel('Upload mosaic design', { exact: true });
+    // Mosaic QR lives in the top-level Mosaic Image section of the appearance accordion
+    await page.getByRole('button', { name: 'Mosaic Image', exact: true }).click();
+    const fileInput = page.getByRole('region', { name: 'Mosaic Image' }).getByLabel('Upload mosaic design', { exact: true });
     await expect(fileInput).toBeAttached();
 
     await fileInput.setInputFiles({

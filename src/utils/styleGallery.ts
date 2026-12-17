@@ -4,7 +4,10 @@ import { LOW_RELIABILITY_PATTERNS } from '@/packages/scannability/policy';
 import { getContrastRatio } from '@/packages/core/encoding';
 
 /** The settings a gallery tile or "Surprise me" changes. */
-export type StyleChoice = Pick<QRConfig, 'style' | 'fgColor' | 'bgColor' | 'eyeColor' | 'eyeFrameColor' | 'eyeBallColor' | 'isCustomEyeColor'>;
+export type StyleChoice = Pick<
+  QRConfig,
+  'style' | 'fgColor' | 'bgColor' | 'eyeColor' | 'eyeFrameColor' | 'eyeBallColor' | 'isCustomEyeColor' | 'gradientType' | 'gradientColorStops'
+>;
 
 /** Scan outlook shown by the dot on a gallery tile. */
 export type StyleScanTone = 'good' | 'check';
@@ -24,7 +27,8 @@ export function styleScanTone(choice: StyleChoice): StyleScanTone {
 
 /**
  * Picks a random look that is expected to scan: a pattern without a scan concern and a
- * colour preset with enough contrast. It avoids repeating the current look when another exists.
+ * colour preset with enough contrast. Clears any active gradient or custom eye color overrides.
+ * It avoids repeating the current look when another exists.
  * @param random - Source of numbers in [0, 1); pass `Math.random` or a seeded generator.
  * @param current - The look on screen, which the pick differs from when possible.
  * @returns Pattern and colours to apply.
@@ -33,7 +37,16 @@ export function surpriseStyle(random: () => number, current?: StyleChoice): Styl
   const choices: StyleChoice[] = [];
   for (const { id: style } of PATTERNS) {
     for (const preset of PRESET_COLORS) {
-      const choice = { style, fgColor: preset.fg, bgColor: preset.bg, eyeColor: preset.eye };
+      const choice: StyleChoice = {
+        style,
+        fgColor: preset.fg,
+        bgColor: preset.bg,
+        eyeColor: preset.eye,
+        eyeFrameColor: preset.eye,
+        eyeBallColor: preset.eye,
+        isCustomEyeColor: undefined,
+        gradientType: 'none',
+      };
       if (styleScanTone(choice) === 'good') choices.push(choice);
     }
   }
