@@ -521,8 +521,8 @@ describe('Input Character Counts', () => {
 
     render(<WifiInput data={data} onChange={mockOnChange} />);
 
-    // Password has maxLength 63
-    expect(screen.getByText('0 / 63')).toBeInTheDocument();
+    // Password has maxLength 64 (8-63 char passphrase or 64-char hex PSK)
+    expect(screen.getByText('0 / 64')).toBeInTheDocument();
   });
 
   it('renders character count for Email Subject', () => {
@@ -660,20 +660,20 @@ describe('InputPanel Security (Input Limits)', () => {
     expect(ssid).toHaveAttribute('maxLength', '32');
 
     const wifiPasswordInput = screen.getByLabelText('Password');
-    expect(wifiPasswordInput).toHaveAttribute('maxLength', '63');
+    expect(wifiPasswordInput).toHaveAttribute('maxLength', '64');
   });
 
   it('enforces maxLength on Email inputs', () => {
     render(<InputPanel config={{ ...DEFAULT_CONFIG, type: QRType.EMAIL }} onChange={mockOnChange} />);
 
     const emailAddressInput = screen.getByLabelText('Email Address');
-    expect(emailAddressInput).toHaveAttribute('maxLength', '254'); // RFC 5321
+    expect(emailAddressInput).toHaveAttribute('maxLength', '1024');
 
     const ccInput = screen.getByLabelText('CC');
-    expect(ccInput).toHaveAttribute('maxLength', '254');
+    expect(ccInput).toHaveAttribute('maxLength', '1024');
 
     const bccInput = screen.getByLabelText('BCC');
-    expect(bccInput).toHaveAttribute('maxLength', '254');
+    expect(bccInput).toHaveAttribute('maxLength', '1024');
 
     const subject = screen.getByLabelText('Subject');
     expect(subject).toHaveAttribute('maxLength', '200');

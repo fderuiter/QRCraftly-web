@@ -38,18 +38,27 @@ interface HintListProps {
 
 /** Hints shown under a field. They never block: the person can ignore every one of them. */
 const HintList: React.FC<HintListProps> = ({ id, findings }) => (
-  <ul id={id} className="mt-1 space-y-1 text-xs" aria-live="polite" data-testid="field-hints">
-    {findings.map((finding) => (
-      <li key={finding.code} className={`flex gap-1.5 ${finding.severity === 'caution' ? 'text-warning' : 'text-fg-muted'}`}>
-        {finding.severity === 'caution' ? (
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        ) : (
-          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        )}
-        {finding.message}
-      </li>
-    ))}
-  </ul>
+  <div
+    id={id}
+    aria-live="polite"
+    className={findings.length === 0 ? 'sr-only' : undefined}
+    data-testid={findings.length > 0 ? 'field-hints' : undefined}
+  >
+    {findings.length > 0 && (
+      <ul className="mt-1 space-y-1 text-xs">
+        {findings.map((finding) => (
+          <li key={finding.code} className={`flex gap-1.5 ${finding.severity === 'caution' ? 'text-warning' : 'text-fg-muted'}`}>
+            {finding.severity === 'caution' ? (
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            )}
+            {finding.message}
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
 );
 
 interface LinkHintsProps {
@@ -62,9 +71,10 @@ interface LinkHintsProps {
 /**
  * Phishing hints under a link field (#1159): says when the address looks like a lookalike, a
  * shortener, an IP address and so on. Waits for a pause in typing and loads the analysis on
- * demand, so the generator's first load does not carry it.
+ * demand, so the generator's first load does not carry it. Always keeps its live region
+ * mounted so the field's `aria-describedby` reference stays valid.
  * @param props - Component properties.
- * @returns The hint list, or nothing while there is nothing to say.
+ * @returns A persistent live-region container with hint items when findings exist.
  */
 export const LinkHints: React.FC<LinkHintsProps> = ({ fieldId, address }) => {
   const [findings, setFindings] = useState<LinkFinding[]>([]);
@@ -90,7 +100,6 @@ export const LinkHints: React.FC<LinkHintsProps> = ({ fieldId, address }) => {
     };
   }, [address]);
 
-  if (findings.length === 0) return null;
   return <HintList id={hintsId(fieldId)} findings={findings} />;
 };
 
@@ -102,8 +111,13 @@ interface FieldNotesProps {
 
 /**
  * Cautions under a field that need no analysis, such as a dialer code in a phone number.
+ * Always keeps its live region mounted so the field's `aria-describedby` reference stays valid.
  * @param props - Component properties.
- * @returns The note list, or nothing when there are no notes.
+ * @returns A persistent live-region container with note items when notes exist.
  */
-export const FieldNotes: React.FC<FieldNotesProps> = ({ fieldId, notes }) =>
-  notes.length === 0 ? null : <HintList id={hintsId(fieldId)} findings={notes.map((message) => ({ code: message, severity: 'caution', message }))} />;
+export const FieldNotes: React.FC<FieldNotesProps> = ({ fieldId, notes }) => (
+  <HintList
+    id={hintsId(fieldId)}
+    findings={notes.map((message) => ({ code: message, severity: 'caution', message }))}
+  />
+);

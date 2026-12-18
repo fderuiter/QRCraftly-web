@@ -67,7 +67,7 @@ export const MeetingInput: React.FC<MeetingInputProps> = ({
         error={violation ? describeViolation(violation) : undefined}
         aria-describedby={hintsId("meeting-url")}
       />
-      {!violation && <LinkHints fieldId="meeting-url" address={data.url} />}
+      <LinkHints fieldId="meeting-url" address={violation ? "" : data.url} />
 
       {data.url && parsed.service !== "unknown" && (
         <div className="space-y-1 rounded-lg border border-line bg-surface-sunken p-3 text-xs">

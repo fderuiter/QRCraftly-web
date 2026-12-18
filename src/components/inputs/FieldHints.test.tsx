@@ -23,13 +23,16 @@ import { axe } from '../../../tests/utils/axe';
 import { CryptoNetwork, type MeetingData } from '@/packages/qr-payload/core';
 import { QRType } from '@/packages/core/types';
 import { UrlInput } from './UrlInput';
+import { WifiInput } from './WifiInput';
 import { MeetingInput } from './MeetingInput';
 import { EventInput } from './EventInput';
 import { PhoneInput } from './PhoneInput';
 import { SmsInput } from './SmsInput';
+import { VCardInput } from './VCardInput';
 import { PaymentInput } from './PaymentInput';
 import { firstWebAddress } from './FieldHints';
 import { findBlockingViolation } from './linkViolations';
+import { WifiEncryption } from '@/packages/core/types';
 
 const noop = () => undefined;
 
@@ -97,5 +100,89 @@ describe('generator hints (#1159)', () => {
     expect(screen.getByText(/does not pass its built-in check/)).toBeInTheDocument();
     rerender(<PaymentInput data={{ ...data, address: '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2' }} onChange={noop} />);
     expect(screen.queryByText(/does not pass its built-in check/)).not.toBeInTheDocument();
+  });
+
+  it('keeps every aria-describedby target mounted with aria-live="polite" across all seven payload input components', async () => {
+    const assertDescribedByTargetsExist = (container: HTMLElement) => {
+      const controls = container.querySelectorAll('[aria-describedby]');
+      expect(controls.length).toBeGreaterThan(0);
+      for (const control of controls) {
+        const ids = (control.getAttribute('aria-describedby') || '').trim().split(/\s+/).filter(Boolean);
+        expect(ids.length).toBeGreaterThan(0);
+        for (const id of ids) {
+          const target = container.querySelector(`#${CSS.escape(id)}`);
+          expect(target, `Expected #${id} to be mounted in DOM`).toBeInTheDocument();
+          if (id.endsWith('-hints')) {
+            expect(target).toHaveAttribute('aria-live', 'polite');
+          }
+        }
+      }
+    };
+
+    const cases = [
+      <UrlInput key="url-empty" data={{ url: '' }} onChange={noop} />,
+      <UrlInput key="url-error" data={{ url: 'javascript:alert(1)' }} onChange={noop} />,
+      <WifiInput
+        key="wifi-empty"
+        data={{ ssid: '', password: '', encryption: WifiEncryption.WPA, hidden: false }}
+        onChange={noop}
+      />,
+      <SmsInput key="sms-empty" data={{ number: '', message: '' }} onChange={noop} />,
+      <PhoneInput key="phone-empty" data={{ number: '' }} onChange={noop} />,
+      <MeetingInput key="meeting-empty" data={{ url: '' }} onChange={noop} />,
+      <MeetingInput key="meeting-error" data={{ url: 'javascript:alert(1)' }} onChange={noop} />,
+      <EventInput
+        key="event-empty"
+        data={{ title: '', startDate: '', endDate: '', location: '', description: '' }}
+        onChange={noop}
+      />,
+      <VCardInput
+        key="vcard-empty"
+        data={{
+          version: '3.0',
+          firstName: '',
+          lastName: '',
+          phone: '',
+          email: '',
+          organization: '',
+          title: '',
+          website: '',
+          photo: '',
+          street: '',
+          city: '',
+          state: '',
+          zip: '',
+          country: '',
+        }}
+        onChange={noop}
+      />,
+      <VCardInput
+        key="vcard-error"
+        data={{
+          version: '3.0',
+          firstName: '',
+          lastName: '',
+          phone: '',
+          email: '',
+          organization: '',
+          title: '',
+          website: 'javascript:alert(1)',
+          photo: 'javascript:alert(1)',
+          street: '',
+          city: '',
+          state: '',
+          zip: '',
+          country: '',
+        }}
+        onChange={noop}
+      />,
+    ];
+
+    for (const element of cases) {
+      const { container, unmount } = render(element);
+      assertDescribedByTargetsExist(container);
+      expect(await axe(container)).toHaveNoViolations();
+      unmount();
+    }
   });
 });

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { type PaymentData, CryptoNetwork } from "@/packages/qr-payload/core";
+import { type PaymentData, CryptoNetwork, describeViolation } from "@/packages/qr-payload/core";
 import { TextField, SelectField } from "../ui/FormFields";
+import { SegmentedControl, type SegmentedOption } from "../ui/SegmentedControl";
 import { isDangerousUrl } from "@/packages/core/security";
 import { FormBlock } from "../ui/FormBlock";
 import {
@@ -10,6 +11,15 @@ import {
   paymentAmountError,
   upiVpaError,
 } from "@/packages/qr-payload/payment";
+
+type SepaRemittanceMode = "unstructured" | "structured";
+
+const SEPA_REMITTANCE_OPTIONS: readonly SegmentedOption<SepaRemittanceMode>[] = [
+  { value: "unstructured", label: "Unstructured Text" },
+  { value: "structured", label: "Structured Reference" },
+];
+
+const SEPA_REMITTANCE_HELP_ID = "payment-remittance-help";
 
 interface PaymentInputProps {
   data: PaymentData;
@@ -28,6 +38,38 @@ export const PaymentInput: React.FC<PaymentInputProps> = ({
   const isUpi = data.network === CryptoNetwork.UPI;
   // The payee-name error waits until the field is left, so it does not fire while the name is typed (#1435).
   const [nameBlurred, setNameBlurred] = useState(false);
+  const [remittanceMode, setRemittanceMode] = useState<SepaRemittanceMode>(() =>
+    data.remittanceReference?.trim() && !data.label?.trim() ? "structured" : "unstructured"
+  );
+  const [prevRemittanceRef, setPrevRemittanceRef] = useState(data.remittanceReference);
+  const [prevLabel, setPrevLabel] = useState(data.label);
+
+  // Sync mode when an external hydration populates only one remittance field.
+  if (data.remittanceReference !== prevRemittanceRef || data.label !== prevLabel) {
+    setPrevRemittanceRef(data.remittanceReference);
+    setPrevLabel(data.label);
+    if (data.remittanceReference?.trim() && !data.label?.trim() && remittanceMode !== "structured") {
+      setRemittanceMode("structured");
+    } else if (data.label?.trim() && !data.remittanceReference?.trim() && remittanceMode !== "unstructured") {
+      setRemittanceMode("unstructured");
+    }
+  }
+
+  const hasSepaRemittanceConflict =
+    isSepa && Boolean(data.remittanceReference?.trim() && data.label?.trim());
+  const remittanceError = hasSepaRemittanceConflict
+    ? describeViolation("SEPA_REMITTANCE_CONFLICT_VIOLATION")
+    : undefined;
+
+  const handleRemittanceModeChange = (nextMode: SepaRemittanceMode) => {
+    if (nextMode === remittanceMode) return;
+    setRemittanceMode(nextMode);
+    if (nextMode === "structured" && data.label) {
+      onChange({ label: "" });
+    } else if (nextMode === "unstructured" && data.remittanceReference) {
+      onChange({ remittanceReference: "" });
+    }
+  };
 
   const addressError = currentAddress && isDangerousUrl(currentAddress)
     ? "Unsafe URL scheme or malicious protocol detected."
@@ -141,19 +183,6 @@ export const PaymentInput: React.FC<PaymentInputProps> = ({
         />
       )}
 
-      {capabilities.supportsRemittanceReference && (
-        <TextField
-          id="payment-remittance-reference"
-          label="Remittance Reference"
-          contextualLabel="Optional"
-          type="text"
-          maxLength={35}
-          placeholder="e.g. RF18539007547034"
-          value={data.remittanceReference || ""}
-          onChange={(e) => onChange({ remittanceReference: e.target.value })}
-        />
-      )}
-
       {capabilities.supportsVenmoTxn && (
         <SelectField
           id="payment-venmo-txn"
@@ -184,17 +213,72 @@ export const PaymentInput: React.FC<PaymentInputProps> = ({
         />
       )}
 
-      {capabilities.supportsLabel && (
-        <TextField
-          id="payment-label"
-          label={capabilities.labelFieldLabel ?? "Label / Note"}
-          contextualLabel="Optional"
-          type="text"
-          maxLength={capabilities.labelMaxLength}
-          placeholder={capabilities.labelPlaceholder ?? "e.g. Donation"}
-          value={data.label || ""}
-          onChange={(e) => onChange({ label: e.target.value })}
-        />
+      {isSepa && capabilities.supportsRemittanceReference && capabilities.supportsLabel ? (
+        <div className="space-y-3">
+          <div>
+            <span
+              id="payment-remittance-mode-label"
+              className="mb-1 block text-sm font-medium text-fg-soft"
+            >
+              Remittance
+              <span className="ml-2 text-xs font-normal text-fg-muted">
+                (Optional)
+              </span>
+            </span>
+            <SegmentedControl
+              labelledBy="payment-remittance-mode-label"
+              options={SEPA_REMITTANCE_OPTIONS}
+              value={remittanceMode}
+              onChange={handleRemittanceModeChange}
+            />
+          </div>
+
+          <div>
+            {remittanceMode === "structured" ? (
+              <TextField
+                id="payment-remittance-reference"
+                label="Remittance Reference"
+                contextualLabel="Optional"
+                type="text"
+                maxLength={35}
+                placeholder="e.g. RF18539007547034"
+                value={data.remittanceReference || ""}
+                onChange={(e) => onChange({ remittanceReference: e.target.value })}
+                aria-describedby={SEPA_REMITTANCE_HELP_ID}
+                error={remittanceError}
+              />
+            ) : (
+              <TextField
+                id="payment-label"
+                label={capabilities.labelFieldLabel ?? "Remittance Information / Note"}
+                contextualLabel="Optional"
+                type="text"
+                maxLength={capabilities.labelMaxLength}
+                placeholder={capabilities.labelPlaceholder ?? "e.g. Invoice 123"}
+                value={data.label || ""}
+                onChange={(e) => onChange({ label: e.target.value })}
+                aria-describedby={SEPA_REMITTANCE_HELP_ID}
+                error={remittanceError}
+              />
+            )}
+            <p id={SEPA_REMITTANCE_HELP_ID} className="mt-1.5 text-xs text-fg-muted">
+              EPC SEPA codes include either a structured reference or an unstructured note, not both.
+            </p>
+          </div>
+        </div>
+      ) : (
+        capabilities.supportsLabel && (
+          <TextField
+            id="payment-label"
+            label={capabilities.labelFieldLabel ?? "Label / Note"}
+            contextualLabel="Optional"
+            type="text"
+            maxLength={capabilities.labelMaxLength}
+            placeholder={capabilities.labelPlaceholder ?? "e.g. Donation"}
+            value={data.label || ""}
+            onChange={(e) => onChange({ label: e.target.value })}
+          />
+        )
       )}
     </FormBlock>
   );

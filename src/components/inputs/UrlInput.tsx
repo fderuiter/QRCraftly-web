@@ -63,8 +63,11 @@ export const UrlInput: React.FC<UrlInputProps> = ({ data, onChange }) => {
           error={urlError}
           aria-describedby={hintsId('url-input')}
         />
-        {notAnAddress && <FieldNotes fieldId="url-input" notes={[NOT_AN_ADDRESS_NOTE]} />}
-        {!urlError && !notAnAddress && <LinkHints fieldId="url-input" address={data.url} />}
+        {notAnAddress ? (
+          <FieldNotes fieldId="url-input" notes={[NOT_AN_ADDRESS_NOTE]} />
+        ) : (
+          <LinkHints fieldId="url-input" address={urlError ? '' : data.url} />
+        )}
       </div>
     </div>
   );

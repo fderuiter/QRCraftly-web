@@ -175,7 +175,7 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
         error={websiteError}
         aria-describedby={hintsId("vcard-website")}
       />
-      {!websiteError && <LinkHints fieldId="vcard-website" address={data.website} />}
+      <LinkHints fieldId="vcard-website" address={websiteError ? "" : data.website} />
 
       {!isMeCard && (
         <>
@@ -193,7 +193,7 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
             aria-describedby={hintsId("vcard-photo")}
           />
           <p className="mt-1 text-xs text-fg-muted">Some phones don't load linked photos.</p>
-          {!photoError && <LinkHints fieldId="vcard-photo" address={data.photo || ""} />}
+          <LinkHints fieldId="vcard-photo" address={photoError ? "" : (data.photo || "")} />
         </>
       )}
 

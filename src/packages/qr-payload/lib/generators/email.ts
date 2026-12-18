@@ -26,6 +26,8 @@ import {
   splitMatmsgSegments,
 } from '../uriParser';
 
+const MAX_EMAIL_ADDRESS_LENGTH = 254;
+
 export interface EmailListErrorOptions {
   required?: boolean;
 }
@@ -57,6 +59,9 @@ export const emailListError = (
   }
 
   for (const entry of entries) {
+    if (entry.length > MAX_EMAIL_ADDRESS_LENGTH) {
+      return `"${entry}" is too long for an email address (maximum ${MAX_EMAIL_ADDRESS_LENGTH} characters).`;
+    }
     if (!CONTAINMENT_PROFILES.EMAIL.test(entry)) {
       return `"${entry}" is not an email address. Separate several addresses with commas.`;
     }

@@ -210,7 +210,7 @@ describe('Wifi generator', () => {
   describe('wifiPassphraseProblem', () => {
     it('returns warning for WPA password with 7 characters', () => {
       expect(wifiPassphraseProblem(WifiEncryption.WPA, '1234567')).toBe(
-        "WPA passwords are 8 to 63 characters. Phones can't join with this one."
+        "WPA passwords are 8 to 63 characters, or a 64-character hexadecimal key. Phones can't join with this one."
       );
     });
 
@@ -229,7 +229,7 @@ describe('Wifi generator', () => {
 
     it('returns warning for WPA password with 64 non-hex characters', () => {
       expect(wifiPassphraseProblem(WifiEncryption.WPA, 'g'.repeat(64))).toBe(
-        "WPA passwords are 8 to 63 characters. Phones can't join with this one."
+        "WPA passwords are 8 to 63 characters, or a 64-character hexadecimal key. Phones can't join with this one."
       );
     });
 

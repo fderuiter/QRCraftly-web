@@ -247,5 +247,28 @@ describe('emailListError', () => {
       '"a@b.co; c@d.co" is not an email address. Separate several addresses with commas.'
     );
   });
+
+  it('accepts multi-recipient lists longer than 254 characters when each address is 254 characters or fewer', () => {
+    const longList = Array.from({ length: 15 }, (_, idx) => `recipient${idx}@example.com`).join(', ');
+    expect(longList.length).toBeGreaterThan(254);
+    expect(emailListError(longList)).toBeNull();
+    expect(EmailContract.validate?.(`mailto:${encodeURIComponent(longList)}`)).toEqual([]);
+  });
+
+  it('rejects any individual address longer than 254 characters', () => {
+    const maxLenAddress = `${'a'.repeat(242)}@example.com`;
+    expect(maxLenAddress.length).toBe(254);
+    expect(emailListError(maxLenAddress)).toBeNull();
+
+    const tooLongAddress = `${'a'.repeat(243)}@example.com`;
+    expect(tooLongAddress.length).toBe(255);
+    expect(emailListError(tooLongAddress)).toBe(
+      `"${tooLongAddress}" is too long for an email address (maximum 254 characters).`
+    );
+    expect(emailListError(`ok@example.com, ${tooLongAddress}`)).toBe(
+      `"${tooLongAddress}" is too long for an email address (maximum 254 characters).`
+    );
+    expect(EmailContract.validate?.(`mailto:${tooLongAddress}`)).toEqual(['EMAIL_STRUCTURE_VIOLATION']);
+  });
 });
 

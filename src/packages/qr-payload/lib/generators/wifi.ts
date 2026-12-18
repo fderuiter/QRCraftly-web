@@ -151,7 +151,7 @@ export const wifiPassphraseProblem = (
     return undefined;
   }
 
-  return "WPA passwords are 8 to 63 characters. Phones can't join with this one.";
+  return "WPA passwords are 8 to 63 characters, or a 64-character hexadecimal key. Phones can't join with this one.";
 };
 
 export const WifiContract: QRGeneratorContract<WifiData> = {
