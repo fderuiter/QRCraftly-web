@@ -36,11 +36,11 @@ Welcome to Workshop Room B,room-b-welcome`;
 
 const VCARD_TEMPLATE_HEADER = [...BULK_CONTACT_FIELDS.map((field) => field.header), 'filename'].join(',');
 
-/** Starter CSV template for eleven-field contact card (vCard) bulk QR code generation. */
+/** Starter CSV template for fifteen-field contact card (vCard) bulk QR code generation. */
 export const SAMPLE_VCARD_CSV_TEMPLATE = [
   VCARD_TEMPLATE_HEADER,
-  'Jane,Doe,Example Studio,Lead Designer,+1-555-0101,jane.doe@example.com,https://example.com/jane,"100 Market St, Suite 400",San Francisco,94105,United States,jane-doe-card',
-  'Carlos,Rivera,Example Events,Event Director,+1-555-0102,carlos.rivera@example.com,https://qrcraftly.com,250 King St,Austin,78701,United States,carlos-rivera-card',
+  'Jane,Doe,Example Studio,Lead Designer,+1-555-0101,+1-555-0111,+1-555-0121,+1-555-0131,jane.doe@example.com,https://example.com/jane,Design systems lead,"100 Market St, Suite 400",San Francisco,94105,United States,jane-doe-card',
+  'Carlos,Rivera,Example Events,Event Director,+1-555-0102,+1-555-0112,,,carlos.rivera@example.com,https://qrcraftly.com,Keynote logistics,250 King St,Austin,78701,United States,carlos-rivera-card',
 ].join('\n');
 
 export interface BulkCsvTemplateSpec {

@@ -147,7 +147,7 @@ describe('QR Helpers', () => {
       expect(result).toContain('FN:John Doe');
       expect(result).toContain('ORG:Acme Corp');
       expect(result).toContain('TITLE:Engineer');
-      expect(result).toContain('TEL:1234567890');
+      expect(result).toContain('TEL;TYPE=CELL:1234567890');
       expect(result).toContain('EMAIL:john@example.com');
       expect(result).toContain('URL:https://example.com');
       expect(result).toContain('ADR:;;123 Main St;Metropolis;;12345;USA');

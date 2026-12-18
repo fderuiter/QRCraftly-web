@@ -19,7 +19,7 @@
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import { EventInput, toggleAllDay, webCalendarNotes } from './EventInput';
+import { EventInput, detectLocalTimezone, getAvailableTimezones, toggleAllDay, webCalendarNotes } from './EventInput';
 import { CalendarProvider, type EventData } from '@/packages/qr-payload/core';
 
 const event: EventData = {
@@ -218,5 +218,48 @@ describe('EventInput', () => {
       />
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('offers Floating / Local Time, detected local timezone, UTC, and full IANA timezones', () => {
+    const localZone = detectLocalTimezone();
+    const zones = getAvailableTimezones('Pacific/Auckland', 'America/Sao_Paulo');
+    expect(zones[0]).toBe('UTC');
+    expect(zones).toContain('Pacific/Auckland');
+    expect(zones).toContain('America/Sao_Paulo');
+
+    // Fallback mode (without Intl.supportedValuesOf) still includes UTC, local zone, and current zone
+    const fallbackZones = getAvailableTimezones('Pacific/Chatham', 'Africa/Nairobi', false);
+    expect(fallbackZones[0]).toBe('UTC');
+    expect(fallbackZones).toContain('Pacific/Chatham');
+    expect(fallbackZones).toContain('Africa/Nairobi');
+
+    render(<EventInput data={{ ...event, timezone: 'Pacific/Auckland' }} onChange={vi.fn()} />);
+    const tzSelect = screen.getByLabelText('Timezone');
+    expect(tzSelect).toHaveValue('Pacific/Auckland');
+    expect(screen.getByRole('option', { name: 'Floating / Local Time' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Pacific/Auckland' })).toBeInTheDocument();
+    if (localZone) {
+      expect(screen.getByRole('option', { name: `Local (${localZone})` })).toBeInTheDocument();
+    }
+  });
+
+  it('explains blank end-time behavior inline for timed events across providers', () => {
+    const { rerender } = render(
+      <EventInput data={{ ...event, provider: CalendarProvider.ICAL, endDate: '' }} onChange={vi.fn()} />
+    );
+    expect(screen.getByText(/Leave blank to omit an end time/i)).toBeInTheDocument();
+
+    rerender(
+      <EventInput data={{ ...event, provider: CalendarProvider.GOOGLE, endDate: '' }} onChange={vi.fn()} />
+    );
+    expect(screen.getByText(/defaults to 1 hour in Google Calendar/i)).toBeInTheDocument();
+
+    rerender(
+      <EventInput
+        data={{ ...event, allDay: true, startDate: '2025-12-24', endDate: '' }}
+        onChange={vi.fn()}
+      />
+    );
+    expect(screen.queryByText(/Leave blank to omit an end time/i)).not.toBeInTheDocument();
   });
 });

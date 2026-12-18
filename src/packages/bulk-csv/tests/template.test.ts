@@ -40,7 +40,7 @@ describe('Bulk CSV starter templates', () => {
     expect(table.rows[0].filename).toBeTruthy();
   });
 
-  it('derives SAMPLE_VCARD_CSV_TEMPLATE headers from BULK_CONTACT_FIELDS plus filename and auto-matches all 11 fields', () => {
+  it('derives SAMPLE_VCARD_CSV_TEMPLATE headers from BULK_CONTACT_FIELDS plus filename and auto-matches all 15 fields', () => {
     const table = parseCsv(SAMPLE_VCARD_CSV_TEMPLATE);
     expect(table.headers).toEqual([...BULK_CONTACT_FIELDS.map((f) => f.header), 'filename']);
     expect(table.rows.length).toBeGreaterThanOrEqual(2);
@@ -58,6 +58,8 @@ describe('Bulk CSV starter templates', () => {
     expect(report.emptyCount).toBe(0);
     expect(report.unsafeCount).toBe(0);
     expect(report.cautionCount).toBe(0);
+    expect(report.validPayloads[0]).toContain('TEL;TYPE=WORK,VOICE:+1-555-0111');
+    expect(report.validPayloads[0]).toContain('NOTE:Design systems lead');
     expect(report.validPayloads[0]).toContain('URL:https://example.com/jane');
     expect(report.validPayloads[0]).toContain('ADR:;;100 Market St\\, Suite 400;San Francisco;;94105;United States');
   });

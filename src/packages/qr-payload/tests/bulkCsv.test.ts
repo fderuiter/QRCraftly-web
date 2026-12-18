@@ -92,7 +92,7 @@ describe('BulkCsvContract', () => {
       const mapping = autoDetectContactMapping(headers);
       expect(mapping.firstName).toBe('First Name');
       expect(mapping.lastName).toBe('Last Name');
-      expect(mapping.phone).toBe('Work Phone');
+      expect(mapping.workPhone).toBe('Work Phone');
       expect(mapping.email).toBe('Email Address');
       expect(mapping.organization).toBe('Company Name');
       expect(mapping.title).toBe('Job Title');
@@ -120,21 +120,25 @@ describe('BulkCsvContract', () => {
       expect(mapping.website).toBe('ColD');
     });
 
-    it('defines all eleven contact fields in BULK_CONTACT_FIELDS and detects website and postal headers', () => {
+    it('defines all fifteen contact fields in BULK_CONTACT_FIELDS and detects typed phones, note, website, and postal headers', () => {
       expect(BULK_CONTACT_FIELDS.map((f) => f.key)).toEqual([
         'firstName',
         'lastName',
         'organization',
         'title',
         'phone',
+        'workPhone',
+        'homePhone',
+        'fax',
         'email',
         'website',
+        'note',
         'street',
         'city',
         'zip',
         'country',
       ]);
-      expect(BULK_CONTACT_FIELDS.filter((f) => f.group === 'core')).toHaveLength(7);
+      expect(BULK_CONTACT_FIELDS.filter((f) => f.group === 'core')).toHaveLength(11);
       expect(BULK_CONTACT_FIELDS.filter((f) => f.group === 'postal')).toHaveLength(4);
 
       const headers = [
@@ -142,9 +146,13 @@ describe('BulkCsvContract', () => {
         'Surname',
         'Employer',
         'Designation',
-        'Telephone',
+        'Mobile Phone',
+        'Work Phone',
+        'Home Phone',
+        'Fax Number',
         'E-mail',
         'Company Website',
+        'Bio',
         'Street Address',
         'Locality',
         'Postcode',
@@ -156,9 +164,13 @@ describe('BulkCsvContract', () => {
         lastName: 'Surname',
         organization: 'Employer',
         title: 'Designation',
-        phone: 'Telephone',
+        phone: 'Mobile Phone',
+        workPhone: 'Work Phone',
+        homePhone: 'Home Phone',
+        fax: 'Fax Number',
         email: 'E-mail',
         website: 'Company Website',
+        note: 'Bio',
         street: 'Street Address',
         city: 'Locality',
         zip: 'Postcode',
@@ -168,15 +180,19 @@ describe('BulkCsvContract', () => {
   });
 
   describe('synthesizeVCardPayload', () => {
-    it('synthesizes valid RFC 6350 vCard payload matching single-card constructVCardString for all 11 fields', () => {
+    it('synthesizes valid RFC 6350 vCard payload matching single-card constructVCardString for all 15 fields', () => {
       const row = {
         fname: 'Jane',
         lname: 'Doe',
         tel: '+1 555 123 4567',
+        work: '+1 555 123 4568',
+        home: '+1 555 123 4569',
+        fax: '+1 555 123 4570',
         mail: 'jane.doe@example.com',
         org: 'Acme Corp',
         role: 'Lead Architect',
         web: 'https://example.com/jane',
+        note: 'Line 1\nLine 2',
         street: '100 Market St, Suite 4; Floor 2',
         city: 'San Francisco',
         zip: '94105',
@@ -186,10 +202,14 @@ describe('BulkCsvContract', () => {
         firstName: 'fname',
         lastName: 'lname',
         phone: 'tel',
+        workPhone: 'work',
+        homePhone: 'home',
+        fax: 'fax',
         email: 'mail',
         organization: 'org',
         title: 'role',
         website: 'web',
+        note: 'note',
         street: 'street',
         city: 'city',
         zip: 'zip',
@@ -204,10 +224,14 @@ describe('BulkCsvContract', () => {
         firstName: row.fname,
         lastName: row.lname,
         phone: row.tel,
+        workPhone: row.work,
+        homePhone: row.home,
+        fax: row.fax,
         email: row.mail,
         organization: row.org,
         title: row.role,
         website: row.web,
+        note: row.note,
         street: row.street,
         city: row.city,
         state: '',
@@ -216,6 +240,11 @@ describe('BulkCsvContract', () => {
         version: '3.0',
       });
       expect(result.payload).toBe(expectedSingleCard);
+      expect(result.payload).toContain('TEL;TYPE=CELL:+1 555 123 4567');
+      expect(result.payload).toContain('TEL;TYPE=WORK,VOICE:+1 555 123 4568');
+      expect(result.payload).toContain('TEL;TYPE=HOME,VOICE:+1 555 123 4569');
+      expect(result.payload).toContain('TEL;TYPE=FAX:+1 555 123 4570');
+      expect(result.payload).toContain('NOTE:Line 1\\nLine 2');
       expect(result.payload).toContain('URL:https://example.com/jane');
       expect(result.payload).toContain('ADR:;;100 Market St\\, Suite 4\\; Floor 2;San Francisco;;94105;United States');
     });

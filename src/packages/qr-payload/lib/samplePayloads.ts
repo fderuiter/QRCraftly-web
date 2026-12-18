@@ -28,7 +28,7 @@ export const SAMPLE_PAYLOADS: Record<QRType, string> = {
   [QRType.BULK_CSV]: 'https://qrcraftly.com/',
   [QRType.WIFI]: 'WIFI:T:WPA;S:QRCraftly_Guest;P:examplepass123;;',
   [QRType.VCARD]:
-    'BEGIN:VCARD\r\nVERSION:3.0\r\nN:Doe;Jane;;;\r\nFN:Jane Doe\r\nORG:QRCraftly\r\nTITLE:Product Designer\r\nTEL:+1 555-0199\r\nEMAIL:jane.doe@example.com\r\nURL:https://qrcraftly.com/\r\nADR:;;123 Tech Lane;San Francisco;;94105;USA\r\nEND:VCARD',
+    'BEGIN:VCARD\r\nVERSION:3.0\r\nN:Doe;Jane;;;\r\nFN:Jane Doe\r\nORG:QRCraftly\r\nTITLE:Product Designer\r\nTEL;TYPE=CELL:+1 555-0199\r\nEMAIL:jane.doe@example.com\r\nURL:https://qrcraftly.com/\r\nADR:;;123 Tech Lane;San Francisco;;94105;USA\r\nEND:VCARD',
   [QRType.EMAIL]: 'mailto:hello@example.com?subject=Inquiry&body=Hello%20from%20QRCraftly!',
   [QRType.PHONE]: 'tel:+1555-0199',
   [QRType.SMS]: 'sms:+1555-0199?body=Hello%20from%20QRCraftly!',
