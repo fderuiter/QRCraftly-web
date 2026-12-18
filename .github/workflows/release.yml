@@ -511,8 +511,9 @@ jobs:
           set -euo pipefail
           ARCHIVE_NAME="qrcraftly-v${VERSION}.tar.gz"
           SBOM_NAME="qrcraftly-v${VERSION}.cdx.json"
+          SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
           node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256
-          tar -czf "$ARCHIVE_NAME" --exclude='*.map' --exclude='.vite' -C dist client deploy
+          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner --exclude='*.map' --exclude='.vite' -cf - -C dist client deploy | gzip -n > "$ARCHIVE_NAME"
           node scripts/ci/generate_sbom.js --manifest MANIFEST.sha256 --archive "$ARCHIVE_NAME" --output "$SBOM_NAME"
           sha256sum "$ARCHIVE_NAME" MANIFEST.sha256 > SHA256SUMS
           sha256sum "$SBOM_NAME" >> SHA256SUMS
