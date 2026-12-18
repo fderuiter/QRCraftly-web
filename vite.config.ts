@@ -226,20 +226,17 @@ export default defineConfig(({ command }) => {
           // its own (a glob key), so well-covered logic cannot hide an untested component.
           // Measured by CI on main 2026-10-24 (nightly run 40072735509, commit d18c77e), as
           // lines / branches: all of src 92.1 / 82.8, logic 93.7 / 84.2, components 90.0 / 82.7,
-          // hooks 92.8 / 77.0, pages 64.7 / 62.1. Each floor is about one point under its
-          // measurement, rounded down to a half point (#1613). The floors live in a
+          // hooks 92.8 / 77.0, pages 64.7 / 62.1; layouts (100.0 / 83.0) and context (100.0 / 93.4)
+          // added when include expanded to all of src/**/*.{ts,tsx}. Each floor is about one point
+          // under its measurement, rounded down to a half point (#1613). The floors live in a
           // JSON file so the CI coverage summary (scripts/ci/coverage_summary.js)
           // shows the same numbers, layer by layer, without parsing this config.
           // A CI shard (VITEST_SHARD_RUN) measures only its share of the tests, so the
           // floors are checked once, when the shards' reports are merged.
           thresholds: process.env.VITEST_SHARD_RUN === 'true' ? {} : { ...coverageThresholds },
-          // Measure everything that ships: utilities, packages, components, hooks and pages.
+          // Measure everything that ships under src/ by default so new directories cannot silently bypass coverage.
           include: [
-            'src/utils/**/*.ts',
-            'src/packages/**/*.{ts,tsx}',
-            'src/components/**/*.{ts,tsx}',
-            'src/hooks/**/*.ts',
-            'src/pages/**/*.{ts,tsx}',
+            'src/**/*.{ts,tsx}',
           ],
           // Test fixtures under a tests/ folder and vitest bench files do not ship, so they are not measured.
           exclude: [
