@@ -26,5 +26,17 @@
     "branches": 61,
     "functions": 58.5,
     "lines": 63.5
+  },
+  "src/layouts/**": {
+    "statements": 99,
+    "branches": 82,
+    "functions": 99,
+    "lines": 99
+  },
+  "src/context/**": {
+    "statements": 97,
+    "branches": 92,
+    "functions": 97,
+    "lines": 99
   }
 }
