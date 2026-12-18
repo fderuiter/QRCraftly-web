@@ -41,6 +41,8 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const SHA512_HEX_RE = /^[0-9a-f]{128}$/;
 const WASM_SHA256_LINE_RE = /^([0-9a-f]{64}) {2}(.+\.wasm)$/;
 const INTEGRITY_SHA512_RE = /integrity:\s*sha512-([A-Za-z0-9+/=]+)/;
+const SINGLE_SPDX_ID_RE = /^[A-Za-z0-9.-]+$/;
+const VENDORED_COMMONJS_HELPERS = '@rollup/plugin-commonjs';
 
 /**
  * Locale-independent lexicographical comparator matching `LC_ALL=C sort`.
@@ -489,6 +491,127 @@ function resolveCommitMetadata(rootDir, commitOverride, timestampOverride) {
 }
 
 /**
+ * Formats an SPDX license string into a CycloneDX 1.6 `licenses` array entry.
+ * Single SPDX identifiers (e.g. `MIT`, `ISC`, `Apache-2.0`) become `{ license: { id } }`;
+ * compound SPDX expressions (e.g. `MIT OR Apache-2.0`) become `{ expression }`.
+ * @param {string} rawLicense
+ * @returns {{ license: { id: string } } | { expression: string }}
+ */
+export function formatSpdxLicense(rawLicense) {
+  const trimmed = typeof rawLicense === 'string' ? rawLicense.trim() : '';
+  if (trimmed.length === 0) {
+    throw new Error('SPDX license string must be non-empty.');
+  }
+  if (SINGLE_SPDX_ID_RE.test(trimmed)) {
+    return { license: { id: trimmed } };
+  }
+  return { expression: trimmed };
+}
+
+/**
+ * Extracts a non-empty license string from a parsed `package.json` object.
+ * @param {unknown} pkgJson
+ * @returns {string | undefined}
+ */
+function extractPackageLicense(pkgJson) {
+  if (!pkgJson || typeof pkgJson !== 'object') return undefined;
+  const record = /** @type {Record<string, unknown>} */ (pkgJson);
+  if (typeof record.license === 'string') {
+    const trimmed = record.license.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (record.license && typeof record.license === 'object') {
+    const legacyType = /** @type {Record<string, unknown>} */ (record.license).type;
+    if (typeof legacyType === 'string') {
+      const trimmed = legacyType.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Reads sorted directory entries from `node_modules/.pnpm` if present.
+ * @param {string} rootDir
+ * @returns {{ storeDir: string; entrySet: Set<string>; sortedEntries: string[] }}
+ */
+function readPnpmStoreIndex(rootDir) {
+  const storeDir = path.join(rootDir, 'node_modules', '.pnpm');
+  if (!fs.existsSync(storeDir)) {
+    return { storeDir, entrySet: new Set(), sortedEntries: [] };
+  }
+  const sortedEntries = fs.readdirSync(storeDir).sort(compareLex);
+  return { storeDir, entrySet: new Set(sortedEntries), sortedEntries };
+}
+
+/**
+ * Resolves the SPDX license string for an npm package from `node_modules/.pnpm`
+ * using its exact `name@version` directory prefix.
+ * Returns `undefined` when the package is not installed on the current OS or lacks a license field.
+ * @param {{ storeDir: string; entrySet: Set<string>; sortedEntries: string[] }} pnpmStore
+ * @param {string} name
+ * @param {string} version
+ * @returns {string | undefined}
+ */
+function resolvePnpmPackageLicense(pnpmStore, name, version) {
+  if (pnpmStore.sortedEntries.length === 0) return undefined;
+  const dirPrefix = `${name.replace(/\//g, '+')}@${version}`;
+  const matchedEntry = pnpmStore.entrySet.has(dirPrefix)
+    ? dirPrefix
+    : pnpmStore.sortedEntries.find((entry) => entry.startsWith(`${dirPrefix}_`));
+  if (!matchedEntry) return undefined;
+
+  const pkgJsonPath = path.join(pnpmStore.storeDir, matchedEntry, 'node_modules', ...name.split('/'), 'package.json');
+  if (!fs.existsSync(pkgJsonPath)) return undefined;
+
+  const parsed = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+  return extractPackageLicense(parsed);
+}
+
+/**
+ * Resolves metadata for a package vendored inside Vite (currently `@rollup/plugin-commonjs`)
+ * from `node_modules/vite/package.json` and `node_modules/vite/LICENSE.md`, matching
+ * `scripts/vite/thirdPartyLicenses.ts`.
+ * @param {string} rootDir
+ * @param {string} packageName
+ * @returns {{ version: string; license: string; bundledIn: string } | null}
+ */
+function resolveVendoredVitePackage(rootDir, packageName) {
+  const viteDir = path.join(rootDir, 'node_modules', 'vite');
+  const vitePkgPath = path.join(viteDir, 'package.json');
+  if (!fs.existsSync(vitePkgPath)) return null;
+
+  const vitePkg = JSON.parse(fs.readFileSync(vitePkgPath, 'utf8'));
+  const rawVersion =
+    vitePkg && vitePkg.devDependencies && typeof vitePkg.devDependencies[packageName] === 'string'
+      ? vitePkg.devDependencies[packageName].trim().replace(/^[\^~]/, '')
+      : '';
+  if (!rawVersion) return null;
+
+  const licenseFiles = fs
+    .readdirSync(viteDir)
+    .filter((entry) => /^licen[cs]e(\.md)?$/i.test(entry))
+    .sort(compareLex);
+  if (licenseFiles.length === 0) return null;
+
+  const viteLicense = fs.readFileSync(path.join(viteDir, licenseFiles[0]), 'utf8').replace(/\r\n/g, '\n');
+  const section = viteLicense
+    .split(/\r?\n(?=## )/)
+    .find((part) => part.startsWith('## ') && part.split(/\r?\n/)[0].includes(packageName));
+  if (!section) return null;
+
+  const licenseMatch = /^License:\s*(.+)$/m.exec(section);
+  const license = licenseMatch ? licenseMatch[1].trim() : '';
+  if (!license) return null;
+
+  return {
+    version: rawVersion,
+    license,
+    bundledIn: 'vite',
+  };
+}
+
+/**
  * Sorts an array of CycloneDX properties lexicographically by `name` then `value`.
  * @param {Array<{ name: string; value: string }>} props
  * @returns {Array<{ name: string; value: string }>}
@@ -577,6 +700,7 @@ export function generateSbom({
   const rootBomRef = buildNpmPurl(pkg.name, pkg.version);
 
   // Build npm components
+  const pnpmStore = readPnpmStoreIndex(resolvedRoot);
   /** @type {Map<string, string>} */
   const npmKeyToBomRef = new Map();
   /** @type {Set<string>} */
@@ -590,12 +714,20 @@ export function generateSbom({
     npmKeyToBomRef.set(npmPkg.key, purl);
     resolvedNpmNames.add(npmPkg.name);
 
+    const rawLicense = resolvePnpmPackageLicense(pnpmStore, npmPkg.name, npmPkg.version);
+    if (isShipped && (!npmPkg.version || !rawLicense)) {
+      throw new Error(
+        `Browser-shipped npm package "${npmPkg.key}" is missing a resolved version or SPDX license in node_modules/.pnpm.`
+      );
+    }
+
     components.push({
       type: 'library',
       'bom-ref': purl,
       name: npmPkg.name,
       version: npmPkg.version,
       scope: isShipped ? 'required' : 'excluded',
+      ...(rawLicense ? { licenses: [formatSpdxLicense(rawLicense)] } : {}),
       hashes: [{ alg: 'SHA-512', content: npmPkg.sha512 }],
       purl,
       properties: sortProperties([
@@ -610,14 +742,24 @@ export function generateSbom({
   // shipped-packages.json but not standalone entries in pnpm-lock.yaml, e.g. @rollup/plugin-commonjs).
   for (const shippedName of [...shippedPackages].sort(compareLex)) {
     if (resolvedNpmNames.has(shippedName)) continue;
-    const purl = buildNpmPurl(shippedName);
+    const vendored =
+      shippedName === VENDORED_COMMONJS_HELPERS ? resolveVendoredVitePackage(resolvedRoot, shippedName) : null;
+    if (!vendored || !vendored.version || !vendored.license) {
+      throw new Error(
+        `Browser-shipped vendored npm package "${shippedName}" is missing a resolved version or SPDX license.`
+      );
+    }
+    const purl = buildNpmPurl(shippedName, vendored.version);
     components.push({
       type: 'library',
       'bom-ref': purl,
       name: shippedName,
+      version: vendored.version,
       scope: 'required',
+      licenses: [formatSpdxLicense(vendored.license)],
       purl,
       properties: sortProperties([
+        { name: 'qrcraftly:bundled-in', value: vendored.bundledIn },
         { name: 'qrcraftly:ecosystem', value: 'npm' },
         { name: 'qrcraftly:scope', value: 'shipped' },
         { name: 'qrcraftly:shipped', value: 'true' },

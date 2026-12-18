@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildNpmPurl,
+  formatSpdxLicense,
   generateSbom,
   parseCargoLock,
   parsePnpmLockfile,
@@ -24,12 +25,18 @@ interface CdxProperty {
   value: string;
 }
 
+interface CdxLicenseEntry {
+  license?: { id: string };
+  expression?: string;
+}
+
 interface CdxComponent {
   type: string;
   'bom-ref': string;
   name: string;
   version?: string;
   scope?: string;
+  licenses?: CdxLicenseEntry[];
   purl?: string;
   hashes?: CdxHash[];
   properties?: CdxProperty[];
@@ -156,14 +163,47 @@ describe('generate_sbom', () => {
       for (const comp of shippedNpmComponents) {
         expect(comp.scope).toBe('required');
         expect(getProp(comp, 'qrcraftly:scope')).toBe('shipped');
+        expect(comp.version).toBeTruthy();
+        expect(comp.purl).toBe(buildNpmPurl(comp.name, comp.version));
+        expect(comp.licenses).toHaveLength(1);
+        const lic = comp.licenses?.[0];
+        expect(Boolean(lic?.license?.id || lic?.expression)).toBe(true);
       }
 
-      // Dev-only packages are labeled as dev / excluded.
+      // Vendored @rollup/plugin-commonjs resolves version, versioned PURL, MIT license, and vite parent attribution.
+      const commonjsComp = shippedNpmComponents.find((c) => c.name === '@rollup/plugin-commonjs');
+      expect(commonjsComp).toBeDefined();
+      const vitePkg = JSON.parse(
+        fs.readFileSync(path.join(repoRoot, 'node_modules', 'vite', 'package.json'), 'utf8')
+      ) as { devDependencies?: Record<string, string> };
+      const expectedCommonjsVersion = (vitePkg.devDependencies?.['@rollup/plugin-commonjs'] ?? '').replace(/^[\^~]/, '');
+      expect(expectedCommonjsVersion).toMatch(/^\d+\.\d+\.\d+/);
+      expect(commonjsComp?.version).toBe(expectedCommonjsVersion);
+      expect(commonjsComp?.purl).toBe(buildNpmPurl('@rollup/plugin-commonjs', expectedCommonjsVersion));
+      expect(commonjsComp?.['bom-ref']).toBe(commonjsComp?.purl);
+      expect(commonjsComp?.licenses).toEqual([{ license: { id: 'MIT' } }]);
+      expect(getProp(commonjsComp!, 'qrcraftly:vendored')).toBe('true');
+      expect(getProp(commonjsComp!, 'qrcraftly:bundled-in')).toBe('vite');
+
+      // Dev-only packages are labeled as dev / excluded and carry SPDX licenses when installed.
       const vitestComp = bom.components.find((c) => c.name === 'vitest' && c.purl?.startsWith('pkg:npm/'));
       expect(vitestComp).toBeDefined();
       expect(vitestComp?.scope).toBe('excluded');
       expect(getProp(vitestComp!, 'qrcraftly:shipped')).toBe('false');
       expect(getProp(vitestComp!, 'qrcraftly:scope')).toBe('dev');
+      expect(vitestComp?.licenses).toEqual([{ license: { id: 'MIT' } }]);
+
+      // Compound SPDX expressions in installed packages are emitted as CycloneDX `expression` entries.
+      const compoundLicensed = lockNpmComponents.filter((c) => Boolean(c.licenses?.[0]?.expression));
+      expect(compoundLicensed.length).toBeGreaterThan(0);
+      for (const comp of lockNpmComponents) {
+        if (!comp.licenses) continue;
+        expect(comp.licenses).toHaveLength(1);
+        const entry = comp.licenses[0];
+        const hasId = typeof entry.license?.id === 'string' && entry.license.id.length > 0;
+        const hasExpr = typeof entry.expression === 'string' && entry.expression.length > 0;
+        expect(hasId !== hasExpr).toBe(true);
+      }
 
       // All 9 first-party Rust workspace crates from crates/Cargo.toml and crates/Cargo.lock.
       const cargoComponents = bom.components.filter((c) => c.purl?.startsWith('pkg:cargo/'));
@@ -215,6 +255,152 @@ describe('generate_sbom', () => {
     expect(buildNpmPurl('@brillout/picocolors', '1.0.31')).toBe('pkg:npm/%40brillout/picocolors@1.0.31');
     expect(buildNpmPurl('@rollup/plugin-commonjs')).toBe('pkg:npm/%40rollup/plugin-commonjs');
     expect(() => buildNpmPurl('@invalid-scope', '1.0.0')).toThrow(/invalid scoped/i);
+  });
+
+  it('formats single SPDX identifiers and compound SPDX expressions for CycloneDX 1.6', () => {
+    expect(formatSpdxLicense('MIT')).toEqual({ license: { id: 'MIT' } });
+    expect(formatSpdxLicense('ISC')).toEqual({ license: { id: 'ISC' } });
+    expect(formatSpdxLicense('Apache-2.0')).toEqual({ license: { id: 'Apache-2.0' } });
+    expect(formatSpdxLicense('LGPL-3.0-or-later')).toEqual({ license: { id: 'LGPL-3.0-or-later' } });
+    expect(formatSpdxLicense('MIT OR Apache-2.0')).toEqual({ expression: 'MIT OR Apache-2.0' });
+    expect(formatSpdxLicense('(MIT OR Apache-2.0)')).toEqual({ expression: '(MIT OR Apache-2.0)' });
+    expect(formatSpdxLicense('Apache-2.0 WITH LLVM-exception')).toEqual({
+      expression: 'Apache-2.0 WITH LLVM-exception',
+    });
+    expect(() => formatSpdxLicense('')).toThrow(/non-empty/i);
+    expect(() => formatSpdxLicense('   ')).toThrow(/non-empty/i);
+  });
+
+  it('fails closed when a shipped npm or vendored package lacks a license while tolerating uninstalled optional dev packages', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qrcraftly-sbom-synth-'));
+    try {
+      const sha512Base64 = Buffer.alloc(64, 7).toString('base64');
+      const indexSha = crypto.createHash('sha256').update('<html></html>').digest('hex');
+
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({ name: 'qrcraftly', version: '0.17.0', license: 'AGPL-3.0-or-later' }, null, 2),
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'pnpm-lock.yaml'),
+        [
+          "lockfileVersion: '9.0'",
+          'importers:',
+          '  .:',
+          '    dependencies:',
+          '      react:',
+          '        specifier: ^19.2.8',
+          '        version: 19.2.8',
+          '    devDependencies:',
+          '      dual-pkg:',
+          '        specifier: ^1.0.0',
+          '        version: 1.0.0',
+          '      darwin-only:',
+          '        specifier: ^1.0.0',
+          '        version: 1.0.0',
+          'packages:',
+          '  darwin-only@1.0.0:',
+          `    resolution: {integrity: sha512-${sha512Base64}}`,
+          '  dual-pkg@1.0.0:',
+          `    resolution: {integrity: sha512-${sha512Base64}}`,
+          '  react@19.2.8:',
+          `    resolution: {integrity: sha512-${sha512Base64}}`,
+          'snapshots:',
+          '  darwin-only@1.0.0: {}',
+          '  dual-pkg@1.0.0: {}',
+          '  react@19.2.8: {}',
+          '',
+        ].join('\n'),
+        'utf8'
+      );
+
+      fs.mkdirSync(path.join(dir, 'scripts', 'vite'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'scripts', 'vite', 'shipped-packages.json'),
+        JSON.stringify(['@rollup/plugin-commonjs', 'react'], null, 2),
+        'utf8'
+      );
+
+      fs.mkdirSync(path.join(dir, 'crates'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'crates', 'Cargo.toml'),
+        '[workspace]\nmembers = ["core"]\n[workspace.package]\nversion = "0.1.0"\nlicense = "AGPL-3.0-or-later"\n',
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'crates', 'Cargo.lock'),
+        'version = 4\n\n[[package]]\nname = "qrcraftly-core"\nversion = "0.1.0"\n',
+        'utf8'
+      );
+      fs.mkdirSync(path.join(dir, 'src', 'wasm'), { recursive: true });
+
+      const manifestPath = path.join(dir, 'MANIFEST.sha256');
+      fs.writeFileSync(manifestPath, `${indexSha}  index.html\n`, 'utf8');
+
+      // Populate node_modules/.pnpm for react (shipped) and dual-pkg (dev, compound license),
+      // intentionally leaving darwin-only uninstalled.
+      const reactPkgPath = path.join(dir, 'node_modules', '.pnpm', 'react@19.2.8', 'node_modules', 'react', 'package.json');
+      fs.mkdirSync(path.dirname(reactPkgPath), { recursive: true });
+      fs.writeFileSync(reactPkgPath, JSON.stringify({ name: 'react', version: '19.2.8', license: 'MIT' }), 'utf8');
+
+      const dualPkgPath = path.join(dir, 'node_modules', '.pnpm', 'dual-pkg@1.0.0_peer@1.0.0', 'node_modules', 'dual-pkg', 'package.json');
+      fs.mkdirSync(path.dirname(dualPkgPath), { recursive: true });
+      fs.writeFileSync(
+        dualPkgPath,
+        JSON.stringify({ name: 'dual-pkg', version: '1.0.0', license: 'MIT OR Apache-2.0' }),
+        'utf8'
+      );
+
+      // Populate node_modules/vite for vendored @rollup/plugin-commonjs.
+      const viteDir = path.join(dir, 'node_modules', 'vite');
+      fs.mkdirSync(viteDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(viteDir, 'package.json'),
+        JSON.stringify({ name: 'vite', version: '6.4.6', devDependencies: { '@rollup/plugin-commonjs': '^28.0.3' } }),
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(viteDir, 'LICENSE.md'),
+        '# Vite License\n\n## @rollup/plugin-commonjs\nLicense: MIT\n> MIT License\n',
+        'utf8'
+      );
+
+      const commonOpts = {
+        rootDir: dir,
+        manifestPath,
+        commit: 'a'.repeat(40),
+        timestamp: '2026-01-01T00:00:00.000Z',
+      };
+
+      // Happy path: shipped packages have SPDX licenses, compound dev license uses expression,
+      // uninstalled optional dev package omits licenses without throwing.
+      const ok = generateSbom(commonOpts);
+      const bom = JSON.parse(ok.content) as CdxBom;
+      expect(bom.components.find((c) => c.name === 'react')?.licenses).toEqual([{ license: { id: 'MIT' } }]);
+      expect(bom.components.find((c) => c.name === 'dual-pkg')?.licenses).toEqual([{ expression: 'MIT OR Apache-2.0' }]);
+      expect(bom.components.find((c) => c.name === 'darwin-only')?.licenses).toBeUndefined();
+      const vendored = bom.components.find((c) => c.name === '@rollup/plugin-commonjs');
+      expect(vendored?.version).toBe('28.0.3');
+      expect(vendored?.purl).toBe('pkg:npm/%40rollup/plugin-commonjs@28.0.3');
+      expect(vendored?.licenses).toEqual([{ license: { id: 'MIT' } }]);
+      expect(getProp(vendored!, 'qrcraftly:bundled-in')).toBe('vite');
+
+      // Fail closed when a shipped lockfile package lacks a license field.
+      fs.writeFileSync(reactPkgPath, JSON.stringify({ name: 'react', version: '19.2.8' }), 'utf8');
+      expect(() => generateSbom(commonOpts)).toThrow(/browser-shipped npm package "react@19\.2\.8"/i);
+
+      // Fail closed when a shipped lockfile package is not installed in node_modules/.pnpm.
+      fs.rmSync(reactPkgPath);
+      expect(() => generateSbom(commonOpts)).toThrow(/browser-shipped npm package "react@19\.2\.8"/i);
+
+      // Restore react and fail closed when vendored @rollup/plugin-commonjs lacks Vite license metadata.
+      fs.writeFileSync(reactPkgPath, JSON.stringify({ name: 'react', version: '19.2.8', license: 'MIT' }), 'utf8');
+      fs.rmSync(path.join(viteDir, 'LICENSE.md'));
+      expect(() => generateSbom(commonOpts)).toThrow(/browser-shipped vendored npm package "@rollup\/plugin-commonjs"/i);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('fails closed on malformed pnpm-lock.yaml, Cargo.lock, manifest, or archive digest inputs', () => {

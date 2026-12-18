@@ -367,8 +367,12 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
   const deployVerifyPath = path.resolve(process.cwd(), '.github/workflows/deploy-verify.yml');
 
   it('generates MANIFEST.sha256 and CycloneDX SBOM and exports archive_sha256, manifest_sha256, and sbom_sha256 from build and publish', () => {
+    expect(buildJob).toContain('SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)');
     expect(buildJob).toContain('node scripts/ci/generate_asset_manifest.js --dist dist/client --output MANIFEST.sha256');
-    expect(buildJob).toContain("tar -czf \"$ARCHIVE_NAME\" --exclude='*.map' --exclude='.vite' -C dist client deploy");
+    expect(buildJob).toContain(
+      "tar --sort=name --mtime=\"@${SOURCE_DATE_EPOCH}\" --owner=0 --group=0 --numeric-owner --exclude='*.map' --exclude='.vite' -cf - -C dist client deploy | gzip -n > \"$ARCHIVE_NAME\""
+    );
+    expect(buildJob).not.toContain('tar -czf "$ARCHIVE_NAME"');
     expect(buildJob).toContain(
       'node scripts/ci/generate_sbom.js --manifest MANIFEST.sha256 --archive "$ARCHIVE_NAME" --output "$SBOM_NAME"'
     );
