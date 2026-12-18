@@ -48,12 +48,7 @@ export function useOpticalSender({
 }: UseOpticalSenderOptions) {
   const [{ phase }, dispatch] = useReducer(senderReducer, INITIAL_SENDER_STATE);
   const [selectedFiles, setSelectedFilesState] = useState<File[]>([]);
-  const setSelectedFiles = useCallback((files: File[]) => {
-    setSelectedFilesState(files);
-    dispatch({ type: files.length > 0 ? 'select' : 'clear' });
-  }, []);
   const selectedFile = selectedFiles[0] ?? null;
-  const setSelectedFile = useCallback((file: File | null) => setSelectedFiles(file ? [file] : []), [setSelectedFiles]);
   // The flags below are read from the phase, so they cannot disagree.
   const isTransferring = phase === 'transmitting' || phase === 'paused';
   /** True while a running stream is paused: the last frame stays on screen and nothing animates (#1148). */
@@ -70,7 +65,13 @@ export function useOpticalSender({
   const { canvasRef, framePoolRef, passCountRef, isTransferringRef, isPausedRef, isVerifyingHandshakeRef, settingsLockedRef } = refs;
   const settingsLocked = isTransferring || isVerifyingHandshake;
   const settings = useSenderSettings(settingsLocked, settingsLockedRef);
-  const { isPrivate, density, outerCode, multiCode, steer, walletCompat, fps } = settings;
+  const { isPrivate, density, outerCode, multiCode, steer, walletCompat, setWalletCompat, fps } = settings;
+  const setSelectedFiles = useCallback((files: File[]) => {
+    setSelectedFilesState(files);
+    if (files.length > 1) setWalletCompat(false);
+    dispatch({ type: files.length > 0 ? 'select' : 'clear' });
+  }, [setWalletCompat]);
+  const setSelectedFile = useCallback((file: File | null) => setSelectedFiles(file ? [file] : []), [setSelectedFiles]);
   const loop = useFrameLoop(refs);
   const { telemetry, runTileLoop, play, freeze, setTileInfo, resetPlayback } = loop;
   const { tileInfo } = loop;

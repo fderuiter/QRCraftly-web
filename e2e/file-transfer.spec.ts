@@ -498,6 +498,17 @@ test.describe('Optical file transfer', () => {
     await page.goto('/file-transfer');
     await page.waitForSelector('main[data-hydrated="true"]');
 
+    // Enable BC-UR on a single file first, then switch to multiple files to verify stale BC-UR state is cleared.
+    await page.getByLabel('Choose a file to send').setInputFiles({
+      name: 'single.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('s'.repeat(1200)),
+    });
+    await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+    const bcurToggle = page.locator('#wallet-bcur');
+    await page.getByText('Wallet-compatible (BC-UR)', { exact: true }).click();
+    await expect(bcurToggle).toBeChecked();
+
     await page.getByLabel('Choose a file to send').setInputFiles([
       { name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('a'.repeat(2200)) },
       { name: 'beta.txt', mimeType: 'text/plain', buffer: Buffer.from('b'.repeat(4700)) },
@@ -511,14 +522,20 @@ test.describe('Optical file transfer', () => {
     await expect(list.getByText('gamma.txt')).toBeVisible();
     await expect(page.getByTestId('speed-estimate')).toContainText('these 3 files');
 
-    // BC-UR is disabled with inline hint while multiple files are selected.
-    await page.getByRole('button', { name: 'Advanced' }).click();
-    const bcurToggle = page.locator('#wallet-bcur');
+    // BC-UR is disabled and unchecked with inline hint while multiple files are selected.
     await expect(bcurToggle).toBeDisabled();
     await expect(bcurToggle).not.toBeChecked();
     await expect(page.getByTestId('wallet-bcur-hint')).toContainText(
       'Not available for multiple files: BC-UR sends one file at a time.',
     );
+
+    // Starting the multi-file transfer succeeds without a stale WALLET_ONE_FILE error or Transfer Paused alert.
+    await page.getByRole('button', { name: 'Start transfer' }).click();
+    await expect(page.getByRole('button', { name: 'Stop transfer' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Cannot start transfer')).toHaveCount(0);
+    await expect(page.getByText('Transfer Paused')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Stop transfer' }).click();
+    await expect(page.getByRole('button', { name: 'Start transfer' })).toBeVisible();
 
     // Removing the first file updates count/estimate and moves focus to the next file's Remove button.
     const removeAlpha = page.getByRole('button', { name: 'Remove alpha.txt' });

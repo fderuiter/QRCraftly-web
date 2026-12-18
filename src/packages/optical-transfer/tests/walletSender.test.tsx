@@ -79,6 +79,30 @@ describe('wallet-compatible sending (#1149)', () => {
     expect(result.current.isVerifyingHandshake).toBe(false);
   });
 
+  it('clears wallet-compatible mode when selecting multiple files so transfer starts normally', async () => {
+    const starts: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    globalThis.mockWorkerControl.setInterceptor((message: { type: string; payload?: Record<string, unknown> }) => {
+      if (message.type === 'START') starts.push(message);
+    });
+    const { result } = renderHook(() => useOpticalSender(senderOptions()));
+    act(() => {
+      result.current.setSelectedFile(new File(['a'], 'a.txt'));
+      result.current.setWalletCompat(true);
+    });
+    expect(result.current.walletCompat).toBe(true);
+
+    act(() => {
+      result.current.setSelectedFiles([new File(['a'], 'a.txt'), new File(['b'], 'b.txt')]);
+    });
+    expect(result.current.walletCompat).toBe(false);
+
+    act(() => result.current.startTransfer());
+    await waitFor(() => expect(starts).toHaveLength(1));
+    expect(result.current.handshakeError).toBeNull();
+    expect(starts[0]?.payload?.wallet).toBeUndefined();
+    expect(starts[0]?.payload?.files).toHaveLength(2);
+  });
+
   it('never sends a private transfer as BC-UR', async () => {
     const starts: Array<{ type: string; payload?: Record<string, unknown> }> = [];
     globalThis.mockWorkerControl.setInterceptor((message: { type: string; payload?: Record<string, unknown> }) => {
