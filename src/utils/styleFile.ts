@@ -15,13 +15,22 @@ export type StyleFileResult =
   | { ok: false; reason: string };
 
 /**
+ * Reports whether an unknown value is a non-null, non-array object record.
+ * @param value - Value to check.
+ * @returns True when value is an object record.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
  * Serialises the style of a config to the text of a style file. Content and uploaded images
  * are left out.
  * @param config - Current configuration.
  * @returns JSON text for a `.qrcraftly.json` file.
  */
 export function serializeStyle(config: QRConfig): string {
-  const { style } = pickStyle(extractStyleConfig(config) as Record<string, unknown>);
+  const { style } = pickStyle(Object.fromEntries<unknown>(Object.entries(extractStyleConfig(config))));
   return `${JSON.stringify({ format: STYLE_FILE_FORMAT, version: STYLE_FILE_VERSION, style }, null, 2)}\n`;
 }
 
@@ -39,13 +48,13 @@ export function parseStyleFile(text: string): StyleFileResult {
   } catch {
     return { ok: false, reason: 'That file is not valid JSON.' };
   }
-  if (typeof data !== 'object' || data === null || (data as { format?: unknown }).format !== STYLE_FILE_FORMAT) {
+  if (!isRecord(data) || data.format !== STYLE_FILE_FORMAT) {
     return { ok: false, reason: 'That is not a QRCraftly style file.' };
   }
-  const { version, style } = data as { version?: unknown; style?: unknown };
+  const { version, style } = data;
   if (version !== STYLE_FILE_VERSION) return { ok: false, reason: 'That style file comes from a newer version of QRCraftly.' };
-  if (typeof style !== 'object' || style === null || Array.isArray(style)) return { ok: false, reason: 'That style file has no settings.' };
-  const picked = pickStyle(style as Record<string, unknown>);
+  if (!isRecord(style)) return { ok: false, reason: 'That style file has no settings.' };
+  const picked = pickStyle(style);
   if (Object.keys(picked.style).length === 0) return { ok: false, reason: 'That style file has no usable settings.' };
   return { ok: true, ...picked };
 }

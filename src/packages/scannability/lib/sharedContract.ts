@@ -2,6 +2,15 @@
 type GuardedType<T> = T extends (x: unknown) => x is infer U ? U : never;
 
 /**
+ * Reports whether an unknown value is a non-null, non-array object record.
+ * @param value - Value to check.
+ * @returns True when value is an object record.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
  * Type-guard function for validating the Worker Request structure.
  */
 export function isWorkerRequest(data: unknown): data is {
@@ -20,25 +29,23 @@ export function isWorkerRequest(data: unknown): data is {
   quietZoneModules?: number;
   mode?: 'full' | 'digital';
 } {
-  if (typeof data !== 'object' || data === null) return false;
-  const d = data as Record<string, unknown>;
-  if (d.imageData !== undefined) {
-    if (typeof d.imageData !== 'object' || d.imageData === null) return false;
-    const imgData = d.imageData as { data?: unknown };
-    if (!imgData.data || !(imgData.data instanceof Uint8ClampedArray)) return false;
-  } else if (d.imageBitmap !== undefined) {
-    if (typeof d.imageBitmap !== 'object' || d.imageBitmap === null) return false;
+  if (!isRecord(data)) return false;
+  if (data.imageData !== undefined) {
+    if (!isRecord(data.imageData)) return false;
+    if (!data.imageData.data || !(data.imageData.data instanceof Uint8ClampedArray)) return false;
+  } else if (data.imageBitmap !== undefined) {
+    if (typeof data.imageBitmap !== 'object' || data.imageBitmap === null) return false;
   } else {
     return false;
   }
-  if (d.buffer !== undefined && d.buffer !== null && !(d.buffer instanceof ArrayBuffer)) return false;
-  if (d.sequenceId !== undefined && typeof d.sequenceId !== 'number') return false;
-  if (typeof d.width !== 'number' || isNaN(d.width) || d.width <= 0) return false;
-  if (typeof d.height !== 'number' || isNaN(d.height) || d.height <= 0) return false;
-  if (d.configId !== undefined && d.configId !== null && typeof d.configId !== 'string') return false;
-  if (d.moduleCount !== undefined && d.moduleCount !== null && (typeof d.moduleCount !== 'number' || isNaN(d.moduleCount) || d.moduleCount <= 0)) return false;
-  if (d.quietZoneModules !== undefined && d.quietZoneModules !== null && (typeof d.quietZoneModules !== 'number' || isNaN(d.quietZoneModules) || d.quietZoneModules < 0)) return false;
-  if (d.mode !== undefined && d.mode !== 'full' && d.mode !== 'digital') return false;
+  if (data.buffer !== undefined && data.buffer !== null && !(data.buffer instanceof ArrayBuffer)) return false;
+  if (data.sequenceId !== undefined && typeof data.sequenceId !== 'number') return false;
+  if (typeof data.width !== 'number' || isNaN(data.width) || data.width <= 0) return false;
+  if (typeof data.height !== 'number' || isNaN(data.height) || data.height <= 0) return false;
+  if (data.configId !== undefined && data.configId !== null && typeof data.configId !== 'string') return false;
+  if (data.moduleCount !== undefined && data.moduleCount !== null && (typeof data.moduleCount !== 'number' || isNaN(data.moduleCount) || data.moduleCount <= 0)) return false;
+  if (data.quietZoneModules !== undefined && data.quietZoneModules !== null && (typeof data.quietZoneModules !== 'number' || isNaN(data.quietZoneModules) || data.quietZoneModules < 0)) return false;
+  if (data.mode !== undefined && data.mode !== 'full' && data.mode !== 'digital') return false;
   return true;
 }
 
@@ -48,48 +55,46 @@ export type WorkerRequest = GuardedType<typeof isWorkerRequest>;
  * Assertion function for Worker Request.
  */
 export function assertWorkerRequest(data: unknown): asserts data is WorkerRequest {
-  if (typeof data !== 'object' || data === null) {
+  if (!isRecord(data)) {
     throw new Error('Worker request must be a non-null object');
   }
-  const d = data as Record<string, unknown>;
-  if (d.imageData === undefined && d.imageBitmap === undefined) {
+  if (data.imageData === undefined && data.imageBitmap === undefined) {
     throw new Error('Worker request must contain an imageData object');
   }
-  if (d.imageData !== undefined) {
-    if (typeof d.imageData !== 'object' || d.imageData === null) {
+  if (data.imageData !== undefined) {
+    if (!isRecord(data.imageData)) {
       throw new Error('Worker request must contain an imageData object');
     }
-    const imgData = d.imageData as { data?: unknown };
-    if (!imgData.data || !(imgData.data instanceof Uint8ClampedArray)) {
+    if (!data.imageData.data || !(data.imageData.data instanceof Uint8ClampedArray)) {
       throw new Error('Worker request imageData.data must be a Uint8ClampedArray');
     }
-  } else if (d.imageBitmap !== undefined) {
-    if (typeof d.imageBitmap !== 'object' || d.imageBitmap === null) {
+  } else if (data.imageBitmap !== undefined) {
+    if (typeof data.imageBitmap !== 'object' || data.imageBitmap === null) {
       throw new Error('Worker request must contain a valid imageBitmap');
     }
   }
-  if (d.buffer !== undefined && d.buffer !== null && !(d.buffer instanceof ArrayBuffer)) {
+  if (data.buffer !== undefined && data.buffer !== null && !(data.buffer instanceof ArrayBuffer)) {
     throw new Error('Worker request buffer must be an ArrayBuffer');
   }
-  if (d.sequenceId !== undefined && typeof d.sequenceId !== 'number') {
+  if (data.sequenceId !== undefined && typeof data.sequenceId !== 'number') {
     throw new Error('Worker request sequenceId must be a number');
   }
-  if (typeof d.width !== 'number' || isNaN(d.width) || d.width <= 0) {
+  if (typeof data.width !== 'number' || isNaN(data.width) || data.width <= 0) {
     throw new Error('Worker request width must be a positive number');
   }
-  if (typeof d.height !== 'number' || isNaN(d.height) || d.height <= 0) {
+  if (typeof data.height !== 'number' || isNaN(data.height) || data.height <= 0) {
     throw new Error('Worker request height must be a positive number');
   }
-  if (d.configId !== undefined && d.configId !== null && typeof d.configId !== 'string') {
+  if (data.configId !== undefined && data.configId !== null && typeof data.configId !== 'string') {
     throw new Error('Worker request configId must be a string');
   }
-  if (d.moduleCount !== undefined && d.moduleCount !== null && (typeof d.moduleCount !== 'number' || isNaN(d.moduleCount) || d.moduleCount <= 0)) {
+  if (data.moduleCount !== undefined && data.moduleCount !== null && (typeof data.moduleCount !== 'number' || isNaN(data.moduleCount) || data.moduleCount <= 0)) {
     throw new Error('Worker request moduleCount must be a positive number');
   }
-  if (d.quietZoneModules !== undefined && d.quietZoneModules !== null && (typeof d.quietZoneModules !== 'number' || isNaN(d.quietZoneModules) || d.quietZoneModules < 0)) {
+  if (data.quietZoneModules !== undefined && data.quietZoneModules !== null && (typeof data.quietZoneModules !== 'number' || isNaN(data.quietZoneModules) || data.quietZoneModules < 0)) {
     throw new Error('Worker request quietZoneModules must be a non-negative number');
   }
-  if (d.mode !== undefined && d.mode !== 'full' && d.mode !== 'digital') {
+  if (data.mode !== undefined && data.mode !== 'full' && data.mode !== 'digital') {
     throw new Error("Worker request mode must be 'full' or 'digital'");
   }
 }
@@ -115,22 +120,21 @@ export function isWorkerResponse(data: unknown): data is {
   sequenceId?: number;
   buffer?: ArrayBuffer;
 } {
-  if (typeof data !== 'object' || data === null) return false;
-  const d = data as Record<string, unknown>;
-  if (d.dropped === true) {
-    return typeof d.configId === 'string';
+  if (!isRecord(data)) return false;
+  if (data.dropped === true) {
+    return typeof data.configId === 'string';
   }
-  if (d.retryWithImageData === true) {
-    return typeof d.configId === 'string' && (d.imageBitmap === undefined || (typeof d.imageBitmap === 'object' && d.imageBitmap !== null));
+  if (data.retryWithImageData === true) {
+    return typeof data.configId === 'string' && (data.imageBitmap === undefined || (typeof data.imageBitmap === 'object' && data.imageBitmap !== null));
   }
-  if (typeof d.success !== 'boolean') return false;
-  if (typeof d.physicalReady !== 'boolean') return false;
-  if (d.error !== undefined && d.error !== null && typeof d.error !== 'string') return false;
-  if (d.configId !== undefined && d.configId !== null && typeof d.configId !== 'string') return false;
-  if (d.localContrastViolations !== undefined && d.localContrastViolations !== null && (typeof d.localContrastViolations !== 'number' || isNaN(d.localContrastViolations))) return false;
-  if (d.minLocalContrast !== undefined && d.minLocalContrast !== null && (typeof d.minLocalContrast !== 'number' || isNaN(d.minLocalContrast))) return false;
-  if (d.sequenceId !== undefined && typeof d.sequenceId !== 'number') return false;
-  if (d.buffer !== undefined && d.buffer !== null && !(d.buffer instanceof ArrayBuffer)) return false;
+  if (typeof data.success !== 'boolean') return false;
+  if (typeof data.physicalReady !== 'boolean') return false;
+  if (data.error !== undefined && data.error !== null && typeof data.error !== 'string') return false;
+  if (data.configId !== undefined && data.configId !== null && typeof data.configId !== 'string') return false;
+  if (data.localContrastViolations !== undefined && data.localContrastViolations !== null && (typeof data.localContrastViolations !== 'number' || isNaN(data.localContrastViolations))) return false;
+  if (data.minLocalContrast !== undefined && data.minLocalContrast !== null && (typeof data.minLocalContrast !== 'number' || isNaN(data.minLocalContrast))) return false;
+  if (data.sequenceId !== undefined && typeof data.sequenceId !== 'number') return false;
+  if (data.buffer !== undefined && data.buffer !== null && !(data.buffer instanceof ArrayBuffer)) return false;
   return true;
 }
 
@@ -140,44 +144,43 @@ export type WorkerResponse = GuardedType<typeof isWorkerResponse>;
  * Assertion function for Worker Response.
  */
 export function assertWorkerResponse(data: unknown): asserts data is WorkerResponse {
-  if (typeof data !== 'object' || data === null) {
+  if (!isRecord(data)) {
     throw new Error('Worker response must be a non-null object');
   }
-  const d = data as Record<string, unknown>;
-  if (d.dropped === true) {
-    if (typeof d.configId !== 'string') {
+  if (data.dropped === true) {
+    if (typeof data.configId !== 'string') {
       throw new Error('Dropped worker response configId must be a string');
     }
     return;
   }
-  if (d.retryWithImageData === true) {
-    if (typeof d.configId !== 'string') {
+  if (data.retryWithImageData === true) {
+    if (typeof data.configId !== 'string') {
       throw new Error('Image-data retry response configId must be a string');
     }
     return;
   }
-  if (typeof d.success !== 'boolean') {
+  if (typeof data.success !== 'boolean') {
     throw new Error('Worker response success must be a boolean');
   }
-  if (typeof d.physicalReady !== 'boolean') {
+  if (typeof data.physicalReady !== 'boolean') {
     throw new Error('Worker response physicalReady must be a boolean');
   }
-  if (d.error !== undefined && d.error !== null && typeof d.error !== 'string') {
+  if (data.error !== undefined && data.error !== null && typeof data.error !== 'string') {
     throw new Error('Worker response error must be a string');
   }
-  if (d.configId !== undefined && d.configId !== null && typeof d.configId !== 'string') {
+  if (data.configId !== undefined && data.configId !== null && typeof data.configId !== 'string') {
     throw new Error('Worker response configId must be a string');
   }
-  if (d.localContrastViolations !== undefined && d.localContrastViolations !== null && (typeof d.localContrastViolations !== 'number' || isNaN(d.localContrastViolations))) {
+  if (data.localContrastViolations !== undefined && data.localContrastViolations !== null && (typeof data.localContrastViolations !== 'number' || isNaN(data.localContrastViolations))) {
     throw new Error('Worker response localContrastViolations must be a number');
   }
-  if (d.minLocalContrast !== undefined && d.minLocalContrast !== null && (typeof d.minLocalContrast !== 'number' || isNaN(d.minLocalContrast))) {
+  if (data.minLocalContrast !== undefined && data.minLocalContrast !== null && (typeof data.minLocalContrast !== 'number' || isNaN(data.minLocalContrast))) {
     throw new Error('Worker response minLocalContrast must be a number');
   }
-  if (d.sequenceId !== undefined && typeof d.sequenceId !== 'number') {
+  if (data.sequenceId !== undefined && typeof data.sequenceId !== 'number') {
     throw new Error('Worker response sequenceId must be a number');
   }
-  if (d.buffer !== undefined && d.buffer !== null && !(d.buffer instanceof ArrayBuffer)) {
+  if (data.buffer !== undefined && data.buffer !== null && !(data.buffer instanceof ArrayBuffer)) {
     throw new Error('Worker response buffer must be an ArrayBuffer');
   }
 }

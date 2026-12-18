@@ -196,6 +196,15 @@ export function isStyleField(key: string): key is StyleField {
 }
 
 /**
+ * Reports whether an unknown value is a non-null, non-array object record.
+ * @param value - Value to check.
+ * @returns True when value is an object record.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
  * Checks one value against its rule.
  * @param rule - The accepted values.
  * @param value - The value from the file.
@@ -217,10 +226,10 @@ function cleanValue(rule: FieldRule, value: unknown): string | number | boolean 
       if (!Array.isArray(value) || value.length > MAX_GRADIENT_COLOR_STOPS) return undefined;
       const stops: ColorStop[] = [];
       for (const item of value) {
-        if (typeof item === 'object' && item !== null && typeof (item as { offset?: unknown }).offset === 'number' && typeof (item as { color?: unknown }).color === 'string') {
-          const color = normalizeHex((item as { color: string }).color);
+        if (isRecord(item) && typeof item.offset === 'number' && typeof item.color === 'string') {
+          const color = normalizeHex(item.color);
           if (color) {
-            stops.push({ offset: Math.max(0, Math.min(1, (item as { offset: number }).offset)), color });
+            stops.push({ offset: Math.max(0, Math.min(1, item.offset)), color });
           }
         }
       }
@@ -235,16 +244,17 @@ function cleanValue(rule: FieldRule, value: unknown): string | number | boolean 
  * @returns The accepted fields and how many were rejected.
  */
 export function pickStyle(source: Record<string, unknown>): { style: Partial<QRConfig>; skipped: number } {
-  const style: Record<string, unknown> = {};
+  const style: Partial<QRConfig> = {};
   let skipped = 0;
-  for (const key of Object.keys(STYLE_FIELDS) as (keyof QRConfig)[]) {
+  for (const key of Object.keys(STYLE_FIELDS)) {
+    if (!isStyleField(key)) continue;
     const rule = STYLE_FIELDS[key];
     // An unset field (such as an eye shape left to match the pattern) is absent, not rejected.
     if (!rule || source[key] === undefined) continue;
     const value = cleanValue(rule, source[key]);
     if (value === undefined) skipped += 1;
-    else style[key] = value;
+    else Reflect.set(style, key, value);
   }
-  return { style: style as Partial<QRConfig>, skipped };
+  return { style, skipped };
 }
 

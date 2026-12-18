@@ -32,11 +32,12 @@ const escapeWifi = (str: string | undefined): string => {
   return str.replace(REGEX_ESCAPE_WIFI, '\\$1');
 };
 
-const isEapMethod = (value: string): value is WifiEapMethod =>
-  (Object.values(WifiEapMethod) as string[]).includes(value);
+const EAP_METHODS: ReadonlySet<string> = new Set<string>(Object.values(WifiEapMethod));
+const EAP_PHASE2_METHODS: ReadonlySet<string> = new Set<string>(Object.values(WifiEapPhase2));
 
-const isEapPhase2 = (value: string): value is WifiEapPhase2 =>
-  (Object.values(WifiEapPhase2) as string[]).includes(value);
+const isEapMethod = (value: string): value is WifiEapMethod => EAP_METHODS.has(value);
+
+const isEapPhase2 = (value: string): value is WifiEapPhase2 => EAP_PHASE2_METHODS.has(value);
 
 /**
  * Hydrates WifiData from a raw string.
