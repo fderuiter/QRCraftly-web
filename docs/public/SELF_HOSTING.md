@@ -14,7 +14,7 @@ For Nginx, Caddy, and air-gapped hosts, deploy directly from a verified [GitHub 
 - **Deploying from a GitHub Release (recommended for Nginx, Caddy, and air-gapped hosts):**
   - A static HTTPS web server: Nginx, Caddy, or another static web server capable of setting custom response headers
   - `tar` and `sha256sum` (or `shasum -a 256` on macOS)
-  - Optional: [GitHub CLI (`gh`)](https://cli.github.com/) to verify the cryptographic SLSA build provenance attestation
+  - Optional: [GitHub CLI (`gh`)](https://cli.github.com/) to verify the cryptographic SLSA build provenance and CycloneDX SBOM attestations
   - Node.js, pnpm, and Rust are **not** required.
 - **Deploying to Cloudflare Workers/Pages or building from source:**
   - [Node.js](https://nodejs.org/) `^22.22.2` or `>=24.15.0`
@@ -29,9 +29,11 @@ Starting with `v0.18.0`, every published [GitHub Release](https://github.com/fde
   - `client/` — the complete pre-rendered static site to serve (HTML, CSS, JS, `.wasm`, icons, `sw.js`, `404.html`, `version.json`, `_headers`, `_redirects`).
   - `deploy/nginx.conf` — generated Nginx `server` block with exact post-build SHA-256 inline-script CSP hashes, security headers, cache lifetimes, 301 redirects, trailing-slash dropping, and `404.html` handling.
   - `deploy/Caddyfile` — generated Caddy v2 site block with the same headers, cache lifetimes, redirects, trailing-slash dropping, and `404.html` handling.
-- `SHA256SUMS` — SHA-256 checksums for `qrcraftly-vX.Y.Z.tar.gz` and `MANIFEST.sha256`.
+- `SHA256SUMS` — SHA-256 checksums for `qrcraftly-vX.Y.Z.tar.gz`, `MANIFEST.sha256`, and `qrcraftly-vX.Y.Z.cdx.json`.
 - `MANIFEST.sha256` — full 64-character SHA-256 digests for every shipped file in `client/`.
+- `qrcraftly-vX.Y.Z.cdx.json` — deterministic CycloneDX 1.6 JSON SBOM recording resolved npm packages, first-party Rust workspace crates and WebAssembly digests, and shipped `MANIFEST.sha256` files.
 - A cryptographic SLSA build provenance attestation signed by GitHub's OIDC issuer covering both `qrcraftly-vX.Y.Z.tar.gz` and `MANIFEST.sha256`.
+- A cryptographic CycloneDX SBOM attestation signed by GitHub's OIDC issuer for `qrcraftly-vX.Y.Z.tar.gz`.
 
 > **Note:** Releases `v0.17.0` and earlier include `client/` inside `qrcraftly-vX.Y.Z.tar.gz` and `SHA256SUMS` only (without `MANIFEST.sha256` or bundled `deploy/` configs). If you need to stay on `v0.17.0` or earlier, use [Building from source and deploying to Cloudflare Workers or Pages](#building-from-source-and-deploying-to-cloudflare-workers-or-pages) to generate matching server configs.
 
@@ -45,32 +47,35 @@ BASE="https://github.com/fderuiter/QRCraftly-web/releases/download/${VERSION}"
 curl -fsSLO "${BASE}/qrcraftly-${VERSION}.tar.gz"
 curl -fsSLO "${BASE}/SHA256SUMS"
 curl -fsSLO "${BASE}/MANIFEST.sha256"
+curl -fsSLO "${BASE}/qrcraftly-${VERSION}.cdx.json"
 ```
 
-If you have the GitHub CLI installed, you can download all three assets in one command:
+If you have the GitHub CLI installed, you can download all four assets in one command:
 
 ```bash
 gh release download "$VERSION" --repo fderuiter/QRCraftly-web \
   --pattern "qrcraftly-${VERSION}.tar.gz" \
   --pattern "SHA256SUMS" \
-  --pattern "MANIFEST.sha256"
+  --pattern "MANIFEST.sha256" \
+  --pattern "qrcraftly-${VERSION}.cdx.json"
 ```
 
-### 2. Verify checksum and SLSA build provenance
+### 2. Verify checksum, SLSA build provenance, and CycloneDX SBOM attestation
 
-Verify the SHA-256 digests for both the tarball and `MANIFEST.sha256` against `SHA256SUMS`:
+Verify the SHA-256 digests for the tarball, `MANIFEST.sha256`, and `qrcraftly-${VERSION}.cdx.json` against `SHA256SUMS`:
 
 ```bash
 sha256sum -c SHA256SUMS
 ```
 
-> **Note:** If you skipped downloading `MANIFEST.sha256`, pass `--ignore-missing` (`sha256sum -c --ignore-missing SHA256SUMS`) to verify the tarball alone.
+> **Note:** If you intentionally skipped downloading `MANIFEST.sha256` or `qrcraftly-${VERSION}.cdx.json`, pass `--ignore-missing` (`sha256sum -c --ignore-missing SHA256SUMS`) to verify only the downloaded files.
 
-Verify the cryptographic SLSA build provenance attestation for both the tarball and `MANIFEST.sha256` with the GitHub CLI:
+Verify the cryptographic SLSA build provenance attestations for the tarball and `MANIFEST.sha256`, and the CycloneDX SBOM attestation for the tarball, with the GitHub CLI:
 
 ```bash
 gh attestation verify "qrcraftly-${VERSION}.tar.gz" --repo fderuiter/QRCraftly-web
 gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web
+gh attestation verify "qrcraftly-${VERSION}.tar.gz" --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom
 ```
 
 ### 3. Extract and optionally verify every client asset
@@ -140,9 +145,9 @@ The generated `nginx.conf` repeats all global security headers with the `always`
 
 Because QRCraftly makes zero third-party network requests (all fonts, icons, scripts, and `.wasm` modules are self-hosted and enforced at build time by `scripts/emitted_asset_audit.js`), it runs cleanly on networks with no internet access:
 
-1. On a connected workstation, download `qrcraftly-vX.Y.Z.tar.gz`, `SHA256SUMS`, and `MANIFEST.sha256` from [GitHub Releases](https://github.com/fderuiter/QRCraftly-web/releases).
-2. Verify integrity and SLSA build provenance on the connected workstation with `sha256sum -c SHA256SUMS`, `gh attestation verify qrcraftly-vX.Y.Z.tar.gz --repo fderuiter/QRCraftly-web`, and `gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web`. If you intentionally skip downloading `MANIFEST.sha256`, run `sha256sum -c --ignore-missing SHA256SUMS` instead.
-3. Transfer the verified tarball (and optionally `MANIFEST.sha256`) across your air-gap boundary.
+1. On a connected workstation, download `qrcraftly-vX.Y.Z.tar.gz`, `SHA256SUMS`, `MANIFEST.sha256`, and `qrcraftly-vX.Y.Z.cdx.json` from [GitHub Releases](https://github.com/fderuiter/QRCraftly-web/releases).
+2. Verify integrity, SLSA build provenance, and CycloneDX SBOM attestation on the connected workstation with `sha256sum -c SHA256SUMS`, `gh attestation verify qrcraftly-vX.Y.Z.tar.gz --repo fderuiter/QRCraftly-web`, `gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web`, and `gh attestation verify qrcraftly-vX.Y.Z.tar.gz --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom`. If you intentionally skip downloading `MANIFEST.sha256` or `qrcraftly-vX.Y.Z.cdx.json`, run `sha256sum -c --ignore-missing SHA256SUMS` instead.
+3. Transfer the verified tarball (and optionally `MANIFEST.sha256` and `qrcraftly-vX.Y.Z.cdx.json`) across your air-gap boundary.
 4. Extract the tarball on the internal HTTPS server to obtain both `client/` and `deploy/`, optionally run `sha256sum -c` against `MANIFEST.sha256` inside `client/`, and configure Nginx or Caddy with your organization's internal CA certificate so browsers trust the origin for WebCrypto and camera access.
 5. When upgrading to a new QRCraftly release, verify and transfer the new release tarball so `client/`, `deploy/`, inline-script CSP hashes, and the service worker precache manifest (`sw.js`) stay aligned together.
 
