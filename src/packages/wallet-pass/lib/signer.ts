@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { toBufferSource } from './bytes';
 import { issuedBy, NAME_OIDS, readCertificate, type CertificateInfo } from './certificate';
 import { signDetached } from './cms';
 import { WalletPassError } from './errors';
@@ -51,7 +52,7 @@ export interface PassSigner {
 /** Imports an RSA private key for signing. The key is not extractable. */
 export async function importRsaSigningKey(pem: string): Promise<CryptoKey> {
   try {
-    return await crypto.subtle.importKey('pkcs8', privateKeyToPkcs8(pem) as BufferSource, RSA_SHA256, false, ['sign']);
+    return await crypto.subtle.importKey('pkcs8', toBufferSource(privateKeyToPkcs8(pem)), RSA_SHA256, false, ['sign']);
   } catch (err) {
     if (err instanceof WalletPassError) throw err;
     throw new WalletPassError('This private key could not be loaded. Use an RSA private key in PEM form.');
@@ -60,20 +61,20 @@ export async function importRsaSigningKey(pem: string): Promise<CryptoKey> {
 
 /** Signs `data` with the key, RSASSA-PKCS1-v1_5 over SHA-256. */
 export async function rsaSign(key: CryptoKey, data: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.sign(RSA_SHA256, key, data as BufferSource));
+  return new Uint8Array(await crypto.subtle.sign(RSA_SHA256, key, toBufferSource(data)));
 }
 
 /** Checks that the private key belongs to the certificate by signing and verifying a probe. */
 async function assertKeyMatches(key: CryptoKey, certificate: CertificateInfo): Promise<void> {
   let publicKey: CryptoKey;
   try {
-    publicKey = await crypto.subtle.importKey('spki', certificate.publicKeyInfo as BufferSource, RSA_SHA256, false, ['verify']);
+    publicKey = await crypto.subtle.importKey('spki', toBufferSource(certificate.publicKeyInfo), RSA_SHA256, false, ['verify']);
   } catch {
     throw new WalletPassError('This certificate does not have an RSA key. Apple Pass Type ID certificates use RSA.');
   }
   const probe = crypto.getRandomValues(new Uint8Array(32));
   const signature = await rsaSign(key, probe);
-  if (!(await crypto.subtle.verify(RSA_SHA256, publicKey, signature as BufferSource, probe as BufferSource))) {
+  if (!(await crypto.subtle.verify(RSA_SHA256, publicKey, toBufferSource(signature), toBufferSource(probe)))) {
     throw new WalletPassError('This private key does not belong to the certificate. Choose the key that was made with this certificate.');
   }
 }

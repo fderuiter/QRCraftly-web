@@ -14,14 +14,7 @@ export const LEGACY_TYPE_ASSERTION_BUDGETS = Object.freeze({
   "src/components/style-controls/FrameControls.tsx": 3,
   "src/context/QRContext.tsx": 3,
   "src/hooks/useDynamicFocus.ts": 3,
-  "src/packages/qr-matrix/lib/mazeContract.ts": 3,
-  "src/packages/qr-payload/lib/generators/wifi.ts": 2,
-  "src/packages/scannability/lib/sharedContract.ts": 6,
-  "src/packages/wallet-pass/lib/pkpass.ts": 3,
-  "src/packages/wallet-pass/lib/signer.ts": 5,
   "src/utils/schemaGenerator.ts": 3,
-  "src/utils/styleFields.ts": 6,
-  "src/utils/styleFile.ts": 4,
 });
 
 export const LEGACY_TYPE_ASSERTION_FILES = Object.freeze(

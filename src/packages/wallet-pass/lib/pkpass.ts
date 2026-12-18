@@ -17,6 +17,7 @@
 */
 
 import { createZip } from '@/packages/core/zip';
+import { toBufferSource } from './bytes';
 import { cleanPassText, type PassColors, type PassContent, type PassField } from './content';
 import { WalletPassError } from './errors';
 import type { PassSigner } from './signer';
@@ -104,7 +105,7 @@ export function buildPassJson(signer: Pick<PassSigner, 'passTypeIdentifier' | 't
 }
 
 async function sha1Hex(data: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', data as BufferSource));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', toBufferSource(data)));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -132,6 +133,6 @@ export async function buildApplePass(signer: PassSigner, input: ApplePassInput, 
   for (const [name, data] of files) manifest[name] = await sha1Hex(data);
   const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
   const signature = await signer.sign(manifestBytes, signingTime);
-  const entries = [...files, ['manifest.json', manifestBytes] as [string, Uint8Array], ['signature', signature] as [string, Uint8Array]];
+  const entries: [string, Uint8Array][] = [...files, ['manifest.json', manifestBytes], ['signature', signature]];
   return { bytes: createZip(entries.map(([name, data]) => ({ name, data })), { date: signingTime }), passJson };
 }
