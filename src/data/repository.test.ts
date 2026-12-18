@@ -17,7 +17,14 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { getRepositoryDiscussionsUrl, getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from './repository';
+import {
+  getRepositoryBlobUrl,
+  getRepositoryDiscussionsUrl,
+  getRepositoryIssueUrl,
+  getRepositorySourceUrl,
+  getRepositoryTreeUrl,
+  REPOSITORY_URL,
+} from './repository';
 
 describe('repository URL helpers', () => {
   it('builds canonical tree/main URLs for repository subpaths', () => {
@@ -25,10 +32,29 @@ describe('repository URL helpers', () => {
     expect(getRepositoryTreeUrl('/src/packages/link-safety/')).toBe(`${REPOSITORY_URL}/tree/main/src/packages/link-safety`);
   });
 
-  it('falls back to REPOSITORY_URL when subpath is omitted or blank', () => {
+  it('falls back to REPOSITORY_URL when tree subpath is omitted or blank', () => {
     expect(getRepositoryTreeUrl()).toBe(REPOSITORY_URL);
     expect(getRepositoryTreeUrl('')).toBe(REPOSITORY_URL);
     expect(getRepositoryTreeUrl('  /  ')).toBe(REPOSITORY_URL);
+  });
+
+  it('builds canonical blob/main URLs for repository file subpaths', () => {
+    expect(getRepositoryBlobUrl('docs/PLEDGE.md')).toBe(`${REPOSITORY_URL}/blob/main/docs/PLEDGE.md`);
+    expect(getRepositoryBlobUrl('/docs/public/SELF_HOSTING.md/')).toBe(`${REPOSITORY_URL}/blob/main/docs/public/SELF_HOSTING.md`);
+  });
+
+  it('falls back to REPOSITORY_URL when blob subpath is omitted or blank', () => {
+    expect(getRepositoryBlobUrl()).toBe(REPOSITORY_URL);
+    expect(getRepositoryBlobUrl('')).toBe(REPOSITORY_URL);
+    expect(getRepositoryBlobUrl('  /  ')).toBe(REPOSITORY_URL);
+  });
+
+  it('routes getRepositorySourceUrl to tree or blob based on kind', () => {
+    expect(getRepositorySourceUrl({ subpath: 'crates/qr-encode' })).toBe(`${REPOSITORY_URL}/tree/main/crates/qr-encode`);
+    expect(getRepositorySourceUrl({ subpath: 'crates/qr-encode', kind: 'tree' })).toBe(`${REPOSITORY_URL}/tree/main/crates/qr-encode`);
+    expect(getRepositorySourceUrl({ subpath: 'docs/PLEDGE.md', kind: 'blob' })).toBe(`${REPOSITORY_URL}/blob/main/docs/PLEDGE.md`);
+    expect(getRepositorySourceUrl({ subpath: '  ', kind: 'blob' })).toBe(REPOSITORY_URL);
+    expect(getRepositorySourceUrl({})).toBe(REPOSITORY_URL);
   });
 
   it('builds the canonical new-issue URL from REPOSITORY_URL', () => {

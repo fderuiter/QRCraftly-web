@@ -4,9 +4,10 @@ import { useEffect, useRef } from 'react';
 export interface ShortcutHandlers {
   undo: () => void;
   redo: () => void;
-  /** Downloads in the format chosen last. */
-  download: () => void;
-  copyImage: () => void;
+  /** Downloads in the format chosen last. Omitted in batch mode. */
+  download?: () => void;
+  /** Copies the preview image. Omitted in batch mode. */
+  copyImage?: () => void;
   /** Opens the command palette, or closes it when it is open. */
   togglePalette: () => void;
   showHelp: () => void;
@@ -64,8 +65,10 @@ export function useGeneratorShortcuts(handlers: ShortcutHandlers): void {
       if (dialogOpen) return;
 
       if (mod && !event.altKey && key === 's') {
-        event.preventDefault();
-        h.download();
+        if (h.download) {
+          event.preventDefault();
+          h.download();
+        }
       } else if (mod && !event.altKey && !typing && key === 'z') {
         event.preventDefault();
         if (event.shiftKey) h.redo();
@@ -74,10 +77,12 @@ export function useGeneratorShortcuts(handlers: ShortcutHandlers): void {
         event.preventDefault();
         h.redo();
       } else if (mod && !event.shiftKey && !event.altKey && !typing && key === 'c') {
-        const inPreview = target?.closest('[data-testid="qr-stage"]') != null || target?.closest('#qr-preview') != null;
-        if (inPreview && (window.getSelection()?.isCollapsed ?? true)) {
-          event.preventDefault();
-          h.copyImage();
+        if (h.copyImage) {
+          const inPreview = target?.closest('[data-testid="qr-stage"]') != null || target?.closest('#qr-preview') != null;
+          if (inPreview && (window.getSelection()?.isCollapsed ?? true)) {
+            event.preventDefault();
+            h.copyImage();
+          }
         }
       } else if (mod && !event.altKey && (event.key === '/' || event.key === '?')) {
         event.preventDefault();

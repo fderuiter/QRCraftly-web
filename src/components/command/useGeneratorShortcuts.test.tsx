@@ -108,4 +108,19 @@ describe('useGeneratorShortcuts', () => {
     await userEvent.keyboard('{Control>}k{/Control}');
     expect(open.togglePalette).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves Ctrl+S and Ctrl+C unintercepted when download and copyImage are omitted', () => {
+    setup({ download: undefined, copyImage: undefined });
+    const stage = document.createElement('div');
+    stage.setAttribute('data-testid', 'qr-stage');
+    document.body.appendChild(stage);
+
+    const saveEvent = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true, bubbles: true });
+    document.dispatchEvent(saveEvent);
+    expect(saveEvent.defaultPrevented).toBe(false);
+
+    const copyEvent = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true, bubbles: true });
+    stage.dispatchEvent(copyEvent);
+    expect(copyEvent.defaultPrevented).toBe(false);
+  });
 });

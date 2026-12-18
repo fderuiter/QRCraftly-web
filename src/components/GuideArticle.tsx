@@ -22,7 +22,7 @@ import { ArticleHeading, ArticleLayout } from '@/components/ArticleLayout';
 import { editorialLinkClasses } from '@/components/ui/styles';
 import type { GuideArticleContent, GuideBlock } from '@/data/guides';
 import { usePageContent } from '@/data/PageContentContext';
-import { getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
+import { getRepositoryIssueUrl, getRepositorySourceUrl, REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/url';
 
 const INLINE_PATTERN = /`([^`\n]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
@@ -233,10 +233,10 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
   const sections = [...guide.sections.map(({ id, heading }) => ({ id, label: heading })), { id: 'sources', label: 'Sources' }];
   const updated = guide.dateModified !== guide.datePublished;
   const resolvedSourceLinks =
-    guide.sourceLinks && guide.sourceLinks.length > 0
+    guide.sourceLinks.length > 0
       ? guide.sourceLinks.map((link) => ({
           label: link.label,
-          href: getRepositoryTreeUrl(link.subpath),
+          href: getRepositorySourceUrl(link),
         }))
       : [{ label: 'QRCraftly on GitHub', href: REPOSITORY_URL }];
   const safeSourceLinks = resolvedSourceLinks.filter((link) => !isDangerousUrl(link.href));
