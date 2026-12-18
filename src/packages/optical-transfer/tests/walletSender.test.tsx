@@ -74,6 +74,7 @@ describe('wallet-compatible sending (#1149)', () => {
     });
     act(() => result.current.startTransfer());
     expect(result.current.handshakeError).toMatch(/one file at a time/);
+    expect(result.current.handshakeErrorKind).toBe('start');
     expect(result.current.isTransferring).toBe(false);
     expect(result.current.isVerifyingHandshake).toBe(false);
   });
@@ -113,6 +114,7 @@ describe('wallet-compatible sending (#1149)', () => {
     });
     act(() => result.current.startTransfer());
     await waitFor(() => expect(result.current.handshakeError).toMatch(/too large for wallet-compatible mode/));
+    expect(result.current.handshakeErrorKind).toBe('start');
     expect(result.current.isTransferring).toBe(false);
     expect(options.renderFrame).not.toHaveBeenCalled();
   });
@@ -131,6 +133,7 @@ describe('wallet-compatible sending (#1149)', () => {
     });
     act(() => result.current.startTransfer());
     await waitFor(() => expect(result.current.handshakeError).toMatch(/Transfer QR frame/));
+    expect(result.current.handshakeErrorKind).toBe('paused');
     expect(result.current.isTransferring).toBe(false);
   });
 });

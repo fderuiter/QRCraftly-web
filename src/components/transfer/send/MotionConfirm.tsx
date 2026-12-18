@@ -18,6 +18,7 @@
 
 import React from 'react';
 import { Button } from '@/components/ui/Button';
+import { useRestoreFocus } from '@/hooks/useRestoreFocus';
 import {
   REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY,
   REDUCED_MOTION_CONFIRM_BODY,
@@ -41,10 +42,21 @@ export interface MotionConfirmProps {
  */
 export function MotionConfirm({ onConfirm, onCancel, fps, onUseSafePace }: MotionConfirmProps) {
   const confirmButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const aboveSafe = fps !== undefined && fps > SAFE_FLASH_MAX_FPS;
+
   React.useEffect(() => {
     confirmButtonRef.current?.focus();
   }, []);
-  const aboveSafe = fps !== undefined && fps > SAFE_FLASH_MAX_FPS;
+
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onCancel]);
+
+  useRestoreFocus(confirmButtonRef, !aboveSafe);
   return (
     <div
       role="group"

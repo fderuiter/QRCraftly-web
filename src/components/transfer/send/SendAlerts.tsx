@@ -29,14 +29,20 @@ export function AutoStoppedAlert() {
   );
 }
 
+export interface HandshakeErrorAlertProps {
+  message: string;
+  /** Heading for the alert; defaults to Transfer Paused for stream scannability failures. */
+  title?: string;
+}
+
 /**
  * The first frame failed its check, or the stream could not start.
  * @returns The error alert.
  */
-export function HandshakeErrorAlert({ message }: { message: string }) {
+export function HandshakeErrorAlert({ message, title = 'Transfer Paused' }: HandshakeErrorAlertProps) {
   return (
     <div className="mb-4">
-      <Alert variant="error" title="Transfer Paused" role="alert">
+      <Alert variant="error" title={title} role="alert">
         {message}
       </Alert>
     </div>

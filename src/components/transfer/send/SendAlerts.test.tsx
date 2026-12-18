@@ -30,9 +30,20 @@ describe('send alerts', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('reports a failed start as an alert', async () => {
-    const { container } = render(<HandshakeErrorAlert message="Transfer QR frame failed scannability check." />);
+  it('reports a failed start as an alert and supports custom headings', async () => {
+    const { container, rerender } = render(<HandshakeErrorAlert message="Transfer QR frame failed scannability check." />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Transfer Paused');
     expect(screen.getByRole('alert')).toHaveTextContent('Transfer QR frame failed scannability check.');
+    expect(await axe(container)).toHaveNoViolations();
+
+    rerender(
+      <HandshakeErrorAlert
+        title="Cannot start transfer"
+        message="Wallet-compatible mode sends one file at a time."
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot start transfer');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Transfer Paused');
     expect(await axe(container)).toHaveNoViolations();
   });
 });

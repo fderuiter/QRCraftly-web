@@ -62,6 +62,7 @@ export function useOpticalSender({
   /** True when the sender stopped because every receiver it could see had the file. */
   const autoStopped = phase === 'autoStopped';
   const [handshakeError, setHandshakeError] = useState<string | null>(null);
+  const [handshakeErrorKind, setHandshakeErrorKind] = useState<'start' | 'paused' | null>(null);
   const [handshakeVerified, setHandshakeVerified] = useState(false);
   const [transferFile, setTransferFile] = useState({ fileName: '', fileSize: 0, startTime: 0 });
 
@@ -117,12 +118,14 @@ export function useOpticalSender({
     if (isScannable) {
       setHandshakeVerified(true);
       setHandshakeError(null);
+      setHandshakeErrorKind(null);
       dispatch({ type: 'handshakeOk' });
       isTransferringRef.current = true;
       play();
       return;
     }
     setHandshakeVerified(false);
+    setHandshakeErrorKind('paused');
     setHandshakeError(`Transfer QR frame ${HANDSHAKE_FAILURE_SUFFIX}`);
     dispatch({ type: 'handshakeFailed' });
     isTransferringRef.current = false;
@@ -135,7 +138,9 @@ export function useOpticalSender({
     onSwitched: steering.finishSwitch,
     onFirstFrame: (frame) => void gateFirstFrame(frame),
     onError: (message) => {
+      const wasTransferring = isTransferringRef.current;
       teardownBox.current();
+      setHandshakeErrorKind(wasTransferring ? 'paused' : 'start');
       setHandshakeError(message);
       dispatch({ type: 'error' });
     },
@@ -149,6 +154,7 @@ export function useOpticalSender({
     isVerifyingHandshakeRef.current = false;
     settingsLockedRef.current = false;
     setHandshakeError(null);
+    setHandshakeErrorKind(null);
     setHandshakeVerified(false);
     hideKeyQr();
     refs.runRef.current += 1;
@@ -182,6 +188,7 @@ export function useOpticalSender({
     isVerifyingHandshakeRef.current = true;
     settingsLockedRef.current = true;
     setHandshakeError(null);
+    setHandshakeErrorKind(null);
     setHandshakeVerified(false);
     setFountainInfo(null);
 
@@ -202,6 +209,7 @@ export function useOpticalSender({
       isVerifyingHandshakeRef.current = false;
       settingsLockedRef.current = false;
       dispatch({ type: 'handshakeFailed' });
+      setHandshakeErrorKind('start');
       setHandshakeError(WALLET_ONE_FILE);
       return;
     }
@@ -288,7 +296,7 @@ export function useOpticalSender({
     ...settings,
     selectedFile, selectedFiles, setSelectedFile, setSelectedFiles,
     keyFrame: worker.keyFrame, keyCanvasRef: worker.keyCanvasRef, showKeyQr, hideKeyQr,
-    phase, isTransferring, isPaused, isVerifyingHandshake, settingsLocked, handshakeVerified, handshakeError, autoStopped,
+    phase, isTransferring, isPaused, isVerifyingHandshake, settingsLocked, handshakeVerified, handshakeError, handshakeErrorKind, autoStopped,
     telemetry,
     get progress() {
       return telemetry.getSnapshot().progress;

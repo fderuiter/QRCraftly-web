@@ -27,6 +27,8 @@ export interface SendControlsProps {
   paused: boolean;
   /** The first frame is being checked: Start waits. */
   checking: boolean;
+  /** Reduced-motion confirmation is open above the preview. */
+  confirming?: boolean;
   /** Hidden until a file is chosen; kept in the page so its place does not move. */
   hidden: boolean;
   /** The id of the photosensitivity notice while it shows, so Start points to it. */
@@ -44,12 +46,12 @@ export interface SendControlsProps {
  * focus is, so the flashing can always be stopped at once.
  * @returns The transfer buttons.
  */
-export function SendControls({ running, paused, checking, hidden, describedBy, compact = false, onStart, onPause, onResume, onStop }: SendControlsProps) {
+export function SendControls({ running, paused, checking, confirming = false, hidden, describedBy, compact = false, onStart, onPause, onResume, onStop }: SendControlsProps) {
   const startButtonRef = React.useRef<HTMLButtonElement | null>(null);
   const pauseButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
   useRestoreFocus(pauseButtonRef, running);
-  useRestoreFocus(startButtonRef, !running);
+  useRestoreFocus(startButtonRef, !running && !confirming && !checking);
 
   // Escape stops the flashing at once, wherever focus is.
   React.useEffect(() => {

@@ -114,4 +114,12 @@ describe('SendControls', () => {
     rerender(<SendControls {...props} running={false} />);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start transfer' }));
   });
+
+  it('restores focus to Start transfer when reduced-motion confirmation closes', () => {
+    const { props, rerender } = renderControls({ running: false, confirming: true });
+    document.body.focus();
+
+    rerender(<SendControls {...props} running={false} confirming={false} />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start transfer' }));
+  });
 });

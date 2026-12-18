@@ -45,6 +45,8 @@ export interface AdvancedSettingsProps {
   walletCompat: boolean;
   setWalletCompat: (on: boolean) => void;
   isPrivate: boolean;
+  /** True when more than one file is selected: BC-UR sends one file at a time. */
+  multipleFiles?: boolean;
   /** The running stream's session, or null before one starts. */
   fountainInfo: SenderFountainInfo | null;
   /** Frames a receiver typically needs. */
@@ -59,7 +61,7 @@ export interface AdvancedSettingsProps {
  * @returns The Advanced accordion.
  */
 export function AdvancedSettings(props: AdvancedSettingsProps) {
-  const { locked, fps, setFps, density, setDensity, outerCode, setOuterCode, multiCode, setMultiCode, steer, setSteer, walletCompat, setWalletCompat, isPrivate, fountainInfo, framesNeeded, estimate } = props;
+  const { locked, fps, setFps, density, setDensity, outerCode, setOuterCode, multiCode, setMultiCode, steer, setSteer, walletCompat, setWalletCompat, isPrivate, multipleFiles = false, fountainInfo, framesNeeded, estimate } = props;
   const activeDensityHint = DENSITY_OPTIONS.find(option => option.value === density)?.hint ?? '';
   return (
     <AccordionItem title="Advanced" headingLevel={3}>
@@ -137,18 +139,20 @@ export function AdvancedSettings(props: AdvancedSettingsProps) {
           <ToggleSwitch
             id="wallet-bcur"
             label="Wallet-compatible (BC-UR)"
-            checked={walletCompat && !isPrivate}
+            checked={walletCompat && !isPrivate && !multipleFiles}
             onChange={setWalletCompat}
-            disabled={locked || isPrivate}
+            disabled={locked || isPrivate || multipleFiles}
           />
           <p className="text-xs text-fg-muted" data-testid="wallet-bcur-hint">
             {isPrivate
               ? 'Not available for a private transfer: BC-UR has no encryption.'
-              : 'Sends the file as a standard BC-UR animated QR (ur:bytes) that hardware wallets and other BC-UR apps can read, as well as QRCraftly. It is slower, carries only the file’s bytes, not its name, and sends one file at a time. The other options above do not apply to it.'}
+              : multipleFiles
+                ? 'Not available for multiple files: BC-UR sends one file at a time.'
+                : 'Sends the file as a standard BC-UR animated QR (ur:bytes) that hardware wallets and other BC-UR apps can read, as well as QRCraftly. It is slower, carries only the file’s bytes, not its name, and sends one file at a time. The other options above do not apply to it.'}
           </p>
         </div>
         <p className="text-xs text-fg-muted" data-testid="fountain-symbol-info">
-          {walletCompat && !isPrivate
+          {walletCompat && !isPrivate && !multipleFiles
             ? 'A wallet-compatible stream carries fewer bytes per QR than QRCraftly’s own format, so it takes longer. It repeats until you stop it.'
             : fountainInfo?.tiles
             ? `Each code carries ${fountainInfo.symbolSize}-byte pieces (${fountainInfo.compression === 'deflate-raw' ? 'compressed' : 'uncompressed'}). How fast it goes depends on the receiving camera.`

@@ -47,14 +47,35 @@ describe('MotionConfirm', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('offers a one-click return to 2 fps when fps is above 3', async () => {
+  it('offers a one-click return to 2 fps when fps is above 3 and moves focus to Start anyway once lowered', async () => {
     const onUseSafePace = vi.fn();
-    const { container } = render(
+    const { container, rerender } = render(
       <MotionConfirm onConfirm={vi.fn()} onCancel={vi.fn()} fps={12} onUseSafePace={onUseSafePace} />,
     );
     expect(screen.getByText(REDUCED_MOTION_CONFIRM_ABOVE_SAFE_BODY)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Use Safe (2 fps)' }));
+    const safeButton = screen.getByRole('button', { name: 'Use Safe (2 fps)' });
+    safeButton.focus();
+    expect(safeButton).toHaveFocus();
+    fireEvent.click(safeButton);
     expect(onUseSafePace).toHaveBeenCalledTimes(1);
+
+    rerender(<MotionConfirm onConfirm={vi.fn()} onCancel={vi.fn()} fps={2} onUseSafePace={onUseSafePace} />);
+    expect(screen.queryByRole('button', { name: 'Use Safe (2 fps)' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start anyway' })).toHaveFocus();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('invokes onCancel on Escape while mounted and stops listening on unmount', () => {
+    const onCancel = vi.fn();
+    const { unmount } = render(<MotionConfirm onConfirm={vi.fn()} onCancel={onCancel} fps={10} />);
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(onCancel).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    unmount();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });
