@@ -190,11 +190,12 @@ function ToolsMenu({
 
 /**
  * A labelled group of secondary links in the site menu (Tools, QR code types, Help). The current
- * page is marked with `aria-current="page"`, as the primary links are.
+ * page is marked with `aria-current="page"` only when this section owns the most-specific match.
  * @param root0 - Component properties.
  * @param root0.title - Group heading, also the group's accessible name.
  * @param root0.links - Label and destination pairs.
  * @param root0.pathname - The current pathname.
+ * @param root0.markCurrent - Whether this section should mark a matching link as current.
  * @param root0.onNavigate - Called when a link is activated.
  * @returns The labelled navigation group.
  */
@@ -202,11 +203,13 @@ function MenuSection({
   title,
   links,
   pathname,
+  markCurrent = true,
   onNavigate,
 }: {
   title: string;
   links: readonly (readonly [label: string, href: string])[];
   pathname: string;
+  markCurrent?: boolean;
   onNavigate: () => void;
 }) {
   const headingId = useId();
@@ -220,7 +223,7 @@ function MenuSection({
         {links.map(([label, href]) => {
           if (!isDangerousUrl(href)) {
             const isExternal = /^https?:\/\//i.test(href);
-            const isCurrent = !isExternal && normalizePathname(href) === current;
+            const isCurrent = markCurrent && !isExternal && normalizePathname(href) === current;
             return (
               <li key={href}>
                 <a
@@ -255,6 +258,15 @@ function MenuSection({
 export function PrimaryNav() {
   const pathname = useCurrentPathname();
   const currentId = getCurrentPrimaryNavId(pathname);
+  const currentPath = normalizePathname(pathname);
+  const hasToolsMatch = TOOLS_MENU_LINKS.some(([, href]) => normalizePathname(href) === currentPath);
+  const hasTypeMatch =
+    !hasToolsMatch && GENERATOR_FOOTER_LINKS.some(([, href]) => normalizePathname(href) === currentPath);
+  const hasHelpMatch =
+    !hasToolsMatch &&
+    !hasTypeMatch &&
+    MOBILE_HELP_LINKS.some(([, href]) => !/^https?:\/\//i.test(href) && normalizePathname(href) === currentPath);
+  const showPrimaryCurrent = !hasToolsMatch && !hasTypeMatch && !hasHelpMatch;
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -296,15 +308,38 @@ export function PrimaryNav() {
           <ul className="space-y-1">
             {PRIMARY_NAV_ITEMS.map((item) =>
               'href' in item ? (
-                <NavLink key={item.id} item={item} isCurrent={item.id === currentId} onNavigate={close} />
+                <NavLink
+                  key={item.id}
+                  item={item}
+                  isCurrent={showPrimaryCurrent && item.id === currentId}
+                  onNavigate={close}
+                />
               ) : null,
             )}
           </ul>
         </nav>
         <div className="mt-4 space-y-4">
-          <MenuSection title="Tools" links={TOOLS_MENU_LINKS} pathname={pathname} onNavigate={close} />
-          <MenuSection title="QR code types" links={GENERATOR_FOOTER_LINKS} pathname={pathname} onNavigate={close} />
-          <MenuSection title="Help" links={MOBILE_HELP_LINKS} pathname={pathname} onNavigate={close} />
+          <MenuSection
+            title="Tools"
+            links={TOOLS_MENU_LINKS}
+            pathname={pathname}
+            markCurrent={hasToolsMatch}
+            onNavigate={close}
+          />
+          <MenuSection
+            title="QR code types"
+            links={GENERATOR_FOOTER_LINKS}
+            pathname={pathname}
+            markCurrent={hasTypeMatch}
+            onNavigate={close}
+          />
+          <MenuSection
+            title="Help"
+            links={MOBILE_HELP_LINKS}
+            pathname={pathname}
+            markCurrent={hasHelpMatch}
+            onNavigate={close}
+          />
         </div>
       </Modal>
     </nav>

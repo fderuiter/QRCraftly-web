@@ -136,13 +136,12 @@ export const USE_CASE_LINKS: readonly (readonly [label: string, href: string])[]
   ['SVG QR Code', '/svg-qr-code'],
 ];
 
-const GENERATOR_PATHS = new Set<string>([
-  ...Object.values(QR_TYPE_ROUTES),
-  ...USE_CASE_LINKS.map(([, href]) => href),
-]);
+const TOOLS_PATHS = new Set<string>(TOOLS_MENU_LINKS.map(([, href]) => href));
 
-const TOOLS_PATHS = new Set<string>(
-  TOOLS_MENU_LINKS.map(([, href]) => href).filter((href) => !GENERATOR_PATHS.has(href)),
+const GENERATOR_PATHS = new Set<string>(
+  [...Object.values(QR_TYPE_ROUTES), ...USE_CASE_LINKS.map(([, href]) => href)].filter(
+    (href) => !TOOLS_PATHS.has(href),
+  ),
 );
 
 /**
@@ -157,16 +156,16 @@ export function normalizePathname(pathname: string): string {
 
 /**
  * Finds the primary destination that owns a pathname, so it can be marked with
- * `aria-current="page"`. Every generator and use-case preset route belongs to "Create QR",
- * standalone utility routes belong to "Tools", and both `/file-transfer` and
+ * `aria-current="page"`. Single-code generator and use-case preset routes belong to "Create QR",
+ * utility routes (including Bulk CSV) belong to "Tools", and both `/file-transfer` and
  * `/file-transfer/receive` belong to "File Transfer".
  * @param pathname - The current pathname.
  * @returns The owning item's id, or undefined when no primary destination matches.
  */
 export function getCurrentPrimaryNavId(pathname: string): PrimaryNavItem['id'] | undefined {
   const path = normalizePathname(pathname);
-  if (GENERATOR_PATHS.has(path)) return 'create';
   if (TOOLS_PATHS.has(path)) return 'tools';
+  if (GENERATOR_PATHS.has(path)) return 'create';
   if (path === '/file-transfer' || path === '/file-transfer/receive') return 'transfer';
   return PRIMARY_NAV_ITEMS.find((item) => 'href' in item && item.href === path)?.id;
 }

@@ -48,11 +48,11 @@ const ITEMS = [
 ];
 
 // Phones get one scrolling row of chips, so the live preview is not pushed below the first
-// screen; wider screens keep the 4-column grid.
+// screen; tablets use a 3-column grid and wider screens keep the 4-column grid.
 const LIST_CLASSES =
-  "flex snap-x gap-2 overflow-x-auto rounded-xl bg-surface-hover p-2 md:grid md:grid-cols-4 md:overflow-visible";
+  "flex snap-x gap-2 overflow-x-auto rounded-xl bg-surface-hover p-2 md:grid md:grid-cols-3 md:overflow-visible lg:grid-cols-4";
 const LINK_BASE =
-  "relative flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium whitespace-nowrap transition duration-(--duration-fast) ease-standard motion-safe:active:scale-98 md:flex-col md:gap-1 md:px-1 md:whitespace-normal";
+  "relative flex h-full min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium whitespace-nowrap transition duration-(--duration-fast) ease-standard motion-safe:active:scale-98 md:flex-col md:gap-1 md:px-1 md:whitespace-normal";
 /* Selection is a filled tint plus a check badge, distinct from the offset focus ring. */
 const LINK_CURRENT = "border-accent-strong bg-accent-soft font-semibold text-accent-strong shadow-raised";
 const LINK_IDLE = "border-transparent text-fg-soft hover:bg-surface-hover hover:text-fg";
@@ -111,7 +111,7 @@ export const TypeSelector: React.FC<TypeSelectorProps> = ({ currentType }) => {
                   {isCurrent && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1 right-1 flex size-3.5 items-center justify-center rounded-full bg-action text-on-action"
+                      className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-action text-on-action md:absolute md:top-1 md:right-1"
                     >
                       <Check className="size-2.5" strokeWidth={3} />
                     </span>

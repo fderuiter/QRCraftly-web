@@ -99,6 +99,38 @@ describe('PrimaryNav', () => {
     expect(within(menu).getByRole('link', { name: 'Checker' })).not.toHaveAttribute('aria-current');
   });
 
+  it('marks Tools (not Create QR) as current on /bulk-csv-qr-code', () => {
+    mockPathname = '/bulk-csv-qr-code';
+    render(<PrimaryNav />);
+    const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    expect(within(nav).getByRole('link', { name: 'Create QR' })).not.toHaveAttribute('aria-current');
+    const trigger = openDesktopTools();
+    expect(trigger).toHaveAttribute('aria-current', 'page');
+    const menu = document.getElementById(trigger.getAttribute('aria-controls')!)!;
+    expect(within(menu).getByRole('link', { name: 'Bulk CSV' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('marks at most one aria-current="page" link in the mobile menu across overlapping routes', () => {
+    const cases: readonly (readonly [route: string, expectedLinkName: string])[] = [
+      ['/', 'URL QR Code'],
+      ['/wifi-qr-code', 'WiFi QR Code'],
+      ['/bulk-csv-qr-code', 'Bulk CSV'],
+      ['/mosaic-qr-code', 'Create QR'],
+    ];
+    for (const [route, expectedLinkName] of cases) {
+      mockPathname = route;
+      const { unmount } = render(<PrimaryNav />);
+      openMenu();
+      const dialog = menuDialog();
+      const activeLinks = within(dialog)
+        .getAllByRole('link')
+        .filter((link) => link.getAttribute('aria-current') === 'page');
+      expect(activeLinks, route).toHaveLength(1);
+      expect(activeLinks[0], route).toHaveAccessibleName(expectedLinkName);
+      unmount();
+    }
+  });
+
   it('shows the Beta tag', () => {
     render(<PrimaryNav />);
     expect(screen.getByRole('link', { name: /^File Transfer\s*Beta$/ })).toBeInTheDocument();

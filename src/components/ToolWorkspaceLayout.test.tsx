@@ -106,9 +106,25 @@ describe('ToolWorkspaceLayout', () => {
     const jump = screen.getByRole('link', { name: 'Jump to preview' });
     expect(jump).toHaveAttribute('href', '#tool-preview');
     expect(jump).toHaveClass('md:hidden');
-    expect(screen.getByRole('region', { name: 'Tool preview' })).toHaveAttribute('id', 'tool-preview');
+    const previewRegion = screen.getByRole('region', { name: 'Tool preview' });
+    expect(previewRegion).toHaveAttribute('id', 'tool-preview');
+    expect(previewRegion).toHaveAttribute('tabindex', '-1');
     expect(within(screen.getByRole('complementary', { name: 'Tool settings' })).getByText('Primary controls')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('omits tabIndex on the preview section when previewId is not provided', () => {
+    mockMatchMedia(false);
+    render(
+      <ToolWorkspaceLayout
+        controlsLabel="Tool settings"
+        previewLabel="Tool preview"
+        header={<ToolWorkspaceHeader title="Tool" subtitle="Sub" />}
+        controls={<p>Primary controls</p>}
+        preview={<p>Preview surface</p>}
+      />
+    );
+    expect(screen.getByRole('region', { name: 'Tool preview' })).not.toHaveAttribute('tabindex');
   });
 
   it('publishes sticky header height + 16px breathing room to --sticky-header-offset and cleans up on unmount', () => {

@@ -16,10 +16,11 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { axe } from '../../tests/utils/axe';
 import { ToastProvider } from './ui/Toast';
 import QRTool from './QRTool';
+import { loadInputRuntime } from './inputs/inputRuntimes';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRType } from '@/packages/core/types';
 import { getSamplePayload } from '@/packages/qr-payload';
@@ -97,7 +98,15 @@ describe('QRTool with sample fallback empty state', () => {
 });
 
 describe('Type-Aware Fallback Sample Payload Engine Integration', () => {
-  it('renders type-specific sample payload in QRCanvas when config value is empty', () => {
+  // Preload lazy WiFi and vCard input chunks so dynamic imports never outlive Vitest worker teardown.
+  beforeAll(async () => {
+    await Promise.all([
+      loadInputRuntime(QRType.WIFI),
+      loadInputRuntime(QRType.VCARD),
+    ]);
+  }, 30_000);
+
+  it('renders type-specific sample payload in QRCanvas when config value is empty', async () => {
     render(<ToastProvider><QRTool initialConfig={{ ...DEFAULT_CONFIG, value: '', type: QRType.WIFI }} /></ToastProvider>);
 
     expect(screen.getByTestId('sample-preview-badge')).toBeInTheDocument();
@@ -106,14 +115,16 @@ describe('Type-Aware Fallback Sample Payload Engine Integration', () => {
 
     const expectedWifiSample = getSamplePayload(QRType.WIFI);
     expect(canvas.getAttribute('data-encoded-value')).toBe(expectedWifiSample);
+    expect(await screen.findByLabelText(/Network Name \(SSID\)/)).toBeInTheDocument();
   });
 
-  it('updates sample preview value when initial QRType differs', () => {
+  it('updates sample preview value when initial QRType differs', async () => {
     render(<ToastProvider><QRTool initialConfig={{ ...DEFAULT_CONFIG, value: '', type: QRType.VCARD }} /></ToastProvider>);
 
     const canvas = screen.getByTestId('qr-canvas-mock');
     const expectedVCardSample = getSamplePayload(QRType.VCARD);
     expect(canvas.getAttribute('data-encoded-value')).toBe(expectedVCardSample);
+    expect(await screen.findByLabelText(/First Name/)).toBeInTheDocument();
   });
 
   it('deactivates sample preview mode as soon as non-empty custom value is present', () => {

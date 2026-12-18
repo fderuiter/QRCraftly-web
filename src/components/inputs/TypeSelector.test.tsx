@@ -44,8 +44,25 @@ describe("TypeSelector link navigation", () => {
     // A filled tint in theme tokens plus a check badge, distinct from the focus ring.
     expect(current.className).toContain("bg-accent-soft");
     expect(current.className).toContain("border-accent-strong");
-    expect(current.querySelector("svg.lucide-check")).not.toBeNull();
+    const checkIcon = current.querySelector("svg.lucide-check");
+    expect(checkIcon).not.toBeNull();
+    const badge = checkIcon?.parentElement;
+    expect(badge?.className).toContain("shrink-0");
+    expect(badge?.className).not.toMatch(/(?:^|\s)absolute(?:\s|$)/);
+    expect(badge?.className).toContain("md:absolute");
+    expect(badge?.className).toContain("md:top-1");
+    expect(badge?.className).toContain("md:right-1");
     expect(screen.getByRole("link", { name: "URL" }).querySelector("svg.lucide-check")).toBeNull();
+  });
+
+  it("uses equal-height links and a 3-column tablet / 4-column desktop grid", () => {
+    render(<TypeSelector currentType={QRType.URL} />);
+    const list = screen.getByRole("list");
+    expect(list.className).toContain("md:grid-cols-3");
+    expect(list.className).toContain("lg:grid-cols-4");
+    for (const link of screen.getAllByRole("link")) {
+      expect(link.className).toContain("h-full");
+    }
   });
 
   it("does not intercept arrow keys", () => {

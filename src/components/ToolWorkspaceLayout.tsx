@@ -157,7 +157,7 @@ export function ToolWorkspaceLayout({
 
   return (
     <div
-      className="relative grid w-full grid-cols-1 bg-page transition-colors duration-300 md:grid-cols-[30rem_minmax(0,1fr)] md:grid-rows-[auto_1fr]"
+      className="relative grid w-full grid-cols-1 bg-page transition-colors duration-300 md:grid-cols-[clamp(21rem,45vw,26rem)_minmax(0,1fr)] md:grid-rows-[auto_1fr] lg:grid-cols-[30rem_minmax(0,1fr)]"
       data-testid="tool-workspace"
     >
       <aside
@@ -178,12 +178,13 @@ export function ToolWorkspaceLayout({
 
       <section
         id={previewId}
+        tabIndex={previewId ? -1 : undefined}
         aria-label={previewLabel}
         className="relative min-w-0 md:col-start-2 md:row-span-2 md:row-start-1"
       >
         <div
           ref={previewScrollRef}
-          className="relative flex flex-col items-center p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:px-8 md:py-6"
+          className="relative flex flex-col items-center p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:px-4 md:py-6 lg:px-8"
           data-testid="tool-workspace-preview-scroller"
           // A preview without controls (a canvas) must still be scrollable from the keyboard,
           // so it becomes a named, focusable group.
