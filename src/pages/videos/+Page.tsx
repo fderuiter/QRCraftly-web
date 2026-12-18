@@ -21,9 +21,22 @@ import { Play } from 'lucide-react';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { Button } from '@/components/ui/Button';
 import { Disclosure } from '@/components/ui/Disclosure';
+import { editorialLinkClasses } from '@/components/ui/styles';
 import { SITE_VIDEOS, videoSrc, type SiteVideo } from '@/data/videos';
 import { REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/url';
+
+function getVideoAspectClass(video: SiteVideo): string {
+  if (video.width > video.height) return 'aspect-video';
+  if (video.width === video.height) return 'aspect-square';
+  return 'aspect-[9/16]';
+}
+
+function formatVideoDuration(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
 
 /**
  * One video. Until someone presses play it is a poster image in a button: a page of native
@@ -44,8 +57,7 @@ function VideoPlayer({ video, titleId, eager }: { video: SiteVideo; titleId: str
     // A browser that refuses to play (power saving, for one) leaves the player's own controls.
     player.current?.play()?.catch(() => undefined);
   }, [started]);
-  const wide = video.width > video.height;
-  const box = `w-full rounded-lg bg-surface-sunken ${wide ? 'aspect-video' : 'aspect-[9/16]'}`;
+  const box = `w-full rounded-lg bg-surface-sunken ${getVideoAspectClass(video)}`;
   if (started) {
     return (
       <video ref={player} tabIndex={0} className={box} controls playsInline preload="none" poster={videoSrc(video, 'jpg')} aria-labelledby={titleId}>
@@ -96,7 +108,10 @@ export default function Page() {
             return (
               <li key={video.id} className={`flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4 ${wide ? 'sm:col-span-2 lg:col-span-3' : ''}`}>
                 <VideoPlayer video={video} titleId={titleId} eager={index === 0} />
-                <h2 id={titleId} className="text-xl font-bold text-fg">{video.title}</h2>
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 id={titleId} className="text-xl font-bold text-fg">{video.title}</h2>
+                  <span className="shrink-0 font-mono text-xs text-fg-muted tabular-nums">{formatVideoDuration(video.seconds)}</span>
+                </div>
                 <p className="text-sm text-fg-soft">{video.description}</p>
                 <Disclosure summary="On-screen text" className="text-sm text-fg-muted">
                   <ol className="mt-2 list-decimal space-y-1 pl-5">
@@ -104,7 +119,7 @@ export default function Page() {
                   </ol>
                 </Disclosure>
                 {!isDangerousUrl(video.related.href) && (
-                  <a href={video.related.href} className="mt-auto font-medium text-accent underline-offset-2 hover:underline">
+                  <a href={video.related.href} className={editorialLinkClasses('standalone', 'mt-auto self-start')}>
                     {video.related.label}
                   </a>
                 )}
@@ -119,7 +134,7 @@ export default function Page() {
               href={REPOSITORY_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-6 items-center font-medium text-accent underline-offset-2 hover:underline"
+              className={editorialLinkClasses('inline')}
             >
               View the source on GitHub
             </a>

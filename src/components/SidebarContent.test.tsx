@@ -142,6 +142,18 @@ describe('SidebarContent internal linking (#1031)', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'More QR code types' })).not.toBeInTheDocument();
   });
+
+  it('suppresses breadcrumbs when showBreadcrumbs is false', () => {
+    render(
+      withPageContent(
+        pathOf('security'),
+        <PageCopyContext.Provider value={pageCopy('security')}>
+          <SidebarContent toolId="security" showBreadcrumbs={false} />
+        </PageCopyContext.Provider>,
+      )
+    );
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
+  });
 });
 
 describe('Generator page template (#1029)', () => {

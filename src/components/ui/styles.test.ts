@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergeClasses, BASE_INPUT_CLASSES, TEXT_FIELD_CLASSES, TEXT_AREA_CLASSES, ERROR_INPUT_CLASSES } from './styles';
+import { mergeClasses, editorialLinkClasses, BASE_INPUT_CLASSES, TEXT_FIELD_CLASSES, TEXT_AREA_CLASSES, ERROR_INPUT_CLASSES } from './styles';
 
 describe('mergeClasses utility', () => {
   it('should return empty string when no arguments are provided', () => {
@@ -84,5 +84,26 @@ describe('placeholder styling and accessibility alignment', () => {
     const resultDark = mergeClasses(TEXT_FIELD_CLASSES, 'dark:placeholder-danger');
     expect(resultDark).toContain('dark:placeholder-danger');
     expect(resultDark).toContain('placeholder-fg-muted');
+  });
+});
+
+describe('editorialLinkClasses', () => {
+  it('provides a default underline for inline prose links', () => {
+    const classes = editorialLinkClasses('inline').split(' ');
+    expect(classes).toContain('underline');
+    expect(classes).toContain('underline-offset-2');
+    expect(classes).toContain('text-accent');
+  });
+
+  it('provides a 24px minimum target for standalone links and merges overrides', () => {
+    const classes = editorialLinkClasses('standalone', 'text-fg-muted font-bold').split(' ');
+    expect(classes).toContain('inline-flex');
+    expect(classes).toContain('min-h-6');
+    expect(classes).toContain('min-w-6');
+    expect(classes).toContain('items-center');
+    expect(classes).toContain('text-fg-muted');
+    expect(classes).toContain('font-bold');
+    expect(classes).not.toContain('text-accent');
+    expect(classes).not.toContain('font-medium');
   });
 });

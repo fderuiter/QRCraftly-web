@@ -43,8 +43,13 @@ describe('GuideArticle', () => {
   it('renders the title, byline, sections and sources without axe violations', async () => {
     const guide = guides[0];
     const { container } = render(<GuideArticle article={getGuideArticle(guide.slug)!} />);
-    expect(screen.getByRole('heading', { level: 1, name: guide.title })).toBeInTheDocument();
+    const heading = screen.getByRole('heading', { level: 1, name: guide.title });
+    expect(heading).toBeInTheDocument();
+    const breadcrumbs = screen.getAllByRole('navigation', { name: 'Breadcrumb' });
+    expect(breadcrumbs).toHaveLength(1);
+    expect(breadcrumbs[0].compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Sources' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Copy link to Sources' })).toHaveAttribute('href', '#sources');
     expect(screen.getByText(new RegExp(`${readingMinutes(guide)} min read`))).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
   });

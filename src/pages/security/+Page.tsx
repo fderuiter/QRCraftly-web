@@ -8,6 +8,7 @@ import { AccordionItem } from '@/components/ui/Accordion';
 import { ButtonLink } from '@/components/ui/Button';
 import { ScrollableRegion } from '@/components/ui/ScrollableRegion';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { editorialLinkClasses } from '@/components/ui/styles';
 import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components/ArticleLayout';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { copy } from '@/data/copy/security';
@@ -271,13 +272,13 @@ function BuildProvenanceSection() {
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
             <div>
               <p className="text-xs font-medium tracking-wide text-fg-muted uppercase">Release</p>
-              <SafeExternalLink href={releaseHref} className="text-sm font-semibold text-accent hover:underline">
+              <SafeExternalLink href={releaseHref} className={editorialLinkClasses('standalone', 'text-sm font-semibold')}>
                 {`v${provenance.version}`}
               </SafeExternalLink>
             </div>
             <div>
               <p className="text-xs font-medium tracking-wide text-fg-muted uppercase">Commit</p>
-              <SafeExternalLink href={commitHref} className="font-mono text-sm text-accent hover:underline">
+              <SafeExternalLink href={commitHref} className={editorialLinkClasses('standalone', 'font-mono text-sm font-normal')}>
                 {provenance.commit ? provenance.commit.slice(0, 7) : 'main'}
               </SafeExternalLink>
             </div>
@@ -292,7 +293,7 @@ function BuildProvenanceSection() {
         <div>
           <a
             href="/version.json"
-            className="inline-flex min-h-6 items-center gap-1.5 py-1 text-sm font-medium text-accent hover:underline"
+            className={editorialLinkClasses('standalone', 'gap-1.5 py-1 text-sm')}
           >
             <span>Inspect /version.json</span>
             <ExternalLink className="size-4" aria-hidden="true" />
@@ -328,7 +329,7 @@ function BuildProvenanceSection() {
                     <td className="px-4 py-3">
                       <SafeExternalLink
                         href={sourceHref}
-                        className="font-mono text-xs [overflow-wrap:anywhere] text-accent hover:underline"
+                        className={editorialLinkClasses('standalone', 'font-mono text-xs font-normal [overflow-wrap:anywhere]')}
                       >
                         {check.path}
                       </SafeExternalLink>
@@ -362,6 +363,7 @@ export default function Page() {
   return (
     <>
       <ArticleLayout
+        pageId="security"
         title="Security & Privacy"
         lead="What happens to your data, what our host can see, and how to check it yourself."
         sections={SECTIONS}
@@ -405,7 +407,7 @@ export default function Page() {
         </section>
 
         <PageCopyContext.Provider value={copy}>
-          <SidebarContent toolId="security" />
+          <SidebarContent toolId="security" showBreadcrumbs={false} />
         </PageCopyContext.Provider>
       </ArticleLayout>
     </>

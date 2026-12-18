@@ -19,6 +19,7 @@
 import type { ReactNode } from 'react';
 import shippedPackages, { licensesFile } from 'virtual:shipped-packages';
 import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components/ArticleLayout';
+import { editorialLinkClasses } from '@/components/ui/styles';
 import { REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/url';
 
@@ -28,23 +29,26 @@ const SECTIONS: readonly ArticleSection[] = [
   { id: 'not-shipped', label: 'Tools that stay behind' },
 ];
 
-const LINK_CLASSES = 'font-medium text-accent underline-offset-2 hover:underline';
+const INLINE_LINK_CLASSES = editorialLinkClasses('inline');
+const STANDALONE_LINK_CLASSES = editorialLinkClasses('standalone');
 
 /**
  * A link to a URL that comes from build data, or plain text when the URL is missing or unsafe.
  * @param props - Link properties.
  * @param props.href - Destination.
  * @param props.external - Whether to open in a new tab.
+ * @param props.standalone - Whether the link is a standalone target (24px minimum height).
  * @param props.children - Link text.
  * @returns The link, or its text alone.
  */
-function DataLink({ href, external = false, children }: { href?: string; external?: boolean; children: ReactNode }) {
+function DataLink({ href, external = false, standalone = false, children }: { href?: string; external?: boolean; standalone?: boolean; children: ReactNode }) {
   if (href === undefined) return <>{children}</>;
+  const className = standalone ? STANDALONE_LINK_CLASSES : INLINE_LINK_CLASSES;
   if (!isDangerousUrl(href)) {
     return external ? (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={LINK_CLASSES}>{children}</a>
+      <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{children}</a>
     ) : (
-      <a href={href} className={LINK_CLASSES}>{children}</a>
+      <a href={href} className={className}>{children}</a>
     );
   }
   return <>{children}</>;
@@ -80,7 +84,7 @@ export default function Page() {
               {shippedPackages.map((pkg) => (
                 <tr key={pkg.name}>
                   <th scope="row" className="px-4 py-2 font-normal break-all">
-                    <DataLink href={pkg.url} external>{pkg.name}</DataLink>
+                    <DataLink href={pkg.url} external standalone>{pkg.name}</DataLink>
                     {pkg.bundledIn && <span className="block text-xs break-normal text-fg-muted">Included in the build output of {pkg.bundledIn}.</span>}
                     {pkg.note && <span className="block text-xs break-normal text-fg-muted">{pkg.note}</span>}
                   </th>
@@ -114,7 +118,7 @@ export default function Page() {
         <p>
           QRCraftly&apos;s own source code is open source under the GNU AGPL v3.0 and available on{' '}
           <DataLink href={REPOSITORY_URL} external>GitHub</DataLink>.{' '}
-          <a href="/about#how-its-built" className={LINK_CLASSES}>How QRCraftly is built</a>
+          <a href="/about#how-its-built" className={INLINE_LINK_CLASSES}>How QRCraftly is built</a>
         </p>
       </section>
     </ArticleLayout>

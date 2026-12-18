@@ -67,6 +67,13 @@ describe('About Page', () => {
     expect(repoLink).toHaveAttribute('href', REPOSITORY_URL);
     expect(repoLink).toHaveAttribute('target', '_blank');
     expect(repoLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(repoLink).toHaveClass('underline');
+    const tools = container.querySelector('section#tools') as HTMLElement;
+    const toolLinks = within(tools).getAllByRole('link').filter((link) => !link.getAttribute('href')?.startsWith('#'));
+    expect(toolLinks.length).toBeGreaterThanOrEqual(19);
+    for (const link of toolLinks) {
+      expect(link).toHaveClass('inline-flex', 'min-h-6');
+    }
     expect(container.innerHTML).not.toMatch(/indigo|amber|rose|text-center|(?:bg|text|border)-(?:slate|teal)-\d/);
     expect(await axe(container)).toHaveNoViolations();
   });

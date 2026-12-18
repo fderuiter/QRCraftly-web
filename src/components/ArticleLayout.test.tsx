@@ -90,15 +90,34 @@ describe('ArticleLayout', () => {
     expect(link('First section')).not.toHaveAttribute('aria-current');
   });
 
-  it('copies a link to a section from its heading anchor', async () => {
+  it('gives each heading anchor a unique section-specific label and announces copy confirmation', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     renderArticle();
-    const anchor = screen.getAllByRole('link', { name: 'Copy link to this section' })[1];
-    expect(anchor).toHaveAttribute('href', '#two');
+
+    const firstAnchor = screen.getByRole('link', { name: 'Copy link to First section' });
+    const secondAnchor = screen.getByRole('link', { name: 'Copy link to Second section' });
+    expect(firstAnchor).toHaveAttribute('href', '#one');
+    expect(secondAnchor).toHaveAttribute('href', '#two');
+
+    const statuses = screen.getAllByRole('status');
+    expect(statuses).toHaveLength(2);
+    expect(statuses[1]).toHaveAttribute('aria-live', 'polite');
+    expect(statuses[1]).toHaveTextContent('');
+
     await act(async () => {
-      fireEvent.click(anchor);
+      fireEvent.click(secondAnchor);
     });
     expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/#two$/));
+    expect(statuses[1]).toHaveTextContent('Link copied');
+  });
+
+  it('uses an explicit label prop on ArticleHeading when provided', () => {
+    render(
+      <ArticleHeading id="custom" label="Custom label">
+        <span>Visual heading</span>
+      </ArticleHeading>
+    );
+    expect(screen.getByRole('link', { name: 'Copy link to Custom label' })).toHaveAttribute('href', '#custom');
   });
 });
