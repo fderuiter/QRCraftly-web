@@ -5,12 +5,16 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MIN_GOOD_FIRST_ISSUE,
   DEFAULT_MIN_HELP_WANTED,
+  OBSOLETE_PRIVATE_REPO_CLOSE_COMMENT,
   TRACKER_HYGIENE_MARKER,
   TRACKER_HYGIENE_TITLE,
   auditTrackerIssues,
   formatHygieneReport,
   isPrivateRepoTitle,
+  parseDryRun,
+  parseIssueNumberList,
   parseNonNegativeInt,
+  reconcileTrackerIssues,
   runTrackerHygiene,
 } from '../scripts/ci/tracker_hygiene.js';
 
@@ -277,6 +281,269 @@ describe('scripts/ci/tracker_hygiene.js', () => {
 
       expect(report).toContain('Status: **PASS**');
       expect(report).not.toContain('Maintainer remediation steps');
+    });
+  });
+
+  describe('parseDryRun and parseIssueNumberList', () => {
+    it('parses dry_run boolean values safely and rejects unrecognized strings', () => {
+      expect(parseDryRun(undefined)).toBe(true);
+      expect(parseDryRun('')).toBe(true);
+      expect(parseDryRun('   ')).toBe(true);
+      expect(parseDryRun('true')).toBe(true);
+      expect(parseDryRun(' TRUE ')).toBe(true);
+      expect(parseDryRun('false')).toBe(false);
+      expect(parseDryRun(' False ')).toBe(false);
+      expect(parseDryRun(false)).toBe(false);
+      expect(() => parseDryRun('yes')).toThrow(/Invalid dry_run value/);
+    });
+
+    it('parses valid comma-separated issue numbers and rejects invalid or duplicate entries', () => {
+      expect(parseIssueNumberList(undefined, 'close_obsolete_issues')).toEqual([]);
+      expect(parseIssueNumberList('   ', 'close_obsolete_issues')).toEqual([]);
+      expect(parseIssueNumberList('1431', 'close_obsolete_issues')).toEqual([1431]);
+      expect(parseIssueNumberList(' 1431 , 1432 ', 'close_obsolete_issues')).toEqual([1431, 1432]);
+
+      expect(() => parseIssueNumberList('#1431', 'close_obsolete_issues')).toThrow(/Invalid issue number/);
+      expect(() => parseIssueNumberList('abc', 'close_obsolete_issues')).toThrow(/Invalid issue number/);
+      expect(() => parseIssueNumberList('0', 'close_obsolete_issues')).toThrow(/Invalid issue number/);
+      expect(() => parseIssueNumberList('-5', 'close_obsolete_issues')).toThrow(/Invalid issue number/);
+      expect(() => parseIssueNumberList('1431,,1432', 'close_obsolete_issues')).toThrow(/Invalid issue number/);
+      expect(() => parseIssueNumberList('1431, 1431', 'close_obsolete_issues')).toThrow(/Duplicate issue number #1431/);
+    });
+  });
+
+  describe('workflow_dispatch reconciliation mode', () => {
+    it('previews planned actions in dry_run mode without mutating user issues and writes summary', () => {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tracker-hygiene-dryrun-'));
+      const summaryPath = path.join(tempDir, 'summary.md');
+
+      try {
+        const { gh, calls } = fakeGh([
+          {
+            number: 1431,
+            title: 'Go private: switch the repo to private and finish the switch-day settings',
+            url: 'https://github.com/fderuiter/QRCraftly-web/issues/1431',
+            labels: [{ name: 'ci' }],
+          },
+          { number: 2010, title: 'Add keyboard shortcut cheatsheet', labels: [{ name: 'enhancement' }] },
+          { number: 2011, title: 'Improve QR export contrast preview', labels: [{ name: 'enhancement' }] },
+        ]);
+
+        const { result, reconciliation } = runTrackerHygiene({
+          runUrl: RUN_URL,
+          gh,
+          summaryPath,
+          eventName: 'workflow_dispatch',
+          dryRun: true,
+          closeObsoleteIssues: [1431],
+          addGoodFirstIssue: [2010],
+          addHelpWanted: [2011],
+          log: quiet,
+        });
+
+        expect(result.ok).toBe(false);
+        expect(reconciliation.mode).toBe('dry-run');
+        expect(reconciliation.appliedCount).toBe(0);
+        expect(reconciliation.actions).toEqual([
+          { action: 'close-obsolete', issueNumber: 1431, status: 'planned' },
+          { action: 'add-label', issueNumber: 2010, label: 'good first issue', status: 'planned' },
+          { action: 'add-label', issueNumber: 2011, label: 'help wanted', status: 'planned' },
+        ]);
+        expect(calls.some((args) => args[0] === 'issue' && (args[1] === 'close' || args[1] === 'edit'))).toBe(false);
+
+        const summary = fs.readFileSync(summaryPath, 'utf8');
+        expect(summary).toContain('### Reconciliation summary (DRY RUN (no user issues mutated))');
+        expect(summary).toContain('| #1431 | Close as `not planned` | planned |');
+        expect(summary).toContain('| #2010 | Add label `good first issue` | planned |');
+        expect(summary).toContain('| #2011 | Add label `help wanted` | planned |');
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
+
+    it('refuses to close issues whose titles do not match PRIVATE_REPO_TITLE_PATTERNS before mutating anything', () => {
+      const { gh, calls } = fakeGh([
+        {
+          number: 1431,
+          title: 'Go private: switch the repo to private and finish the switch-day settings',
+          labels: [{ name: 'ci' }],
+        },
+        {
+          number: 2020,
+          title: 'Private file transfers should support drag and drop',
+          labels: [{ name: 'enhancement' }],
+        },
+      ]);
+
+      expect(() =>
+        reconcileTrackerIssues(
+          [
+            {
+              number: 1431,
+              title: 'Go private: switch the repo to private and finish the switch-day settings',
+              labels: [{ name: 'ci' }],
+            },
+            {
+              number: 2020,
+              title: 'Private file transfers should support drag and drop',
+              labels: [{ name: 'enhancement' }],
+            },
+          ],
+          { closeObsoleteIssues: [1431, 2020], addGoodFirstIssue: [], addHelpWanted: [] },
+          { eventName: 'workflow_dispatch', dryRun: false, gh, log: quiet }
+        )
+      ).toThrow(/Refusing to close #2020/);
+
+      expect(calls).toHaveLength(0);
+    });
+
+    it('refuses to mutate non-open issues or close and label the same issue', () => {
+      const openIssues: FakeIssue[] = [
+        {
+          number: 1431,
+          title: 'Go private: switch the repo to private and finish the switch-day settings',
+          labels: [{ name: 'ci' }],
+        },
+      ];
+      const { gh, calls } = fakeGh(openIssues);
+
+      expect(() =>
+        reconcileTrackerIssues(
+          openIssues,
+          { closeObsoleteIssues: [9999], addGoodFirstIssue: [], addHelpWanted: [] },
+          { eventName: 'workflow_dispatch', dryRun: false, gh, log: quiet }
+        )
+      ).toThrow(/not an open user issue/);
+
+      expect(() =>
+        reconcileTrackerIssues(
+          openIssues,
+          { closeObsoleteIssues: [1431], addGoodFirstIssue: [1431], addHelpWanted: [] },
+          { eventName: 'workflow_dispatch', dryRun: false, gh, log: quiet }
+        )
+      ).toThrow(/also listed in close_obsolete_issues/);
+
+      expect(calls).toHaveLength(0);
+    });
+
+    it('applies close and label mutations on workflow_dispatch with dryRun=false, re-audits, and closes the alert', () => {
+      const liveIssues: FakeIssue[] = [
+        {
+          number: 500,
+          title: TRACKER_HYGIENE_TITLE,
+          body: `${TRACKER_HYGIENE_MARKER}\nprevious failure`,
+          labels: [{ name: 'ci' }],
+        },
+        {
+          number: 1431,
+          title: 'Go private: switch the repo to private and finish the switch-day settings',
+          url: 'https://github.com/fderuiter/QRCraftly-web/issues/1431',
+          labels: [{ name: 'ci' }],
+        },
+        { number: 2010, title: 'Add keyboard shortcut cheatsheet', labels: [{ name: 'enhancement' }] },
+        {
+          number: 2011,
+          title: 'Improve QR export contrast preview',
+          labels: [{ name: 'enhancement' }, { name: 'help wanted' }],
+        },
+      ];
+
+      const calls: string[][] = [];
+      const gh = (args: string[]): string => {
+        calls.push(args);
+        if (args[0] === 'issue' && args[1] === 'list') {
+          return JSON.stringify(liveIssues);
+        }
+        if (args[0] === 'issue' && args[1] === 'close') {
+          const num = Number.parseInt(args[2], 10);
+          const idx = liveIssues.findIndex((issue) => issue.number === num);
+          if (idx >= 0) liveIssues.splice(idx, 1);
+          return '';
+        }
+        if (args[0] === 'issue' && args[1] === 'edit') {
+          const num = Number.parseInt(args[2], 10);
+          const labelIdx = args.indexOf('--add-label');
+          const label = labelIdx >= 0 ? args[labelIdx + 1] : '';
+          const issue = liveIssues.find((item) => item.number === num);
+          if (issue && label) {
+            issue.labels = [...(issue.labels ?? []), { name: label }];
+          }
+          return '';
+        }
+        return '';
+      };
+
+      const { result, reconciliation, alertAction, report } = runTrackerHygiene({
+        runUrl: RUN_URL,
+        gh,
+        summaryPath: undefined,
+        eventName: 'workflow_dispatch',
+        dryRun: false,
+        closeObsoleteIssues: [1431],
+        addGoodFirstIssue: [2010],
+        addHelpWanted: [2011],
+        log: quiet,
+      });
+
+      expect(reconciliation.mode).toBe('apply');
+      expect(reconciliation.appliedCount).toBe(2);
+      expect(reconciliation.actions).toEqual([
+        { action: 'close-obsolete', issueNumber: 1431, status: 'applied' },
+        { action: 'add-label', issueNumber: 2010, label: 'good first issue', status: 'applied' },
+        { action: 'add-label', issueNumber: 2011, label: 'help wanted', status: 'already-labeled' },
+      ]);
+      expect(result.ok).toBe(true);
+      expect(alertAction).toBe('closed');
+      expect(report).toContain('### Reconciliation summary (APPLIED)');
+      expect(report).toContain('Status: **PASS**');
+
+      const closeObsoleteCall = calls.find((args) => args[0] === 'issue' && args[1] === 'close' && args[2] === '1431');
+      expect(closeObsoleteCall).toEqual([
+        'issue',
+        'close',
+        '1431',
+        '--reason',
+        'not planned',
+        '--comment',
+        OBSOLETE_PRIVATE_REPO_CLOSE_COMMENT,
+      ]);
+
+      const editCall = calls.find((args) => args[0] === 'issue' && args[1] === 'edit' && args[2] === '2010');
+      expect(editCall).toEqual(['issue', 'edit', '2010', '--add-label', 'good first issue']);
+
+      // Alert issue #500 closed in the same run after re-audit passed.
+      const closeAlertCall = calls.find((args) => args[0] === 'issue' && args[1] === 'close' && args[2] === '500');
+      expect(closeAlertCall?.slice(0, 5)).toEqual(['issue', 'close', '500', '--reason', 'completed']);
+    });
+
+    it('never mutates user issues during scheduled runs even if dryRun is false and issue lists are passed', () => {
+      const { gh, calls } = fakeGh([
+        {
+          number: 1431,
+          title: 'Go private: switch the repo to private and finish the switch-day settings',
+          labels: [{ name: 'ci' }],
+        },
+        { number: 2010, title: 'Add keyboard shortcut cheatsheet', labels: [{ name: 'enhancement' }] },
+      ]);
+
+      const { result, reconciliation, alertAction } = runTrackerHygiene({
+        runUrl: RUN_URL,
+        gh,
+        summaryPath: undefined,
+        eventName: 'schedule',
+        dryRun: false,
+        closeObsoleteIssues: [1431],
+        addGoodFirstIssue: [2010],
+        addHelpWanted: [2010],
+        log: quiet,
+      });
+
+      expect(reconciliation.mode).toBe('disabled');
+      expect(reconciliation.appliedCount).toBe(0);
+      expect(reconciliation.actions).toEqual([]);
+      expect(result.ok).toBe(false);
+      expect(alertAction).toBe('opened');
+      expect(calls.some((args) => args[0] === 'issue' && (args[1] === 'close' || args[1] === 'edit'))).toBe(false);
     });
   });
 });

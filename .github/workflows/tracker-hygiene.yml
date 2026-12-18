@@ -4,6 +4,26 @@ on:
   schedule:
     - cron: '0 9 * * 1' # Weekly on Monday at 09:00 UTC
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview reconciliation actions without mutating user issues (recommended first)'
+        type: boolean
+        default: true
+      close_obsolete_issues:
+        description: 'Comma-separated open obsolete private-repo issue numbers to close as not planned (e.g. 1431,1432)'
+        type: string
+        required: false
+        default: ''
+      add_good_first_issue:
+        description: 'Comma-separated open issue numbers to label with "good first issue"'
+        type: string
+        required: false
+        default: ''
+      add_help_wanted:
+        description: 'Comma-separated open issue numbers to label with "help wanted"'
+        type: string
+        required: false
+        default: ''
 
 # Read-only by default; only the sync job requests issues: write.
 permissions:
@@ -31,4 +51,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          TRACKER_HYGIENE_DRY_RUN: ${{ inputs.dry_run }}
+          TRACKER_HYGIENE_CLOSE_OBSOLETE: ${{ inputs.close_obsolete_issues }}
+          TRACKER_HYGIENE_ADD_GOOD_FIRST_ISSUE: ${{ inputs.add_good_first_issue }}
+          TRACKER_HYGIENE_ADD_HELP_WANTED: ${{ inputs.add_help_wanted }}
         run: node scripts/ci/tracker_hygiene.js
