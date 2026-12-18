@@ -17,7 +17,7 @@
 */
 
 import type { QRConfig } from '@/packages/core/types';
-import type { LayoutMetrics, LogoMetrics } from './utils';
+import { fitImageInSquare, type LayoutMetrics, type LogoMetrics } from './utils';
 import type { RenderImage, RenderSurface } from './surface';
 
 export const renderLogo = (
@@ -49,7 +49,8 @@ export const renderLogo = (
       }
     }
 
-    ctx.drawImage(logoImg, lx, ly, logoSizePx, logoSizePx);
+    const fitted = fitImageInSquare(logoImg, lx, ly, logoSizePx);
+    ctx.drawImage(logoImg, fitted.x, fitted.y, fitted.width, fitted.height);
   }
 };
 

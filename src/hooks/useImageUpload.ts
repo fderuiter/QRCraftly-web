@@ -18,7 +18,13 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { utf8ToBase64 } from '@/packages/core/encoding';
-import { validateImageUpload, sanitizeSvg, parseInertMarkup } from '@/packages/core/security';
+import {
+  FALLBACK_SVG,
+  SVG_NAMESPACE,
+  parseValidSvgRoot,
+  sanitizeSvg,
+  validateImageUpload,
+} from '@/packages/core/security';
 import {
   isLowTierDevice,
   isOffThreadSupported,
@@ -28,6 +34,7 @@ import {
 
 interface UseImageUploadReturn {
   error: string | null;
+  handleFile: (file: File, onSuccess: (dataUrl: string) => void) => void;
   handleUpload: (e: React.ChangeEvent<HTMLInputElement>, onSuccess: (dataUrl: string) => void) => void;
   setError: (error: string | null) => void;
 }
@@ -36,33 +43,13 @@ interface UseImageUploadReturn {
 export const UNDRAWABLE_SVG_MESSAGE = "This SVG can't be drawn. Check that it is a complete SVG file with an xmlns attribute, or upload a PNG instead.";
 
 /**
- * Parses SVG markup and returns its `<svg>` root element when well-formed without parser errors.
- * @param svg - SVG markup string.
- * @returns The `<svg>` root element, or `null` if empty, malformed, or not an `<svg>` document.
- */
-const parseValidSvgRoot = (svg: string): Element | null => {
-  if (!svg.trim()) return null;
-  const doc = parseInertMarkup(svg, 'image/svg+xml');
-  const root = doc.documentElement;
-  if (
-    !root ||
-    doc.getElementsByTagName('parsererror').length > 0 ||
-    doc.getElementsByTagNameNS('*', 'parsererror').length > 0 ||
-    root.localName.toLowerCase() !== 'svg'
-  ) {
-    return null;
-  }
-  return root;
-};
-
-/**
- * Whether sanitised SVG markup can be drawn as an image: browsers only draw a well-formed
- * document whose root is an `<svg>` in the SVG namespace (#1257).
+ * Whether sanitised SVG markup can be drawn as an image: browsers only draw a well-formed,
+ * unprefixed `<svg>` document in the SVG namespace (#1257, #2000).
  * @param svg - Sanitised SVG markup.
  */
 const isDrawableSvg = (svg: string): boolean => {
   const root = parseValidSvgRoot(svg);
-  return root !== null && root.localName === 'svg' && root.namespaceURI === 'http://www.w3.org/2000/svg';
+  return root !== null && root.localName === 'svg' && root.namespaceURI === SVG_NAMESPACE;
 };
 
 /**
@@ -78,8 +65,7 @@ export function useImageUpload(): UseImageUploadReturn {
     latestUploadRef.current += 1;
   }, []);
 
-  const handleUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>, onSuccess: (dataUrl: string) => void) => {
-    const file = e.target.files?.[0];
+  const handleFile = useCallback((file: File, onSuccess: (dataUrl: string) => void) => {
     const id = ++latestUploadRef.current;
     const isCurrent = () => id === latestUploadRef.current;
     const succeed = (dataUrl: string) => {
@@ -89,60 +75,76 @@ export function useImageUpload(): UseImageUploadReturn {
       if (isCurrent()) setError(message);
     };
     setError(null);
-    if (file) {
-      const validationError = validateImageUpload(file);
-      if (validationError) {
-        setError(validationError);
-        e.target.value = '';
-        return;
-      }
 
-      if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const rawSvg = event.target?.result;
-          if (typeof rawSvg !== 'string') {
-            fail(UNDRAWABLE_SVG_MESSAGE);
-            return;
-          }
-          const sanitizedSvg = sanitizeSvg(rawSvg);
-          if (parseValidSvgRoot(rawSvg) === null || !isDrawableSvg(sanitizedSvg)) {
-            // Keep the current logo rather than cutting a hole for an image that never draws.
-            fail(UNDRAWABLE_SVG_MESSAGE);
-            return;
-          }
-          const base64 = utf8ToBase64(sanitizedSvg);
-          const dataUrl = `data:image/svg+xml;base64,${base64}`;
-          succeed(dataUrl);
-        };
-        reader.readAsText(file);
-      } else {
-        const isLow = isLowTierDevice();
-        const maxDim = isLow ? 600 : 1200;
+    const validationError = validateImageUpload(file);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
 
-        const proceedWithMainThread = () => {
-          processImageOnMainThread(file, maxDim)
-            .then(succeed)
-            .catch((err) => {
-              fail(err?.message || 'Error processing image');
-            });
-        };
-
-        if (isOffThreadSupported()) {
-          processImageOffThread(file, maxDim)
-            .then(succeed)
-            .catch((err) => {
-              if (!isCurrent()) return;
-              console.warn('Off-thread image processing failed, falling back to main-thread canvas:', err);
-              proceedWithMainThread();
-            });
-        } else {
-          proceedWithMainThread();
+    if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const rawSvg = event.target?.result;
+        if (typeof rawSvg !== 'string') {
+          fail(UNDRAWABLE_SVG_MESSAGE);
+          return;
         }
+        const sanitizedSvg = sanitizeSvg(rawSvg);
+        if (
+          !sanitizedSvg ||
+          sanitizedSvg === FALLBACK_SVG ||
+          parseValidSvgRoot(rawSvg) === null ||
+          !isDrawableSvg(sanitizedSvg)
+        ) {
+          // Keep the current logo rather than cutting a hole for an image that never draws.
+          fail(UNDRAWABLE_SVG_MESSAGE);
+          return;
+        }
+        const base64 = utf8ToBase64(sanitizedSvg);
+        const dataUrl = `data:image/svg+xml;base64,${base64}`;
+        succeed(dataUrl);
+      };
+      reader.onerror = () => {
+        fail('Could not read the SVG file. Try uploading it again.');
+      };
+      reader.readAsText(file);
+    } else {
+      const isLow = isLowTierDevice();
+      const maxDim = isLow ? 600 : 1200;
+
+      const proceedWithMainThread = () => {
+        processImageOnMainThread(file, maxDim)
+          .then(succeed)
+          .catch((err) => {
+            fail(err?.message || 'Error processing image');
+          });
+      };
+
+      if (isOffThreadSupported()) {
+        processImageOffThread(file, maxDim)
+          .then(succeed)
+          .catch((err) => {
+            if (!isCurrent()) return;
+            console.warn('Off-thread image processing failed, falling back to main-thread canvas:', err);
+            proceedWithMainThread();
+          });
+      } else {
+        proceedWithMainThread();
       }
-      e.target.value = '';
     }
   }, []);
 
-  return { error, handleUpload, setError };
+  const handleUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>, onSuccess: (dataUrl: string) => void) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handleFile(file, onSuccess);
+      e.target.value = '';
+    } else {
+      latestUploadRef.current += 1;
+      setError(null);
+    }
+  }, [handleFile]);
+
+  return { error, handleFile, handleUpload, setError };
 }

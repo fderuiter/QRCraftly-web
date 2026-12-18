@@ -135,9 +135,18 @@ export const IMAGE_UPLOAD_LIMITS = {
   SUPPORTED_IMAGE_FORMATS: ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'],
 };
 
+const SUPPORTED_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.svg'];
+
+/** Formats the allowed image MIME types as a user-facing label (e.g. `JPEG, PNG, WEBP, SVG`). */
+export const formatSupportedImageFormats = (): string =>
+  IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.map((t) =>
+    t.replace('image/', '').replace('+xml', '').toUpperCase()
+  ).join(', ');
+
 /**
  * Validates an uploaded image file for size and type.
  * Enforces a size limit and allows specific formats based on system limits.
+ * Falls back to lowercase file extensions only when `file.type` is empty.
  * @param file The file to validate.
  * @returns A string with an error message if invalid, or null if valid.
  */
@@ -148,6 +157,13 @@ export const validateImageUpload = (file: File): string | null => {
   }
 
   const allowedTypes = IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS;
+  if (file.type === '') {
+    const lowerName = file.name.toLowerCase();
+    if (SUPPORTED_IMAGE_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) {
+      return null;
+    }
+    return 'Invalid file type. Only JPEG, PNG, WebP, and SVG are allowed.';
+  }
   if (!allowedTypes.includes(file.type)) {
     return 'Invalid file type. Only JPEG, PNG, WebP, and SVG are allowed.';
   }
@@ -220,8 +236,9 @@ const SAFE_ELEMENTS = new Set([
   'desc', 'metadata'
 ]);
 
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-const FALLBACK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>';
+export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+/** Empty SVG returned by {@link sanitizeSvg} when input markup fails to parse or sanitize. */
+export const FALLBACK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>';
 /** Default maximum nesting depth for recursive `data:image/svg+xml` URI sanitization. */
 export const MAX_SVG_DATA_URI_DEPTH = 2;
 
@@ -251,6 +268,80 @@ const hasRasterSignature = (bytes: string): boolean =>
  */
 const hasUnsafeCss = (css: string): boolean => /@import|image-set\s*\(|expression\s*\(|javascript:/i.test(css);
 
+/** Metadata and payload extracted from a `data:` URI header. */
+export interface ParsedDataUri {
+  trimmed: string;
+  mimeType: string;
+  isBase64: boolean;
+  payload: string;
+}
+
+/**
+ * Parses a `data:` URI by inspecting only the metadata header before the first comma.
+ * Returns `null` when the string is not a well-formed `data:` URI with a comma delimiter.
+ * @param uri - The raw data URI string.
+ */
+export const parseDataUri = (uri: string): ParsedDataUri | null => {
+  const trimmed = uri.trim();
+  if (!trimmed.toLowerCase().startsWith('data:')) {
+    return null;
+  }
+  const commaIndex = trimmed.indexOf(',');
+  if (commaIndex === -1) {
+    return null;
+  }
+  const header = trimmed.slice(0, commaIndex);
+  const headerParts = header.slice(5).split(';');
+  const mimeType = headerParts[0].trim().toLowerCase() || 'text/plain';
+  const isBase64 = headerParts.some((part) => part.trim().toLowerCase() === 'base64');
+  return { trimmed, mimeType, isBase64, payload: trimmed.slice(commaIndex + 1) };
+};
+
+/**
+ * Decodes the text payload of a parsed SVG `data:` URI, stripping whitespace before
+ * base64 decoding. Returns `null` when decoding fails.
+ * @param parsed - Result from {@link parseDataUri}.
+ */
+export const decodeSvgDataUri = (parsed: ParsedDataUri): string | null => {
+  if (parsed.isBase64) {
+    try {
+      return base64ToUtf8(parsed.payload.replace(/\s/g, ''));
+    } catch {
+      try {
+        return base64ToUtf8(decodeURIComponent(parsed.payload.trim()).replace(/\s/g, ''));
+      } catch {
+        return null;
+      }
+    }
+  }
+  try {
+    return decodeURIComponent(parsed.payload);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Parses SVG markup into an inert document and returns its root element when it is
+ * a well-formed, unprefixed `<svg>` without `parsererror` nodes.
+ * @param svgText - Raw or sanitized SVG markup.
+ */
+export const parseValidSvgRoot = (svgText: string): Element | null => {
+  if (!svgText.trim()) return null;
+  const doc = parseInertMarkup(svgText, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (
+    !root ||
+    root.localName.toLowerCase() !== 'svg' ||
+    root.tagName.toLowerCase() !== 'svg' ||
+    doc.getElementsByTagName('parsererror').length > 0 ||
+    doc.getElementsByTagNameNS('*', 'parsererror').length > 0
+  ) {
+    return null;
+  }
+  return root;
+};
+
 /**
  * Validates and normalizes a `data:` URI to ensure it uses a safe image MIME type and carries no
  * active content or external references.
@@ -266,22 +357,12 @@ const hasUnsafeCss = (css: string): boolean => /@import|image-set\s*\(|expressio
  * @returns A safe normalized data URI, or `null` if the URI must be rejected.
  */
 const sanitizeDataUri = (uri: string, depth: number, maxDepth: number): string | null => {
-  const trimmed = uri.trim();
-  if (!trimmed.toLowerCase().startsWith('data:')) {
+  const parsed = parseDataUri(uri);
+  if (!parsed) {
     return null;
   }
 
-  const commaIndex = trimmed.indexOf(',');
-  if (commaIndex === -1) {
-    return null;
-  }
-
-  const header = trimmed.slice(0, commaIndex);
-  const payload = trimmed.slice(commaIndex + 1);
-
-  const headerParts = header.slice(5).split(';');
-  const mimeType = headerParts[0].trim().toLowerCase() || 'text/plain';
-  const isBase64 = headerParts.some((part) => part.trim().toLowerCase() === 'base64');
+  const { trimmed, mimeType, isBase64, payload } = parsed;
 
   if (RASTER_MIME_TYPES.has(mimeType)) {
     if (!isBase64) {
@@ -310,24 +391,9 @@ const sanitizeDataUri = (uri: string, depth: number, maxDepth: number): string |
       return null;
     }
 
-    let decodedSvg: string;
-    if (isBase64) {
-      try {
-        decodedSvg = base64ToUtf8(payload.replace(/\s/g, ''));
-      } catch {
-        try {
-          const uriDecoded = decodeURIComponent(payload.trim());
-          decodedSvg = base64ToUtf8(uriDecoded.replace(/\s/g, ''));
-        } catch {
-          return null;
-        }
-      }
-    } else {
-      try {
-        decodedSvg = decodeURIComponent(payload);
-      } catch {
-        return null;
-      }
+    const decodedSvg = decodeSvgDataUri(parsed);
+    if (decodedSvg === null) {
+      return null;
     }
 
     const sanitizedNested = sanitizeSvgInternal(decodedSvg, depth + 1, maxDepth);
@@ -335,15 +401,8 @@ const sanitizeDataUri = (uri: string, depth: number, maxDepth: number): string |
       return null;
     }
 
-    const verifiedDoc = parseInertMarkup(sanitizedNested, 'image/svg+xml');
-    const verifiedRoot = verifiedDoc.documentElement;
-    if (
-      !verifiedRoot ||
-      verifiedRoot.localName.toLowerCase() !== 'svg' ||
-      verifiedRoot.namespaceURI !== SVG_NAMESPACE ||
-      verifiedDoc.getElementsByTagName('parsererror').length > 0 ||
-      verifiedDoc.getElementsByTagNameNS('*', 'parsererror').length > 0
-    ) {
+    const verifiedRoot = parseValidSvgRoot(sanitizedNested);
+    if (!verifiedRoot || verifiedRoot.namespaceURI !== SVG_NAMESPACE) {
       return null;
     }
 
@@ -591,15 +650,8 @@ const isValidSvgPathData = (value: string): boolean => {
  * @returns Serialized `<svg>` root markup, or `null` when invalid.
  */
 const sanitizeSvgInternal = (svgText: string, depth: number, maxDepth: number): string | null => {
-  const doc = parseInertMarkup(svgText, 'image/svg+xml');
-  const root = doc.documentElement;
-  if (
-    !root ||
-    root.localName.toLowerCase() !== 'svg' ||
-    root.tagName.toLowerCase() !== 'svg' ||
-    doc.getElementsByTagName('parsererror').length > 0 ||
-    doc.getElementsByTagNameNS('*', 'parsererror').length > 0
-  ) {
+  const root = parseValidSvgRoot(svgText);
+  if (!root) {
     return null;
   }
 

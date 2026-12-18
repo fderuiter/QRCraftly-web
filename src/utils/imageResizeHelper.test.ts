@@ -155,6 +155,62 @@ describe('imageResizeHelper', () => {
 
       global.Image = originalImage;
     });
+
+    const stubMainThreadImage = (naturalWidth: number, naturalHeight: number) => {
+      const mockImage = {
+        naturalWidth,
+        naturalHeight,
+        width: naturalWidth,
+        height: naturalHeight,
+        onload: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        src: '',
+      };
+      vi.stubGlobal('Image', vi.fn().mockImplementation(function () {
+        setTimeout(() => mockImage.onload?.(), 0);
+        return mockImage;
+      }));
+      return mockImage;
+    };
+
+    it('rejects zero-dimension images instead of resolving "data:," (#2000)', async () => {
+      global.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-zero');
+      global.URL.revokeObjectURL = vi.fn();
+      stubMainThreadImage(0, 0);
+      vi.resetModules();
+      try {
+        const fresh = await import('./imageResizeHelper');
+        await expect(fresh.processImageOnMainThread(new Blob(['bad'], { type: 'image/png' }), 1000)).rejects.toThrow(
+          'Image has invalid or zero dimensions.'
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it.each(['', 'data:,', 'data:text/plain;base64,AA=='])('rejects unusable toDataURL output %j (#2000)', async (badDataUrl) => {
+      global.URL.createObjectURL = vi.fn().mockReturnValue('blob:mock-bad');
+      global.URL.revokeObjectURL = vi.fn();
+      stubMainThreadImage(100, 100);
+      const mockCanvas = {
+        getContext: () => ({ drawImage: vi.fn(), clearRect: vi.fn() }),
+        toDataURL: vi.fn().mockReturnValue(badDataUrl),
+        width: 0,
+        height: 0,
+      };
+      vi.spyOn(document, 'createElement').mockImplementation((tagName: string) =>
+        (tagName === 'canvas' ? mockCanvas : {}) as unknown as HTMLElement
+      );
+      vi.resetModules();
+      try {
+        const fresh = await import('./imageResizeHelper');
+        await expect(fresh.processImageOnMainThread(new Blob(['bad'], { type: 'image/png' }), 1000)).rejects.toThrow(
+          'Failed to encode the uploaded image.'
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 
   /*

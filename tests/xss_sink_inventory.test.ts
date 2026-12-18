@@ -26,9 +26,8 @@ const INVENTORY: Record<string, string[]> = {
     'src/pages/security/+Page.tsx', // reads its own prerendered docs back
   ],
   'markup parser': [
-    'src/hooks/useImageUpload.ts', // inert SVG document, then sanitizeSvg
     'src/packages/qr-export/lib/sceneReader.ts', // our own SVG export, read for EPS and PDF
-    'src/packages/core/security.ts', // parseInertMarkup, the one DOMParser, and sanitizeSvg
+    'src/packages/core/security.ts', // parseInertMarkup, the one DOMParser, parseValidSvgRoot, and sanitizeSvg
   ],
   'script URL': [
     'src/hooks/useServiceWorkerUpdate.ts', // /sw.js, through trustedScriptUrl (the rest through sameOriginWorker)

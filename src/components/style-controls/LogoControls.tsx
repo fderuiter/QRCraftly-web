@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { type QRConfig, type LogoPaddingStyle, QRErrorCorrectionLevel } from '@/packages/core/types';
@@ -6,14 +6,16 @@ import { Upload, X, Square, Circle, Minus } from 'lucide-react';
 import { ColorInput } from '../ui/ColorInput';
 import { RangeInput } from '../ui/RangeInput';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { useFileDrop } from '../../hooks/useFileDrop';
 import { useImageUpload } from '../../hooks/useImageUpload';
-import { IMAGE_UPLOAD_LIMITS } from '@/packages/core/security';
+import { IMAGE_UPLOAD_LIMITS, formatSupportedImageFormats } from '@/packages/core/security';
 import { SYSTEM_LIMITS } from '@/packages/scannability/policy';
-import { MIN_LOGO_BACKING_PADDING } from '@/packages/qr-matrix';
+import { MIN_LOGO_BACKING_PADDING, getLogoMetrics } from '@/packages/qr-matrix';
 import { PRESET_LOGOS, PRESET_LOGO_CATEGORIES, type PresetCategory } from '../../constants/presetLogos';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { combineIds } from '../../utils/a11y';
 import { useUndoToast } from '../../hooks/useUndoToast';
+import { useOptionalQRStoreSelector } from '../../context/QRContext';
 
 const LOGO_BORDER_STYLES: { id: LogoPaddingStyle; icon: typeof Square; label: string }[] = [
   { id: 'square', icon: Square, label: 'Square' },
@@ -30,6 +32,27 @@ const LOGO_BORDER_HINTS: Record<LogoPaddingStyle, string> = {
 
 /** Preset categories as tabs over the logo grid. */
 const CATEGORY_OPTIONS = PRESET_LOGO_CATEGORIES.map((category) => ({ value: category.id, label: category.label }));
+const ACCEPT_FORMATS = IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.join(',');
+const SUPPORTED_FORMATS_LABEL = formatSupportedImageFormats();
+const CLAMP_EPSILON = 0.001;
+
+function getLogoClampingHint(config: QRConfig, moduleCount: number): string | null {
+  if (!config.logoUrl || moduleCount <= 0) return null;
+  const metrics = getLogoMetrics(config, moduleCount, 1);
+  const effectiveSizeRatio = metrics.effectiveLogoSizeModules / moduleCount;
+  const requestedPadding =
+    config.logoPaddingStyle !== 'none' ? Math.max(MIN_LOGO_BACKING_PADDING, config.logoPadding) : 0;
+  const isSizeClamped = config.logoSize - effectiveSizeRatio > CLAMP_EPSILON;
+  const isPaddingClamped =
+    config.logoPaddingStyle !== 'none' && requestedPadding - metrics.effectivePaddingModules > CLAMP_EPSILON;
+  if (!isSizeClamped && !isPaddingClamped) return null;
+  const effectiveSizeText = `${Number((effectiveSizeRatio * 100).toFixed(1))}%`;
+  if (isPaddingClamped) {
+    const effectivePaddingText = `${Number(metrics.effectivePaddingModules.toFixed(1))}`;
+    return `Shown at ${effectiveSizeText} size and ${effectivePaddingText} mod padding to fit the Level ${config.errorCorrectionLevel} error-correction safe area.`;
+  }
+  return `Shown at ${effectiveSizeText} size to fit the Level ${config.errorCorrectionLevel} error-correction safe area.`;
+}
 
 interface LogoControlsProps {
   config: QRConfig;
@@ -37,12 +60,24 @@ interface LogoControlsProps {
 }
 
 export const LogoControls: React.FC<LogoControlsProps> = ({ config, onChange }) => {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
   const prevLogoUrlRef = useRef<string | null>(config.logoUrl);
-  const { error, handleUpload, setError } = useImageUpload();
+  const moduleCount = useOptionalQRStoreSelector((s) => s.moduleCount) ?? 0;
+  const { error, handleFile, setError } = useImageUpload();
   const notifyUndo = useUndoToast();
   const [selectedCategory, setSelectedCategory] = useState<PresetCategory>('all');
+
+  const onLogoFiles = useCallback(
+    (files: File[]) => {
+      handleFile(files[0], (dataUrl) => onChange({ logoUrl: dataUrl, errorCorrectionLevel: QRErrorCorrectionLevel.H }));
+    },
+    [handleFile, onChange]
+  );
+
+  const { isDragging, inputRef: fileInputRef, dropProps, inputProps } = useFileDrop({
+    accept: ACCEPT_FORMATS,
+    onFiles: onLogoFiles,
+  });
 
   useEffect(() => {
     if (prevLogoUrlRef.current && !config.logoUrl) {
@@ -53,16 +88,13 @@ export const LogoControls: React.FC<LogoControlsProps> = ({ config, onChange }) 
     prevLogoUrlRef.current = config.logoUrl;
   }, [config.logoUrl]);
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    handleUpload(e, (dataUrl) => onChange({ logoUrl: dataUrl, errorCorrectionLevel: QRErrorCorrectionLevel.H }));
-  };
-
   const activePreset = PRESET_LOGOS.find((p) => p.dataUrl === config.logoUrl);
   const filteredPresets = PRESET_LOGOS.filter(
     (p) => selectedCategory === 'all' || p.category === selectedCategory
   );
   const resolvedLogoBg = config.logoBackgroundColor || config.bgColor;
   const isLogoBgTransparent = resolvedLogoBg === 'transparent';
+  const clampedHint = getLogoClampingHint(config, moduleCount);
 
   return (
     <div>
@@ -136,7 +168,9 @@ export const LogoControls: React.FC<LogoControlsProps> = ({ config, onChange }) 
           <Button
             ref={uploadButtonRef}
             variant="dropzone"
+            data-dragover={isDragging || undefined}
             onClick={() => fileInputRef.current?.click()}
+            {...dropProps}
             className="group"
             aria-describedby={combineIds('logo-upload-help', error && 'logo-upload-error')}
           >
@@ -144,19 +178,43 @@ export const LogoControls: React.FC<LogoControlsProps> = ({ config, onChange }) 
               <Upload className="size-5" aria-hidden="true" />
             </span>
             <span className="text-sm font-medium">Upload logo</span>
-            <span id="logo-upload-help" className="mt-1 text-xs text-fg-muted">{IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.map(t => t.replace('image/', '').replace('+xml', '').toUpperCase()).join(', ')} (Square recommended)</span>
+            <span id="logo-upload-help" className="mt-1 text-xs text-fg-muted">{SUPPORTED_FORMATS_LABEL} (Square recommended)</span>
             {error && <span id="logo-upload-error" role="alert" className="mt-2 text-xs text-danger">{error}</span>}
           </Button>
         </>
       ) : (
-        <Card variant="control" className="space-y-5">
-          <div className="flex items-center gap-4">
-            <img src={config.logoUrl} alt="Custom Brand Graphic" width={48} height={48} className="size-12 rounded-md border border-line bg-surface-raised object-contain shadow-raised" />
-            <div className="flex-1">
-              <p className="text-sm font-medium text-fg-soft">{activePreset ? `${activePreset.label} Logo` : 'Custom Logo'}</p>
-              <p className="text-xs text-fg-muted">Embedded in center</p>
+        <div
+          {...dropProps}
+          data-dragover={isDragging || undefined}
+          className="rounded-xl transition-colors data-dragover:ring-2 data-dragover:ring-accent"
+        >
+          <Card variant="control" className="space-y-5">
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <img
+                  src={config.logoUrl}
+                  alt={activePreset ? `${activePreset.label} logo preview` : 'Custom logo preview'}
+                  width={48}
+                  height={48}
+                  className="size-12 shrink-0 rounded-md border border-line bg-surface-raised object-contain shadow-raised"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-fg-soft">{activePreset ? `${activePreset.label} Logo` : 'Custom Logo'}</p>
+                  <p className="text-xs text-fg-muted">Embedded in center</p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-describedby={combineIds('logo-upload-help', error && 'logo-upload-error')}
+                >
+                  <Upload className="size-3.5" aria-hidden="true" />
+                  Change
+                </Button>
+              </div>
+              <p id="logo-upload-help" className="text-xs text-fg-muted">{SUPPORTED_FORMATS_LABEL} (Square recommended)</p>
+              {error && <p id="logo-upload-error" role="alert" className="text-xs text-danger">{error}</p>}
             </div>
-          </div>
 
           {/* Logo Border Styles */}
           <div>
@@ -236,16 +294,20 @@ export const LogoControls: React.FC<LogoControlsProps> = ({ config, onChange }) 
               onChange={(val) => onChange({ logoSize: val })}
               formatValue={(val) => `${(val * 100).toFixed(0)}%`}
             />
+            {clampedHint && (
+              <p id="logo-clamping-hint" className="mt-1.5 text-xs text-fg-muted">
+                {clampedHint}
+              </p>
+            )}
           </div>
         </Card>
+        </div>
       )}
       <input
         ref={fileInputRef}
-        type="file"
+        {...inputProps}
         aria-label="Upload logo image"
-        accept={IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.join(',')}
         className="hidden"
-        onChange={handleLogoUpload}
       />
     </div>
   );
