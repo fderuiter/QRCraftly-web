@@ -320,7 +320,6 @@ describe('customization and export documentation parity', () => {
           onSizeChange: () => {},
           filename: 'qr-code',
           onFilenameChange: () => {},
-          onCopyImage: () => {},
           onCopySvg: () => {},
           copySvgBusy: false,
           onWallet: () => {},
@@ -339,7 +338,6 @@ describe('customization and export documentation parity', () => {
           onSizeChange: () => {},
           filename: 'qr-code',
           onFilenameChange: () => {},
-          onCopyImage: () => {},
           onCopySvg: () => {},
           copySvgBusy: false,
           onWallet: () => {},
@@ -347,10 +345,11 @@ describe('customization and export documentation parity', () => {
       )
     );
 
-    for (const uiLabel of ['Screen', 'Print', 'Poster', 'Custom', 'File name', 'Copy image', 'Copy as SVG', 'Add to phone wallet']) {
+    for (const uiLabel of ['Screen', 'Print', 'Poster', 'Custom', 'File name', 'Copy as SVG', 'Add to phone wallet']) {
       expect(rasterPanelMarkup).toContain(uiLabel);
       expect(text).toContain(uiLabel);
     }
+    expect(text).toContain('Copy image');
     for (const vectorLabel of ['Color Space', 'RGB', 'CMYK']) {
       expect(vectorPanelMarkup).toContain(vectorLabel);
       expect(text).toContain(vectorLabel);

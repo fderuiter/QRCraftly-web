@@ -30,6 +30,8 @@ interface TooltipProps {
   children: ReactElement<TriggerProps>;
   /** Side of the trigger the bubble appears on (default `top`). */
   side?: TooltipSide;
+  /** Closes and suppresses the tooltip while true. */
+  disabled?: boolean;
 }
 
 interface TooltipPosition {
@@ -159,7 +161,7 @@ function computeTooltipPosition(
  * @param props - Tooltip properties.
  * @returns The trigger wrapped with its tooltip.
  */
-export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
+export function Tooltip({ content, children, side = 'top', disabled = false }: TooltipProps) {
   const id = `tooltip-${useId()}`;
   const triggerRef = useRef<HTMLSpanElement>(null);
   const bubbleRef = useRef<HTMLSpanElement>(null);
@@ -169,15 +171,16 @@ export function Tooltip({ content, children, side = 'top' }: TooltipProps) {
 
   const triggerExpanded =
     children.props['aria-expanded'] === true || children.props['aria-expanded'] === 'true';
-  const [prevTriggerExpanded, setPrevTriggerExpanded] = useState(triggerExpanded);
-  if (triggerExpanded !== prevTriggerExpanded) {
-    setPrevTriggerExpanded(triggerExpanded);
-    if (triggerExpanded) setOpen(false);
+  const suppressed = disabled || triggerExpanded;
+  const [prevSuppressed, setPrevSuppressed] = useState(suppressed);
+  if (suppressed !== prevSuppressed) {
+    setPrevSuppressed(suppressed);
+    if (suppressed) setOpen(false);
   }
-  const isOpen = open && !triggerExpanded;
+  const isOpen = open && !suppressed;
 
   const show = () => {
-    if (triggerExpanded) return;
+    if (suppressed) return;
     setPortalTarget(getPortalTarget(triggerRef.current));
     setOpen(true);
   };

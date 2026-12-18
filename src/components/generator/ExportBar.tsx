@@ -16,11 +16,13 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useCallback } from 'react';
-import { Download, Share2, ChevronDown, Copy, Check } from 'lucide-react';
+import { useCallback, useSyncExternalStore } from 'react';
+import { Download, Share2, ChevronUp, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { DESKTOP_WORKSPACE_QUERY } from '@/components/ToolWorkspaceLayout';
 import { ExportOptions as DownloadOptions, FORMAT_LABELS, type DownloadFormat } from '@/components/ExportOptions';
 import { usePopoverDismiss } from '@/hooks/usePopoverDismiss';
 import type { ExportFlow } from '@/hooks/useExportFlow';
@@ -28,6 +30,18 @@ import type { HealthScore } from '@/hooks/useScannability';
 import { getExportRiskPolicy } from '@/utils/exportRiskPolicy';
 import { exportsOffNoteId } from './exportsOffNote';
 import { getScanVerdict, type ScannabilityStatus, type ScanVerdict } from '@/packages/scannability/policy';
+
+const subscribeDesktop = (onChange: () => void): (() => void) => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+  const list = window.matchMedia(DESKTOP_WORKSPACE_QUERY);
+  list.addEventListener('change', onChange);
+  return () => list.removeEventListener('change', onChange);
+};
+
+const getDesktopSnapshot = (): boolean =>
+  typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+    ? true
+    : window.matchMedia(DESKTOP_WORKSPACE_QUERY).matches;
 
 /** Scan-safety dot shown in the mobile action bar, in the same tone as the verdict pill. */
 const STATUS_DOT_CLASSES: Record<ScanVerdict, string> = {
@@ -73,7 +87,8 @@ export function ExportBar({
   const exportsOffReason = exportsOffNoteId(flow.exportsOff === 'refused', flow.exportsOff === 'empty');
   const setOptionsOpen = options.setOpen;
   const closeOptions = useCallback(() => setOptionsOpen(false), [setOptionsOpen]);
-  usePopoverDismiss({ open: optionsOpen, containerRef: rowRef, triggerRef: optionsButtonRef, onClose: closeOptions });
+  const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktopSnapshot, () => true);
+  usePopoverDismiss({ open: optionsOpen && isDesktop, containerRef: rowRef, triggerRef: optionsButtonRef, onClose: closeOptions });
 
   const onDownload = () => run('download');
   const onCopy = () => run('copy');
@@ -81,6 +96,23 @@ export function ExportBar({
   const onShare = () => run('share');
   const onWallet = () => run('wallet');
   const copied = done?.format === 'clipboard';
+
+  const downloadOptionsProps = {
+    id: 'download-options',
+    format,
+    onFormatChange: setFormat,
+    size,
+    onSizeChange: setSize,
+    colorSpace,
+    onColorSpaceChange: setColorSpace,
+    filename,
+    onFilenameChange: setCustomFilename,
+    onCopySvg,
+    copySvgBusy: isBusy('svg-copy'),
+    onWallet,
+    hasTransparentBackground,
+    jpegMatteColor,
+  };
 
   return (
     <>
@@ -96,7 +128,7 @@ export function ExportBar({
       {/* One export row. Below md it docks to the bottom of the screen as a sticky action bar. */}
       <div
          ref={rowRef}
-         className={`fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-overlay md:relative md:z-auto md:border-0 md:bg-transparent md:p-0 md:shadow-none ${inputFocused ? 'max-md:hidden' : ''}`}
+         className={`fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-overlay md:relative md:z-auto md:border-0 md:bg-transparent md:p-0 md:shadow-none ${inputFocused && !optionsOpen ? 'max-md:hidden' : ''}`}
          data-testid="export-actions"
          data-docked-bar
          onPointerEnter={warmExportCheck}
@@ -130,7 +162,7 @@ export function ExportBar({
               </>
             )}
          </Button>
-         <Tooltip content="Download options">
+         <Tooltip content="Download options" disabled={optionsOpen}>
            <Button
               ref={optionsButtonRef}
               variant="secondary"
@@ -141,30 +173,20 @@ export function ExportBar({
               aria-controls={optionsOpen ? 'download-options' : undefined}
               onClick={() => setOptionsOpen((open) => !open)}
            >
-              <ChevronDown className={`size-5 motion-safe:transition-transform ${optionsOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+              <ChevronUp className={`size-5 motion-safe:transition-transform ${optionsOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
            </Button>
          </Tooltip>
-         {optionsOpen && (
-           <DownloadOptions
-              id="download-options"
-              format={format}
-              onFormatChange={setFormat}
-              size={size}
-              onSizeChange={setSize}
-              colorSpace={colorSpace}
-              onColorSpaceChange={setColorSpace}
-              filename={filename}
-              onFilenameChange={setCustomFilename}
-              onCopyImage={onCopy}
-              copyImageBusy={isBusy('clipboard')}
-              copiedImage={copied}
-              onCopySvg={onCopySvg}
-              copySvgBusy={isBusy('svg-copy')}
-              onWallet={onWallet}
-              hasTransparentBackground={hasTransparentBackground}
-              jpegMatteColor={jpegMatteColor}
-           />
-         )}
+         {optionsOpen && isDesktop && <DownloadOptions {...downloadOptionsProps} />}
+         <Modal
+            isOpen={optionsOpen && !isDesktop}
+            onClose={closeOptions}
+            title="Download options"
+            size="sheet"
+            dismissOnBackdropClick
+            closeLabel="Close download options"
+         >
+            <DownloadOptions {...downloadOptionsProps} variant="sheet" />
+         </Modal>
 
          <Tooltip content={copied ? 'Copied' : 'Copy image'}>
            <Button

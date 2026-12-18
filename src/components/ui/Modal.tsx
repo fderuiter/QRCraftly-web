@@ -29,9 +29,10 @@ interface ModalProps {
   dismissOnBackdropClick?: boolean;
   /**
    * `md` (default) is a compact dialog. `lg` fills the screen on phones and is a large dialog
-   * on wider screens, for content such as a camera viewfinder.
+   * on wider screens, for content such as a camera viewfinder. `sheet` is a bottom-aligned
+   * sheet modal with a `max-h-[85dvh]` scrollable container.
    */
-  size?: 'md' | 'lg';
+  size?: 'md' | 'lg' | 'sheet';
   /**
    * Accessible name of the close button.
    */
@@ -39,11 +40,25 @@ interface ModalProps {
 }
 
 const SIZE_CLASSES = {
-  md: { backdrop: 'p-4', panel: 'max-h-[90vh] max-w-md rounded-xl', body: 'p-6' },
+  md: {
+    backdrop: 'items-center justify-center p-4',
+    panel: 'max-h-[90vh] max-w-md rounded-xl motion-safe:animate-pop-in motion-safe:in-data-closed:animate-pop-out',
+    header: 'px-6 py-4',
+    body: 'p-6',
+  },
   lg: {
-    backdrop: 'p-0 sm:p-4',
-    panel: 'h-full max-h-none max-w-3xl sm:h-auto sm:max-h-[95vh] sm:rounded-xl',
+    backdrop: 'items-center justify-center p-0 sm:p-4',
+    panel:
+      'h-full max-h-none max-w-3xl sm:h-auto sm:max-h-[95vh] sm:rounded-xl motion-safe:animate-pop-in motion-safe:in-data-closed:animate-pop-out',
+    header: 'px-6 py-4',
     body: 'p-0 sm:p-4',
+  },
+  sheet: {
+    backdrop: 'items-end justify-center p-0',
+    panel:
+      'max-h-[85dvh] rounded-t-2xl motion-safe:animate-slide-in motion-safe:in-data-closed:animate-slide-out',
+    header: 'px-4 py-3',
+    body: 'overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))]',
   },
 } as const;
 
@@ -134,7 +149,7 @@ export const Modal: React.FC<ModalProps> = ({
   return createPortal(
     <div 
       ref={containerRef}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim ${sizeClasses.backdrop} data-closed:pointer-events-none motion-safe:animate-fade-in motion-safe:data-closed:animate-fade-out`}
+      className={`fixed inset-0 z-50 flex bg-scrim ${sizeClasses.backdrop} data-closed:pointer-events-none motion-safe:animate-fade-in motion-safe:data-closed:animate-fade-out`}
       role="presentation"
       data-closed={closing || undefined}
       inert={closing || undefined}
@@ -144,9 +159,9 @@ export const Modal: React.FC<ModalProps> = ({
         role="dialog" 
         aria-modal="true" 
         aria-labelledby={titleId}
-        className={`flex w-full flex-col overflow-hidden bg-surface shadow-modal motion-safe:animate-pop-in motion-safe:in-data-closed:animate-pop-out ${sizeClasses.panel}`}
+        className={`flex w-full flex-col overflow-hidden bg-surface shadow-modal ${sizeClasses.panel}`}
       >
-        <div className="flex items-center justify-between border-b border-line-subtle px-6 py-4">
+        <div className={`flex items-center justify-between border-b border-line-subtle ${sizeClasses.header}`}>
           <h2 id={titleId} className="text-lg font-semibold text-fg">{title}</h2>
           <Button variant="ghost" iconOnly size="sm" onClick={onClose} aria-label={closeLabel} className="shrink-0">
             <X className="size-5" />

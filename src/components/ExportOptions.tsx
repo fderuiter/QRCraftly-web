@@ -17,7 +17,7 @@
 */
 
 import { useState } from 'react';
-import { Check, Code, Copy, ShieldCheck, Wallet } from 'lucide-react';
+import { Code, ShieldCheck, Wallet } from 'lucide-react';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
@@ -81,6 +81,8 @@ export function printHint(size: number): string {
 interface ExportOptionsProps {
   /** Id of the panel (the options button's `aria-controls`). */
   id: string;
+  /** `popover` (default) renders as a bounded upward desktop popover; `sheet` renders inside a bottom-sheet Modal. */
+  variant?: 'popover' | 'sheet';
   format: DownloadFormat;
   onFormatChange: (format: DownloadFormat) => void;
   /** Color space for EPS and PDF vector downloads. */
@@ -92,10 +94,6 @@ interface ExportOptionsProps {
   /** File name without extension. */
   filename: string;
   onFilenameChange: (filename: string) => void;
-  /** Copies the code as an image (PNG) to clipboard. */
-  onCopyImage?: () => void;
-  copyImageBusy?: boolean;
-  copiedImage?: boolean;
   /** Copies the code as SVG markup. */
   onCopySvg: () => void;
   copySvgBusy: boolean;
@@ -109,13 +107,14 @@ interface ExportOptionsProps {
 
 /**
  * The Download options panel of the generator: format, raster size with a print helper,
- * color space toggle for vector EPS and PDF formats, the file name, Copy image, Copy as SVG and Add to phone wallet.
+ * color space toggle for vector EPS and PDF formats, the file name, Copy as SVG and Add to phone wallet.
  * The Download button exports with these choices.
  * @param props - Current choices and their change handlers.
  * @returns The options panel.
  */
 export function ExportOptions({
   id,
+  variant = 'popover',
   format,
   onFormatChange,
   colorSpace = 'rgb',
@@ -124,9 +123,6 @@ export function ExportOptions({
   onSizeChange,
   filename,
   onFilenameChange,
-  onCopyImage,
-  copyImageBusy = false,
-  copiedImage = false,
   onCopySvg,
   copySvgBusy,
   onWallet,
@@ -138,17 +134,24 @@ export function ExportOptions({
   const [customChosen, setCustomChosen] = useState(matchedPreset === undefined);
   const preset: SizePreset = customChosen ? 'custom' : (matchedPreset ?? 'custom');
   const sizeError = preset === 'custom' && size > MAX_SIZE ? `The largest width is ${MAX_SIZE} pixels.` : undefined;
+  const isSheet = variant === 'sheet';
   return (
     <div
       id={id}
-      role="group"
-      aria-label="Download options"
-      className="absolute right-0 bottom-full z-40 mb-2 w-80 max-w-[calc(100vw-2rem)] space-y-4 rounded-xl border border-line bg-surface-raised p-4 text-left shadow-overlay motion-safe:animate-rise-in"
+      role={isSheet ? undefined : 'group'}
+      aria-label={isSheet ? undefined : 'Download options'}
+      className={
+        isSheet
+          ? 'space-y-4 text-left'
+          : 'absolute right-0 bottom-full z-40 mb-2 max-h-[min(32rem,calc(100dvh-8rem))] w-80 max-w-[calc(100vw-2rem)] space-y-4 overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface-raised p-4 text-left shadow-overlay motion-safe:animate-rise-in'
+      }
     >
       <div>
         <p id={`${id}-format`} className="mb-1.5 text-sm font-medium text-fg-soft">Format</p>
         <SegmentedControl<DownloadFormat>
           labelledBy={`${id}-format`}
+          appearance="tiles"
+          className="grid-cols-3"
           value={format}
           onChange={onFormatChange}
           options={DOWNLOAD_FORMATS.map((value) => ({ value, label: FORMAT_LABELS[value] }))}
@@ -227,15 +230,6 @@ export function ExportOptions({
 
       <TextField label="File name" value={filename} onChange={(event) => onFilenameChange(event.target.value)} spellCheck={false} />
 
-      <Button variant="outline" size="sm" fullWidth onClick={onCopyImage} loading={copyImageBusy}>
-        {copiedImage ? (
-          <Check className="size-4 text-success motion-safe:animate-pop-in" aria-hidden="true" />
-        ) : (
-          <Copy className="size-4" aria-hidden="true" />
-        )}
-        {copiedImage ? 'Copied' : 'Copy image'}
-      </Button>
-
       <Button variant="outline" size="sm" fullWidth onClick={onCopySvg} loading={copySvgBusy}>
         <Code className="size-4" aria-hidden="true" />
         Copy as SVG
@@ -246,17 +240,10 @@ export function ExportOptions({
         Add to phone wallet
       </Button>
 
-      <div className="rounded-lg border border-line bg-surface-sunken p-3" data-testid="export-reassurance-card">
-        <div className="flex items-start gap-2.5">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
-          <div className="space-y-0.5 text-xs">
-            <p className="font-semibold text-fg">Never expires</p>
-            <p className="leading-relaxed text-fg-muted">
-              This is a static code: the content is in the pattern itself, so it keeps working with no account, scan limit or subscription.
-            </p>
-          </div>
-        </div>
-      </div>
+      <p className="flex items-center gap-1.5 text-xs text-fg-muted" data-testid="export-reassurance-card">
+        <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden="true" />
+        <span>Static code · Never expires · No scan limit</span>
+      </p>
     </div>
   );
 }

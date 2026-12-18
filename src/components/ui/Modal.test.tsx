@@ -313,6 +313,32 @@ describe('Modal Component Accessibility and Behavior', () => {
     expect(await axe(document.body)).toHaveNoViolations();
   });
 
+  it('offers a bottom-aligned sheet size with max-h-[85dvh], backdrop dismissal, and zero axe violations', async () => {
+    const handleClose = vi.fn();
+    render(
+      <Modal
+        isOpen={true}
+        onClose={handleClose}
+        title="Download options"
+        size="sheet"
+        dismissOnBackdropClick
+        closeLabel="Close download options"
+      >
+        <div>Sheet controls</div>
+      </Modal>
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Download options' });
+    expect(dialog).toHaveClass('max-h-[85dvh]', 'rounded-t-2xl');
+    expect(screen.getByRole('button', { name: 'Close download options' })).toBeInTheDocument();
+    expect(await axe(document.body)).toHaveNoViolations();
+
+    const backdrop = document.body.querySelector('[role="presentation"]') as HTMLElement;
+    expect(backdrop).toHaveClass('items-end');
+    await userEvent.click(backdrop);
+    expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
   it('portals tooltips inside the modal presentation root and isolates Escape to close only the tooltip first', async () => {
     const handleClose = vi.fn();
     render(
