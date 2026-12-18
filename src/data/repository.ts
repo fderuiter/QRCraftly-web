@@ -28,17 +28,44 @@ export interface RepositorySourceLink {
   label: string;
   /** Optional repository-relative directory or file path (for example `crates/qr-encode`). */
   subpath?: string;
+  /** Target path kind on GitHub (`'tree'` for directories, `'blob'` for files). Defaults to `'tree'`. */
+  kind?: 'tree' | 'blob';
+}
+
+function cleanSubpath(subpath?: string): string | undefined {
+  return subpath?.trim().replace(/^\/+|\/+$/g, '');
 }
 
 /**
  * Builds a canonical GitHub tree URL on the `main` branch for a repository subpath,
  * or returns {@link REPOSITORY_URL} when no subpath is given.
- * @param subpath - Optional repository-relative path (for example `'crates/qr-encode'`).
+ * @param subpath - Optional repository-relative directory path (for example `'crates/qr-encode'`).
  * @returns Canonical GitHub URL.
  */
 export function getRepositoryTreeUrl(subpath?: string): string {
-  const clean = subpath?.trim().replace(/^\/+|\/+$/g, '');
+  const clean = cleanSubpath(subpath);
   return clean ? `${REPOSITORY_URL}/tree/main/${clean}` : REPOSITORY_URL;
+}
+
+/**
+ * Builds a canonical GitHub blob URL on the `main` branch for a repository file path,
+ * or returns {@link REPOSITORY_URL} when no subpath is given.
+ * @param subpath - Optional repository-relative file path (for example `'docs/PLEDGE.md'`).
+ * @returns Canonical GitHub URL.
+ */
+export function getRepositoryBlobUrl(subpath?: string): string {
+  const clean = cleanSubpath(subpath);
+  return clean ? `${REPOSITORY_URL}/blob/main/${clean}` : REPOSITORY_URL;
+}
+
+/**
+ * Builds a canonical GitHub tree or blob URL for a {@link RepositorySourceLink},
+ * defaulting to `'tree'` when `kind` is omitted.
+ * @param link - Source link specifying an optional `subpath` and `kind`.
+ * @returns Canonical GitHub URL.
+ */
+export function getRepositorySourceUrl(link: Pick<RepositorySourceLink, 'subpath' | 'kind'>): string {
+  return link.kind === 'blob' ? getRepositoryBlobUrl(link.subpath) : getRepositoryTreeUrl(link.subpath);
 }
 
 /**

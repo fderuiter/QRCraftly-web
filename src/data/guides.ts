@@ -66,8 +66,8 @@ export interface Guide {
   dateModified: string;
   sections: GuideSection[];
   sources: GuideSource[];
-  /** Optional repository crates or packages referenced by this guide. */
-  sourceLinks?: readonly RepositorySourceLink[];
+  /** Repository crates, packages, or docs referenced by this guide. */
+  sourceLinks: readonly RepositorySourceLink[];
   /** Slugs of guides to link at the end. */
   related: string[];
 }
@@ -289,6 +289,10 @@ export const guides: Guide[] = [
         supports: 'The quiet zone of four modules around the symbol.',
       },
     ],
+    sourceLinks: [
+      { label: 'crates/qr-decode', subpath: 'crates/qr-decode' },
+      { label: 'src/packages/scannability', subpath: 'src/packages/scannability' },
+    ],
     related: ['static-vs-dynamic-qr-codes', 'how-to-print-a-qr-code-that-scans'],
   },
 
@@ -475,6 +479,14 @@ export const guides: Guide[] = [
         label: 'U.S. Federal Trade Commission, “Scammers hide harmful links in QR codes to steal your information”, consumer.ftc.gov (December 2023)',
         url: 'https://consumer.ftc.gov/consumer-alerts/2023/12/scammers-hide-harmful-links-qr-codes-steal-your-information',
         supports: 'A QR code can lead anywhere, which is why a third-party address in the middle deserves scrutiny.',
+      },
+    ],
+    sourceLinks: [
+      { label: 'crates/qr-encode', subpath: 'crates/qr-encode' },
+      {
+        label: 'docs/adr/0022-no-dynamic-qr-codes-client-side-only.md',
+        subpath: 'docs/adr/0022-no-dynamic-qr-codes-client-side-only.md',
+        kind: 'blob',
       },
     ],
     related: ['why-qr-codes-stop-working', 'qr-code-without-subscription'],
@@ -1005,6 +1017,11 @@ export const guides: Guide[] = [
         url: 'https://me-qr.com/faq',
         supports: 'The post-subscription, time-limit and 365-day inactivity wording quoted in the table above.',
       },
+    ],
+    sourceLinks: [
+      { label: 'crates/qr-encode', subpath: 'crates/qr-encode' },
+      { label: 'docs/PLEDGE.md', subpath: 'docs/PLEDGE.md', kind: 'blob' },
+      { label: 'docs/public/SELF_HOSTING.md', subpath: 'docs/public/SELF_HOSTING.md', kind: 'blob' },
     ],
     related: ['static-vs-dynamic-qr-codes', 'why-qr-codes-stop-working', 'how-to-print-a-qr-code-that-scans'],
   },
@@ -1804,6 +1821,10 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
         url: 'https://qrcraftly.com/mosaic-qr-code',
         supports: '3x3 Halftone Mosaic Core sub-cell geometry, 1x1 Tiles mode, protected function modules, and luminance contrast clamping.',
       },
+    ],
+    sourceLinks: [
+      { label: 'src/packages/qr-matrix', subpath: 'src/packages/qr-matrix' },
+      { label: 'src/packages/scannability', subpath: 'src/packages/scannability' },
     ],
     related: ['qr-code-export-and-wallet-options', 'how-to-print-a-qr-code-that-scans', 'qr-code-error-correction-explained'],
   },

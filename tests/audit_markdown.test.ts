@@ -640,6 +640,35 @@ describe('audit_markdown', () => {
       }
     });
 
+    it('validates blob deep links directly against the target file in checkRepositoryDeepLinks', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const virtualSources: Record<string, string> = {
+          'src/data/guides.ts': [
+            "import { getRepositoryBlobUrl } from '@/data/repository';",
+            "const OK_FILE = { subpath: 'docs/PLEDGE.md', kind: 'blob' };",
+            "const BAD_FILE = { subpath: 'docs/MISSING.md', kind: 'blob' };",
+            "const OK_CALL = getRepositoryBlobUrl('docs/PLEDGE.md');",
+            "const BAD_CALL = getRepositoryBlobUrl('docs/EMPTY.md');",
+          ].join('\n'),
+          'docs/PLEDGE.md': '# Pledge\n',
+          'docs/EMPTY.md': '   \n',
+        };
+        const hasLinkErrors = checkRepositoryDeepLinks({
+          files: ['src/data/guides.ts'],
+          exists: (relPath) => relPath in virtualSources,
+          readFile: (relPath) => virtualSources[relPath] ?? '',
+        });
+        expect(hasLinkErrors).toBe(true);
+        const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
+        expect(messages).toContain("subpath: 'docs/MISSING.md'");
+        expect(messages).toContain("getRepositoryBlobUrl('docs/EMPTY.md')");
+        expect(messages).not.toContain('docs/PLEDGE.md');
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
     it('fails checkModuleReadmeFreshness when a package omits a root .ts entry point or a crate omits its member name', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
