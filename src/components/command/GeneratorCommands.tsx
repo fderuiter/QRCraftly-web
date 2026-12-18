@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useRef, useStat
 import { Command as CommandIcon, Keyboard } from 'lucide-react';
 import { useQRStore } from '@/context/QRContext';
 import { Button } from '@/components/ui/Button';
-import { Kbd } from '@/components/ui/Kbd';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/components/ui/Toast';
 import { useUndoToast } from '@/hooks/useUndoToast';
@@ -28,9 +27,9 @@ interface GeneratorCommandTriggersProps {
 }
 
 /**
- * Visible header controls for the generator command palette (with a platform-aware keycap hint)
- * and the keyboard shortcuts dialog. Renders without eagerly importing `CommandPalette.tsx` or
- * `commands.ts`.
+ * Visible header controls for the generator command palette (with a platform-aware shortcut
+ * tooltip) and the keyboard shortcuts dialog. Renders without eagerly importing
+ * `CommandPalette.tsx` or `commands.ts`.
  * @param props - Trigger callbacks.
  * @param props.onOpenPalette - Opens the command palette.
  * @param props.onOpenShortcuts - Opens the keyboard shortcuts dialog.
@@ -49,33 +48,34 @@ export function GeneratorCommandTriggers({ onOpenPalette, onOpenShortcuts }: Gen
 
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        shape="round"
-        onClick={onOpenPalette}
-        aria-keyshortcuts={paletteShortcut}
-      >
-        <CommandIcon className="size-3.5 text-fg-muted" aria-hidden="true" />
-        <span>Commands</span>
-        <span className="hidden items-center gap-0.5 sm:inline-flex" aria-hidden="true">
-          <Kbd>{modLabel}</Kbd>
-          <Kbd>K</Kbd>
-        </span>
-      </Button>
-      <Tooltip content="Keyboard shortcuts" side="bottom">
+      <Tooltip content={`Commands (${modLabel}+K)`} side="bottom">
         <Button
           variant="icon"
           iconOnly
           size="sm"
           shape="round"
-          onClick={onOpenShortcuts}
-          aria-label="Keyboard shortcuts"
-          aria-keyshortcuts={helpShortcut}
+          onClick={onOpenPalette}
+          aria-label="Commands"
+          aria-keyshortcuts={paletteShortcut}
         >
-          <Keyboard className="size-4" aria-hidden="true" />
+          <CommandIcon className="size-4" aria-hidden="true" />
         </Button>
       </Tooltip>
+      <span className="hidden sm:inline-flex">
+        <Tooltip content={`Keyboard shortcuts (${modLabel}+/)`} side="bottom">
+          <Button
+            variant="icon"
+            iconOnly
+            size="sm"
+            shape="round"
+            onClick={onOpenShortcuts}
+            aria-label="Keyboard shortcuts"
+            aria-keyshortcuts={helpShortcut}
+          >
+            <Keyboard className="size-4" aria-hidden="true" />
+          </Button>
+        </Tooltip>
+      </span>
     </>
   );
 }
