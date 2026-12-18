@@ -9,16 +9,20 @@ describe('Breadcrumbs', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('links Home and marks the current page', () => {
+  it('links Home and marks the current page with 24px minimum link targets', () => {
     render(<Breadcrumbs pageId="wifi-qr-code" />);
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
+    const homeLink = screen.getByRole('link', { name: 'Home' });
+    expect(homeLink).toHaveAttribute('href', '/');
+    expect(homeLink).toHaveClass('inline-flex', 'min-h-6');
     expect(screen.getByText('WiFi QR Code')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('links each parent of a nested route', () => {
+  it('links each parent of a nested route with 24px minimum link targets', () => {
     render(<Breadcrumbs pageId="file-transfer/receive" />);
-    expect(screen.getByRole('link', { name: 'File Transfer' })).toHaveAttribute('href', '/file-transfer');
+    const parentLink = screen.getByRole('link', { name: 'File Transfer' });
+    expect(parentLink).toHaveAttribute('href', '/file-transfer');
+    expect(parentLink).toHaveClass('inline-flex', 'min-h-6');
     expect(screen.getByText('Receive')).toHaveAttribute('aria-current', 'page');
   });
 

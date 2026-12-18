@@ -24,6 +24,7 @@ import { GENERATOR_FOOTER_LINKS, TOOL_LINKS } from '@/data/navigation';
 import { REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/url';
 import { ButtonLink } from '@/components/ui/Button';
+import { editorialLinkClasses } from '@/components/ui/styles';
 import { PageFaq } from '@/components/PageFaq';
 import { copy } from '@/data/copy/about';
 import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components/ArticleLayout';
@@ -43,7 +44,8 @@ const STEPS = [
   { icon: Download, title: 'You keep it', text: 'Download, copy or share the file. It is a static code, so it never expires.' },
 ] as const;
 
-const LINK_CLASSES = 'font-medium text-accent underline-offset-2 hover:underline';
+const INLINE_LINK_CLASSES = editorialLinkClasses('inline');
+const STANDALONE_LINK_CLASSES = editorialLinkClasses('standalone');
 
 /**
  * About page: why QRCraftly exists, how it works, the no-ads pledge, every tool and the
@@ -66,7 +68,7 @@ export default function Page() {
                   href={REPOSITORY_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-6 items-center gap-1 py-0.5 text-sm font-medium text-accent underline-offset-2 hover:underline"
+                  className={editorialLinkClasses('standalone', 'gap-1 py-0.5 text-sm')}
                 >
                   <span>View source on GitHub (GNU AGPL v3.0)</span>
                   <ArrowUpRight className="size-3.5" aria-hidden="true" />
@@ -107,7 +109,7 @@ export default function Page() {
           </ol>
           <p className="mt-3 text-sm text-fg-muted">
             No analytics, tracking cookies or third-party scripts. Our host, Cloudflare, only sees ordinary page
-            requests, never your QR content. <a href="/security" className={LINK_CLASSES}>How we keep it that way</a>
+            requests, never your QR content. <a href="/security" className={INLINE_LINK_CLASSES}>How we keep it that way</a>
           </p>
         </section>
 
@@ -127,7 +129,7 @@ export default function Page() {
               if (!isDangerousUrl(href)) {
                 return (
                   <li key={href}>
-                    <a href={href} className={LINK_CLASSES}>{label}</a>
+                    <a href={href} className={STANDALONE_LINK_CLASSES}>{label}</a>
                   </li>
                 );
               }
@@ -145,19 +147,19 @@ export default function Page() {
           <p>
             QRCraftly is open source under the GNU AGPL v3.0. You can read the source code in the{' '}
             {!isDangerousUrl(REPOSITORY_URL) && (
-              <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASSES}>
+              <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={INLINE_LINK_CLASSES}>
                 QRCraftly-web repository on GitHub
               </a>
             )}
             , and your browser enforces the privacy promises directly.{' '}
-            <a href="/security" className={LINK_CLASSES}>How to check them yourself</a>
+            <a href="/security" className={INLINE_LINK_CLASSES}>How to check them yourself</a>
           </p>
           <p>
             QRCraftly also uses a few open-source packages.{' '}
-            <a href="/acknowledgements" className={LINK_CLASSES}>See every package it ships and its license</a>
+            <a href="/acknowledgements" className={INLINE_LINK_CLASSES}>See every package it ships and its license</a>
           </p>
           <p>
-            Questions or ideas? <a href="mailto:fpderuiter+qrcraftly@gmail.com" className={LINK_CLASSES}>Email {CONTACT_ADDRESS}</a>
+            Questions or ideas? <a href="mailto:fpderuiter+qrcraftly@gmail.com" className={INLINE_LINK_CLASSES}>Email {CONTACT_ADDRESS}</a>
           </p>
         </section>
 

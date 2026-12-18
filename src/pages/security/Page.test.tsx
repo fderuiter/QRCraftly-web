@@ -30,6 +30,9 @@ describe('Security Page', () => {
     const h1s = screen.getAllByRole('heading', { level: 1 });
     expect(h1s).toHaveLength(1);
     expect(h1s[0]).toHaveTextContent(/Security & Privacy/i);
+    const breadcrumbs = screen.getAllByRole('navigation', { name: 'Breadcrumb' });
+    expect(breadcrumbs).toHaveLength(1);
+    expect(breadcrumbs[0].compareDocumentPosition(h1s[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Site navigation and the footer come from the app shell, never from the page.
     expect(screen.queryByRole('navigation', { name: /Primary navigation/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();

@@ -60,11 +60,26 @@ describe('Videos page', () => {
     play.mockRestore();
   });
 
-  it('names each player by its title', () => {
+  it('names each player by its title, frames square videos at 1:1, and shows formatted durations', () => {
     render(<Page />);
     for (const video of SITE_VIDEOS) {
       expect(screen.getByRole('heading', { level: 2, name: video.title })).toBeInTheDocument();
+      const expectedDuration = `${Math.floor(video.seconds / 60)}:${String(video.seconds % 60).padStart(2, '0')}`;
+      expect(screen.getAllByText(expectedDuration).length).toBeGreaterThanOrEqual(1);
     }
+    const squareVideo = SITE_VIDEOS.find((video) => video.id === 'no-free-trial')!;
+    const squareButton = screen.getByRole('button', { name: `Play ${squareVideo.title}` });
+    expect(squareButton).toHaveClass('aspect-square');
+    expect(squareButton).not.toHaveClass('aspect-[9/16]');
+
+    const wideVideo = SITE_VIDEOS.find((video) => video.width > video.height)!;
+    expect(screen.getByRole('button', { name: `Play ${wideVideo.title}` })).toHaveClass('aspect-video');
+
+    const portraitVideo = SITE_VIDEOS.find((video) => video.height > video.width)!;
+    expect(screen.getByRole('button', { name: `Play ${portraitVideo.title}` })).toHaveClass('aspect-[9/16]');
+
+    const footerLink = screen.getByRole('link', { name: 'View the source on GitHub' });
+    expect(footerLink).toHaveClass('underline');
   });
 
   it('has no accessibility violations', async () => {

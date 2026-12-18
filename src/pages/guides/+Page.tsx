@@ -18,6 +18,7 @@
 
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { formatGuideDate } from '@/components/GuideArticle';
+import { editorialLinkClasses } from '@/components/ui/styles';
 import { usePageContent } from '@/data/PageContentContext';
 import { isDangerousUrl } from '@/packages/core/url';
 
@@ -34,7 +35,7 @@ export default function Page() {
         <h1 className="mb-3 text-3xl font-bold text-fg sm:text-4xl">QR code guides</h1>
         <p className="mb-8 text-lg text-fg-muted">
           Plain answers to the questions people ask when a QR code lets them down, with sources. No sign-up, no ads, and nothing tracked. Programmatic embedding and Web Worker recipes are documented in the{' '}
-          <a href="/guides/developer-integration-guide" className="text-accent underline underline-offset-2 hover:underline">
+          <a href="/guides/developer-integration-guide" className={editorialLinkClasses('inline')}>
             Developer Integration Guide
           </a>
           .
@@ -46,7 +47,7 @@ export default function Page() {
               return (
                 <li key={guide.slug} className="rounded-xl border border-line bg-surface p-5">
                   <h2 className="text-xl font-bold text-fg">
-                    <a href={href} className="text-accent underline-offset-2 hover:underline">
+                    <a href={href} className={editorialLinkClasses('standalone', 'font-bold')}>
                       {guide.title}
                     </a>
                   </h2>

@@ -16,6 +16,25 @@ export const TEXT_AREA_CLASSES = `${BASE_INPUT_CLASSES} font-sans px-4 py-2`;
 export const SELECT_CLASSES = `${BASE_INPUT_CLASSES} font-mono px-3 py-2`;
 export const ERROR_INPUT_CLASSES = "border-danger";
 
+type EditorialLinkVariant = 'inline' | 'standalone';
+
+const EDITORIAL_LINK_CLASSES: Record<EditorialLinkVariant, string> = {
+  inline: 'font-medium text-accent underline underline-offset-2',
+  standalone: 'inline-flex min-h-6 min-w-6 items-center font-medium text-accent underline-offset-2 hover:underline',
+};
+
+/**
+ * Returns shared Tailwind classes for editorial links:
+ * - `inline`: running-prose links with a default underline (WCAG 1.4.1).
+ * - `standalone`: navigation, list, heading, and table links with a 24px minimum target height (WCAG 2.5.8).
+ * @param variant - Presentation variant (`inline` or `standalone`).
+ * @param className - Optional additional classes merged on top.
+ * @returns Combined Tailwind class string.
+ */
+export function editorialLinkClasses(variant: EditorialLinkVariant = 'inline', className?: string): string {
+  return mergeClasses(EDITORIAL_LINK_CLASSES[variant], className);
+}
+
 /** Tailwind font-size utilities: named steps plus arbitrary bracketed pixel or rem sizes. */
 const TEXT_SIZE_PATTERN = /^text-(xs|sm|base|lg|xl|\d+xl|\[\d[^\]]*\])$/;
 const TEXT_ALIGN_PATTERN = /^text-(left|center|right|justify|start|end)$/;

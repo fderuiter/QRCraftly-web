@@ -11,6 +11,8 @@ import { Accordion, AccordionItem } from './ui/Accordion';
 
 interface SidebarContentProps {
   toolId: string;
+  /** Whether to render the breadcrumb trail above the content sections (default `true`). */
+  showBreadcrumbs?: boolean;
 }
 
 /**
@@ -27,9 +29,10 @@ export function getAboutHeading(name: string): string {
  * Renders the overview, how-to and FAQ sections for a tool's registry entry.
  * @param root0 - Component properties.
  * @param root0.toolId - Content registry id.
+ * @param root0.showBreadcrumbs - Whether to show the breadcrumb trail (default `true`).
  * @returns The content sections, or null for unknown ids.
  */
-export function SidebarContent({ toolId }: SidebarContentProps) {
+export function SidebarContent({ toolId, showBreadcrumbs = true }: SidebarContentProps) {
   const page = usePageContent();
   const copy = useContext(PageCopyContext);
   const content = page?.tool;
@@ -61,7 +64,7 @@ export function SidebarContent({ toolId }: SidebarContentProps) {
 
   return (
     <div id="content-section" className="mt-12 border-t border-line-subtle pt-8 text-fg-soft">
-      <Breadcrumbs pageId={toolId} />
+      {showBreadcrumbs && <Breadcrumbs pageId={toolId} />}
 
       {intro && (
         <section className="mb-10">

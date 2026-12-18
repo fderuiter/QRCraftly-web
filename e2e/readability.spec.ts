@@ -19,6 +19,7 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 import { ROUTES, gotoHydrated } from './utils/routes';
+import { findUndersizedTargets } from './utils/targetSize';
 
 /** Readability budget (#1057): 12px is the floor, and most text on the generator is 14px or more. */
 const MIN_FONT_PX = 12;
@@ -70,36 +71,14 @@ async function measureText(page: Page, bodyPx: number, floorPx: number): Promise
 }
 
 /**
- * Lists visible interactive controls smaller than the minimum target in either dimension.
- * Inline links inside running text are exempt (WCAG 2.5.8 inline exception), as are
- * visually hidden native inputs whose visible label is the target.
+ * Lists visible interactive controls smaller than the minimum target in either dimension,
+ * auditing standalone links in navigation, headings, list items, and table cells.
  * @param page - The page.
  * @param minPx - Minimum target size in CSS px.
  * @returns Descriptions of the undersized controls.
  */
 async function undersizedTargets(page: Page, minPx: number): Promise<string[]> {
-  return page.evaluate((minPx) => {
-    const selector =
-      'a[href], button, select, textarea, input:not([type="hidden"]), [role="button"], [role="radio"], [role="tab"], [role="switch"], [role="menuitem"], [role="checkbox"], [tabindex]:not([tabindex="-1"])';
-    const offenders: string[] = [];
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
-      const style = getComputedStyle(el);
-      if (style.visibility !== 'visible' || style.display === 'none' || el.closest('[inert], [hidden]')) continue;
-      let box = el.getBoundingClientRect();
-      if (box.width <= 1 || box.height <= 1) continue; // visually hidden (sr-only) control
-      // A checkbox or radio inside its label: the whole label is the target.
-      const label = el instanceof HTMLInputElement ? el.closest('label') : null;
-      if (label) box = label.getBoundingClientRect();
-      if (el.tagName === 'A' && style.display === 'inline') continue; // link in a sentence
-      // A range input's target is its thumb, which spans the full input height and is sized by the browser.
-      if (el instanceof HTMLInputElement && el.type === 'range') continue;
-      if (box.width < minPx - 0.5 || box.height < minPx - 0.5) {
-        const name = el.getAttribute('aria-label') || el.textContent?.trim().slice(0, 30) || el.tagName;
-        offenders.push(`${el.tagName.toLowerCase()} "${name}" ${Math.round(box.width)}x${Math.round(box.height)}`);
-      }
-    }
-    return offenders;
-  }, minPx);
+  return findUndersizedTargets(page, minPx, { skipRangeInputs: true });
 }
 
 test.describe('Readability and target size (#1057)', () => {

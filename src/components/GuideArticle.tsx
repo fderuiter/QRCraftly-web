@@ -18,8 +18,8 @@
 
 import { Fragment, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { ArticleHeading, ArticleLayout } from '@/components/ArticleLayout';
+import { editorialLinkClasses } from '@/components/ui/styles';
 import type { GuideArticleContent, GuideBlock } from '@/data/guides';
 import { usePageContent } from '@/data/PageContentContext';
 import { getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
@@ -27,7 +27,8 @@ import { isDangerousUrl } from '@/packages/core/url';
 
 const INLINE_PATTERN = /`([^`\n]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
 const CODE_PATTERN = /`([^`\n]+)`/g;
-const LINK_CLASSES = 'font-medium text-accent underline underline-offset-2';
+const LINK_CLASSES = editorialLinkClasses('inline');
+const STANDALONE_LINK_CLASSES = editorialLinkClasses('standalone', 'underline');
 const INLINE_CODE_CLASSES = 'rounded-sm bg-surface-hover px-1.5 py-0.5 font-mono text-sm text-fg';
 const LIST_CLASSES = 'my-3 space-y-1.5 pl-6';
 
@@ -244,6 +245,7 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
   return (
     <>
       <ArticleLayout
+        pageId={`guides/${guide.slug}`}
         title={guide.title}
         lead={
           <>
@@ -262,7 +264,6 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
         }
         sections={sections}
       >
-        <Breadcrumbs pageId={`guides/${guide.slug}`} />
         <div className="text-base text-fg-soft">
           {guide.sections.map((section) => (
             <section key={section.id} id={section.id} aria-labelledby={`${section.id}-title`} className="mb-10 scroll-mt-6">
@@ -284,7 +285,7 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
                 if (!isDangerousUrl(source.url)) {
                   return (
                     <li key={source.url}>
-                      <a href={source.url} rel="noopener noreferrer" className={LINK_CLASSES}>
+                      <a href={source.url} rel="noopener noreferrer" className={STANDALONE_LINK_CLASSES}>
                         {source.label}
                       </a>
                       <span className="mt-0.5 block text-fg-muted">{source.supports}</span>
@@ -307,7 +308,7 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
                   if (!isDangerousUrl(href)) {
                     return (
                       <li key={other.slug}>
-                        <a href={href} className={LINK_CLASSES}>
+                        <a href={href} className={STANDALONE_LINK_CLASSES}>
                           {other.title}
                         </a>
                       </li>
@@ -316,7 +317,7 @@ export function GuideArticle({ article }: { article: GuideArticleContent }) {
                   return null;
                 })}
                 <li>
-                  <a href="/guides" className={LINK_CLASSES}>
+                  <a href="/guides" className={STANDALONE_LINK_CLASSES}>
                     All guides
                   </a>
                 </li>

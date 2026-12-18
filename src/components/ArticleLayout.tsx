@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link2 } from 'lucide-react';
 import { isDangerousUrl } from '@/packages/core/url';
 import { AccordionItem } from './ui/Accordion';
@@ -138,34 +138,70 @@ export function ArticleLayout({ pageId, title, lead, sections, children }: Artic
 }
 
 /**
+ * Recursively extracts plain text from a ReactNode tree for accessible naming.
+ * @param node - React children to flatten.
+ * @returns Concatenated plain text.
+ */
+function extractText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return '';
+}
+
+/**
  * An H2 with a copy-link anchor, for a section listed in the {@link ArticleLayout} contents.
  * Clicking the anchor jumps to the section and copies its address to the clipboard.
  * @param props - Heading properties.
  * @param props.id - Id of the section the anchor links to.
+ * @param props.label - Optional plain-text section title for the anchor's accessible label.
  * @param props.children - Heading text.
  * @returns The heading.
  */
-export function ArticleHeading({ id, children }: { id: string; children: ReactNode }) {
+export function ArticleHeading({ id, label, children }: { id: string; label?: string; children: ReactNode }) {
   const [copied, setCopied] = useState(false);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimer.current !== null) clearTimeout(resetTimer.current);
+    };
+  }, []);
+
+  const headingText = (label ?? extractText(children)).trim();
+  const copyLabel = headingText ? `Copy link to ${headingText}` : 'Copy link to this section';
+
   return (
     <div className="group mb-4 flex items-center gap-2">
       <h2 className="text-2xl font-bold text-fg">{children}</h2>
-      <Tooltip content={copied ? 'Link copied' : 'Copy link to this section'}>
+      <Tooltip content={copied ? 'Link copied' : copyLabel}>
         <ButtonLink
           href={`#${id}`}
           variant="ghost"
           size="xs"
           iconOnly
-          aria-label="Copy link to this section"
+          aria-label={copyLabel}
           className="opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
           onClick={() => {
             const url = `${window.location.origin}${window.location.pathname}#${id}`;
-            navigator.clipboard?.writeText(url).then(() => setCopied(true), () => undefined);
+            navigator.clipboard?.writeText(url).then(
+              () => {
+                setCopied(true);
+                if (resetTimer.current !== null) clearTimeout(resetTimer.current);
+                resetTimer.current = setTimeout(() => setCopied(false), 2000);
+              },
+              () => undefined
+            );
           }}
         >
           <Link2 className="size-4" aria-hidden="true" />
         </ButtonLink>
       </Tooltip>
+      <span role="status" aria-live="polite" className="sr-only">
+        {copied ? 'Link copied' : ''}
+      </span>
     </div>
   );
 }
