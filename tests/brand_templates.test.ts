@@ -15,6 +15,8 @@ import {
   updateCustomTemplate,
   deleteCustomTemplate,
   validateTemplateJson,
+  deriveTemplateNameFromFilename,
+  DEFAULT_IMPORTED_TEMPLATE_NAME,
   applyTemplateToConfig,
   extractStyleConfig,
   addImportedTemplate,
@@ -142,6 +144,49 @@ describe('Brand Template Gallery & Persistence System', () => {
       const deleted = deleteCustomTemplate(id);
       expect(deleted).toBe(true);
       expect(getStoredTemplates().length).toBe(0);
+    });
+
+    it('replaces template config cleanly when updating style so removed options do not bleed through', () => {
+      const initialConfig: QRConfig = {
+        ...DEFAULT_CONFIG,
+        fgColor: '#0f766e',
+        bgColor: '#f0fdf4',
+        eyeFrameShape: EyeShape.LEAF,
+        eyeBallShape: EyeShape.CIRCLE,
+        gradientType: 'linear',
+        gradientColorStops: [
+          { offset: 0, color: '#0f766e' },
+          { offset: 1, color: '#2563eb' },
+        ],
+      };
+      const saved = saveCustomTemplate('Evolving Brand', undefined, initialConfig);
+      expect(saved.success).toBe(true);
+      const id = saved.template!.id;
+
+      const updatedConfig: QRConfig = {
+        ...DEFAULT_CONFIG,
+        fgColor: '#111827',
+        bgColor: '#ffffff',
+        eyeFrameShape: undefined,
+        eyeBallShape: undefined,
+        gradientType: 'none',
+        gradientColorStops: undefined,
+        value: 'https://secret.example',
+        logoUrl: 'data:image/png;base64,AAAA',
+      };
+      const updated = updateCustomTemplate(id, { config: updatedConfig });
+      expect(updated.success).toBe(true);
+      expect(updated.template?.config.fgColor).toBe('#111827');
+      expect(updated.template?.config.gradientType).toBe('none');
+      expect(updated.template?.config.eyeFrameShape).toBeUndefined();
+      expect(updated.template?.config.eyeBallShape).toBeUndefined();
+      expect(updated.template?.config.gradientColorStops).toBeUndefined();
+      expect(Reflect.get(updated.template?.config ?? {}, 'value')).toBeUndefined();
+      expect(Reflect.get(updated.template?.config ?? {}, 'logoUrl')).toBeUndefined();
+
+      const stored = getStoredTemplates();
+      expect(stored[0].config.eyeFrameShape).toBeUndefined();
+      expect(stored[0].config.gradientColorStops).toBeUndefined();
     });
   });
 
@@ -390,6 +435,43 @@ describe('Brand Template Gallery & Persistence System', () => {
       expect(validateTemplateJson({}).valid).toBe(false);
       expect(validateTemplateJson({ name: '' }).valid).toBe(false);
       expect(validateTemplateJson({ name: 'Valid Name', config: null }).valid).toBe(false);
+      expect(validateTemplateJson({ name: 'Content Only', config: { value: 'https://example.com' } }).valid).toBe(false);
+    });
+
+    it('accepts qrcraftly-style v1 payloads with fallback or default name and strips content/images', () => {
+      const stylePayload = {
+        format: 'qrcraftly-style',
+        version: 1,
+        style: {
+          fgColor: '#1d4ed8',
+          bgColor: '#eff6ff',
+          style: QRStyle.SWISS,
+          value: 'https://secret.example',
+          logoUrl: 'data:image/png;base64,AAAA',
+          logoSize: 5,
+        },
+      };
+
+      const withFallback = validateTemplateJson(stylePayload, 'Ocean Blue');
+      expect(withFallback.valid).toBe(true);
+      expect(withFallback.template?.name).toBe('Ocean Blue');
+      expect(withFallback.template?.config).toEqual({ fgColor: '#1d4ed8', bgColor: '#eff6ff', style: QRStyle.SWISS });
+      expect(withFallback.skipped).toBe(1);
+
+      const withDefault = validateTemplateJson(stylePayload);
+      expect(withDefault.valid).toBe(true);
+      expect(withDefault.template?.name).toBe(DEFAULT_IMPORTED_TEMPLATE_NAME);
+    });
+
+    it('rejects newer qrcraftly-style versions and content-only style payloads', () => {
+      expect(validateTemplateJson({ format: 'qrcraftly-style', version: 2, style: { fgColor: '#000000' } }).valid).toBe(false);
+      expect(validateTemplateJson({ format: 'qrcraftly-style', version: 1, style: { value: 'https://example.com' } }).valid).toBe(false);
+    });
+
+    it('derives clean template names from imported filenames', () => {
+      expect(deriveTemplateNameFromFilename('acme-corporate_teal.qrcraftly.json')).toBe('Acme Corporate Teal');
+      expect(deriveTemplateNameFromFilename('event-badge.json')).toBe('Event Badge');
+      expect(deriveTemplateNameFromFilename('.qrcraftly.json')).toBe(DEFAULT_IMPORTED_TEMPLATE_NAME);
     });
   });
 

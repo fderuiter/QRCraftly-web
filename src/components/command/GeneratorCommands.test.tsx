@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { GeneratorCommands } from './GeneratorCommands';
+import { GeneratorCommands, GeneratorCommandTriggers, type GeneratorCommandPanel } from './GeneratorCommands';
 import { buildCommands, type GeneratorActions } from './commands';
 import { QRProvider, useQRStore } from '@/context/QRContext';
 import { ToastProvider } from '@/components/ui/Toast';
@@ -185,5 +186,37 @@ describe('GeneratorCommands', () => {
 
     expect(screen.queryByText(/could not be read/i)).not.toBeInTheDocument();
     expect(store().getState().config.fgColor).toBe('#00bb00');
+  });
+
+  it('opens the command palette and keyboard shortcuts dialog from the visible header triggers', async () => {
+    const actions = { download: vi.fn(), copyImage: vi.fn(), copySvg: vi.fn(), jumpToPreview: vi.fn() };
+    function Harness() {
+      const [panel, setPanel] = useState<GeneratorCommandPanel>('closed');
+      return (
+        <ToastProvider>
+          <QRProvider>
+            <GeneratorCommandTriggers
+              onOpenPalette={() => setPanel('palette')}
+              onOpenShortcuts={() => setPanel('help')}
+            />
+            <GeneratorCommands actions={actions} onDownload={vi.fn()} panel={panel} onPanelChange={setPanel} />
+          </QRProvider>
+        </ToastProvider>
+      );
+    }
+
+    render(<Harness />);
+
+    const commandsButton = screen.getByRole('button', { name: 'Commands' });
+    expect(commandsButton).toBeInTheDocument();
+    await userEvent.click(commandsButton);
+    expect(await screen.findByRole('combobox', { name: 'Type a command' })).toBeInTheDocument();
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    const shortcutsButton = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    await userEvent.click(shortcutsButton);
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
   });
 });

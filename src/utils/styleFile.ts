@@ -35,26 +35,56 @@ export function serializeStyle(config: QRConfig): string {
 }
 
 /**
+ * Extracts the raw style record from a supported `.qrcraftly.json` payload.
+ * Accepts `qrcraftly-style` v1 payloads, `qrcraftly-brand-template` export payloads,
+ * and bare `{ name, config }` template objects.
+ * @param data - Parsed JSON root value.
+ * @returns The candidate style record, or an error reason.
+ */
+function extractStyleRecord(data: unknown): { ok: true; record: Record<string, unknown> } | { ok: false; reason: string } {
+  if (!isRecord(data)) {
+    return { ok: false, reason: 'That is not a QRCraftly style file.' };
+  }
+  if (data.format === STYLE_FILE_FORMAT) {
+    if (data.version !== STYLE_FILE_VERSION) {
+      return { ok: false, reason: 'That style file comes from a newer version of QRCraftly.' };
+    }
+    if (!isRecord(data.style)) {
+      return { ok: false, reason: 'That style file has no settings.' };
+    }
+    return { ok: true, record: data.style };
+  }
+  if (data.type === 'qrcraftly-brand-template') {
+    if (!isRecord(data.template) || !isRecord(data.template.config)) {
+      return { ok: false, reason: 'That style file has no settings.' };
+    }
+    return { ok: true, record: data.template.config };
+  }
+  if (typeof data.name === 'string' && data.name.trim().length > 0 && isRecord(data.config)) {
+    return { ok: true, record: data.config };
+  }
+  return { ok: false, reason: 'That is not a QRCraftly style file.' };
+}
+
+/**
  * Reads the text of a style file. It never throws; a file that is not a style file, or is too
  * large, comes back as `ok: false` with a reason a person can read.
  * @param text - File text.
  * @returns The accepted style fields, or why the file was refused.
  */
 export function parseStyleFile(text: string): StyleFileResult {
-  if (text.length > MAX_STYLE_FILE_BYTES) return { ok: false, reason: 'That file is too large to be a QRCraftly style file.' };
+  if (new TextEncoder().encode(text).byteLength > MAX_STYLE_FILE_BYTES) {
+    return { ok: false, reason: 'That file is too large to be a QRCraftly style file.' };
+  }
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
     return { ok: false, reason: 'That file is not valid JSON.' };
   }
-  if (!isRecord(data) || data.format !== STYLE_FILE_FORMAT) {
-    return { ok: false, reason: 'That is not a QRCraftly style file.' };
-  }
-  const { version, style } = data;
-  if (version !== STYLE_FILE_VERSION) return { ok: false, reason: 'That style file comes from a newer version of QRCraftly.' };
-  if (!isRecord(style)) return { ok: false, reason: 'That style file has no settings.' };
-  const picked = pickStyle(style);
+  const extracted = extractStyleRecord(data);
+  if (!extracted.ok) return extracted;
+  const picked = pickStyle(extracted.record);
   if (Object.keys(picked.style).length === 0) return { ok: false, reason: 'That style file has no usable settings.' };
   return { ok: true, ...picked };
 }

@@ -1,5 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Command as CommandIcon, Keyboard } from 'lucide-react';
 import { useQRStore } from '@/context/QRContext';
+import { Button } from '@/components/ui/Button';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/components/ui/Toast';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import { useLatestSelection } from '@/hooks/useLatestSelection';
@@ -13,13 +16,79 @@ const loadPalette = () => import('./CommandPalette');
 const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.CommandPalette })));
 const ShortcutHelp = lazy(() => loadPalette().then((m) => ({ default: m.ShortcutHelp })));
 
-type Panel = 'closed' | 'palette' | 'help';
+/** Which generator command dialog is open, if any. */
+export type GeneratorCommandPanel = 'closed' | 'palette' | 'help';
+
+interface GeneratorCommandTriggersProps {
+  /** Opens the command palette. */
+  onOpenPalette: () => void;
+  /** Opens the keyboard shortcuts dialog. */
+  onOpenShortcuts: () => void;
+}
+
+/**
+ * Visible header controls for the generator command palette (with a platform-aware shortcut
+ * tooltip) and the keyboard shortcuts dialog. Renders without eagerly importing
+ * `CommandPalette.tsx` or `commands.ts`.
+ * @param props - Trigger callbacks.
+ * @param props.onOpenPalette - Opens the command palette.
+ * @param props.onOpenShortcuts - Opens the keyboard shortcuts dialog.
+ * @returns The header trigger controls.
+ */
+export function GeneratorCommandTriggers({ onOpenPalette, onOpenShortcuts }: GeneratorCommandTriggersProps) {
+  // Start with the non-Apple label on SSR/initial hydration so macOS clients do not mismatch.
+  const [isMac, setIsMac] = useState(false);
+  useEffect(() => {
+    setIsMac(usesCommandKey());
+  }, []);
+
+  const modLabel = isMac ? '⌘' : 'Ctrl';
+  const paletteShortcut = isMac ? 'Meta+K' : 'Control+K';
+  const helpShortcut = isMac ? 'Meta+/' : 'Control+/';
+
+  return (
+    <>
+      <Tooltip content={`Commands (${modLabel}+K)`} side="bottom">
+        <Button
+          variant="icon"
+          iconOnly
+          size="sm"
+          shape="round"
+          onClick={onOpenPalette}
+          aria-label="Commands"
+          aria-keyshortcuts={paletteShortcut}
+        >
+          <CommandIcon className="size-4" aria-hidden="true" />
+        </Button>
+      </Tooltip>
+      <span className="hidden sm:inline-flex">
+        <Tooltip content={`Keyboard shortcuts (${modLabel}+/)`} side="bottom">
+          <Button
+            variant="icon"
+            iconOnly
+            size="sm"
+            shape="round"
+            onClick={onOpenShortcuts}
+            aria-label="Keyboard shortcuts"
+            aria-keyshortcuts={helpShortcut}
+          >
+            <Keyboard className="size-4" aria-hidden="true" />
+          </Button>
+        </Tooltip>
+      </span>
+    </>
+  );
+}
 
 interface GeneratorCommandsProps {
   /** Export actions of the generator. */
   actions: GeneratorActions;
   /** Runs the Download button's action (the format chosen last). */
   onDownload: () => void;
+  /** Optional controlled panel state (for wiring visible header triggers). */
+  panel?: GeneratorCommandPanel;
+  /** Optional callback when the active panel changes. */
+  onPanelChange?: (next: GeneratorCommandPanel) => void;
 }
 
 /**
@@ -29,13 +98,24 @@ interface GeneratorCommandsProps {
  * @param props - Component properties.
  * @param props.actions - Export actions of the generator.
  * @param props.onDownload - The Download button's action.
+ * @param props.panel - Optional controlled panel state.
+ * @param props.onPanelChange - Optional controlled panel state setter.
  * @returns The panels and the hidden file input.
  */
-export function GeneratorCommands({ actions, onDownload }: GeneratorCommandsProps) {
+export function GeneratorCommands({ actions, onDownload, panel: controlledPanel, onPanelChange }: GeneratorCommandsProps) {
   const store = useQRStore();
   const { addToast } = useToast();
   const notifyUndo = useUndoToast();
-  const [panel, setPanel] = useState<Panel>('closed');
+  const [internalPanel, setInternalPanel] = useState<GeneratorCommandPanel>('closed');
+  const panel = controlledPanel ?? internalPanel;
+  const setPanel = useCallback(
+    (next: GeneratorCommandPanel | ((current: GeneratorCommandPanel) => GeneratorCommandPanel)) => {
+      const resolved = typeof next === 'function' ? next(panel) : next;
+      if (controlledPanel === undefined) setInternalPanel(resolved);
+      onPanelChange?.(resolved);
+    },
+    [controlledPanel, onPanelChange, panel]
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modLabel = usesCommandKey() ? '⌘' : 'Ctrl';
 
@@ -107,7 +187,7 @@ export function GeneratorCommands({ actions, onDownload }: GeneratorCommandsProp
     };
   }, [applyStyleFile, addToast]);
 
-  const close = useCallback(() => setPanel('closed'), []);
+  const close = useCallback(() => setPanel('closed'), [setPanel]);
   const [commands, setCommands] = useState<Command[]>([]);
   // Reads the latest store, actions and labels at the moment the palette's commands are built.
   const showPaletteCommands = useEffectEvent((build: typeof buildCommands) => {

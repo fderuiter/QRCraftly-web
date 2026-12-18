@@ -224,7 +224,7 @@ export function updateCustomTemplate(
     target.description = updates.description.trim().substring(0, 200);
   }
   if (updates.config) {
-    target.config = { ...target.config, ...extractStyleConfig(updates.config) };
+    target.config = extractStyleConfig(updates.config);
   }
   target.updatedAt = new Date().toISOString();
 
@@ -267,48 +267,90 @@ export function addImportedTemplate(
   return { success: true, templates };
 }
 
+/** Default name used when importing a style file that carries no template name. */
+export const DEFAULT_IMPORTED_TEMPLATE_NAME = 'Imported Style';
+
+/**
+ * Derives a readable template name from an imported `.qrcraftly.json` or `.json` filename.
+ * @param fileName - Original filename from the file picker.
+ * @returns Cleaned template name, or `DEFAULT_IMPORTED_TEMPLATE_NAME` when none can be derived.
+ */
+export function deriveTemplateNameFromFilename(fileName: string): string {
+  const base = fileName
+    .replace(/(?:\.qrcraftly)?\.json$/i, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!base) return DEFAULT_IMPORTED_TEMPLATE_NAME;
+  return base
+    .split(' ')
+    .map((word) => word.replace(/^[a-z]/, (char) => char.toUpperCase()))
+    .join(' ')
+    .substring(0, 100);
+}
+
 /**
  * Validates an imported JSON object against the strict BrandTemplate schema.
- * Config values go through the same style rules as style files: content fields, unknown keys
- * and values outside the rules are dropped, so a hand-edited or newer file cannot break the
- * generator.
+ * Accepts `qrcraftly-brand-template` export wrappers, bare `{ name, config }` objects,
+ * and `qrcraftly-style` v1 payloads. Config values go through the same style rules as style files:
+ * content fields, unknown keys and values outside the rules are dropped, so a hand-edited or
+ * newer file cannot break the generator.
  * @param data - Raw parsed JSON data.
+ * @param fallbackName - Optional template name used when the payload carries no `name` field.
  * @returns Validation result with cleaned BrandTemplate (and how many settings were dropped)
  * or error message.
  */
 export function validateTemplateJson(
-  data: unknown
+  data: unknown,
+  fallbackName?: string
 ): { valid: boolean; template?: BrandTemplate; error?: string; skipped?: number } {
   if (!isRecord(data)) {
     return { valid: false, error: 'Invalid file: JSON root must be an object.' };
   }
 
-  let templateObj: Record<string, unknown> | null = null;
+  let name = '';
+  let rawConfig: unknown;
+  let description: string | undefined;
+  let createdAt: string | undefined;
 
   if (data.type === 'qrcraftly-brand-template' && isRecord(data.template)) {
-    templateObj = data.template;
+    const templateObj = data.template;
+    name = typeof templateObj.name === 'string' ? templateObj.name.trim() : '';
+    if (!name) {
+      return { valid: false, error: 'Invalid template: Missing or empty name field.' };
+    }
+    rawConfig = templateObj.config;
+    description = typeof templateObj.description === 'string' ? templateObj.description.substring(0, 200) : undefined;
+    createdAt = typeof templateObj.createdAt === 'string' ? templateObj.createdAt : undefined;
+  } else if (data.format === 'qrcraftly-style') {
+    if (data.version !== 1) {
+      return { valid: false, error: 'That style file comes from a newer version of QRCraftly.' };
+    }
+    rawConfig = data.style;
+    name = fallbackName?.trim() || DEFAULT_IMPORTED_TEMPLATE_NAME;
   } else if (typeof data.name === 'string' && isRecord(data.config)) {
-    templateObj = data;
-  }
-
-  if (!templateObj) {
+    name = data.name.trim();
+    if (!name) {
+      return { valid: false, error: 'Invalid template: Missing or empty name field.' };
+    }
+    rawConfig = data.config;
+    description = typeof data.description === 'string' ? data.description.substring(0, 200) : undefined;
+    createdAt = typeof data.createdAt === 'string' ? data.createdAt : undefined;
+  } else {
     return { valid: false, error: 'Invalid template file format: Missing template object or required fields.' };
   }
 
-  const name = typeof templateObj.name === 'string' ? templateObj.name.trim() : '';
-  if (!name) {
-    return { valid: false, error: 'Invalid template: Missing or empty name field.' };
-  }
-
-  const rawConfig = templateObj.config;
   if (!isRecord(rawConfig)) {
     return { valid: false, error: 'Invalid template: Missing or invalid visual config object.' };
   }
 
   // Content fields are dropped silently; other keys must pass the style rules or are skipped.
-  const configObj = rawConfig;
-  const { style: validConfig, skipped: invalid } = pickStyle(configObj);
-  const unknown = Object.keys(configObj).filter(
+  const { style: validConfig, skipped: invalid } = pickStyle(rawConfig);
+  if (Object.keys(validConfig).length === 0) {
+    return { valid: false, error: 'Invalid template: No usable visual style settings found.' };
+  }
+
+  const unknown = Object.keys(rawConfig).filter(
     key => !CONTENT_FIELDS.has(key) && !isStyleField(key)
   ).length;
 
@@ -316,8 +358,8 @@ export function validateTemplateJson(
   const cleanedTemplate: BrandTemplate = {
     id: `imported-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
     name: name.substring(0, 100),
-    description: typeof templateObj.description === 'string' ? templateObj.description.substring(0, 200) : undefined,
-    createdAt: typeof templateObj.createdAt === 'string' ? templateObj.createdAt : now,
+    description,
+    createdAt: createdAt ?? now,
     updatedAt: now,
     isPrebuilt: false,
     config: validConfig,
