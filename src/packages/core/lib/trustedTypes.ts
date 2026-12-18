@@ -63,7 +63,7 @@ let policy: QrcraftlyPolicy | null | undefined;
 /**
  * The app's policy, created on first use. Null where the browser has no Trusted Types, which
  * also means it ignores the CSP directive. The policy object never leaves `@/packages/core`,
- * so its HTML rule is reachable only through `parseInertMarkup`.
+ * so its HTML rule is reachable only through `parseInertMarkup` and `trustedBuildHtml`.
  * @returns The policy, or null.
  */
 export function getPolicy(): QrcraftlyPolicy | null {
@@ -71,11 +71,22 @@ export function getPolicy(): QrcraftlyPolicy | null {
     policy =
       globalThis.trustedTypes?.createPolicy(TRUSTED_TYPES_POLICY, {
         createScriptURL: assertSameOriginScriptUrl,
-        // Only parseInertMarkup reaches this rule: a DOMParser document runs no script and loads nothing.
+        // Only parseInertMarkup (inert DOMParser document) and trustedBuildHtml (SanitizedHtml build-time docs) reach this rule.
         createHTML: (input) => input,
       }) ?? null;
   }
   return policy;
+}
+
+/**
+ * Wraps build-time HTML through the `qrcraftly` Trusted Types policy for `SanitizedHtml` (#1172).
+ * Never call this on user input or runtime-fetched markup; `tests/xss_sink_inventory.test.ts`
+ * restricts its use to `src/components/ui/SanitizedHtml.tsx`.
+ * @param html - Build-time HTML string.
+ * @returns A `TrustedHTML` value where Trusted Types exists, otherwise the raw string unchanged.
+ */
+export function trustedBuildHtml(html: string): string {
+  return getPolicy()?.createHTML(html) ?? html;
 }
 
 /**

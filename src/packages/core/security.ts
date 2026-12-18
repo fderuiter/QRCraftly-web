@@ -23,6 +23,7 @@ import {
   assertSameOriginScriptUrl,
   getPolicy,
   sameOriginWorker,
+  trustedBuildHtml,
   trustedScriptUrl,
 } from './lib/trustedTypes';
 
@@ -738,7 +739,7 @@ export const sanitizeSvg = (svgText: string, options?: { maxDepth?: number }): s
 
 /** @publicApi */
 export { TRUSTED_TYPES_POLICY, assertSameOriginScriptUrl };
-export { trustedScriptUrl, sameOriginWorker };
+export { trustedScriptUrl, trustedBuildHtml, sameOriginWorker };
 
 /**
  * Parses markup into an inert document, the one `DOMParser` path in the app. Under Trusted Types

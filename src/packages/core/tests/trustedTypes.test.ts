@@ -74,10 +74,11 @@ describe('Trusted Types policy (#1172)', () => {
     });
 
     it('creates one policy, under the name the CSP allows, however often it is used', async () => {
-      const { trustedScriptUrl, parseInertMarkup, TRUSTED_TYPES_POLICY } = await loadSecurity();
+      const { trustedScriptUrl, trustedBuildHtml, parseInertMarkup, TRUSTED_TYPES_POLICY } = await loadSecurity();
       trustedScriptUrl('/sw.js');
       trustedScriptUrl(new URL('/assets/a.js', window.location.origin));
       parseInertMarkup('<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/svg+xml');
+      trustedBuildHtml('<p>Security policy</p>');
       expect(created.map((policy) => policy.name)).toEqual([TRUSTED_TYPES_POLICY]);
       expect(TRUSTED_TYPES_POLICY).toBe('qrcraftly');
     });
@@ -102,6 +103,23 @@ describe('Trusted Types policy (#1172)', () => {
       expect(html).toEqual([markup]);
       expect(doc.querySelector('rect')).not.toBeNull();
       expect(doc.defaultView).toBeNull();
+    });
+
+    it('wraps build-time HTML through the qrcraftly policy', async () => {
+      const wrappedValues: string[] = [];
+      vi.stubGlobal('trustedTypes', {
+        createPolicy: (name: string, rules: Rules) => ({
+          createScriptURL: (input: string) => ({ trusted: 'script-url', policy: name, value: rules.createScriptURL(input) }),
+          createHTML: (input: string) => {
+            wrappedValues.push(input);
+            return { trusted: 'html', policy: name, value: rules.createHTML(input) };
+          },
+        }),
+      });
+      const { trustedBuildHtml } = await loadSecurity();
+      const markup = '<h3>Security Policy</h3><p>Generated at build time.</p>';
+      expect(trustedBuildHtml(markup)).toEqual({ trusted: 'html', policy: 'qrcraftly', value: markup });
+      expect(wrappedValues).toEqual([markup]);
     });
   });
 
@@ -153,12 +171,14 @@ describe('Trusted Types policy (#1172)', () => {
   });
 
   describe('where the browser has no Trusted Types', () => {
-    it('returns the URL unchanged and creates no policy', async () => {
+    it('returns the URL and build HTML unchanged and creates no policy', async () => {
       vi.stubGlobal('trustedTypes', undefined);
-      const { trustedScriptUrl, parseInertMarkup } = await loadSecurity();
+      const { trustedScriptUrl, trustedBuildHtml, parseInertMarkup } = await loadSecurity();
       const url = new URL('/assets/worker.js', window.location.origin);
+      const markup = '<p>Fallback build HTML</p>';
       expect(trustedScriptUrl(url)).toBe(url);
       expect(trustedScriptUrl('/sw.js')).toBe('/sw.js');
+      expect(trustedBuildHtml(markup)).toBe(markup);
       expect(parseInertMarkup('<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/svg+xml').documentElement.tagName).toBe('svg');
     });
   });
