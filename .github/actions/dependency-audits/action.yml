@@ -8,7 +8,7 @@ runs:
     - name: Audit Node Dependencies
       id: node-audit
       continue-on-error: true
-      run: pnpm audit --audit-level=high
+      run: node scripts/ci/pnpm_audit.js --audit-level=high
       shell: bash
 
     - name: Audit Python Dependencies

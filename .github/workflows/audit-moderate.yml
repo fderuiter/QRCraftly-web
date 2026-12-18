@@ -42,7 +42,9 @@ jobs:
       - name: Run Moderate Dependency Audit
         id: audit
         continue-on-error: true
-        run: pnpm audit --audit-level=moderate
+        env:
+          PNPM_AUDIT_REPORT: ${{ runner.temp }}/pnpm-audit-report.json
+        run: node scripts/ci/pnpm_audit.js --audit-level=moderate --output "$PNPM_AUDIT_REPORT"
 
       - name: Run Python Dependency Audit
         id: python_audit
@@ -60,6 +62,7 @@ jobs:
         if: always() && steps.audit.outcome != 'skipped' && steps.python_audit.outcome != 'skipped'
         env:
           AUDIT_OUTCOME: ${{ steps.audit.outcome }}
+          PNPM_AUDIT_REPORT: ${{ runner.temp }}/pnpm-audit-report.json
           PYTHON_AUDIT_OUTCOME: ${{ steps.python_audit.outcome }}
           PYTHON_AUDIT_REPORT: ${{ runner.temp }}/pip-audit-report.json
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

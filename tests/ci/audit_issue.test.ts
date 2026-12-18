@@ -95,6 +95,47 @@ describe('summarizeAudit', () => {
     expect(summarizeAudit('ERR_PNPM_AUDIT_BAD_RESPONSE')).toContain('could not be read');
     expect(summarizeAudit(null)).toContain('could not be read');
   });
+
+  it('surfaces stale pnpm-workspace.yaml suppressions when no active advisories are present', () => {
+    const staleOnlyReport = JSON.stringify({
+      advisories: {},
+      metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 } },
+      staleSuppressions: {
+        minimumReleaseAgeExclude: [
+          {
+            spec: 'esbuild@0.28.1',
+            publishedAt: '2026-06-11T22:47:05.085Z',
+            ageHours: 4560,
+            thresholdHours: 72,
+          },
+        ],
+        ignoreGhsas: ['GHSA-fc5q-39xc-vjpf'],
+        ignoreCves: ['CVE-2026-112366'],
+      },
+    });
+    const summary = summarizeAudit(staleOnlyReport);
+    expect(summary).toContain('Stale suppressions in `pnpm-workspace.yaml`: 3.');
+    expect(summary).toContain('| `minimumReleaseAgeExclude` | `esbuild@0.28.1` | published 2026-06-11T22:47:05.085Z (4560h > 72h) |');
+    expect(summary).toContain('| `auditConfig.ignoreGhsas` | `GHSA-fc5q-39xc-vjpf` | No longer reported against `pnpm-lock.yaml` |');
+    expect(summary).toContain('| `auditConfig.ignoreCves` | `CVE-2026-112366` | No longer reported against `pnpm-lock.yaml` |');
+    expect(summary).not.toContain('without listing any advisories');
+  });
+
+  it('renders both active advisories and stale suppressions when both are present', () => {
+    const combinedReport = JSON.stringify({
+      ...JSON.parse(REPORT),
+      staleSuppressions: {
+        minimumReleaseAgeExclude: [],
+        ignoreGhsas: ['GHSA-fc5q-39xc-vjpf'],
+        ignoreCves: [],
+      },
+    });
+    const summary = summarizeAudit(combinedReport);
+    expect(summary).toContain('Vulnerabilities: 1 critical, 1 low.');
+    expect(summary).toContain('Remote code execution');
+    expect(summary).toContain('Stale suppressions in `pnpm-workspace.yaml`: 1.');
+    expect(summary).toContain('GHSA-fc5q-39xc-vjpf');
+  });
 });
 
 describe('summarizePythonAudit', () => {
