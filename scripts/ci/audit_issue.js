@@ -11,7 +11,8 @@
  *
  * The alert is found by a hidden marker in its body, so renaming the issue is safe.
  * Inputs come from the step's `env:` block: AUDIT_OUTCOME (`success` or
- * `failure`), PYTHON_AUDIT_OUTCOME, PYTHON_AUDIT_REPORT, RUN_URL, and GH_TOKEN.
+ * `failure`), PNPM_AUDIT_REPORT, PYTHON_AUDIT_OUTCOME, PYTHON_AUDIT_REPORT,
+ * RUN_URL, and GH_TOKEN.
  */
 
 import fs from 'node:fs';
@@ -29,6 +30,12 @@ const SEVERITY_ORDER = ['critical', 'high', 'moderate', 'low', 'info'];
 /**
  * @typedef {{ module_name?: string, severity?: string, title?: string, url?: string,
  *   vulnerable_versions?: string, patched_versions?: string }} Advisory
+ * @typedef {{ spec?: string, publishedAt?: string, ageHours?: number, thresholdHours?: number }} StaleReleaseAgeExclusion
+ * @typedef {{
+ *   minimumReleaseAgeExclude?: StaleReleaseAgeExclusion[],
+ *   ignoreGhsas?: string[],
+ *   ignoreCves?: string[],
+ * }} StaleSuppressions
  * @typedef {{ id?: string, fix_versions?: string[] }} PipAuditVuln
  * @typedef {{ name?: string, version?: string, vulns?: PipAuditVuln[] }} PipAuditDependency
  */
@@ -47,12 +54,67 @@ function cell(value) {
 }
 
 /**
- * Builds the Markdown summary of a `pnpm audit --json` report.
+ * Builds the Markdown section for stale suppressions in `pnpm-workspace.yaml`.
+ * @param {StaleSuppressions | undefined} stale
+ * @returns {string}
+ */
+function formatStaleSuppressions(stale) {
+  if (!stale || typeof stale !== 'object') return '';
+  const releaseAge = Array.isArray(stale.minimumReleaseAgeExclude)
+    ? stale.minimumReleaseAgeExclude
+    : [];
+  const ignoreGhsas = Array.isArray(stale.ignoreGhsas) ? stale.ignoreGhsas : [];
+  const ignoreCves = Array.isArray(stale.ignoreCves) ? stale.ignoreCves : [];
+
+  /** @type {string[]} */
+  const rows = [];
+  for (const entry of releaseAge) {
+    const detail =
+      typeof entry?.ageHours === 'number' && typeof entry?.thresholdHours === 'number'
+        ? `published ${entry.publishedAt ?? 'unknown'} (${entry.ageHours}h > ${entry.thresholdHours}h)`
+        : `published ${entry?.publishedAt ?? 'unknown'}`;
+    rows.push(
+      `| \`minimumReleaseAgeExclude\` | \`${cell(entry?.spec)}\` | ${cell(detail)} |`
+    );
+  }
+  for (const ghsa of ignoreGhsas) {
+    rows.push(
+      `| \`auditConfig.ignoreGhsas\` | \`${cell(ghsa)}\` | No longer reported against \`pnpm-lock.yaml\` |`
+    );
+  }
+  for (const cve of ignoreCves) {
+    rows.push(
+      `| \`auditConfig.ignoreCves\` | \`${cell(cve)}\` | No longer reported against \`pnpm-lock.yaml\` |`
+    );
+  }
+
+  if (rows.length === 0) return '';
+
+  const shown = rows.slice(0, MAX_ROWS);
+  const more =
+    rows.length > MAX_ROWS
+      ? `\n\n${rows.length - MAX_ROWS} more stale suppressions are in the run log.`
+      : '';
+
+  return (
+    [
+      `Stale suppressions in \`pnpm-workspace.yaml\`: ${rows.length}.`,
+      '',
+      '| Section | Entry | Reason |',
+      '| --- | --- | --- |',
+      ...shown,
+    ].join('\n') + more
+  );
+}
+
+/**
+ * Builds the Markdown summary of a `pnpm audit --json` report (including any
+ * `staleSuppressions` appended by `scripts/ci/pnpm_audit.js`).
  * @param {string | null} reportJson
  * @returns {string}
  */
 export function summarizeAudit(reportJson) {
-  /** @type {{ advisories?: Record<string, Advisory>, metadata?: { vulnerabilities?: Record<string, number> } }} */
+  /** @type {{ advisories?: Record<string, Advisory>, metadata?: { vulnerabilities?: Record<string, number> }, staleSuppressions?: StaleSuppressions }} */
   let report;
   try {
     report = JSON.parse(reportJson ?? '');
@@ -68,26 +130,41 @@ export function summarizeAudit(reportJson) {
   const advisories = Object.values(report.advisories ?? {}).sort(
     (a, b) => SEVERITY_ORDER.indexOf(a.severity ?? 'info') - SEVERITY_ORDER.indexOf(b.severity ?? 'info')
   );
-  if (advisories.length === 0) {
+  const staleSection = formatStaleSuppressions(report.staleSuppressions);
+
+  if (advisories.length === 0 && !staleSection) {
     return 'The audit failed without listing any advisories. The run log has the details.';
   }
 
-  const rows = advisories
-    .slice(0, MAX_ROWS)
-    .map(
-      a =>
-        `| ${cell(a.module_name)} | ${cell(a.severity)} | ${a.url ? `[${cell(a.title)}](${cell(a.url)})` : cell(a.title)} | ${cell(a.vulnerable_versions)} | ${cell(a.patched_versions)} |`
-    );
-  const more =
-    advisories.length > MAX_ROWS ? `\n\n${advisories.length - MAX_ROWS} more advisories are in the run log.` : '';
+  /** @type {string[]} */
+  const sections = [];
 
-  return [
-    `Vulnerabilities: ${totals || 'none counted'}.`,
-    '',
-    '| Package | Severity | Advisory | Vulnerable | Patched |',
-    '| --- | --- | --- | --- | --- |',
-    ...rows,
-  ].join('\n') + more;
+  if (advisories.length > 0) {
+    const rows = advisories
+      .slice(0, MAX_ROWS)
+      .map(
+        a =>
+          `| ${cell(a.module_name)} | ${cell(a.severity)} | ${a.url ? `[${cell(a.title)}](${cell(a.url)})` : cell(a.title)} | ${cell(a.vulnerable_versions)} | ${cell(a.patched_versions)} |`
+      );
+    const more =
+      advisories.length > MAX_ROWS ? `\n\n${advisories.length - MAX_ROWS} more advisories are in the run log.` : '';
+
+    sections.push(
+      [
+        `Vulnerabilities: ${totals || 'none counted'}.`,
+        '',
+        '| Package | Severity | Advisory | Vulnerable | Patched |',
+        '| --- | --- | --- | --- | --- |',
+        ...rows,
+      ].join('\n') + more
+    );
+  }
+
+  if (staleSection) {
+    sections.push(staleSection);
+  }
+
+  return sections.join('\n\n');
 }
 
 /**
@@ -147,10 +224,19 @@ export function summarizePythonAudit(reportJson) {
 }
 
 /**
- * Runs `pnpm audit --json` and returns its stdout, even when it exits non-zero.
+ * Reads the pnpm audit JSON report from `PNPM_AUDIT_REPORT` when present,
+ * falling back to running `pnpm audit --json` directly.
+ * @param {string | undefined} [reportPath]
  * @returns {string | null}
  */
-function readAuditReport() {
+function readAuditReport(reportPath = process.env.PNPM_AUDIT_REPORT) {
+  if (reportPath) {
+    try {
+      return fs.readFileSync(reportPath, 'utf8');
+    } catch {
+      // Fall back to invoking pnpm audit directly when the report file is absent.
+    }
+  }
   try {
     return execBinary('pnpm', ['audit', '--json'], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
   } catch (error) {

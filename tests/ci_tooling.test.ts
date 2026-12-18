@@ -87,7 +87,7 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
     expect(staticChecksAction).toContain('run: pnpm run test:semgrep');
 
     // Shared dependency-audits composite action runs both audits with continue-on-error then fails at the gate.
-    expect(auditsAction).toContain('run: pnpm audit --audit-level=high');
+    expect(auditsAction).toContain('run: node scripts/ci/pnpm_audit.js --audit-level=high');
     expect(auditsAction).toContain('run: node scripts/ci/python_audit.js');
     expect(auditsAction).not.toContain('--ignore-vuln');
     expect(auditsAction).not.toContain('Semgrep 1.188.0');
@@ -373,7 +373,7 @@ describe('dependency audits in static-validation and audit-moderate.yml', () => 
     const staticVal = jobBlock('static-validation');
     const auditsAction = read('.github/actions/dependency-audits/action.yml');
     expect(staticVal).toContain('uses: ./.github/actions/dependency-audits');
-    expect(auditsAction).toContain('pnpm audit --audit-level=high');
+    expect(auditsAction).toContain('node scripts/ci/pnpm_audit.js --audit-level=high');
     expect(auditsAction).toContain('node scripts/ci/python_audit.js');
     expect(auditsAction).not.toContain('--ignore-vuln');
     expect(auditsAction).not.toContain('Semgrep 1.188.0');
@@ -384,7 +384,10 @@ describe('dependency audits in static-validation and audit-moderate.yml', () => 
   it('keeps the daily moderate dependency audit workflow with issue sync and no SMTP email', () => {
     const auditModerate = read('.github/workflows/audit-moderate.yml');
     expect(auditModerate).toMatch(/schedule:\n\s+- cron: '0 4 \* \* \*'/);
-    expect(auditModerate).toContain('pnpm audit --audit-level=moderate');
+    expect(auditModerate).toContain(
+      'node scripts/ci/pnpm_audit.js --audit-level=moderate --output "$PNPM_AUDIT_REPORT"'
+    );
+    expect(auditModerate).toContain('PNPM_AUDIT_REPORT:');
     expect(auditModerate).toContain('node scripts/ci/python_audit.js --output "$PYTHON_AUDIT_REPORT"');
     expect(auditModerate).toContain('PYTHON_AUDIT_REPORT:');
     expect(auditModerate).not.toContain('--ignore-vuln');

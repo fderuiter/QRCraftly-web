@@ -11,41 +11,12 @@ allowBuilds:
   sharp: false
   workerd: true
 
-minimumReleaseAgeExclude:
-  - '@esbuild/aix-ppc64@0.28.1'
-  - '@esbuild/android-arm64@0.28.1'
-  - '@esbuild/android-arm@0.28.1'
-  - '@esbuild/android-x64@0.28.1'
-  - '@esbuild/darwin-arm64@0.28.1'
-  - '@esbuild/darwin-x64@0.28.1'
-  - '@esbuild/freebsd-arm64@0.28.1'
-  - '@esbuild/freebsd-x64@0.28.1'
-  - '@esbuild/linux-arm64@0.28.1'
-  - '@esbuild/linux-arm@0.28.1'
-  - '@esbuild/linux-ia32@0.28.1'
-  - '@esbuild/linux-loong64@0.28.1'
-  - '@esbuild/linux-mips64el@0.28.1'
-  - '@esbuild/linux-ppc64@0.28.1'
-  - '@esbuild/linux-riscv64@0.28.1'
-  - '@esbuild/linux-s390x@0.28.1'
-  - '@esbuild/linux-x64@0.28.1'
-  - '@esbuild/netbsd-arm64@0.28.1'
-  - '@esbuild/netbsd-x64@0.28.1'
-  - '@esbuild/openbsd-arm64@0.28.1'
-  - '@esbuild/openbsd-x64@0.28.1'
-  - '@esbuild/openharmony-arm64@0.28.1'
-  - '@esbuild/sunos-x64@0.28.1'
-  - '@esbuild/win32-arm64@0.28.1'
-  - '@esbuild/win32-ia32@0.28.1'
-  - '@esbuild/win32-x64@0.28.1'
-  - esbuild@0.28.1
-
 # Each override says why it exists. Remove one when `pnpm audit` stays clean without it: the
 # 2026-10-19 review dropped twelve that no longer changed what resolves (the tree passed
 # `pnpm audit` with none of them), including an undici pin that held jsdom below the ^8 it asks for.
 overrides:
   # One esbuild for Wrangler (which pins 0.28.1) and Vite, so a single build-script package is
-  # allowed in `allowBuilds` and released early in `minimumReleaseAgeExclude` above.
+  # allowed in `allowBuilds`.
   esbuild: 0.28.1
   # GHSA-wq5f-xc86-pv6w (librsvg in sharp < 0.35.5); Miniflare pins 0.35.4.
   sharp: "^0.35.5"
@@ -58,14 +29,3 @@ overrides:
   "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1"
   # GHSA-37g9-w4hg-h9qr (ws < 8.23.0); miniflare pins 8.x.
   "ws@>=8.0.0 <8.23.0": "^8.23.0"
-
-# Known upstream advisories with no patched release available yet.
-# Remove once upstream publishes a patched version.
-auditConfig:
-  # GHSA-fc5q-39xc-vjpf / CVE-2026-112366 (picomatch ReDoS <= 4.0.7); transitive dependency in
-  # Vite, Vike, Vitest, Knip, and typescript-estree. Upstream picomatch has no patched release yet
-  # (first_patched_version is null, npm latest is 4.0.7).
-  ignoreGhsas:
-    - GHSA-fc5q-39xc-vjpf
-  ignoreCves:
-    - CVE-2026-112366
