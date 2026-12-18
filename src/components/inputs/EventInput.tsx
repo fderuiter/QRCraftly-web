@@ -129,10 +129,18 @@ export const EventInput: React.FC<EventInputProps> = ({ data, onChange }) => {
     () => getAvailableTimezones(localTimezone, data.timezone, clientMounted),
     [localTimezone, data.timezone, clientMounted]
   );
-  const otherTimezones = useMemo(
-    () => availableTimezones.filter((tz) => tz !== "UTC" && tz !== localTimezone),
-    [availableTimezones, localTimezone]
-  );
+  const groupedTimezones = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const tz of availableTimezones) {
+      if (tz === "UTC" || tz === localTimezone) continue;
+      const slashIdx = tz.indexOf("/");
+      const region = slashIdx > 0 ? tz.slice(0, slashIdx) : "Other";
+      const list = groups.get(region);
+      if (list) list.push(tz);
+      else groups.set(region, [tz]);
+    }
+    return Array.from(groups.entries());
+  }, [availableTimezones, localTimezone]);
   const blankEndTimeNote =
     currentProvider === CalendarProvider.GOOGLE
       ? "Optional. Leaving end time blank defaults to 1 hour in Google Calendar."
@@ -214,10 +222,14 @@ export const EventInput: React.FC<EventInputProps> = ({ data, onChange }) => {
             <option value={localTimezone}>Local ({localTimezone})</option>
           )}
           <option value="UTC">{localTimezone === "UTC" ? "Local (UTC)" : "UTC"}</option>
-          {otherTimezones.map((tz) => (
-            <option key={tz} value={tz}>
-              {tz}
-            </option>
+          {groupedTimezones.map(([region, zones]) => (
+            <optgroup key={region} label={region}>
+              {zones.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </SelectField>
       )}

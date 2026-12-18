@@ -238,6 +238,9 @@ describe('EventInput', () => {
     expect(tzSelect).toHaveValue('Pacific/Auckland');
     expect(screen.getByRole('option', { name: 'Floating / Local Time' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Pacific/Auckland' })).toBeInTheDocument();
+    const pacificGroup = tzSelect.querySelector('optgroup[label="Pacific"]');
+    expect(pacificGroup).not.toBeNull();
+    expect(pacificGroup?.querySelector('option[value="Pacific/Auckland"]')).not.toBeNull();
     if (localZone) {
       expect(screen.getByRole('option', { name: `Local (${localZone})` })).toBeInTheDocument();
     }
