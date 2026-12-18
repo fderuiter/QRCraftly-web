@@ -21,7 +21,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { QRType } from '@/packages/core/types';
 import { buildApplePass, createPassSigner, describePassContent, passColorsFrom, WalletPassError, type PassSigner } from '../index';
 import { buildPassJson, messageEncodingFor } from '../lib/pkpass';
-import { parsePem } from '../lib/pem';
+import { certificatesFromFile, MAX_WALLET_FILE_BYTES, parsePem } from '../lib/pem';
 import { passRefusalReason } from '../lib/content';
 import { readCertificate } from '../lib/certificate';
 import { childAt, readChildren, readDerAll, readOid } from '../lib/der';
@@ -168,5 +168,58 @@ describe('wallet-pass: Apple passes signed in the browser (#1410)', () => {
     await expect(createPassSigner(base, new Date(Date.UTC(2019, 0, 1)))).rejects.toThrow(/valid from 2020-01-01/);
     await expect(createPassSigner({ ...base, certificateFiles: [utf8(`${dashes}BEGIN CERTIFICATE${dashes}\nAAAA\n${dashes}END CERTIFICATE${dashes}`)] })).rejects.toThrow(/not a certificate/);
     await expect(buildApplePass(signer, { ...wifiPass(), images: {} })).rejects.toThrow(/icon/);
+  });
+
+  it('parses multi-certificate PEM bundles with OpenSSL bag attributes', async () => {
+    const bundle = [
+      'Bag Attributes',
+      `    friendlyName: Pass Type ID: ${TEST_PASS_TYPE}`,
+      '    localKeyID: 01 02 03',
+      `subject=UID = ${TEST_PASS_TYPE}, OU = ${TEST_TEAM_ID}`,
+      'issuer=CN = Apple Worldwide Developer Relations Certification Authority',
+      pki.certificatePem,
+      'Bag Attributes',
+      '    friendlyName: Apple WWDR',
+      pki.intermediatePem,
+    ].join('\n');
+
+    const blocks = parsePem(bundle);
+    expect(blocks).toHaveLength(2);
+    expect(blocks.every((block) => block.label === 'CERTIFICATE')).toBe(true);
+
+    const bundleSigner = await createPassSigner({ certificateFiles: [utf8(bundle)], privateKeyPem: pki.privateKeyPem });
+    expect(bundleSigner.passTypeIdentifier).toBe(TEST_PASS_TYPE);
+    expect(bundleSigner.teamIdentifier).toBe(TEST_TEAM_ID);
+  });
+
+  it('discards unclosed BEGIN headers and handles 4,000 repeated BEGIN headers in linear time', () => {
+    const dashes = '-----';
+    const repeatedHeaders = `${dashes}BEGIN CERTIFICATE${dashes}\n`.repeat(4_000);
+    expect(repeatedHeaders.length).toBeLessThanOrEqual(MAX_WALLET_FILE_BYTES);
+
+    const startOnlyHeaders = performance.now();
+    expect(parsePem(repeatedHeaders)).toEqual([]);
+    const elapsedOnlyHeaders = performance.now() - startOnlyHeaders;
+    expect(elapsedOnlyHeaders).toBeLessThan(100);
+
+    const withValidBlock = `${repeatedHeaders}${pki.certificatePem}`;
+    expect(withValidBlock.length).toBeLessThanOrEqual(MAX_WALLET_FILE_BYTES);
+    const startWithBlock = performance.now();
+    const blocks = parsePem(withValidBlock);
+    const elapsedWithBlock = performance.now() - startWithBlock;
+    expect(elapsedWithBlock).toBeLessThan(100);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].label).toBe('CERTIFICATE');
+    expect(blocks[0].bytes).toEqual(parsePem(pki.certificatePem)[0].bytes);
+  });
+
+  it('rejects PEM and certificate files larger than MAX_WALLET_FILE_BYTES', () => {
+    const oversizedText = 'A'.repeat(MAX_WALLET_FILE_BYTES + 1);
+    expect(() => parsePem(oversizedText)).toThrow(WalletPassError);
+    expect(() => parsePem(oversizedText)).toThrow(/256 KB/);
+
+    const oversizedBytes = new Uint8Array(MAX_WALLET_FILE_BYTES + 1);
+    expect(() => certificatesFromFile(oversizedBytes)).toThrow(WalletPassError);
+    expect(() => certificatesFromFile(oversizedBytes)).toThrow(/256 KB/);
   });
 });

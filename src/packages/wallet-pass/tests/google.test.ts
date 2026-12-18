@@ -19,7 +19,7 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { QRType } from '@/packages/core/types';
-import { buildGoogleSaveLink, describePassContent, isIssuerId, passColorsFrom, readServiceAccount, WalletPassError, type GoogleServiceAccount } from '../index';
+import { buildGoogleSaveLink, describePassContent, isIssuerId, MAX_WALLET_FILE_BYTES, passColorsFrom, readServiceAccount, WalletPassError, type GoogleServiceAccount } from '../index';
 import { googleSaveClaims } from '../lib/google';
 import { makeTestPki, type TestPki } from './testPki';
 
@@ -92,5 +92,11 @@ describe('wallet-pass: Google Wallet save links signed in the browser (#1411)', 
 
   it('refuses a key that is not an RSA private key', async () => {
     await expect(buildGoogleSaveLink({ ...account, privateKeyPem: 'nope' }, input())).rejects.toThrow(/No private key/);
+  });
+
+  it('rejects a service-account file larger than MAX_WALLET_FILE_BYTES', () => {
+    const oversized = ' '.repeat(MAX_WALLET_FILE_BYTES + 1);
+    expect(() => readServiceAccount(oversized)).toThrow(WalletPassError);
+    expect(() => readServiceAccount(oversized)).toThrow(/256 KB/);
   });
 });

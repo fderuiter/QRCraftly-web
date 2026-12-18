@@ -28,7 +28,7 @@ export { createPassSigner, type ApplePassKeys, type PassSigner } from './lib/sig
 export { buildApplePass, type ApplePass, type ApplePassInput, type PassImageName, type PassJson } from './lib/pkpass';
 export { buildGoogleSaveLink, isIssuerId, readServiceAccount, type GoogleSaveLink, type GoogleServiceAccount, type GoogleWalletInput } from './lib/google';
 export type { CertificateInfo } from './lib/certificate';
-export type { PemBlock } from './lib/pem';
+export { MAX_WALLET_FILE_BYTES, type PemBlock } from './lib/pem';
 // The minimal DER reader and writer behind the certificate and CMS code; the tests build their
 // throwaway certificate authority with it, so no private key is ever committed.
 export type { DerNode } from './lib/der';
