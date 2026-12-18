@@ -71,6 +71,9 @@ pub const AUTO_MASK: u8 = 8;
 
 const RESULT_HEADER: usize = 12;
 const SEGMENT_RECORD: usize = 13;
+/// Upper bound on segments that can fit in Version 40-L (`data_bits(40, L) = 23_648`,
+/// minimum segment header is 12 bits, plus one for safety / ECI).
+const MAX_SEGMENTS: usize = 23_648 / 12 + 1;
 
 /// What to encode and how. The body is UTF-8 text or caller segments.
 pub struct Request<'a> {
@@ -141,6 +144,9 @@ pub fn parse_request(bytes: &[u8]) -> Option<Request<'_>> {
         let mut segments = Vec::new();
         let mut i = 0;
         while i < rest.len() {
+            if segments.len() >= MAX_SEGMENTS {
+                return None;
+            }
             let mode = Mode::from_indicator(rest[i])?;
             if mode == Mode::Eci {
                 return None;
@@ -203,9 +209,12 @@ fn min_text_bits(
         }
     }
     if !text.is_empty() {
+        let payload_bits = (text.len() / 3)
+            .saturating_mul(10)
+            .saturating_add([0, 4, 7][text.len() % 3]);
         let min_seg = 4usize
             .saturating_add(Mode::Numeric.count_bits(version) as usize)
-            .saturating_add(Mode::Numeric.payload_bits(text.len()));
+            .saturating_add(payload_bits);
         bits = bits.saturating_add(min_seg);
     }
     bits
@@ -223,9 +232,13 @@ pub fn encode<'a>(request: &Request<'a>) -> Result<Symbol<'a>, i32> {
     let mut found = None;
     for version in versions {
         let range = range_of(version);
-        if range < 2 && by_range[range].is_none() {
+        if by_range[range].is_none() {
             if let Body::Text(text) = &request.body {
-                let range_max = if range == 0 { 9 } else { 26 };
+                let range_max = match range {
+                    0 => 9,
+                    1 => 26,
+                    _ => MAX_VERSION,
+                };
                 if min_text_bits(header, request.eci, text, range_max)
                     > data_bits(range_max, request.ecc)
                 {
@@ -278,7 +291,8 @@ pub fn encode<'a>(request: &Request<'a>) -> Result<Symbol<'a>, i32> {
 /// Bytes `qr_encode` may write for a request of `request_len` bytes.
 #[no_mangle]
 pub extern "C" fn qr_output_capacity(request_len: usize) -> usize {
-    RESULT_HEADER + MAX_SIZE * MAX_SIZE + SEGMENT_RECORD * (request_len + 1)
+    let max_segments = request_len.saturating_add(1).min(MAX_SEGMENTS);
+    RESULT_HEADER + MAX_SIZE * MAX_SIZE + SEGMENT_RECORD * max_segments
 }
 
 /// Writes a symbol into `out`, or returns the bytes it needs as an error.
@@ -487,5 +501,46 @@ mod tests {
         let bytes = request(0, 0, 0, 0, b"x");
         let status = unsafe { qr_encode(bytes.as_ptr(), bytes.len(), out.as_mut_ptr(), out.len()) };
         assert_eq!(status, STATUS_BUFFER_TOO_SMALL);
+    }
+
+    #[test]
+    fn output_capacity_is_capped_at_v40_segment_limit() {
+        let cap = RESULT_HEADER + MAX_SIZE * MAX_SIZE + SEGMENT_RECORD * MAX_SEGMENTS;
+        assert_eq!(MAX_SEGMENTS, 1971);
+        assert_eq!(
+            qr_output_capacity(5),
+            RESULT_HEADER + MAX_SIZE * MAX_SIZE + SEGMENT_RECORD * 6
+        );
+        assert_eq!(qr_output_capacity(MAX_SEGMENTS - 1), cap);
+        assert_eq!(qr_output_capacity(MAX_SEGMENTS), cap);
+        assert_eq!(qr_output_capacity(10 * 1024 * 1024), cap);
+        assert_eq!(qr_output_capacity(usize::MAX), cap);
+    }
+
+    #[test]
+    fn flag_segments_rejects_counts_above_v40_limit() {
+        let mut body = Vec::with_capacity((MAX_SEGMENTS + 1) * 5);
+        for _ in 0..=MAX_SEGMENTS {
+            body.push(4);
+            body.extend_from_slice(&0u32.to_le_bytes());
+        }
+        assert_eq!(
+            run(&request(0, 0, 0, FLAG_SEGMENTS, &body)),
+            Err(STATUS_BAD_INPUT)
+        );
+
+        // Exactly MAX_SEGMENTS parses but cannot fit in any QR version.
+        body.truncate(MAX_SEGMENTS * 5);
+        assert_eq!(
+            run(&request(0, 0, 0, FLAG_SEGMENTS, &body)),
+            Err(STATUS_DATA_TOO_LONG)
+        );
+    }
+
+    #[test]
+    fn megabyte_payloads_are_rejected_without_unbounded_allocation() {
+        let big = vec![b'7'; 1024 * 1024];
+        assert_eq!(run(&request(0, 0, 0, 0, &big)), Err(STATUS_DATA_TOO_LONG));
+        assert_eq!(run(&request(0, 40, 0, 0, &big)), Err(STATUS_DATA_TOO_LONG));
     }
 }

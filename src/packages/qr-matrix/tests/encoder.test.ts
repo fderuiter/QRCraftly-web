@@ -17,8 +17,8 @@
 */
 
 import fs from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { instantiateWasmSync } from '@/packages/wasm-runtime';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WasmInstance, WasmModuleError, instantiateWasmSync } from '@/packages/wasm-runtime';
 import { QRErrorCorrectionLevel } from '@/packages/core/types';
 import { QrEncodeError, loadQrEncoder, type QrSymbol } from '../encoder';
 import { QR_ENCODE_WASM_URL, createQrEncoder } from '../lib/encoder';
@@ -44,6 +44,10 @@ function expectError(run: () => unknown, kind: QrEncodeError['kind'], message?: 
 }
 
 describe('QR encoder (Rust module)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('loads once from src/wasm/ under Node', async () => {
     expect(QR_ENCODE_WASM_URL.pathname).toMatch(/qr-encode\.wasm$/);
     const first = await loadQrEncoder();
@@ -130,5 +134,79 @@ describe('QR encoder (Rust module)', () => {
     const after = instance.memory.buffer.byteLength;
     for (let i = 0; i < 50; i++) encoder.create(text, { errorCorrectionLevel: 'L' });
     expect(instance.memory.buffer.byteLength).toBe(after);
+  });
+
+  it('preserves exact Version 40-L capacity boundaries', () => {
+    for (const [char, limit] of [
+      ['7', 7089],
+      ['Z', 4296],
+      ['z', 2953],
+    ] as const) {
+      const symbol = encoder.create(char.repeat(limit), { errorCorrectionLevel: 'L' });
+      expect(symbol.version).toBe(40);
+      expectError(() => encoder.create(char.repeat(limit + 1), { errorCorrectionLevel: 'L' }), 'too-long', /too big/);
+    }
+  });
+
+  it('rejects strings over 7,089 characters before allocating WASM memory and preserves fixed-version messages', () => {
+    const allocSpy = vi.spyOn(instance, 'alloc');
+    const oversized = '7'.repeat(7090);
+    const megabyte = '9'.repeat(1024 * 1024);
+
+    expectError(() => encoder.create(oversized, { errorCorrectionLevel: 'L' }), 'too-long', /too big/);
+    expectError(() => encoder.create(megabyte, { errorCorrectionLevel: 'L' }), 'too-long', /too big/);
+    expectError(() => encoder.create(oversized, { errorCorrectionLevel: 'L', version: 12 }), 'too-long', /version \(12\)/);
+    expect(allocSpy).not.toHaveBeenCalled();
+  });
+
+  it('validates options before checking oversized string length', () => {
+    const oversized = '7'.repeat(10_000);
+    expectError(() => encoder.create(oversized, { version: 41 }), 'invalid');
+    expectError(() => encoder.create(oversized, { maskPattern: 8 }), 'invalid');
+    expectError(() => encoder.create(oversized, { eci: -1 }), 'invalid');
+    expectError(() => encoder.create(oversized, { structuredAppend: { index: 0, total: 1, parity: 0 } }), 'invalid');
+    expectError(() => encoder.create(oversized, { errorCorrectionLevel: 'X' as 'L' }), 'invalid');
+  });
+
+  it('resets the cached singleton after a WASM trap or memory error without clearing a newer load', async () => {
+    const first = await loadQrEncoder();
+
+    // Normal QrEncodeError does not clear the cached singleton.
+    expectError(() => first.create(''), 'empty');
+    expect(await loadQrEncoder()).toBe(first);
+
+    // WasmModuleError('memory') clears the singleton so the next load creates a fresh encoder.
+    vi.spyOn(WasmInstance.prototype, 'alloc').mockImplementationOnce(() => {
+      throw new WasmModuleError('memory', 'Simulated OOM');
+    });
+    expect(() => first.create('hello')).toThrow(WasmModuleError);
+    const second = await loadQrEncoder();
+    expect(second).not.toBe(first);
+    expect(second.create('hello').version).toBe(1);
+
+    // A stale trap on the previously discarded encoder must not clear the newer singleton.
+    vi.spyOn(WasmInstance.prototype, 'alloc').mockImplementationOnce(() => {
+      throw new WasmModuleError('trap', 'Stale instance trap');
+    });
+    expect(() => first.create('hello')).toThrow(WasmModuleError);
+    expect(await loadQrEncoder()).toBe(second);
+
+    // WasmModuleError('trap') on the active singleton resets it.
+    vi.spyOn(WasmInstance.prototype, 'alloc').mockImplementationOnce(() => {
+      throw new WasmModuleError('trap', 'Active instance trap');
+    });
+    expect(() => second.create('hello')).toThrow(WasmModuleError);
+    const third = await loadQrEncoder();
+    expect(third).not.toBe(second);
+    expect(third.create('hello').version).toBe(1);
+
+    // WebAssembly.RuntimeError on the active singleton resets it.
+    vi.spyOn(WasmInstance.prototype, 'alloc').mockImplementationOnce(() => {
+      throw new WebAssembly.RuntimeError('unreachable');
+    });
+    expect(() => third.create('hello')).toThrow(WebAssembly.RuntimeError);
+    const fourth = await loadQrEncoder();
+    expect(fourth).not.toBe(third);
+    expect(fourth.create('hello').version).toBe(1);
   });
 });
