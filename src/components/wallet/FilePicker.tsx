@@ -18,9 +18,22 @@
 
 import { useRef, useState } from 'react';
 import { FileKey2 } from 'lucide-react';
+import { MAX_WALLET_FILE_BYTES } from '@/packages/wallet-pass';
 import { Button } from '../ui/Button';
 import { Alert } from '../ui/Alert';
 import { useLatestSelection } from '@/hooks/useLatestSelection';
+
+/**
+ * Default maximum size of a single wallet file, in bytes (256 KiB).
+ * @publicApi
+ */
+export { MAX_WALLET_FILE_BYTES };
+
+/**
+ * Default maximum number of wallet files picked at once.
+ * @publicApi
+ */
+export const MAX_WALLET_FILES = 10;
 
 /** A file read into memory: its name and bytes. */
 export interface PickedFile {
@@ -33,28 +46,63 @@ interface FilePickerProps {
   hint: string;
   accept: string;
   multiple?: boolean;
+  maxFileBytes?: number;
+  maxFiles?: number;
   files: PickedFile[];
   onPick: (files: PickedFile[]) => void;
 }
 
-/** Reads every chosen file into memory, all or nothing. */
-const readAll = (chosen: File[]): Promise<PickedFile[]> =>
-  Promise.all(chosen.map(async (file) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })));
+class FileTooLargeError extends Error {
+  readonly fileName: string;
+
+  constructor(fileName: string) {
+    super(fileName);
+    this.name = 'FileTooLargeError';
+    this.fileName = fileName;
+  }
+}
+
+const formatMaxBytes = (bytes: number): string => (bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} bytes`);
+
+const formatSizeError = (fileName: string, maxFileBytes: number): string =>
+  `${fileName ? `"${fileName}"` : 'That file'} is larger than ${formatMaxBytes(maxFileBytes)}, so it was not read. Choose a smaller file.`;
+
+/** Reads every chosen file into memory, all or nothing, verifying each buffer against `maxFileBytes`. */
+const readAll = (chosen: File[], maxFileBytes: number): Promise<PickedFile[]> =>
+  Promise.all(
+    chosen.map(async (file) => {
+      const buffer = await file.arrayBuffer();
+      if (buffer.byteLength > maxFileBytes) throw new FileTooLargeError(file.name);
+      return { name: file.name, bytes: new Uint8Array(buffer) };
+    })
+  );
 
 /**
  * A labelled "Choose file" button over a hidden file input, listing what was chosen. Only the
  * newest pick is handed on, and only once every file in it has been read, so names and bytes
- * always belong to the same pick (#1705). A pick that cannot be read keeps the files chosen before.
+ * always belong to the same pick (#1705). A pick that cannot be read or exceeds the size or count
+ * limits keeps the files chosen before.
  * @param props - Component properties.
  * @param props.label - Visible label, also the input's accessible name.
  * @param props.hint - Help text under the label.
  * @param props.accept - File types the picker offers.
  * @param props.multiple - Whether several files can be chosen at once.
+ * @param props.maxFileBytes - Maximum allowed size per file, in bytes.
+ * @param props.maxFiles - Maximum number of files accepted in one pick.
  * @param props.files - The files chosen so far.
  * @param props.onPick - Receives a complete, current pick.
  * @returns The picker.
  */
-export function FilePicker({ label, hint, accept, multiple, files, onPick }: FilePickerProps) {
+export function FilePicker({
+  label,
+  hint,
+  accept,
+  multiple,
+  maxFileBytes = MAX_WALLET_FILE_BYTES,
+  maxFiles = MAX_WALLET_FILES,
+  files,
+  onPick,
+}: FilePickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const selection = useLatestSelection();
   const [error, setError] = useState<string | null>(null);
@@ -81,11 +129,25 @@ export function FilePicker({ label, hint, accept, multiple, files, onPick }: Fil
           const chosen = Array.from(event.target.files ?? []);
           event.target.value = '';
           const isCurrent = selection.begin();
+          if (chosen.length > maxFiles) {
+            setError(`Choose at most ${maxFiles} ${maxFiles === 1 ? 'file' : 'files'} at once.`);
+            return;
+          }
+          const oversized = chosen.find((file) => file.size > maxFileBytes);
+          if (oversized) {
+            setError(formatSizeError(oversized.name, maxFileBytes));
+            return;
+          }
           let picked: PickedFile[];
           try {
-            picked = await readAll(chosen);
-          } catch {
-            if (isCurrent()) setError(`That file could not be read. Choose the ${multiple ? 'files' : 'file'} again.`);
+            picked = await readAll(chosen, maxFileBytes);
+          } catch (err) {
+            if (!isCurrent()) return;
+            if (err instanceof FileTooLargeError) {
+              setError(formatSizeError(err.fileName, maxFileBytes));
+            } else {
+              setError(`That file could not be read. Choose the ${multiple ? 'files' : 'file'} again.`);
+            }
             return;
           }
           if (!isCurrent()) return;

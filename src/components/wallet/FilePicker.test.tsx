@@ -18,7 +18,7 @@
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { FilePicker, type PickedFile } from './FilePicker';
+import { FilePicker, MAX_WALLET_FILE_BYTES, MAX_WALLET_FILES, type PickedFile } from './FilePicker';
 
 /** A promise the test settles by hand, so a read can finish after a newer one. */
 function deferred<T>() {
@@ -50,9 +50,22 @@ async function flush() {
 
 const KEY_INPUT = 'Signing key';
 
-function renderPicker(multiple: boolean, onPick: (files: PickedFile[]) => void) {
+function renderPicker(
+  multiple: boolean,
+  onPick: (files: PickedFile[]) => void,
+  options?: { maxFileBytes?: number; maxFiles?: number }
+) {
   return render(
-    <FilePicker label={KEY_INPUT} hint="h" accept=".pem" multiple={multiple} files={[]} onPick={onPick} />
+    <FilePicker
+      label={KEY_INPUT}
+      hint="h"
+      accept=".pem"
+      multiple={multiple}
+      maxFileBytes={options?.maxFileBytes}
+      maxFiles={options?.maxFiles}
+      files={[]}
+      onPick={onPick}
+    />
   );
 }
 
@@ -145,5 +158,82 @@ describe('FilePicker latest pick wins (#1705)', () => {
     await flush();
 
     expect(onPick).not.toHaveBeenCalled();
+  });
+});
+
+describe('FilePicker file size and count limits', () => {
+  it('rejects an oversized single file before reading its bytes', async () => {
+    const big = new File([new Uint8Array(MAX_WALLET_FILE_BYTES + 1)], 'huge.pem', { type: 'application/x-pem-file' });
+    const arrayBuffer = vi.fn(() => Promise.resolve(new ArrayBuffer(MAX_WALLET_FILE_BYTES + 1)));
+    big.arrayBuffer = arrayBuffer;
+    const onPick = vi.fn<(files: PickedFile[]) => void>();
+    renderPicker(false, onPick);
+
+    pick([big]);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/larger than 256 KB/i);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('rejects a file whose read buffer exceeds maxFileBytes even when file.size metadata is smaller', async () => {
+    const deceptive = controlledFile('sneaky.pem', () => Promise.resolve(new ArrayBuffer(MAX_WALLET_FILE_BYTES + 1)));
+    const onPick = vi.fn<(files: PickedFile[]) => void>();
+    renderPicker(false, onPick);
+
+    pick([deceptive.file]);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/larger than 256 KB/i);
+    expect(deceptive.arrayBuffer).toHaveBeenCalledTimes(1);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('rejects too many files in multiple mode before reading any bytes', async () => {
+    const files = Array.from({ length: MAX_WALLET_FILES + 1 }, (_, i) =>
+      controlledFile(`cert-${i}.pem`, () => Promise.resolve(bytesOf('cert')))
+    );
+    const onPick = vi.fn<(files: PickedFile[]) => void>();
+    renderPicker(true, onPick);
+
+    pick(files.map((item) => item.file));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(new RegExp(`at most ${MAX_WALLET_FILES} files`, 'i'));
+    for (const item of files) expect(item.arrayBuffer).not.toHaveBeenCalled();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('prevents a stale pending read from overwriting the error state after a rejected pick', async () => {
+    const olderRead = deferred<ArrayBuffer>();
+    const pending = controlledFile('pending.pem', () => olderRead.promise);
+    const oversized = new File([new Uint8Array(MAX_WALLET_FILE_BYTES + 1)], 'too-big.pem', {
+      type: 'application/x-pem-file',
+    });
+    const onPick = vi.fn<(files: PickedFile[]) => void>();
+    renderPicker(false, onPick);
+
+    pick([pending.file]);
+    await waitFor(() => expect(pending.arrayBuffer).toHaveBeenCalled());
+
+    pick([oversized]);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/larger than 256 KB/i);
+
+    olderRead.resolve(bytesOf('stale-key'));
+    await flush();
+
+    expect(onPick).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/larger than 256 KB/i);
+  });
+
+  it('accepts files at the configured maxFileBytes and maxFiles boundaries', async () => {
+    const a = controlledFile('a.pem', () => Promise.resolve(new ArrayBuffer(32)));
+    const b = controlledFile('b.pem', () => Promise.resolve(new ArrayBuffer(32)));
+    const onPick = vi.fn<(files: PickedFile[]) => void>();
+    renderPicker(true, onPick, { maxFileBytes: 32, maxFiles: 2 });
+
+    pick([a.file, b.file]);
+
+    await waitFor(() => expect(onPick).toHaveBeenCalledTimes(1));
+    expect(onPick.mock.calls[0][0].map((file) => file.name)).toEqual(['a.pem', 'b.pem']);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

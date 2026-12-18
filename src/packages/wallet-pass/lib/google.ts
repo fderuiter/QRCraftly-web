@@ -17,6 +17,7 @@
 */
 
 import { WalletPassError } from './errors';
+import { assertWalletInputSize } from './pem';
 import { importRsaSigningKey, rsaSign } from './signer';
 import type { PassColors, PassContent } from './content';
 
@@ -41,6 +42,7 @@ export interface GoogleServiceAccount {
  * @throws WalletPassError when it is not one.
  */
 export function readServiceAccount(json: string): GoogleServiceAccount {
+  assertWalletInputSize(json);
   let data: unknown;
   try {
     data = JSON.parse(json);
