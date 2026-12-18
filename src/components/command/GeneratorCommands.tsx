@@ -83,8 +83,8 @@ export function GeneratorCommandTriggers({ onOpenPalette, onOpenShortcuts }: Gen
 interface GeneratorCommandsProps {
   /** Export actions of the generator. */
   actions: GeneratorActions;
-  /** Runs the Download button's action (the format chosen last). */
-  onDownload: () => void;
+  /** Runs the Download button's action (the format chosen last). Omitted in batch mode. */
+  onDownload?: () => void;
   /** Optional controlled panel state (for wiring visible header triggers). */
   panel?: GeneratorCommandPanel;
   /** Optional callback when the active panel changes. */
@@ -233,7 +233,16 @@ export function GeneratorCommands({ actions, onDownload, panel: controlledPanel,
       />
       {panel !== 'closed' && (
         <Suspense fallback={null}>
-          {panel === 'palette' ? <CommandPalette open onClose={close} commands={commands} /> : <ShortcutHelp open onClose={close} modLabel={modLabel} />}
+          {panel === 'palette' ? (
+            <CommandPalette open onClose={close} commands={commands} />
+          ) : (
+            <ShortcutHelp
+              open
+              onClose={close}
+              modLabel={modLabel}
+              includeSingleExport={Boolean(onDownload || actions.copyImage)}
+            />
+          )}
         </Suspense>
       )}
     </>
