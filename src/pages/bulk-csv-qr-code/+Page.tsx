@@ -16,14 +16,24 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { QRTypePage } from '@/components/QRTypePage';
+import { BulkCsvWorkspace } from '@/components/BulkCsvWorkspace';
 import { bulkCsvInputRuntime } from '@/components/inputs/bulkCsvRuntime';
-import { QRType } from '@/packages/core/types';
+import { registerInputRuntime } from '@/components/inputs/inputRuntimes';
+import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { copy } from '@/data/copy/bulk-csv-qr-code';
 
 /**
  * Bulk CSV Batch QR Code Page Component
+ * @returns The Bulk CSV workspace page.
  */
 export default function Page() {
-  return <QRTypePage type={QRType.BULK_CSV} inputRuntime={bulkCsvInputRuntime} title="Bulk QR Code Generator from CSV" toolId="bulk-csv-qr-code" copy={copy} />;
+  // Register the Bulk CSV payload contract synchronously before first render so SSR
+  // and QRCanvas never wait on a dynamic import.
+  registerInputRuntime(bulkCsvInputRuntime);
+
+  return (
+    <PageCopyContext.Provider value={copy}>
+      <BulkCsvWorkspace title="Bulk QR Code Generator from CSV" toolId="bulk-csv-qr-code" />
+    </PageCopyContext.Provider>
+  );
 }

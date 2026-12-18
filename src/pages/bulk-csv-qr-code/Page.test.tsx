@@ -19,7 +19,9 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import Page from './+Page';
-import { getPageSchema } from '@/data/pageContent';
+import { ToastProvider } from '@/components/ui/Toast';
+import { PageContentContext } from '@/data/PageContentContext';
+import { buildPageContent, getPageSchema } from '@/data/pageContent';
 import { copy } from '@/data/copy/bulk-csv-qr-code';
 import { typeGuides } from '@/data/typeGuides';
 
@@ -34,21 +36,46 @@ function isSchemaGraph(value: unknown): value is { '@context': string; '@graph':
   return typeof value === 'object' && value !== null && '@graph' in value && Array.isArray(value['@graph']);
 }
 
-vi.mock('../../components/QRTool', () => ({
-  default: ({ initialConfig }: { initialConfig?: { type?: string } }) => (
-    <div data-testid="qr-tool-mock">
-      QRTool with type: {initialConfig?.type}
-    </div>
-  ),
+vi.mock('@/components/QRCanvas', () => ({
+  default: () => <canvas data-testid="qr-canvas-mock" />,
 }));
 
-describe('Bulk CSV QR Code Page', () => {
-  it('renders QRTool with Bulk CSV configuration', () => {
-    render(<Page />);
+vi.mock('@/hooks/useScannability', () => ({
+  useScannability: () => ({
+    status: 'idle',
+    health: undefined,
+    checkScannability: vi.fn(),
+    workerRecoveryActive: false,
+  }),
+}));
 
-    const qrTool = screen.getByTestId('qr-tool-mock');
-    expect(qrTool).toBeInTheDocument();
-    expect(qrTool).toHaveTextContent('QRTool with type: BULK_CSV');
+const bulkPageContent = buildPageContent({ urlPathname: '/bulk-csv-qr-code' });
+
+describe('Bulk CSV QR Code Page', () => {
+  it('renders BulkCsvWorkspace on ToolWorkspaceLayout without single-QR chrome', async () => {
+    render(
+      <ToastProvider>
+        <PageContentContext.Provider value={bulkPageContent}>
+          <Page />
+        </PageContentContext.Provider>
+      </ToastProvider>,
+    );
+
+    expect(screen.getByTestId('tool-workspace')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Bulk CSV/ })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: /Single QR/ })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: /Preview Row 1/i })).toHaveAttribute('href', '#qr-preview');
+    expect(screen.getByTestId('bulk-preview-banner')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Choose File/i })).toBeInTheDocument();
+
+    // Single-QR controls are omitted
+    expect(screen.queryByRole('navigation', { name: /QR code type/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('export-actions')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Download PNG/i })).not.toBeInTheDocument();
+    expect(document.querySelector('[data-docked-bar]')).toBeNull();
+
+    // PageCopyContext how-to section is preserved
+    expect(screen.getByText(/How to Make Bulk QR Codes/i)).toBeInTheDocument();
   });
 
   it('renders structured data schema', () => {

@@ -219,4 +219,29 @@ describe('GeneratorCommands', () => {
     await userEvent.click(shortcutsButton);
     expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
   });
+
+  it('omits single-QR download and copy commands and shortcuts in batch mode', async () => {
+    render(
+      <ToastProvider>
+        <QRProvider>
+          <GeneratorCommands actions={{ jumpToPreview: vi.fn() }} />
+        </QRProvider>
+      </ToastProvider>,
+    );
+
+    await userEvent.keyboard('{Control>}k{/Control}');
+    await screen.findByRole('combobox', { name: 'Type a command' });
+    await waitFor(() => expect(screen.getAllByRole('option').length).toBeGreaterThan(0));
+    expect(screen.queryByRole('option', { name: /Download PNG/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Copy image/i })).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await userEvent.keyboard('{Control>}/{/Control}');
+    const helpDialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(helpDialog).not.toHaveTextContent(/Download in the last chosen format/i);
+    expect(helpDialog).not.toHaveTextContent(/Copy the image/i);
+    expect(helpDialog).toHaveTextContent(/Undo the last appearance change/i);
+  });
 });

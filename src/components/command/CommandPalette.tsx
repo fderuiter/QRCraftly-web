@@ -150,13 +150,27 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
  * @param props.open - Whether it is open.
  * @param props.onClose - Closes it.
  * @param props.modLabel - Label of the modifier key on this platform.
+ * @param props.includeSingleExport - Whether to list single-QR download and copy shortcuts.
  * @returns The cheat sheet dialog.
  */
-export function ShortcutHelp({ open, onClose, modLabel }: { open: boolean; onClose: () => void; modLabel: string }) {
+export function ShortcutHelp({
+  open,
+  onClose,
+  modLabel,
+  includeSingleExport = true,
+}: {
+  open: boolean;
+  onClose: () => void;
+  modLabel: string;
+  includeSingleExport?: boolean;
+}) {
+  const shortcuts = includeSingleExport
+    ? SHORTCUT_LIST
+    : SHORTCUT_LIST.filter((shortcut) => !shortcut.singleExport);
   return (
     <Modal isOpen={open} onClose={onClose} title="Keyboard shortcuts" closeLabel="Close keyboard shortcuts" dismissOnBackdropClick>
       <dl className="space-y-3 text-sm">
-        {SHORTCUT_LIST.map((shortcut) => (
+        {shortcuts.map((shortcut) => (
           <div key={shortcut.label} className="flex items-center justify-between gap-4">
             <dt className="text-fg-soft">{shortcut.label}</dt>
             <dd className="flex shrink-0 gap-1">

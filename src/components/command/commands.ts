@@ -25,9 +25,12 @@ export interface Command {
 
 /** Export actions the generator offers the palette. */
 export interface GeneratorActions {
-  download: (format: DownloadFormat) => void;
-  copyImage: () => void;
-  copySvg: () => void;
+  /** Single-QR format download. Omitted in batch mode. */
+  download?: (format: DownloadFormat) => void;
+  /** Copy single-QR image. Omitted in batch mode. */
+  copyImage?: () => void;
+  /** Copy single-QR SVG markup. Omitted in batch mode. */
+  copySvg?: () => void;
   /** Present only where the device can share. */
   share?: () => void;
   jumpToPreview: () => void;
@@ -46,19 +49,19 @@ export interface CommandHost {
 }
 
 /** Shortcuts listed in the cheat sheet. `mod` is replaced by the platform's modifier key. */
-export const SHORTCUT_LIST: { keys: string[]; label: string }[] = [
+export const SHORTCUT_LIST: { keys: string[]; label: string; singleExport?: boolean }[] = [
   { keys: ['mod', 'K'], label: 'Open the command palette' },
   { keys: ['mod', 'Z'], label: 'Undo the last appearance change' },
   { keys: ['mod', 'Shift', 'Z'], label: 'Redo' },
-  { keys: ['mod', 'S'], label: 'Download in the last chosen format' },
-  { keys: ['mod', 'C'], label: 'Copy the image (while the preview has focus)' },
+  { keys: ['mod', 'S'], label: 'Download in the last chosen format', singleExport: true },
+  { keys: ['mod', 'C'], label: 'Copy the image (while the preview has focus)', singleExport: true },
   { keys: ['mod', '/'], label: 'Show this list' },
 ];
 
 /**
  * Builds the palette's commands from the live generator.
  * @param host - The store and the actions the commands call.
- * @returns More than twenty-five commands, in display order.
+ * @returns Commands in display order.
  */
 export function buildCommands(host: CommandHost): Command[] {
   const { store, actions, modLabel, notifyUndo } = host;
@@ -66,17 +69,25 @@ export function buildCommands(host: CommandHost): Command[] {
   const { config } = state;
   const formats: [DownloadFormat, string][] = [['png', 'PNG'], ['svg', 'SVG'], ['eps', 'EPS'], ['pdf', 'PDF'], ['jpeg', 'JPEG'], ['webp', 'WebP']];
 
-  const commands: Command[] = [
-    ...formats.map(([format, name]): Command => ({
-      id: `download-${format}`,
-      label: `Download ${name}`,
-      group: 'Export',
-      keywords: `save export image ${format}`,
-      run: () => actions.download(format),
-    })),
-    { id: 'copy-image', label: 'Copy image', group: 'Export', keywords: 'clipboard', shortcut: [modLabel, 'C'], run: actions.copyImage },
-    { id: 'copy-svg', label: 'Copy SVG code', group: 'Export', keywords: 'clipboard vector', run: actions.copySvg },
-  ];
+  const commands: Command[] = [];
+  if (actions.download) {
+    const runDownload = actions.download;
+    commands.push(
+      ...formats.map(([format, name]): Command => ({
+        id: `download-${format}`,
+        label: `Download ${name}`,
+        group: 'Export',
+        keywords: `save export image ${format}`,
+        run: () => runDownload(format),
+      })),
+    );
+  }
+  if (actions.copyImage) {
+    commands.push({ id: 'copy-image', label: 'Copy image', group: 'Export', keywords: 'clipboard', shortcut: [modLabel, 'C'], run: actions.copyImage });
+  }
+  if (actions.copySvg) {
+    commands.push({ id: 'copy-svg', label: 'Copy SVG code', group: 'Export', keywords: 'clipboard vector', run: actions.copySvg });
+  }
   if (actions.share) commands.push({ id: 'share', label: 'Share image', group: 'Export', run: actions.share });
 
   for (const pattern of PATTERNS) {
