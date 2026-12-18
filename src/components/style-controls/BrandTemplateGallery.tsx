@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BookmarkPlus, Download, Upload, Trash2, Edit3, Check, Sparkles } from 'lucide-react';
+import { BookmarkPlus, Download, Upload, Trash2, Edit3, Check, Sparkles, RefreshCw } from 'lucide-react';
 import type { BrandTemplate } from '../../types';
 import { hasCustomEyeColor } from '@/packages/core/config';
 import type { QRConfig } from '@/packages/core/types';
@@ -10,6 +10,7 @@ import {
   updateCustomTemplate,
   deleteCustomTemplate,
   validateTemplateJson,
+  deriveTemplateNameFromFilename,
   addImportedTemplate,
   isTemplateStorageAvailable,
   TEMPLATE_STORAGE_ERROR,
@@ -48,6 +49,8 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameName, setRenameName] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<BrandTemplate | null>(null);
 
   // Feedback banner state
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -120,12 +123,28 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
     showFeedback('Template renamed.');
   };
 
-  const handleDelete = (template: BrandTemplate) => {
-    const success = deleteCustomTemplate(template.id);
+  const handleUpdateStyle = (template: BrandTemplate) => {
+    const result = updateCustomTemplate(template.id, { config });
+    if (!result.success) {
+      showFeedback(result.error || 'Failed to update template.', 'error');
+      return;
+    }
+    setCustomTemplates(getStoredTemplates());
+    setSelectedId(template.id);
+    showFeedback(`Updated "${template.name}" with the current style.`);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    const success = deleteCustomTemplate(target.id);
+    setDeleteTarget(null);
     if (success) {
       setCustomTemplates(getStoredTemplates());
-      if (selectedId === template.id) setSelectedId(null);
-      showFeedback(`Deleted "${template.name}".`);
+      if (selectedId === target.id) setSelectedId(null);
+      showFeedback(`Deleted "${target.name}".`);
+    } else {
+      showFeedback(TEMPLATE_STORAGE_ERROR, 'error');
     }
   };
 
@@ -148,7 +167,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
         showFeedback('Could not parse JSON file. Please ensure it is a valid template file.', 'error');
         return;
       }
-      const validation = validateTemplateJson(parsed);
+      const validation = validateTemplateJson(parsed, deriveTemplateNameFromFilename(file.name));
       if (!validation.valid || !validation.template) {
         showFeedback(validation.error || 'Invalid template JSON file.', 'error');
         return;
@@ -324,6 +343,20 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
                 </Button>
 
                 <div className="flex items-center gap-1">
+                  {!template.isPrebuilt && (
+                    <Tooltip content="Update with current style">
+                      <Button
+                        variant="ghost"
+                        iconOnly
+                        size="sm"
+                        onClick={() => handleUpdateStyle(template)}
+                        aria-label={`Update ${template.name} with current style`}
+                      >
+                        <RefreshCw className="size-4" aria-hidden="true" />
+                      </Button>
+                    </Tooltip>
+                  )}
+
                   <Tooltip content="Export JSON">
                     <Button
                       variant="ghost"
@@ -354,7 +387,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
                           variant="danger"
                           iconOnly
                           size="sm"
-                          onClick={() => handleDelete(template)}
+                          onClick={() => setDeleteTarget(template)}
                           aria-label={`Delete ${template.name}`}
                         >
                           <Trash2 className="size-4" aria-hidden="true" />
@@ -472,6 +505,28 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        isOpen={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete brand template?"
+        closeLabel="Close delete confirmation"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-fg-muted">
+            {deleteTarget ? `Delete "${deleteTarget.name}"? This removes the saved template from this browser.` : ''}
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="error" size="sm" onClick={handleConfirmDelete}>
+              Delete template
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { Suspense, useRef, useCallback } from 'react';
+import React, { Suspense, useRef, useCallback, useState } from 'react';
 import { ButtonLink } from "./ui/Button";
 import { Tooltip } from "./ui/Tooltip";
 import type { QRConfig } from '@/packages/core/types';
@@ -36,7 +36,7 @@ import { fixPatch, resetPatch } from './generator/decisions';
 import { SafetyGateModal } from './generator/SafetyGateModal';
 import { PreviewCard } from './generator/PreviewCard';
 import { ExportBar } from './generator/ExportBar';
-import { GeneratorCommands } from './command/GeneratorCommands';
+import { GeneratorCommands, GeneratorCommandTriggers, type GeneratorCommandPanel } from './command/GeneratorCommands';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import { useTextEntryFocus } from '@/hooks/useTextEntryFocus';
 import { useWarmGeneratorCache } from '@/hooks/useServiceWorkerUpdate';
@@ -77,6 +77,7 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
   const exportRowRef = useRef<HTMLDivElement>(null);
   const inputFocused = useTextEntryFocus(exportRowRef);
   const { canShare } = useCapabilities();
+  const [commandPanel, setCommandPanel] = useState<GeneratorCommandPanel>('closed');
 
   const handleFix = useCallback((fix: ScanFix) => {
     store.updateConfig(fixPatch(fix));
@@ -113,11 +114,17 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
             previewId={PREVIEW_ID}
             previewJumpLabel="Preview & download"
             actions={
-              <Tooltip content="How to use" side="bottom">
-                <ButtonLink href="#content-section" variant="icon" iconOnly size="lg" shape="round" aria-label="How to use">
-                  <CircleHelp className="size-5" aria-hidden="true" />
-                </ButtonLink>
-              </Tooltip>
+              <>
+                <GeneratorCommandTriggers
+                  onOpenPalette={() => setCommandPanel('palette')}
+                  onOpenShortcuts={() => setCommandPanel('help')}
+                />
+                <Tooltip content="How to use" side="bottom">
+                  <ButtonLink href="#content-section" variant="icon" iconOnly size="lg" shape="round" aria-label="How to use">
+                    <CircleHelp className="size-5" aria-hidden="true" />
+                  </ButtonLink>
+                </Tooltip>
+              </>
             }
           />
         }
@@ -155,7 +162,12 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
           <WalletDialog isOpen onClose={flow.wallet.close} config={config} filename={flow.options.filename} />
         </Suspense>
       )}
-      <GeneratorCommands actions={commandActions} onDownload={() => flow.run('download')} />
+      <GeneratorCommands
+        actions={commandActions}
+        onDownload={() => flow.run('download')}
+        panel={commandPanel}
+        onPanelChange={setCommandPanel}
+      />
       {/* No thumbnail while there is no code to mirror: it would be an empty box. */}
       <MiniPreview sourceRef={canvasRef} targetId={PREVIEW_ID} renderKey={debouncedConfig} suppressed={inputFocused || noVerdict} />
 

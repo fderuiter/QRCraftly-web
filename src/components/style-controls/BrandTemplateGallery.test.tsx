@@ -2,7 +2,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { BrandTemplateGallery } from './BrandTemplateGallery';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import { BRAND_TEMPLATES_STORAGE_KEY, MAX_TEMPLATE_FILE_BYTES } from '../../utils/brandTemplateManager';
+import { EyeShape } from '@/packages/core/types';
+import { BRAND_TEMPLATES_STORAGE_KEY, MAX_TEMPLATE_FILE_BYTES, saveCustomTemplate } from '../../utils/brandTemplateManager';
+import { STYLE_FILE_FORMAT, STYLE_FILE_VERSION } from '../../utils/styleFile';
 
 describe('BrandTemplateGallery Component', () => {
   const mockOnChange = vi.fn();
@@ -161,5 +163,100 @@ describe('BrandTemplateGallery Component', () => {
       clickSpy.mockRestore();
       readAsTextSpy.mockRestore();
     }
+  });
+
+  it('imports a qrcraftly-style v1 file and derives a clean name from the filename', async () => {
+    let fileInput: HTMLInputElement | null = null;
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      if (this.type === 'file') {
+        fileInput = this;
+      }
+    });
+
+    try {
+      render(<BrandTemplateGallery config={DEFAULT_CONFIG} onChange={mockOnChange} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Import JSON' }));
+      expect(fileInput).not.toBeNull();
+
+      const styleJson = JSON.stringify({
+        format: STYLE_FILE_FORMAT,
+        version: STYLE_FILE_VERSION,
+        style: { fgColor: '#0f766e', bgColor: '#f0fdf4' },
+      });
+      const file = new File([styleJson], 'acme-corporate-teal.qrcraftly.json', { type: 'application/json' });
+
+      Object.defineProperty(fileInput!, 'files', { value: [file], configurable: true });
+      fireEvent.change(fileInput!);
+
+      await waitFor(() => {
+        expect(screen.getByText('Acme Corporate Teal')).toBeInTheDocument();
+      });
+
+      const stored = JSON.parse(localStorage.getItem(BRAND_TEMPLATES_STORAGE_KEY) || '[]');
+      expect(stored).toHaveLength(1);
+      expect(stored[0].name).toBe('Acme Corporate Teal');
+      expect(stored[0].config.fgColor).toBe('#0f766e');
+    } finally {
+      clickSpy.mockRestore();
+    }
+  });
+
+  it('requires confirmation before deleting a custom template and preserves it on cancel', async () => {
+    saveCustomTemplate('Event Badge Dark', 'High-contrast monochrome', { ...DEFAULT_CONFIG, fgColor: '#111827' });
+
+    render(<BrandTemplateGallery config={DEFAULT_CONFIG} onChange={mockOnChange} />);
+    fireEvent.click(screen.getByRole('tab', { name: /my templates/i }));
+    expect(screen.getByText('Event Badge Dark')).toBeInTheDocument();
+
+    // First click opens confirmation modal without deleting
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Event Badge Dark' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete brand template?' });
+    expect(dialog).toHaveTextContent('Event Badge Dark');
+    expect(JSON.parse(localStorage.getItem(BRAND_TEMPLATES_STORAGE_KEY) || '[]')).toHaveLength(1);
+
+    // Cancelling closes modal and keeps the template
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Delete brand template?' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Event Badge Dark')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(BRAND_TEMPLATES_STORAGE_KEY) || '[]')).toHaveLength(1);
+
+    // Re-open and confirm deletion
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Event Badge Dark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete template' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Event Badge Dark')).not.toBeInTheDocument();
+    });
+    expect(JSON.parse(localStorage.getItem(BRAND_TEMPLATES_STORAGE_KEY) || '[]')).toHaveLength(0);
+  });
+
+  it('updates a custom template in place with the active generator style', () => {
+    saveCustomTemplate('Acme Corporate Teal', undefined, {
+      ...DEFAULT_CONFIG,
+      fgColor: '#0f766e',
+      eyeFrameShape: EyeShape.LEAF,
+    });
+
+    const updatedConfig = {
+      ...DEFAULT_CONFIG,
+      fgColor: '#dc2626',
+      bgColor: '#fef2f2',
+      eyeFrameShape: undefined,
+    };
+
+    render(<BrandTemplateGallery config={updatedConfig} onChange={mockOnChange} />);
+    fireEvent.click(screen.getByRole('tab', { name: /my templates/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update Acme Corporate Teal with current style' }));
+
+    const stored = JSON.parse(localStorage.getItem(BRAND_TEMPLATES_STORAGE_KEY) || '[]');
+    expect(stored).toHaveLength(1);
+    expect(stored[0].config.fgColor).toBe('#dc2626');
+    expect(stored[0].config.bgColor).toBe('#fef2f2');
+    expect(stored[0].config.eyeFrameShape).toBeUndefined();
+    expect(screen.getByRole('status')).toHaveTextContent(/Updated "Acme Corporate Teal"/);
   });
 });

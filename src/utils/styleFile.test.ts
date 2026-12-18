@@ -129,4 +129,53 @@ describe('style file', () => {
       expect(valid.style.quietZoneModules).toBe(2);
     }
   });
+
+  it('accepts qrcraftly-brand-template export payloads and strips content and image fields', () => {
+    const payload = {
+      version: '1.0',
+      type: 'qrcraftly-brand-template',
+      template: {
+        id: 'custom-1',
+        name: 'Acme Teal',
+        config: {
+          fgColor: '#0f766e',
+          bgColor: '#f0fdf4',
+          style: QRStyle.MODERN,
+          value: 'https://secret.example',
+          type: QRType.URL,
+          frameText: 'PRIVATE',
+          borderText: 'PRIVATE',
+          templateHeadline: 'PRIVATE',
+          templateSubtext: 'PRIVATE',
+          logoUrl: 'data:image/png;base64,AAAA',
+          borderLogoUrl: 'data:image/png;base64,BBBB',
+          backgroundImageUrl: 'data:image/png;base64,CCCC',
+          mosaicImageUrl: 'data:image/png;base64,DDDD',
+          logoSize: 99,
+        },
+      },
+    };
+    const parsed = parseStyleFile(JSON.stringify(payload));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.style).toEqual({ fgColor: '#0f766e', bgColor: '#f0fdf4', style: QRStyle.MODERN });
+    expect(parsed.skipped).toBe(1);
+  });
+
+  it('accepts bare { name, config } template objects', () => {
+    const parsed = parseStyleFile(JSON.stringify({ name: 'Bare Style', config: { fgColor: '#112233', isBorderEnabled: true } }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.skipped).toBe(0);
+    expect(parsed.style).toEqual({ fgColor: '#112233', isBorderEnabled: true });
+  });
+
+  it.each([
+    [JSON.stringify({ type: 'qrcraftly-brand-template', template: null }), 'That style file has no settings.'],
+    [JSON.stringify({ type: 'qrcraftly-brand-template', template: { name: 'Missing Config' } }), 'That style file has no settings.'],
+    [JSON.stringify({ type: 'qrcraftly-brand-template', template: { name: 'Content Only', config: { value: 'https://example.com', logoUrl: 'data:image/png;base64,AA' } } }), 'That style file has no usable settings.'],
+    [JSON.stringify({ name: 'Content Only', config: { value: 'https://example.com' } }), 'That style file has no usable settings.'],
+  ])('rejects malformed or content-only template payload %s', (text, reason) => {
+    expect(parseStyleFile(text)).toEqual({ ok: false, reason });
+  });
 });
