@@ -456,7 +456,84 @@ test.describe('Optical file transfer', () => {
         await page.getByRole('button', { name: 'Start anyway' }).click();
         await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 20_000 });
       });
+
+      test('restores focus on Escape, Use Safe (2 fps), and Cancel in MotionConfirm', async ({ page }) => {
+        await chooseFile(page);
+        // Raise speed above 3 fps (Balanced is 10 fps) so Use Safe (2 fps) is offered.
+        await page.getByRole('radio', { name: 'Balanced', exact: true }).click();
+        await expect(page.getByRole('radio', { name: 'Balanced', exact: true })).toBeChecked();
+
+        const startButton = page.getByRole('button', { name: 'Start transfer' });
+        await startButton.click();
+        const confirm = page.getByTestId('reduced-motion-confirm');
+        await expect(confirm).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Start anyway' })).toBeFocused();
+
+        // Escape dismisses MotionConfirm and returns focus to Start transfer.
+        await page.keyboard.press('Escape');
+        await expect(confirm).toBeHidden();
+        await expect(startButton).toBeFocused();
+
+        // Re-open, activate Use Safe (2 fps) -> lowers to 2 fps and focuses Start anyway.
+        await startButton.click();
+        await expect(confirm).toBeVisible();
+        const safeButton = page.getByRole('button', { name: 'Use Safe (2 fps)' });
+        await safeButton.focus();
+        await page.keyboard.press('Enter');
+        await expect(safeButton).toHaveCount(0);
+        await expect(page.getByRole('radio', { name: 'Safe', exact: true })).toBeChecked();
+        await expect(page.getByRole('button', { name: 'Start anyway' })).toBeFocused();
+
+        // Cancel dismisses MotionConfirm and returns focus to Start transfer.
+        const cancelButton = page.getByRole('button', { name: 'Cancel' });
+        await cancelButton.focus();
+        await page.keyboard.press('Enter');
+        await expect(confirm).toBeHidden();
+        await expect(startButton).toBeFocused();
+      });
     });
+  });
+
+  test('lists selected files inline, preserves focus on remove/clear, and guards BC-UR for multiple files', async ({ page }) => {
+    await page.goto('/file-transfer');
+    await page.waitForSelector('main[data-hydrated="true"]');
+
+    await page.getByLabel('Choose a file to send').setInputFiles([
+      { name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('a'.repeat(2200)) },
+      { name: 'beta.txt', mimeType: 'text/plain', buffer: Buffer.from('b'.repeat(4700)) },
+      { name: 'gamma.txt', mimeType: 'text/plain', buffer: Buffer.from('c'.repeat(7100)) },
+    ]);
+
+    const list = page.getByRole('list', { name: 'Selected files' });
+    await expect(list).toBeVisible();
+    await expect(list.getByText('alpha.txt')).toBeVisible();
+    await expect(list.getByText('beta.txt')).toBeVisible();
+    await expect(list.getByText('gamma.txt')).toBeVisible();
+    await expect(page.getByTestId('speed-estimate')).toContainText('these 3 files');
+
+    // BC-UR is disabled with inline hint while multiple files are selected.
+    await page.getByRole('button', { name: 'Advanced' }).click();
+    const bcurToggle = page.locator('#wallet-bcur');
+    await expect(bcurToggle).toBeDisabled();
+    await expect(bcurToggle).not.toBeChecked();
+    await expect(page.getByTestId('wallet-bcur-hint')).toContainText(
+      'Not available for multiple files: BC-UR sends one file at a time.',
+    );
+
+    // Removing the first file updates count/estimate and moves focus to the next file's Remove button.
+    const removeAlpha = page.getByRole('button', { name: 'Remove alpha.txt' });
+    await removeAlpha.focus();
+    await page.keyboard.press('Enter');
+    await expect(list.getByText('alpha.txt')).toHaveCount(0);
+    await expect(page.getByTestId('speed-estimate')).toContainText('these 2 files');
+    await expect(page.getByRole('button', { name: 'Remove beta.txt' })).toBeFocused();
+
+    // Clearing all files returns to empty state and focuses the drop zone button.
+    const clearAll = page.getByRole('button', { name: 'Clear all' });
+    await clearAll.focus();
+    await page.keyboard.press('Enter');
+    await expect(list).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Choose files or drag & drop' })).toBeFocused();
   });
 
   test('explains a blocked camera and offers the video file route with keyboard focus restoration', async ({ page, context }) => {

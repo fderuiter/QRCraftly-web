@@ -122,6 +122,25 @@ function FileTransferToolInner() {
     disabled: settingsLocked,
   });
 
+  const handleRemoveFile = (index: number) => {
+    if (settingsLocked) return;
+    const remaining = selectedFiles.filter((_, fileIndex) => fileIndex !== index);
+    setSelectedFiles(remaining);
+    if (remaining.length === 0 && phase === 'confirmingMotion') {
+      sender.cancelMotion();
+    }
+    stopTransfer();
+  };
+
+  const handleClearFiles = () => {
+    if (settingsLocked) return;
+    setSelectedFiles([]);
+    if (phase === 'confirmingMotion') {
+      sender.cancelMotion();
+    }
+    stopTransfer();
+  };
+
   const { notice, alert } = phaseSections(
     phase,
     <MotionConfirm onConfirm={beginTransfer} onCancel={sender.cancelMotion} fps={sender.fps} onUseSafePace={handleUseSafePace} />,
@@ -155,6 +174,9 @@ function FileTransferToolInner() {
               selectedLabel={selectedLabel}
               selectedSize={selectedFile ? selectedSize : null}
               several={selectedFiles.length > 1}
+              selectedFiles={selectedFiles}
+              onRemoveFile={handleRemoveFile}
+              onClearFiles={handleClearFiles}
               folderSupported={folderSupported}
               onBrowse={browseProps.onClick}
               onChange={sender.handleFileChange}
@@ -192,6 +214,7 @@ function FileTransferToolInner() {
                   running={isTransferring}
                   paused={isPaused}
                   checking={sender.isVerifyingHandshake}
+                  confirming={phase === 'confirmingMotion'}
                   hidden={!hasFile}
                   compact
                   describedBy={showNotice ? 'photosensitivity-notice' : undefined}
@@ -210,8 +233,13 @@ function FileTransferToolInner() {
 
               {alert}
 
-              {/* Handshake scannability failure alert */}
-              {handshakeError && <HandshakeErrorAlert message={handshakeError} />}
+              {/* Handshake scannability failure or pre-transfer rejection alert */}
+              {handshakeError && (
+                <HandshakeErrorAlert
+                  title={sender.handshakeErrorKind === 'start' ? 'Cannot start transfer' : 'Transfer Paused'}
+                  message={handshakeError}
+                />
+              )}
 
               <SendPreview
                 canvasRef={sender.canvasRef}

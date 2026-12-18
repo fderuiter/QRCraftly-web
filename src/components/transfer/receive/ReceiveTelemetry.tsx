@@ -115,8 +115,8 @@ export function ReceiveTelemetry({ compilationStatus, bcurProgress, bcurDone, an
   return (
     <>
       {compilationStatus && (
-        <div className="flex items-center gap-2 rounded-xl border border-accent-line bg-accent-soft p-4 text-xs text-accent motion-safe:animate-pulse" data-testid="compilation-status">
-          <Cpu className="size-4 text-accent motion-safe:animate-spin" />
+        <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-xl border border-accent-line bg-accent-soft p-4 text-xs text-accent motion-safe:animate-pulse" data-testid="compilation-status">
+          <Cpu className="size-4 text-accent motion-safe:animate-spin" aria-hidden="true" />
           <span className="font-semibold">{compilationStatus}</span>
         </div>
       )}

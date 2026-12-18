@@ -17,7 +17,7 @@
 */
 
 import React from 'react';
-import { FileUp, FolderUp } from 'lucide-react';
+import { FileUp, FolderUp, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { formatFileSize } from '@/utils/transferSpeed';
 
@@ -37,6 +37,12 @@ export interface SendDropZoneProps {
   selectedSize: number | null;
   /** Several files are chosen. */
   several: boolean;
+  /** Selected files in volatile memory for inline inspection and removal. */
+  selectedFiles?: File[];
+  /** Removes a single file by index from the current selection. */
+  onRemoveFile?: (index: number) => void;
+  /** Clears all selected files. */
+  onClearFiles?: () => void;
   /** The browser can pick a folder. */
   folderSupported: boolean;
   /** Opens the file picker when the drop zone button is activated. */
@@ -48,12 +54,50 @@ export interface SendDropZoneProps {
 
 /**
  * Step 1 of the send page: the drop zone and file picker, the folder picker where the browser has
- * one, and the name and size of what is chosen.
+ * one, and the inline list of chosen files with per-file removal and clear controls.
  * @returns The file choice section's body.
  */
-export function SendDropZone({ dropProps, isDragging, inputRef, disabled, selectedLabel, selectedSize, several, folderSupported, onBrowse, onChange, children }: SendDropZoneProps) {
+export function SendDropZone({
+  dropProps,
+  isDragging,
+  inputRef,
+  disabled,
+  selectedLabel,
+  selectedSize,
+  several,
+  selectedFiles = [],
+  onRemoveFile,
+  onClearFiles,
+  folderSupported,
+  onBrowse,
+  onChange,
+  children,
+}: SendDropZoneProps) {
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const folderInputRef = React.useRef<HTMLInputElement | null>(null);
+  const dropZoneButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const removeButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const pendingFocusRef = React.useRef<'dropzone' | number | null>(null);
+
+  React.useEffect(() => {
+    removeButtonRefs.current.length = selectedFiles.length;
+    const pending = pendingFocusRef.current;
+    if (pending === null) return;
+    pendingFocusRef.current = null;
+
+    if (pending === 'dropzone' || selectedFiles.length === 0) {
+      dropZoneButtonRef.current?.focus();
+      return;
+    }
+
+    const targetIndex = Math.min(pending, selectedFiles.length - 1);
+    const targetButton = removeButtonRefs.current[targetIndex];
+    if (targetButton) {
+      targetButton.focus();
+    } else {
+      dropZoneButtonRef.current?.focus();
+    }
+  }, [selectedFiles]);
 
   const setFileInputRef = (node: HTMLInputElement | null) => {
     fileInputRef.current = node;
@@ -72,10 +116,34 @@ export function SendDropZone({ dropProps, isDragging, inputRef, disabled, select
     }
   };
 
+  const handleRemoveFile = (index: number) => {
+    if (disabled || !onRemoveFile) return;
+    if (selectedFiles.length <= 1) {
+      pendingFocusRef.current = 'dropzone';
+    } else if (index < selectedFiles.length - 1) {
+      pendingFocusRef.current = index;
+    } else {
+      pendingFocusRef.current = index - 1;
+    }
+    onRemoveFile(index);
+  };
+
+  const handleClearFiles = () => {
+    if (disabled || !onClearFiles) return;
+    pendingFocusRef.current = 'dropzone';
+    onClearFiles();
+  };
+
+  const summaryHeading =
+    selectedFiles.length > 0
+      ? `${selectedFiles.length} ${selectedFiles.length === 1 ? 'file' : 'files'}`
+      : selectedLabel;
+
   return (
     <>
       <div className="flex flex-col gap-3">
         <Button
+          ref={dropZoneButtonRef}
           variant="dropzone"
           fullWidth
           disabled={disabled}
@@ -121,16 +189,59 @@ export function SendDropZone({ dropProps, isDragging, inputRef, disabled, select
       </div>
 
       {selectedSize !== null && (
-        <div className="space-y-2 rounded-xl border border-line-subtle bg-surface-sunken p-4 text-xs">
-          <div className="flex justify-between gap-3">
-            <span className="text-fg-muted">{several ? 'Files:' : 'Name:'}</span>
-            <span className="max-w-45 truncate font-semibold text-fg-soft">{selectedLabel}</span>
+        selectedFiles.length > 0 ? (
+          <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-sunken text-xs" data-testid="selected-files-card">
+            <div className="flex items-center justify-between gap-2 border-b border-line-subtle px-3.5 py-2">
+              <span className="font-semibold text-fg-soft">
+                {summaryHeading} · {formatFileSize(selectedSize)}
+              </span>
+              {onClearFiles && (
+                <Button variant="ghost" size="xs" disabled={disabled} onClick={handleClearFiles}>
+                  Clear all
+                </Button>
+              )}
+            </div>
+            <ul aria-label="Selected files" className="max-h-40 divide-y divide-line-subtle overflow-y-auto">
+              {selectedFiles.map((file, index) => (
+                <li
+                  key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2 transition-colors hover:bg-surface-hover"
+                >
+                  <span className="min-w-0 truncate text-sm text-fg-soft">{file.name}</span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-xs text-fg-muted">{formatFileSize(file.size)}</span>
+                    {onRemoveFile && (
+                      <Button
+                        ref={(node) => {
+                          removeButtonRefs.current[index] = node;
+                        }}
+                        variant="icon"
+                        size="xs"
+                        iconOnly
+                        aria-label={`Remove ${file.name}`}
+                        disabled={disabled}
+                        onClick={() => handleRemoveFile(index)}
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
-          <div className="flex justify-between gap-3">
-            <span className="text-fg-muted">Size:</span>
-            <span className="font-mono text-fg-soft">{formatFileSize(selectedSize)}</span>
+        ) : (
+          <div className="space-y-2 rounded-xl border border-line-subtle bg-surface-sunken p-4 text-xs">
+            <div className="flex justify-between gap-3">
+              <span className="text-fg-muted">{several ? 'Files:' : 'Name:'}</span>
+              <span className="max-w-45 truncate font-semibold text-fg-soft">{selectedLabel}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-fg-muted">Size:</span>
+              <span className="font-mono text-fg-soft">{formatFileSize(selectedSize)}</span>
+            </div>
           </div>
-        </div>
+        )
       )}
     </>
   );

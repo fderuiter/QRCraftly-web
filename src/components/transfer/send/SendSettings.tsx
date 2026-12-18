@@ -24,7 +24,7 @@ import { TRANSFER_SPEEDS, formatFileSize, matchTransferSpeed } from '@/utils/tra
 import { formatDuration } from '@/packages/optical-transfer';
 import { AdvancedSettings, type AdvancedSettingsProps } from './AdvancedSettings';
 
-export interface SendSettingsProps extends AdvancedSettingsProps {
+export interface SendSettingsProps extends Omit<AdvancedSettingsProps, 'multipleFiles'> {
   setIsPrivate: (on: boolean) => void;
   /** Seconds the stream takes, or null without an estimate. */
   estimatedSeconds: number | null;
@@ -40,6 +40,7 @@ export interface SendSettingsProps extends AdvancedSettingsProps {
 export function SendSettings(props: SendSettingsProps) {
   const { locked, density, setDensity, fps, setFps, isPrivate, setIsPrivate, estimatedSeconds, selection } = props;
   const activeSpeed = matchTransferSpeed(density, fps);
+  const multipleFiles = (selection?.count ?? 0) > 1;
   return (
     <section className="space-y-6">
       <SectionHeading icon={<Sliders className="size-4 text-accent" aria-hidden="true" />} eyebrow="2. Transfer Settings" />
@@ -75,7 +76,7 @@ export function SendSettings(props: SendSettingsProps) {
         </p>
       </div>
 
-      <AdvancedSettings {...props} />
+      <AdvancedSettings {...props} multipleFiles={multipleFiles} />
     </section>
   );
 }

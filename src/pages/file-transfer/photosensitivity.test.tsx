@@ -81,6 +81,7 @@ vi.mock('@/packages/optical-transfer/client', async (importOriginal) => {
     isPaused: false,
     isVerifyingHandshake: false,
     handshakeError: null,
+    handshakeErrorKind: null,
     telemetry: staticTelemetry,
     progress: 0,
     currentFrameIndex: 0,
@@ -211,10 +212,35 @@ describe('photosensitivity safeguards (#1148)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByTestId('reduced-motion-confirm')).not.toBeInTheDocument();
     expect(sender.startTransfer).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start transfer' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
+    expect(screen.getByTestId('reduced-motion-confirm')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('reduced-motion-confirm')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start transfer' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Start transfer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start anyway' }));
     expect(sender.startTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Cannot start transfer for pre-transfer errors and Transfer Paused for handshake check failures', async () => {
+    sender.state = {
+      handshakeError: 'Wallet-compatible mode sends one file at a time.',
+      handshakeErrorKind: 'start',
+    };
+    const { unmount } = await renderPage();
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot start transfer');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Transfer Paused');
+    unmount();
+
+    sender.state = {
+      handshakeError: 'Transfer QR frame failed scannability check.',
+      handshakeErrorKind: 'paused',
+    };
+    await renderPage();
+    expect(screen.getByRole('alert')).toHaveTextContent('Transfer Paused');
   });
 
   it('offers a one-click return to Safe (2 fps) in MotionConfirm when the pace is raised above 3 fps', async () => {

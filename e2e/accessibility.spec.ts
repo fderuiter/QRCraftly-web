@@ -100,5 +100,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(await findSc258TargetSizeViolations(page)).toEqual([]);
       });
     }
+
+    test('/file-transfer with multi-file list and expanded settings has no WCAG A/AA or SC 2.5.8 violations', async ({ page }) => {
+      await gotoHydrated(page, '/file-transfer');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      await page.getByLabel('Choose a file to send').setInputFiles([
+        { name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('a'.repeat(2200)) },
+        { name: 'beta.txt', mimeType: 'text/plain', buffer: Buffer.from('b'.repeat(4700)) },
+        { name: 'gamma.txt', mimeType: 'text/plain', buffer: Buffer.from('c'.repeat(7100)) },
+      ]);
+      await page.getByRole('button', { name: 'Advanced' }).click();
+      await expect(page.getByRole('list', { name: 'Selected files' })).toBeVisible();
+      const results = await runAccessibilityScan(page);
+      expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+      expect(await findSc258TargetSizeViolations(page)).toEqual([]);
+    });
   });
 }
