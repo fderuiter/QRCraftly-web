@@ -106,6 +106,8 @@ const FLAG_SEGMENTS = 4;
 const FLAG_ECI = 8;
 const RESULT_HEADER = 12;
 const SEGMENT_RECORD = 13;
+/** Maximum characters that can fit in any QR symbol (Version 40-L numeric mode). */
+const MAX_QR_TEXT_LENGTH = 7_089;
 
 const textEncoder = new TextEncoder();
 
@@ -148,6 +150,9 @@ function buildRequest(value: string | readonly QrSegmentInput[], options: QrEnco
   const parts: Uint8Array[] = [];
   if (typeof value === 'string') {
     if (value === '') throw new QrEncodeError('empty', 'No input text');
+    if (value.length > MAX_QR_TEXT_LENGTH) {
+      throw statusError(WASM_STATUS.DATA_TOO_LONG, options);
+    }
     parts.push(textEncoder.encode(value));
   } else if (Array.isArray(value)) {
     head[3] |= FLAG_SEGMENTS;
@@ -229,21 +234,46 @@ export function createQrEncoder(instance: WasmInstance): QrSymbolEncoder {
   };
 }
 
+function shouldResetEncoder(error: unknown): boolean {
+  if (error instanceof WebAssembly.RuntimeError) {
+    return true;
+  }
+  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
+}
+
 let loading: Promise<QrSymbolEncoder> | null = null;
 
 /**
- * Loads the encoder once per page or worker. A failed load is not kept, so a
- * later call retries.
+ * Loads the encoder once per page or worker. A failed load is not kept, and a
+ * runtime or memory trap clears the cached encoder so a later call reloads a
+ * fresh WebAssembly instance.
  */
 export function loadQrEncoder(): Promise<QrSymbolEncoder> {
   if (!loading) {
-    loading = compileWasmUrl(wasmModuleUrl(QR_ENCODE_WASM_URL, 'qr-encode.wasm'))
+    const pending: Promise<QrSymbolEncoder> = compileWasmUrl(wasmModuleUrl(QR_ENCODE_WASM_URL, 'qr-encode.wasm'))
       .then(instantiateWasm)
-      .then(createQrEncoder)
+      .then((instance): QrSymbolEncoder => {
+        const encoder = createQrEncoder(instance);
+        return {
+          create(value, options) {
+            try {
+              return encoder.create(value, options);
+            } catch (error: unknown) {
+              if (shouldResetEncoder(error) && loading === pending) {
+                loading = null;
+              }
+              throw error;
+            }
+          },
+        };
+      })
       .catch((error: unknown) => {
-        loading = null;
+        if (loading === pending) {
+          loading = null;
+        }
         throw error instanceof WasmModuleError ? error : new WasmModuleError('compile', 'The QR encoder did not load.', { cause: error });
       });
+    loading = pending;
   }
   return loading;
 }
