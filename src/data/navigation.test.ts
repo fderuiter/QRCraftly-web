@@ -58,7 +58,8 @@ describe('primary navigation model', () => {
   it('identifies the current destination for generator, use-case, tool, and top-level routes', () => {
     expect(getCurrentPrimaryNavId('/')).toBe('create');
     expect(getCurrentPrimaryNavId('/vcard-qr-code/')).toBe('create');
-    expect(getCurrentPrimaryNavId('/bulk-csv-qr-code')).toBe('create');
+    expect(getCurrentPrimaryNavId('/bulk-csv-qr-code')).toBe('tools');
+    expect(getCurrentPrimaryNavId('/bulk-csv-qr-code/')).toBe('tools');
     for (const [, href] of USE_CASE_LINKS) {
       expect(getCurrentPrimaryNavId(href), href).toBe('create');
       expect(getCurrentPrimaryNavId(`${href}/`), `${href}/`).toBe('create');
