@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { axe } from '../../../tests/utils/axe';
 import { BorderControls } from './BorderControls';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
+import { IMAGE_UPLOAD_LIMITS } from '@/packages/core/security';
 import type { QRConfig } from '@/packages/core/types';
 
 describe('BorderControls', () => {
@@ -73,5 +75,32 @@ describe('BorderControls', () => {
     await user.selectOptions(select, 'top-center');
 
     expect(mockOnChange).toHaveBeenCalledWith({ borderTextPosition: 'top-center' });
+  });
+
+  it('filters upload accept formats, labels the hidden input, links help/error via aria-describedby, and passes axe (#2002)', async () => {
+    const config: QRConfig = {
+      ...(DEFAULT_CONFIG as QRConfig),
+      isBorderEnabled: true,
+    };
+    const { container } = render(<BorderControls config={config} onChange={mockOnChange} />);
+
+    const fileInput = screen.getByLabelText('Upload border logo image');
+    expect(fileInput).toHaveAttribute('type', 'file');
+    expect(fileInput).toHaveAttribute('accept', IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.join(','));
+
+    const uploadButton = screen.getByRole('button', { name: 'Add Logo' });
+    expect(uploadButton).toHaveAttribute('aria-describedby', 'border-logo-upload-help');
+    expect(document.getElementById('border-logo-upload-help')).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.change(fileInput, {
+      target: { files: [new File(['bad'], 'notes.txt', { type: 'text/plain' })] },
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveAttribute('id', 'border-logo-upload-error');
+    expect(uploadButton).toHaveAttribute('aria-describedby', 'border-logo-upload-help border-logo-upload-error');
+    expect(mockOnChange).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

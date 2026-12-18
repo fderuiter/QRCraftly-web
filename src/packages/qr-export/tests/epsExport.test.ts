@@ -249,4 +249,19 @@ describe('Direct SvgScene EPS export parity and DOMParser avoidance', () => {
     expect(eps).toContain('0 1 0 setrgbcolor');
     expect(eps).toContain('10 10 lineto');
   });
+
+  it('preserves aspect ratio for wide (400x100) and tall (100x400) logos in EPS output (#1999)', async () => {
+    const wideSvg = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100"><rect width="400" height="100" fill="#000"/></svg>')}`;
+    const tallSvg = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 400"><rect width="100" height="400" fill="#000"/></svg>')}`;
+
+    const wideEps = await generateQREps({ ...DEFAULT_CONFIG, logoUrl: wideSvg }, { decodeImage });
+    const wideMatch = /[\d.]+ [\d.]+ translate ([\d.]+) ([\d.]+) scale/.exec(wideEps);
+    expect(wideMatch).not.toBeNull();
+    expect(Number(wideMatch![1]) / Number(wideMatch![2])).toBeCloseTo(4, 2);
+
+    const tallEps = await generateQREps({ ...DEFAULT_CONFIG, logoUrl: tallSvg }, { decodeImage });
+    const tallMatch = /[\d.]+ [\d.]+ translate ([\d.]+) ([\d.]+) scale/.exec(tallEps);
+    expect(tallMatch).not.toBeNull();
+    expect(Number(tallMatch![1]) / Number(tallMatch![2])).toBeCloseTo(0.25, 2);
+  });
 });

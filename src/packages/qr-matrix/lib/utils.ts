@@ -17,6 +17,49 @@
 */
 
 import { type QRConfig, QRErrorCorrectionLevel } from '@/packages/core/types';
+import type { SurfaceImageRef } from './surface';
+
+/** Rectangle in drawing-surface pixel coordinates. */
+interface FittedRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes a centered contain-fit rectangle inside a square box while preserving
+ * the image's natural aspect ratio. Falls back to the full square when dimensions
+ * are missing, non-finite, or non-positive.
+ */
+export const fitImageInSquare = (
+  img: Pick<SurfaceImageRef, 'naturalWidth' | 'naturalHeight' | 'width' | 'height'>,
+  x: number,
+  y: number,
+  size: number
+): FittedRect => {
+  const rawW = img.naturalWidth || img.width || 0;
+  const rawH = img.naturalHeight || img.height || 0;
+  if (
+    !Number.isFinite(rawW) ||
+    !Number.isFinite(rawH) ||
+    rawW <= 0 ||
+    rawH <= 0 ||
+    !Number.isFinite(size) ||
+    size <= 0
+  ) {
+    return { x, y, width: size, height: size };
+  }
+  const scale = Math.min(size / rawW, size / rawH);
+  const width = rawW * scale;
+  const height = rawH * scale;
+  return {
+    x: x + (size - width) / 2,
+    y: y + (size - height) / 2,
+    width,
+    height,
+  };
+};
 
 export interface LayoutMetrics {
   drawX: number;

@@ -874,7 +874,7 @@ export class SvgContext {
       }
     } else {
       this._elements.push(
-        `<image href="${this._escapeAttr(href)}" x="${this._n(dx)}" y="${this._n(dy)}" width="${this._n(dw)}" height="${this._n(dh)}" preserveAspectRatio="none"${tAttr}/>`
+        `<image href="${this._escapeAttr(href)}" x="${this._n(dx)}" y="${this._n(dy)}" width="${this._n(dw)}" height="${this._n(dh)}" preserveAspectRatio="xMidYMid meet"${tAttr}/>`
       );
     }
   }

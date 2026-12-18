@@ -23,10 +23,17 @@ import { drawWithTemplate, SOCIAL_DIMENSIONS } from './templateRenderer';
 import { getQrTypeLabel } from '@/packages/qr-payload/core';
 
 import { SafeUrlPipeline, normalizeUrl } from '@/packages/core/url';
-import { base64ToUtf8, utf8ToBase64 } from '@/packages/core/encoding';
-import { getCachedAsset, setCachedAsset } from './assetCache';
-import { MAX_SVG_DATA_URI_DEPTH, sanitizeSvg } from '@/packages/core/security';
+import { utf8ToBase64 } from '@/packages/core/encoding';
+import {
+  FALLBACK_SVG,
+  MAX_SVG_DATA_URI_DEPTH,
+  decodeSvgDataUri,
+  parseDataUri,
+  parseValidSvgRoot,
+  sanitizeSvg,
+} from '@/packages/core/security';
 
+import { getCachedAsset, setCachedAsset } from './assetCache';
 import { validateConfigAsync, getQrTypeDescriptionAsync } from '@/packages/qr-payload/contracts';
 import { buildMatrix, loadQrEncoder, type ModuleRenderOptions } from '@/packages/qr-matrix';
 import { loadMosaicSource } from '@/packages/qr-matrix/mosaic';
@@ -56,20 +63,19 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
       if (normalized.startsWith('data:image/')) {
         if (normalized.startsWith('data:image/svg+xml')) {
           try {
-            const isBase64 = normalized.includes('base64');
-            const commaIndex = url.indexOf(',');
-            if (commaIndex !== -1) {
-              const rawContent = url.substring(commaIndex + 1);
-              let decoded = '';
-              if (isBase64) {
-                decoded = base64ToUtf8(rawContent);
-              } else {
-                decoded = decodeURIComponent(rawContent);
-              }
-              const sanitized = sanitizeSvg(decoded);
-              const base64 = utf8ToBase64(sanitized);
-              return `data:image/svg+xml;base64,${base64}`;
+            const parsed = parseDataUri(normalizeUrl(url));
+            if (!parsed || parsed.mimeType !== 'image/svg+xml') {
+              return null;
             }
+            const decoded = decodeSvgDataUri(parsed);
+            if (decoded === null) {
+              return null;
+            }
+            const sanitized = sanitizeSvg(decoded);
+            if (!sanitized || sanitized === FALLBACK_SVG) {
+              return null;
+            }
+            return `data:image/svg+xml;base64,${utf8ToBase64(sanitized)}`;
           } catch {
             return null; // Omit if malformed
           }
@@ -99,6 +105,9 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
     if (isSvg) {
       const text = await blob.text();
       const sanitized = sanitizeSvg(text);
+      if (!sanitized || sanitized === FALLBACK_SVG) {
+        return null;
+      }
       const base64 = utf8ToBase64(sanitized);
       const result = `data:image/svg+xml;base64,${base64}`;
       if (signal?.aborted) return null;
@@ -124,26 +133,169 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
   }
 }
 
-/** Whether a logo data URL decodes to a non-empty image. jsdom cannot decode, so it passes there. */
-async function logoDecodes(dataUrl: string): Promise<boolean> {
-  if (typeof document === 'undefined') return true;
-  if (typeof window !== 'undefined' && window.navigator?.userAgent?.includes('jsdom') === true) return true;
-  return new Promise<boolean>((resolve) => {
+interface ImageDimensions {
+  width: number;
+  height: number;
+}
+
+const MAX_RASTER_HEADER_BASE64_CHARS = 88_000;
+
+const parseAbsoluteSvgLength = (value: string | null): number | null => {
+  if (!value) return null;
+  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))(?:px)?\s*$/i.exec(value);
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+const parseSvgViewBox = (value: string | null): ImageDimensions | null => {
+  if (!value) return null;
+  const parts = value.trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return null;
+  return parts[2] > 0 && parts[3] > 0 ? { width: parts[2], height: parts[3] } : null;
+};
+
+const readSvgDimensions = (svgText: string): ImageDimensions | null => {
+  if (typeof DOMParser === 'undefined') return null;
+  try {
+    const root = parseValidSvgRoot(svgText);
+    if (!root) return null;
+    const width = parseAbsoluteSvgLength(root.getAttribute('width'));
+    const height = parseAbsoluteSvgLength(root.getAttribute('height'));
+    if (width !== null && height !== null) return { width, height };
+    const viewBox = parseSvgViewBox(root.getAttribute('viewBox'));
+    if (!viewBox) return null;
+    if (width !== null) return { width, height: (width * viewBox.height) / viewBox.width };
+    if (height !== null) return { width: (height * viewBox.width) / viewBox.height, height };
+    return viewBox;
+  } catch {
+    return null;
+  }
+};
+
+const decodeBase64Prefix = (payload: string, maxChars: number): Uint8Array | null => {
+  const cleaned = payload.slice(0, maxChars).replace(/\s/g, '');
+  const alignedLen = cleaned.length - (cleaned.length % 4);
+  if (alignedLen < 4) return null;
+  try {
+    const binary = atob(cleaned.slice(0, alignedLen));
+    return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+  } catch {
+    return null;
+  }
+};
+
+const isAsciiAt = (b: Uint8Array, offset: number, text: string): boolean => {
+  if (offset + text.length > b.length) return false;
+  for (let i = 0; i < text.length; i++) {
+    if (b[offset + i] !== text.charCodeAt(i)) return false;
+  }
+  return true;
+};
+
+const u16be = (b: Uint8Array, i: number): number => (b[i] << 8) | b[i + 1];
+const u16le = (b: Uint8Array, i: number): number => b[i] | (b[i + 1] << 8);
+const u32be = (b: Uint8Array, i: number): number =>
+  ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+const u32le = (b: Uint8Array, i: number): number =>
+  (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
+
+const readRasterDataUrlDimensions = (parsed: NonNullable<ReturnType<typeof parseDataUri>>): ImageDimensions | null => {
+  if (!parsed.isBase64) return null;
+  if (parsed.mimeType === 'image/png') {
+    const b = decodeBase64Prefix(parsed.payload, 64);
+    if (!b || b.length < 24 || b[0] !== 0x89 || !isAsciiAt(b, 1, 'PNG\r\n\x1a\n') || !isAsciiAt(b, 12, 'IHDR')) return null;
+    const width = u32be(b, 16);
+    const height = u32be(b, 20);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  if (parsed.mimeType === 'image/webp') {
+    const b = decodeBase64Prefix(parsed.payload, 64);
+    if (!b || b.length < 25 || !isAsciiAt(b, 0, 'RIFF') || !isAsciiAt(b, 8, 'WEBP')) return null;
+    if (isAsciiAt(b, 12, 'VP8X') && b.length >= 30) {
+      const width = (b[24] | (b[25] << 8) | (b[26] << 16)) + 1;
+      const height = (b[27] | (b[28] << 8) | (b[29] << 16)) + 1;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (isAsciiAt(b, 12, 'VP8 ') && b.length >= 30 && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) {
+      const width = u16le(b, 26) & 0x3fff;
+      const height = u16le(b, 28) & 0x3fff;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (isAsciiAt(b, 12, 'VP8L') && b[20] === 0x2f) {
+      const bits = u32le(b, 21);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+    return null;
+  }
+  if (parsed.mimeType === 'image/jpeg' || parsed.mimeType === 'image/jpg') {
+    const b = decodeBase64Prefix(parsed.payload, MAX_RASTER_HEADER_BASE64_CHARS);
+    if (!b || b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+    let offset = 2;
+    while (offset + 1 < b.length) {
+      while (offset < b.length && b[offset] !== 0xff) offset++;
+      while (offset < b.length && b[offset] === 0xff) offset++;
+      if (offset >= b.length) return null;
+      const marker = b[offset++];
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (marker === 0xd9 || marker === 0xda || offset + 1 >= b.length) return null;
+      const len = u16be(b, offset);
+      if (len < 2 || offset + len > b.length) return null;
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        if (offset + 9 > b.length) return null;
+        const height = u16be(b, offset + 3);
+        const width = u16be(b, offset + 5);
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      offset += len;
+    }
+  }
+  return null;
+};
+
+/**
+ * Loads an image data URI via `HTMLImageElement` in real browsers to read natural dimensions.
+ * Resolves `null` in SSR, jsdom, or when decoding fails.
+ */
+async function probeBrowserImageDimensions(dataUrl: string): Promise<ImageDimensions | null> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
+  if (typeof window !== 'undefined' && window.navigator?.userAgent?.includes('jsdom') === true) return null;
+  return new Promise<ImageDimensions | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'Anonymous';
     let settled = false;
-    const finish = (valid: boolean) => {
+    const finish = (dims: ImageDimensions | null) => {
       if (settled) return;
       settled = true;
       img.onload = null;
       img.onerror = null;
-      resolve(valid);
+      resolve(dims);
     };
-    img.onload = () => finish(img.naturalWidth > 0 && img.naturalHeight > 0);
-    img.onerror = () => finish(false);
+    const readDims = () =>
+      img.naturalWidth > 0 && img.naturalHeight > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null;
+    img.onload = () => finish(readDims());
+    img.onerror = () => finish(null);
     img.src = dataUrl;
-    if (img.complete) finish(img.naturalWidth > 0 && img.naturalHeight > 0);
+    if (img.complete) finish(readDims());
   });
+}
+
+async function resolveDataUrlDimensions(dataUrl: string): Promise<ImageDimensions | null> {
+  const parsed = parseDataUri(dataUrl);
+  if (!parsed) return null;
+  if (parsed.mimeType === 'image/svg+xml') {
+    const svgText = decodeSvgDataUri(parsed);
+    const svgDims = svgText ? readSvgDimensions(svgText) : null;
+    return svgDims ?? probeBrowserImageDimensions(dataUrl);
+  }
+  return readRasterDataUrlDimensions(parsed) ?? probeBrowserImageDimensions(dataUrl);
+}
+
+/** Whether a logo data URL decodes to a non-empty image. jsdom cannot decode, so it passes there. */
+async function logoDecodes(dataUrl: string): Promise<boolean> {
+  if (typeof document === 'undefined') return true;
+  if (typeof window !== 'undefined' && window.navigator?.userAgent?.includes('jsdom') === true) return true;
+  return (await probeBrowserImageDimensions(dataUrl)) !== null;
 }
 
 /** Result of a pre-flight logo asset check. */
@@ -237,12 +389,20 @@ export async function preflightLogoCheck(
 }
 
 /**
- * Creates a structural image reference with an `src` property.
- * This is what SvgContext.drawImage() reads from.
+ * Creates a structural image reference with `src` and resolved intrinsic dimensions
+ * when available so SVG, scene, PDF, and EPS preserve logo aspect ratios.
  */
-function makeImgProxy(src: string | null): SvgImageRef | null {
+async function makeImgProxy(src: string | null): Promise<SvgImageRef | null> {
   if (!src) return null;
-  return { src };
+  const dims = await resolveDataUrlDimensions(src);
+  if (!dims) return { src };
+  return {
+    src,
+    width: dims.width,
+    height: dims.height,
+    naturalWidth: dims.width,
+    naturalHeight: dims.height,
+  };
 }
 
 /** Thrown by {@link generateQRSvg} when the payload fails validation; `violations` holds the codes. */
@@ -282,19 +442,20 @@ async function renderQRContext(
   const moduleCount = modules.size;
 
   // Pre-resolve logo images to inline data-URLs (untrusted SVG logos are sanitized in toDataUrl)
-  const isRemoteLogo = (url?: string | null) => !!url && !url.toLowerCase().startsWith('data:');
-  const hasRemoteLogo = isRemoteLogo(config.logoUrl);
-  const hasRemoteBorderLogo = config.isBorderEnabled && isRemoteLogo(config.borderLogoUrl);
+  const hasLogo = Boolean(config.logoUrl);
+  const hasBorderLogo = Boolean(config.isBorderEnabled && config.borderLogoUrl);
 
   const [logoDataUrl, borderLogoDataUrl] = await Promise.all([
     toDataUrl(config.logoUrl),
     toDataUrl(config.isBorderEnabled ? config.borderLogoUrl : null),
     config.mosaicImageUrl ? loadMosaicSource(config.mosaicImageUrl).catch(() => null) : null,
   ]);
-  const logoImg = logoDataUrl ? makeImgProxy(logoDataUrl) : null;
-  const borderLogoImg = borderLogoDataUrl ? makeImgProxy(borderLogoDataUrl) : null;
+  const [logoImg, borderLogoImg] = await Promise.all([
+    makeImgProxy(logoDataUrl),
+    makeImgProxy(borderLogoDataUrl),
+  ]);
 
-  const logoOmitted = (hasRemoteLogo && !logoDataUrl) || (hasRemoteBorderLogo && !borderLogoDataUrl);
+  const logoOmitted = (hasLogo && !logoDataUrl) || (hasBorderLogo && !borderLogoDataUrl);
   if (logoOmitted && options?.onLogoOmitted) {
     options.onLogoOmitted();
   }

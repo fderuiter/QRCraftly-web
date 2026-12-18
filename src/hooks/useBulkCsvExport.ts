@@ -321,7 +321,7 @@ export function useBulkCsvExport({
       if (remoteLogoOmitted) {
         addToast({
           type: 'warning',
-          message: 'The logo was left out of these codes because it could not be loaded from its web address. Upload the logo as an image file to include it.',
+          message: 'The logo was left out of these codes because it could not be loaded. Upload the logo again or choose another image file to include it.',
           duration: 5000,
         });
       } else {

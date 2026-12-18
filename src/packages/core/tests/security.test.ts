@@ -266,6 +266,16 @@ describe('Security Utils', () => {
           Object.defineProperty(borderFile, 'size', { value: 2 * 1024 * 1024 });
           expect(validateImageUpload(borderFile)).toBeNull();
       });
+
+      it('falls back to lowercase extension only when file.type is empty (#2000)', () => {
+          expect(validateImageUpload(new File(['<svg></svg>'], 'logo.svg', { type: '' }))).toBeNull();
+          expect(validateImageUpload(new File([''], 'photo.JPG', { type: '' }))).toBeNull();
+          expect(validateImageUpload(new File([''], 'photo.jpeg', { type: '' }))).toBeNull();
+          expect(validateImageUpload(new File([''], 'photo.png', { type: '' }))).toBeNull();
+          expect(validateImageUpload(new File([''], 'photo.webp', { type: '' }))).toBeNull();
+          expect(validateImageUpload(new File(['hi'], 'doc.txt', { type: '' }))).toBe('Invalid file type. Only JPEG, PNG, WebP, and SVG are allowed.');
+          expect(validateImageUpload(new File(['<svg></svg>'], 'logo.svg', { type: 'text/plain' }))).toBe('Invalid file type. Only JPEG, PNG, WebP, and SVG are allowed.');
+      });
   });
 
   describe('sanitizeSvg', () => {

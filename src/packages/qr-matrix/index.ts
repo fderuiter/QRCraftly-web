@@ -20,7 +20,12 @@ export { drawQR, drawQRInternal } from './lib/renderer';
 export { buildMatrix, resolveEncodedValue, type QrEncoder, type MatrixSource } from './lib/buildMatrix';
 export { loadQrEncoder, QrEncodeError, type QrSymbolEncoder, type QrSymbol, type QrModuleGrid, type QrEncodeOptions, type QrEncodeErrorKind, type QrEncodedSegment, type QrSegmentInput, type QrSegmentMode, type QrEccLetter } from './lib/encoder';
 export { createMatrixWorker, createMazeWorker } from './lib/workerFactory';
-export { MIN_LOGO_BACKING_PADDING, type LogoMetrics, type LayoutMetrics } from './lib/utils';
+export {
+  MIN_LOGO_BACKING_PADDING,
+  getLogoMetrics,
+  type LogoMetrics,
+  type LayoutMetrics,
+} from './lib/utils';
 export type { ModuleRenderOptions } from './lib/modules';
 export { isFinderPattern, type Contour } from './lib/fluid';
 export type { MazeData } from './lib/maze';

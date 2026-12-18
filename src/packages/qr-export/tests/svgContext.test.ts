@@ -453,13 +453,15 @@ describe('SvgContext', () => {
   });
 
   describe('drawImage', () => {
-    it('emits an <image> element with the given src', () => {
+    it('emits an <image> element with the given src and preserveAspectRatio="xMidYMid meet"', () => {
       const ctx = new SvgContext(200, 200);
       const img = { src: 'data:image/png;base64,abc123' } as HTMLImageElement;
       ctx.drawImage(img, 10, 10, 50, 50);
       const svg = ctx.serialize();
       expect(svg).toContain('<image');
       expect(svg).toContain('data:image/png;base64,abc123');
+      expect(svg).toContain('preserveAspectRatio="xMidYMid meet"');
+      expect(svg).not.toContain('preserveAspectRatio="none"');
     });
 
     it('skips drawImage when src is empty', () => {

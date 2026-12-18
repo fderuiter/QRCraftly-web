@@ -324,4 +324,24 @@ describe('Direct SvgScene PDF export parity and DOMParser avoidance', () => {
     expect(readPdfContentStream(pdf)).toContain('1 0 0 rg');
     expect(readPdfContentStream(pdf)).toContain('10 10 l');
   });
+
+  it('preserves aspect ratio for wide (400x100) and tall (100x400) logos in PDF output (#1999)', async () => {
+    const decodeImage = async (_href: string, width: number, height: number) => ({
+      width,
+      height,
+      data: new Uint8ClampedArray(width * height * 4).fill(255),
+    });
+    const wideSvg = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100"><rect width="400" height="100" fill="#000"/></svg>')}`;
+    const tallSvg = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 400"><rect width="100" height="400" fill="#000"/></svg>')}`;
+
+    const wideStream = readPdfContentStream(await generateQRPdf({ ...DEFAULT_CONFIG, logoUrl: wideSvg }, { decodeImage }));
+    const wideMatch = /([\d.]+) 0 0 -([\d.]+) [\d.]+ [\d.]+ cm\n\/Im1 Do/.exec(wideStream);
+    expect(wideMatch).not.toBeNull();
+    expect(Number(wideMatch![1]) / Number(wideMatch![2])).toBeCloseTo(4, 2);
+
+    const tallStream = readPdfContentStream(await generateQRPdf({ ...DEFAULT_CONFIG, logoUrl: tallSvg }, { decodeImage }));
+    const tallMatch = /([\d.]+) 0 0 -([\d.]+) [\d.]+ [\d.]+ cm\n\/Im1 Do/.exec(tallStream);
+    expect(tallMatch).not.toBeNull();
+    expect(Number(tallMatch![1]) / Number(tallMatch![2])).toBeCloseTo(0.25, 2);
+  });
 });

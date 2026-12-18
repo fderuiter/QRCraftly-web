@@ -817,7 +817,7 @@ describe('QRTool Component', () => {
         // Verify warning toast exists with role="alert" and the expected warning message
         await waitFor(() => {
           const alerts = screen.getAllByRole('alert');
-          const hasText = alerts.some(a => a.textContent?.includes('The logo was left out of this file because it could not be loaded from its web address. Upload the logo as an image file to include it.'));
+          const hasText = alerts.some(a => a.textContent?.includes('The logo was left out of this file because it could not be loaded. Upload the logo again or choose another image file to include it.'));
           expect(hasText).toBe(true);
         });
 

@@ -25,10 +25,12 @@ async function gotoHydrated(page: Page, path: string) {
 }
 
 test.describe('Generator power features (#1059, #1061)', () => {
-  test('the command palette applies a pattern from the keyboard and Ctrl+Z undoes it', async ({ page }) => {
+  test('the command palette applies a pattern from the keyboard and Ctrl+Z undoes it', async ({ page, browserName }) => {
+    // Playwright Desktop Safari emulates a macOS UA, so usesCommandKey() listens for Meta.
+    const mod = browserName === 'webkit' ? 'Meta' : 'Control';
     await gotoHydrated(page, '/');
 
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press(`${mod}+k`);
     const search = page.getByRole('combobox', { name: 'Type a command' });
     await expect(search).toBeFocused();
     expect(await page.getByRole('option').count()).toBeGreaterThanOrEqual(25);
@@ -38,7 +40,7 @@ test.describe('Generator power features (#1059, #1061)', () => {
     await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0);
     await expect(page.getByRole('radio', { name: 'Select Swiss Dot pattern' })).toBeChecked();
 
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press(`${mod}+z`);
     await expect(page.getByRole('radio', { name: 'Select Standard Industrial pattern' })).toBeChecked();
   });
 
@@ -54,11 +56,12 @@ test.describe('Generator power features (#1059, #1061)', () => {
     await expect(patterns.getByRole('radio', { name: /Standard Industrial pattern/ })).toBeChecked();
   });
 
-  test('the cheat sheet ignores bare ? and opens with Ctrl+/', async ({ page }) => {
+  test('the cheat sheet ignores bare ? and opens with Ctrl+/', async ({ page, browserName }) => {
+    const mod = browserName === 'webkit' ? 'Meta' : 'Control';
     await gotoHydrated(page, '/');
     await page.keyboard.press('?');
     await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0);
-    await page.keyboard.press('Control+/');
+    await page.keyboard.press(`${mod}+/`);
     await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);

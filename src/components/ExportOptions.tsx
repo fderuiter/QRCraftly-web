@@ -140,6 +140,7 @@ export function ExportOptions({
       id={id}
       role={isSheet ? undefined : 'group'}
       aria-label={isSheet ? undefined : 'Download options'}
+      tabIndex={isSheet ? undefined : -1}
       className={
         isSheet
           ? 'space-y-4 text-left'

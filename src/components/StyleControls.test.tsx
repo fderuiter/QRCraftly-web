@@ -152,17 +152,17 @@ describe('StyleControls Component', () => {
     expect(screen.queryByText(/Low Contrast/)).not.toBeInTheDocument();
   });
 
-  it('renders logo upload section', () => {
+  it('renders logo upload section', async () => {
       render(<StyleControls config={DEFAULT_CONFIG} onChange={mockOnChange} />);
       expandAppearanceSections();
-      expect(screen.getByText('Upload logo')).toBeInTheDocument();
+      expect(await screen.findByText('Upload logo')).toBeInTheDocument();
   });
 
-  it('gives the logo and Mosaic QR file inputs distinct accessible names', () => {
+  it('gives the logo and Mosaic QR file inputs distinct accessible names', async () => {
       render(<StyleControls config={DEFAULT_CONFIG} onChange={mockOnChange} />);
       expandAppearanceSections();
-      expect(screen.getByLabelText('Upload logo image')).toHaveAttribute('type', 'file');
-      expect(screen.getByLabelText('Upload mosaic design')).toHaveAttribute('type', 'file');
+      expect(await screen.findByLabelText('Upload logo image')).toHaveAttribute('type', 'file');
+      expect(await screen.findByLabelText('Upload mosaic design')).toHaveAttribute('type', 'file');
   });
 
   it('handles logo upload', async () => {
@@ -507,9 +507,30 @@ describe('StyleControls Accessibility', () => {
     // aria-describedby should now link both help and error IDs
     expect(uploadButton).toHaveAttribute('aria-describedby', 'logo-upload-help logo-upload-error');
 
-    // Ensure the upload button trigger does NOT register HTML5 drag/drop event handlers
-    expect(uploadButton.ondragover).toBeNull();
-    expect(uploadButton.ondrop).toBeNull();
+    // Verify drag-and-drop marks dragover/drop events as handled so GeneratorCommands
+    // does not show the style-file toast when a logo image is dropped on the dropzone.
+    const dropFile = new File(
+      ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'],
+      'drop.svg',
+      { type: 'image/svg+xml' }
+    );
+    const windowDropSpy = vi.fn();
+    window.addEventListener('drop', windowDropSpy);
+    try {
+      const dragOverEvent = new Event('dragover', { bubbles: true, cancelable: true });
+      Object.defineProperty(dragOverEvent, 'dataTransfer', { value: { dropEffect: '', types: ['Files'], files: [dropFile] } });
+      fireEvent(uploadButton, dragOverEvent);
+      expect(dragOverEvent.defaultPrevented).toBe(true);
+      expect(uploadButton).toHaveAttribute('data-dragover', 'true');
+
+      const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(dropEvent, 'dataTransfer', { value: { types: ['Files'], files: [dropFile] } });
+      fireEvent(uploadButton, dropEvent);
+      expect(dropEvent.defaultPrevented).toBe(true);
+      expect(windowDropSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('drop', windowDropSpy);
+    }
   });
 });
 
