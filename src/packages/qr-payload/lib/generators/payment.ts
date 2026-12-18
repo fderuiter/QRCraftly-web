@@ -433,6 +433,11 @@ const sepaRefusal = (data: PaymentData): string | null => {
     return 'SEPA_NAME_VIOLATION';
   }
 
+  // EPC069-12 v2.1 Section 4.4: structured reference (Line 10) and unstructured text (Line 11) are mutually exclusive.
+  if (remittanceReference && label) {
+    return 'SEPA_REMITTANCE_CONFLICT_VIOLATION';
+  }
+
   return null;
 };
 

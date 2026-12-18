@@ -106,11 +106,11 @@ describe('Payment generator', () => {
         amount: '12.50',
         purpose: 'gdds',
         remittanceReference: 'RF18539007547034',
-        label: 'Invoice 123',
+        label: '',
       };
       const str = constructPaymentString(sepaData);
       expect(str).toBe(
-        'BCD\n002\n1\nSCT\nMIDLGB22\nJane Doe\nDE89370400440532013000\nEUR12.50\nGDDS\nRF18539007547034\nInvoice 123'
+        'BCD\n002\n1\nSCT\nMIDLGB22\nJane Doe\nDE89370400440532013000\nEUR12.50\nGDDS\nRF18539007547034'
       );
 
       const hydrated = hydratePaymentData(str);
@@ -118,6 +118,30 @@ describe('Payment generator', () => {
         ...sepaData,
         purpose: 'GDDS',
       });
+    });
+
+    it('refuses SEPA payloads when both Remittance Reference (line 10) and Remittance Text (line 11) are populated', () => {
+      const dualRemittance: PaymentData = {
+        network: CryptoNetwork.EPC_SEPA,
+        address: 'DE89370400440532013000',
+        iban: 'DE89370400440532013000',
+        name: 'Jane Doe',
+        amount: '12.50',
+        remittanceReference: 'RF18539007547034',
+        label: 'Invoice 123',
+      };
+      expect(paymentRefusal(dualRemittance)).toBe('SEPA_REMITTANCE_CONFLICT_VIOLATION');
+      expect(constructPaymentString(dualRemittance)).toBe('');
+
+      const rawDual =
+        'BCD\n002\n1\nSCT\nMIDLGB22\nJane Doe\nDE89370400440532013000\nEUR12.50\nGDDS\nRF18539007547034\nInvoice 123';
+      const hydrated = hydratePaymentData(rawDual);
+      expect(hydrated.remittanceReference).toBe('RF18539007547034');
+      expect(hydrated.label).toBe('Invoice 123');
+      expect(PaymentContract.validate?.(rawDual)).toEqual(['SEPA_REMITTANCE_CONFLICT_VIOLATION']);
+      expect(describeViolation('SEPA_REMITTANCE_CONFLICT_VIOLATION')).toBe(
+        'EPC SEPA codes include either a structured reference or an unstructured note, not both.'
+      );
     });
 
     it('truncates SEPA Purpose to 4 chars and Remittance Reference to 35 chars and strips control chars', () => {

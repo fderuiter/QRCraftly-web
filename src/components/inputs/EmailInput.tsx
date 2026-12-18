@@ -50,7 +50,7 @@ export const EmailInput: React.FC<EmailInputProps> = ({ data, onChange }) => {
         type="email"
         multiple
         placeholder="name@example.com"
-        maxLength={254}
+        maxLength={1024}
         value={data.email}
         onChange={(e) => onChange({ email: e.target.value })}
         onBlur={() => setEmailBlurred(true)}
@@ -60,9 +60,10 @@ export const EmailInput: React.FC<EmailInputProps> = ({ data, onChange }) => {
         id="email-cc"
         name="cc"
         label="CC"
-        type="text"
+        type="email"
+        multiple
         placeholder="cc@example.com"
-        maxLength={254}
+        maxLength={1024}
         value={data.cc || ""}
         onChange={(e) => onChange({ cc: e.target.value })}
         onBlur={() => setCcBlurred(true)}
@@ -72,9 +73,10 @@ export const EmailInput: React.FC<EmailInputProps> = ({ data, onChange }) => {
         id="email-bcc"
         name="bcc"
         label="BCC"
-        type="text"
+        type="email"
+        multiple
         placeholder="bcc@example.com"
-        maxLength={254}
+        maxLength={1024}
         value={data.bcc || ""}
         onChange={(e) => onChange({ bcc: e.target.value })}
         onBlur={() => setBccBlurred(true)}

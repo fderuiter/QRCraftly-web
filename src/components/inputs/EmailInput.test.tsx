@@ -38,12 +38,20 @@ describe('EmailInput', () => {
     vi.clearAllMocks();
   });
 
-  it('renders correctly with default data, sets multiple on #email-address, and passes accessibility check', async () => {
+  it('renders correctly with default data, sets type="email", multiple, and maxLength=1024 on recipient fields, and passes accessibility check', async () => {
     const { container } = render(<EmailInput data={defaultData} onChange={mockOnChange} />);
 
     const emailInput = screen.getByLabelText('Email Address') as HTMLInputElement;
-    expect(emailInput).toBeInTheDocument();
-    expect(emailInput).toHaveAttribute('multiple');
+    const ccInput = screen.getByLabelText('CC') as HTMLInputElement;
+    const bccInput = screen.getByLabelText('BCC') as HTMLInputElement;
+
+    for (const input of [emailInput, ccInput, bccInput]) {
+      expect(input).toBeInTheDocument();
+      expect(input).toHaveAttribute('type', 'email');
+      expect(input).toHaveAttribute('multiple');
+      expect(input).toHaveAttribute('maxLength', '1024');
+    }
+
     expect(emailInput.value).toBe('');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 

@@ -111,6 +111,8 @@ describe('WifiInput enterprise (WPA2-EAP) fields', () => {
 });
 
 describe('WifiInput WPA passphrase length validation', () => {
+  const warningMsg = "WPA passwords are 8 to 63 characters, or a 64-character hexadecimal key. Phones can't join with this one.";
+
   it('does not display warning initially, but displays warning after blur when WPA password is shorter than 8 characters', async () => {
     const data: WifiData = {
       ssid: 'MyNet',
@@ -119,7 +121,6 @@ describe('WifiInput WPA passphrase length validation', () => {
       hidden: false,
     };
     const { container, rerender } = render(<WifiInput data={data} onChange={vi.fn()} />);
-    const warningMsg = "WPA passwords are 8 to 63 characters. Phones can't join with this one.";
     expect(screen.queryByText(warningMsg)).not.toBeInTheDocument();
 
     fireEvent.blur(screen.getByLabelText('Password'));
@@ -131,6 +132,24 @@ describe('WifiInput WPA passphrase length validation', () => {
     expect(screen.queryByText(warningMsg)).not.toBeInTheDocument();
   });
 
+  it('allows entering a 64-character hexadecimal WPA-PSK key without validation error', () => {
+    const hexKey = '0123456789abcdef'.repeat(4);
+    const data: WifiData = {
+      ssid: 'MyNet',
+      password: hexKey,
+      encryption: WifiEncryption.WPA,
+      hidden: false,
+    };
+    render(<WifiInput data={data} onChange={vi.fn()} />);
+    const passwordInput = screen.getByLabelText('Password') as HTMLInputElement;
+    expect(passwordInput).toHaveAttribute('maxLength', '64');
+    expect(passwordInput.value).toBe(hexKey);
+
+    fireEvent.blur(passwordInput);
+    expect(screen.queryByText(warningMsg)).not.toBeInTheDocument();
+    expect(passwordInput).toHaveAttribute('aria-invalid', 'false');
+  });
+
   it('does not display warning for WPA2-EAP password shorter than 8 characters even after blur', () => {
     const data: WifiData = {
       ssid: 'CorpNet',
@@ -139,7 +158,6 @@ describe('WifiInput WPA passphrase length validation', () => {
       hidden: false,
     };
     render(<WifiInput data={data} onChange={vi.fn()} />);
-    const warningMsg = "WPA passwords are 8 to 63 characters. Phones can't join with this one.";
 
     fireEvent.blur(screen.getByLabelText('Password'));
     expect(screen.queryByText(warningMsg)).not.toBeInTheDocument();
@@ -153,7 +171,6 @@ describe('WifiInput WPA passphrase length validation', () => {
       hidden: false,
     };
     render(<WifiInput data={data} onChange={vi.fn()} />);
-    const warningMsg = "WPA passwords are 8 to 63 characters. Phones can't join with this one.";
 
     fireEvent.blur(screen.getByLabelText('Password'));
     expect(screen.queryByText(warningMsg)).not.toBeInTheDocument();
@@ -167,7 +184,6 @@ describe('WifiInput WPA passphrase length validation', () => {
       hidden: false,
     };
     render(<WifiInput data={data} onChange={vi.fn()} />);
-    const warningMsg = "WPA passwords are 8 to 63 characters. Phones can't join with this one.";
 
     fireEvent.blur(screen.getByLabelText('Password'));
     expect(screen.queryByText(warningMsg)).not.toBeInTheDocument();
@@ -181,7 +197,6 @@ describe('WifiInput WPA passphrase length validation', () => {
       hidden: false,
     };
     render(<WifiInput data={data} onChange={vi.fn()} />);
-    const warningMsg = "WPA passwords are 8 to 63 characters. Phones can't join with this one.";
 
     fireEvent.blur(screen.getByLabelText('Password'));
     expect(screen.queryByText(warningMsg)).not.toBeInTheDocument();

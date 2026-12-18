@@ -70,26 +70,74 @@ describe('PaymentInput', () => {
     }
   });
 
-  it('exposes optional SEPA Purpose Code and Remittance Reference fields and reports changes', async () => {
+  it('exposes optional SEPA Purpose Code and switches between Unstructured Text and Structured Reference modes', async () => {
+    let state: PaymentData = {
+      network: CryptoNetwork.EPC_SEPA,
+      address: '',
+      iban: 'DE89370400440532013000',
+      name: 'Jane Doe',
+      amount: '',
+      label: 'Invoice 123',
+      remittanceReference: '',
+    };
+    const onChange = vi.fn((updates: Partial<PaymentData>) => {
+      state = { ...state, ...updates };
+    });
+    const { container, rerender } = render(<PaymentInput data={state} onChange={onChange} />);
+
+    const purposeInput = screen.getByLabelText(/^Purpose Code/);
+    expect(purposeInput).toHaveAttribute('maxLength', '4');
+    fireEvent.change(purposeInput, { target: { value: 'GDDS' } });
+    expect(onChange).toHaveBeenLastCalledWith({ purpose: 'GDDS' });
+
+    // Starts in Unstructured Text mode: only Remittance Information / Note is rendered.
+    expect(screen.getByLabelText(/^Remittance Information \/ Note/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Remittance Reference/)).not.toBeInTheDocument();
+
+    // Switching to Structured Reference clears the unstructured label and renders only Remittance Reference.
+    fireEvent.click(screen.getByRole('radio', { name: 'Structured Reference' }));
+    expect(onChange).toHaveBeenLastCalledWith({ label: '' });
+    rerender(<PaymentInput data={state} onChange={onChange} />);
+
+    expect(screen.queryByLabelText(/^Remittance Information \/ Note/)).not.toBeInTheDocument();
+    const refInput = screen.getByLabelText(/^Remittance Reference/);
+    expect(refInput).toHaveAttribute('maxLength', '35');
+
+    fireEvent.change(refInput, { target: { value: 'RF18539007547034' } });
+    expect(onChange).toHaveBeenLastCalledWith({ remittanceReference: 'RF18539007547034' });
+    rerender(<PaymentInput data={state} onChange={onChange} />);
+
+    // Switching back to Unstructured Text clears remittanceReference.
+    fireEvent.click(screen.getByRole('radio', { name: 'Unstructured Text' }));
+    expect(onChange).toHaveBeenLastCalledWith({ remittanceReference: '' });
+    rerender(<PaymentInput data={state} onChange={onChange} />);
+    expect(screen.getByLabelText(/^Remittance Information \/ Note/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Remittance Reference/)).not.toBeInTheDocument();
+
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('preserves externally hydrated SEPA dual-remittance conflict without silently dropping a line', async () => {
     const onChange = vi.fn();
     const { container } = render(
       <PaymentInput
-        data={{ network: CryptoNetwork.EPC_SEPA, address: '', iban: 'DE89370400440532013000', name: 'Jane Doe', amount: '', label: '' }}
+        data={{
+          network: CryptoNetwork.EPC_SEPA,
+          address: 'DE89370400440532013000',
+          iban: 'DE89370400440532013000',
+          name: 'Jane Doe',
+          amount: '10.00',
+          remittanceReference: 'RF18539007547034',
+          label: 'Invoice 123',
+        }}
         onChange={onChange}
       />
     );
 
-    const purposeInput = screen.getByLabelText(/^Purpose Code/);
-    const refInput = screen.getByLabelText(/^Remittance Reference/);
-    expect(purposeInput).toHaveAttribute('maxLength', '4');
-    expect(refInput).toHaveAttribute('maxLength', '35');
-
-    fireEvent.change(purposeInput, { target: { value: 'GDDS' } });
-    expect(onChange).toHaveBeenLastCalledWith({ purpose: 'GDDS' });
-
-    fireEvent.change(refInput, { target: { value: 'RF18539007547034' } });
-    expect(onChange).toHaveBeenLastCalledWith({ remittanceReference: 'RF18539007547034' });
-
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'EPC SEPA codes include either a structured reference or an unstructured note, not both.'
+    );
     expect(await axe(container)).toHaveNoViolations();
   });
 
