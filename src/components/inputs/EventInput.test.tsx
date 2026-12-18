@@ -220,7 +220,7 @@ describe('EventInput', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('offers Floating / Local Time, detected local timezone, UTC, and full IANA timezones', () => {
+  it('offers Floating / Local Time, detected local timezone, UTC, and region-filtered full IANA timezones', () => {
     const localZone = detectLocalTimezone();
     const zones = getAvailableTimezones('Pacific/Auckland', 'America/Sao_Paulo');
     expect(zones[0]).toBe('UTC');
@@ -233,24 +233,33 @@ describe('EventInput', () => {
     expect(fallbackZones).toContain('Pacific/Chatham');
     expect(fallbackZones).toContain('Africa/Nairobi');
 
-    render(<EventInput data={{ ...event, timezone: 'Pacific/Auckland' }} onChange={vi.fn()} />);
+    const onChange = vi.fn();
+    render(<EventInput data={{ ...event, timezone: 'Pacific/Auckland' }} onChange={onChange} />);
+    const regionSelect = screen.getByLabelText('Timezone Region');
     const tzSelect = screen.getByLabelText('Timezone');
+    expect(regionSelect).toHaveValue('Pacific');
     expect(tzSelect).toHaveValue('Pacific/Auckland');
     expect(screen.getByRole('option', { name: 'Floating / Local Time' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Pacific/Auckland' })).toBeInTheDocument();
-    const pacificGroup = tzSelect.querySelector('optgroup[label="Pacific"]');
-    expect(pacificGroup).not.toBeNull();
-    expect(pacificGroup?.querySelector('option[value="Pacific/Auckland"]')).not.toBeNull();
     if (localZone) {
       expect(screen.getByRole('option', { name: `Local (${localZone})` })).toBeInTheDocument();
     }
+
+    // Switching region exposes that region's full IANA zones while keeping the current value selectable
+    fireEvent.change(regionSelect, { target: { value: 'Africa' } });
+    expect(screen.getByRole('option', { name: 'Africa/Nairobi' })).toBeInTheDocument();
+    fireEvent.change(tzSelect, { target: { value: 'Africa/Nairobi' } });
+    expect(onChange).toHaveBeenCalledWith({ timezone: 'Africa/Nairobi' });
   });
 
   it('explains blank end-time behavior inline for timed events across providers', () => {
     const { rerender } = render(
       <EventInput data={{ ...event, provider: CalendarProvider.ICAL, endDate: '' }} onChange={vi.fn()} />
     );
-    expect(screen.getByText(/Leave blank to omit an end time/i)).toBeInTheDocument();
+    const hint = screen.getByText(/Leave blank to omit an end time/i);
+    expect(hint).toBeInTheDocument();
+    expect(hint).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByLabelText('End Date & Time')).toHaveAttribute('aria-describedby', 'event-end-date-hint');
 
     rerender(
       <EventInput data={{ ...event, provider: CalendarProvider.GOOGLE, endDate: '' }} onChange={vi.fn()} />
