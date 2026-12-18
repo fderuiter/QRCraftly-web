@@ -1196,3 +1196,112 @@ describe('generateQRSvg unified gradient and custom eye overrides', () => {
     expect(svg).toContain('fill="#16a34a"');
   });
 });
+
+describe('SVG logo aspect ratio and data-URI edge cases (#1999, #2000)', () => {
+  const makePngHeaderDataUrl = (width: number, height: number): string => {
+    const bytes = new Uint8Array(24);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    // IHDR chunk length (13) and type
+    bytes.set([0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52], 8);
+    bytes[16] = (width >>> 24) & 0xff;
+    bytes[17] = (width >>> 16) & 0xff;
+    bytes[18] = (width >>> 8) & 0xff;
+    bytes[19] = width & 0xff;
+    bytes[20] = (height >>> 24) & 0xff;
+    bytes[21] = (height >>> 16) & 0xff;
+    bytes[22] = (height >>> 8) & 0xff;
+    bytes[23] = height & 0xff;
+    return `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`;
+  };
+
+  it('emits preserveAspectRatio="xMidYMid meet" and preserves aspect ratio for wide and tall SVG logos', async () => {
+    const wideSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100"><rect width="400" height="100" fill="#000"/></svg>';
+    const tallSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 400"><rect width="100" height="400" fill="#000"/></svg>';
+
+    const wideDoc = parseAndAssertValidSvg(
+      await generateQRSvg({ ...DEFAULT_CONFIG, logoUrl: `data:image/svg+xml;base64,${utf8ToBase64(wideSvg)}` })
+    );
+    const wideImg = wideDoc.getElementsByTagName('image')[0];
+    expect(wideImg.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    expect(Number(wideImg.getAttribute('width')) / Number(wideImg.getAttribute('height'))).toBeCloseTo(4, 2);
+
+    const tallDoc = parseAndAssertValidSvg(
+      await generateQRSvg({ ...DEFAULT_CONFIG, logoUrl: `data:image/svg+xml;base64,${utf8ToBase64(tallSvg)}` })
+    );
+    const tallImg = tallDoc.getElementsByTagName('image')[0];
+    expect(tallImg.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    expect(Number(tallImg.getAttribute('width')) / Number(tallImg.getAttribute('height'))).toBeCloseTo(0.25, 2);
+  });
+
+  it('preserves aspect ratio for non-square PNG logos via IHDR dimensions', async () => {
+    const widePng = makePngHeaderDataUrl(400, 100);
+    const doc = parseAndAssertValidSvg(await generateQRSvg({ ...DEFAULT_CONFIG, logoUrl: widePng }));
+    const img = doc.getElementsByTagName('image')[0];
+    expect(img.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    expect(Number(img.getAttribute('width')) / Number(img.getAttribute('height'))).toBeCloseTo(4, 2);
+  });
+
+  it('exports a URL-encoded SVG logo containing the text "base64" in its markup', async () => {
+    const svgLogo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><title>base64 icon</title><rect width="24" height="24" fill="#123456"/></svg>';
+    const logoUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgLogo)}`;
+    const onLogoOmitted = vi.fn();
+
+    const out = await generateQRSvg({ ...DEFAULT_CONFIG, logoUrl }, { onLogoOmitted });
+    const doc = parseAndAssertValidSvg(out);
+    const img = doc.getElementsByTagName('image')[0];
+
+    expect(onLogoOmitted).not.toHaveBeenCalled();
+    expect(img).toBeDefined();
+    const href = img.getAttribute('href') ?? '';
+    expect(href).toContain('data:image/svg+xml;base64,');
+    const embedded = base64ToUtf8(href.split(',')[1]);
+    expect(embedded).toContain('<rect');
+    expect(embedded).toContain('base64 icon');
+  });
+
+  it('exports a base64 SVG logo containing whitespace and newlines', async () => {
+    const svgLogo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#000"/></svg>';
+    const encoded = utf8ToBase64(svgLogo);
+    const withWhitespace = `${encoded.slice(0, 12)}\n  ${encoded.slice(12, 32)}\t${encoded.slice(32)}`;
+    const onLogoOmitted = vi.fn();
+
+    const out = await generateQRSvg(
+      { ...DEFAULT_CONFIG, logoUrl: `data:image/svg+xml;base64,${withWhitespace}` },
+      { onLogoOmitted }
+    );
+    const doc = parseAndAssertValidSvg(out);
+    expect(onLogoOmitted).not.toHaveBeenCalled();
+    expect(doc.getElementsByTagName('image')).toHaveLength(1);
+  });
+
+  it.each([
+    ['malformed SVG data URI', 'data:image/svg+xml;charset=utf-8,%3Csvg%20broken'],
+    ['namespace-prefixed <svg:svg> data URI', `data:image/svg+xml;base64,${utf8ToBase64('<svg:svg xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><svg:rect width="24" height="24"/></svg:svg>')}`],
+    ['SVG data URI without comma', 'data:image/svg+xml;base64'],
+  ])('omits %s instead of encoding FALLBACK_SVG and triggers onLogoOmitted', async (_label, logoUrl) => {
+    const onLogoOmitted = vi.fn();
+    const out = await generateQRSvg({ ...DEFAULT_CONFIG, logoUrl }, { onLogoOmitted });
+    const doc = parseAndAssertValidSvg(out);
+
+    expect(doc.getElementsByTagName('image')).toHaveLength(0);
+    expect(onLogoOmitted).toHaveBeenCalledTimes(1);
+  });
+
+  it('triggers onLogoOmitted for an active malformed borderLogoUrl only when the border is enabled', async () => {
+    const malformedBorderLogo = 'data:image/svg+xml;charset=utf-8,%3Csvg%20broken';
+    const onOmittedDisabled = vi.fn();
+    await generateQRSvg(
+      { ...DEFAULT_CONFIG, isBorderEnabled: false, borderLogoUrl: malformedBorderLogo },
+      { onLogoOmitted: onOmittedDisabled }
+    );
+    expect(onOmittedDisabled).not.toHaveBeenCalled();
+
+    const onOmittedEnabled = vi.fn();
+    const out = await generateQRSvg(
+      { ...DEFAULT_CONFIG, isBorderEnabled: true, borderLogoUrl: malformedBorderLogo },
+      { onLogoOmitted: onOmittedEnabled }
+    );
+    parseAndAssertValidSvg(out);
+    expect(onOmittedEnabled).toHaveBeenCalledTimes(1);
+  });
+});

@@ -6,10 +6,12 @@ import { getContrastRatio } from '@/packages/core/encoding';
 import { ColorInput } from '../ui/ColorInput';
 import { RangeInput } from '../ui/RangeInput';
 import { useImageUpload } from '../../hooks/useImageUpload';
+import { IMAGE_UPLOAD_LIMITS, formatSupportedImageFormats } from '@/packages/core/security';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { SelectField, TextField } from '../ui/FormFields';
 import { useOptionalQRStoreSelector } from '../../context/QRContext';
 import { MIN_CONTRAST_THRESHOLD } from '../../constants';
+import { combineIds } from '../../utils/a11y';
 import { ContrastBadge } from './ContrastWarning';
 
 interface BorderControlsProps {
@@ -169,6 +171,7 @@ export const BorderControls: React.FC<BorderControlsProps> = ({ config, onChange
                 variant="secondary"
                 size="sm"
                 onClick={() => borderLogoInputRef.current?.click()}
+                aria-describedby={combineIds('border-logo-upload-help', error && 'border-logo-upload-error')}
               >
                 <Upload className="size-3.5" aria-hidden="true" />
                 {config.borderLogoUrl ? 'Change' : 'Add Logo'}
@@ -176,12 +179,16 @@ export const BorderControls: React.FC<BorderControlsProps> = ({ config, onChange
               <input
                 ref={borderLogoInputRef}
                 type="file"
-                accept="image/*"
+                aria-label="Upload border logo image"
+                accept={IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.join(',')}
                 className="hidden"
                 onChange={handleBorderLogoUpload}
               />
             </div>
-            {error && <div role="alert" className="mt-1 text-xs text-danger">{error}</div>}
+            <p id="border-logo-upload-help" className="mt-1 text-xs text-fg-muted">
+              {formatSupportedImageFormats()}
+            </p>
+            {error && <div id="border-logo-upload-error" role="alert" className="mt-1 text-xs text-danger">{error}</div>}
             {config.borderLogoUrl && (
               <div className="mt-2">
                 <SelectField

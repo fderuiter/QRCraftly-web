@@ -242,7 +242,7 @@ export function exportDecision(result: ExportStatus, allowedUnsafe = false): Exp
     if (result.logoOmitted) {
       toasts.push({
         type: 'warning',
-        message: 'The logo was left out of this file because it could not be loaded from its web address. Upload the logo as an image file to include it.',
+        message: 'The logo was left out of this file because it could not be loaded. Upload the logo again or choose another image file to include it.',
         duration: 7000,
       });
     }

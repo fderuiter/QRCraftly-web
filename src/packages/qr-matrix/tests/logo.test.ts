@@ -19,7 +19,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MIN_LOGO_BACKING_PADDING, type LayoutMetrics, type LogoMetrics } from '../index';
 import { renderLogo } from '../lib/logo';
-import { calculateLayout, getLogoMetrics, getIsCoveredByLogo } from '../lib/utils';
+import { calculateLayout, fitImageInSquare, getLogoMetrics, getIsCoveredByLogo } from '../lib/utils';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import type { FramePosition, QRConfig } from '@/packages/core/types';
 
@@ -286,5 +286,38 @@ describe('renderLogo', () => {
     const noneMetrics = getLogoMetrics(noneConfig, moduleCount, cellSize);
     expect(noneMetrics.effectivePaddingModules).toBe(0);
     expect(noneMetrics.cutoutModuleSize).toBeCloseTo(noneMetrics.effectiveLogoSizeModules);
+  });
+
+  describe('non-square aspect ratio preservation (#1999)', () => {
+    it.each([
+      { label: 'wide 400x100', dims: { naturalWidth: 400, naturalHeight: 100 }, expected: [80, 95, 40, 10] },
+      { label: 'tall 100x400', dims: { naturalWidth: 100, naturalHeight: 400 }, expected: [95, 80, 10, 40] },
+      { label: 'square 200x200', dims: { naturalWidth: 200, naturalHeight: 200 }, expected: [80, 80, 40, 40] },
+      { label: 'fallback width/height 400x100', dims: { width: 400, height: 100 }, expected: [80, 95, 40, 10] },
+      { label: 'dimensionless', dims: {}, expected: [80, 80, 40, 40] },
+    ])('contain-fits $label logo inside square box while keeping square backing unchanged', ({ dims, expected }) => {
+      const ctx = createMockContext();
+      const config: QRConfig = {
+        ...DEFAULT_CONFIG,
+        logoUrl: 'logo.png',
+        logoPaddingStyle: 'square',
+        logoBackgroundColor: '#ffffff',
+      };
+      const img = { src: 'logo.png', ...dims };
+
+      renderLogo(ctx, config, img, centeredLayout, mockMetrics);
+
+      expect(ctx.fillRect).toHaveBeenCalledWith(75, 75, 50, 50);
+      expect(ctx.drawImage).toHaveBeenCalledWith(img, ...expected);
+    });
+
+    it.each([
+      { label: 'zero dimensions', dims: { naturalWidth: 0, naturalHeight: 0 } },
+      { label: 'negative width', dims: { naturalWidth: -10, naturalHeight: 100 } },
+      { label: 'NaN height', dims: { naturalWidth: 100, naturalHeight: Number.NaN } },
+      { label: 'Infinity width', dims: { naturalWidth: Number.POSITIVE_INFINITY, naturalHeight: 100 } },
+    ])('falls back to the square box for $label', ({ dims }) => {
+      expect(fitImageInSquare(dims, 10, 20, 40)).toEqual({ x: 10, y: 20, width: 40, height: 40 });
+    });
   });
 });

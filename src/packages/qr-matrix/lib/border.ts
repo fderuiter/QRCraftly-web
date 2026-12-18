@@ -18,6 +18,7 @@
 
 import type { QRConfig } from '@/packages/core/types';
 import type { RenderImage, RenderSurface } from './surface';
+import { fitImageInSquare } from './utils';
 
 /**
  * Draws the background and pattern (such as dashed or dotted) of the outer border.
@@ -63,37 +64,62 @@ export const renderBorderDecoration = (
   borderPx: number,
   borderLogoImg: RenderImage | null
 ) => {
-  if (config.borderText) {
+  const hasText = Boolean(config.borderText);
+  const hasLogo = Boolean(config.borderLogoUrl && borderLogoImg);
+  const textIsBottomCenter = config.borderTextPosition === 'bottom-center';
+  const logoIsBottomCenter = config.borderLogoPosition !== 'bottom-right';
+
+  const fontSize = borderPx * 0.4;
+  const blSize = borderPx * 0.8;
+  const bly = displaySize - borderPx + (borderPx - blSize) / 2;
+
+  if (hasText && hasLogo && borderLogoImg && textIsBottomCenter && logoIsBottomCenter) {
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    const fittedLogo = fitImageInSquare(borderLogoImg, 0, bly, blSize);
+    const gap = borderPx * 0.25;
+    const maxBandWidth = Math.max(0, displaySize - borderPx * 2);
+    const rawTextWidth =
+      typeof ctx.measureText === 'function'
+        ? ctx.measureText(config.borderText).width
+        : config.borderText.length * fontSize * 0.55;
+    const maxTextWidth = Math.max(0, maxBandWidth - fittedLogo.width - gap);
+    const textWidth = maxTextWidth > 0 ? Math.min(rawTextWidth, maxTextWidth) : rawTextWidth;
+    const totalWidth = fittedLogo.width + gap + textWidth;
+    const startX = (displaySize - totalWidth) / 2;
+    const centerY = displaySize - borderPx / 2;
+
+    ctx.drawImage(borderLogoImg, startX, fittedLogo.y, fittedLogo.width, fittedLogo.height);
+
     ctx.fillStyle = config.borderTextColor;
-    const fontSize = borderPx * 0.4;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const textX = startX + fittedLogo.width + gap;
+    if (maxTextWidth > 0 && rawTextWidth > maxTextWidth) {
+      ctx.fillText(config.borderText, textX, centerY, maxTextWidth);
+    } else {
+      ctx.fillText(config.borderText, textX, centerY);
+    }
+    return;
+  }
+
+  if (hasText) {
+    ctx.fillStyle = config.borderTextColor;
     ctx.font = `bold ${fontSize}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     const tx = displaySize / 2;
-    let ty = borderPx / 2;
-
-    if (config.borderTextPosition === 'bottom-center') {
-      ty = displaySize - (borderPx / 2);
-    } else if (config.borderTextPosition === 'top-center') {
-      ty = borderPx / 2;
-    }
+    const ty = textIsBottomCenter ? displaySize - borderPx / 2 : borderPx / 2;
     ctx.fillText(config.borderText, tx, ty);
   }
 
-  if (config.borderLogoUrl && borderLogoImg) {
-    const blSize = borderPx * 0.8;
-    let blx = (displaySize - blSize) / 2;
-    let bly = displaySize - borderPx + (borderPx - blSize) / 2;
-
-    if (config.borderLogoPosition === 'bottom-center') {
-      blx = (displaySize - blSize) / 2;
-      bly = displaySize - borderPx + (borderPx - blSize) / 2;
-    } else if (config.borderLogoPosition === 'bottom-right') {
-      blx = displaySize - borderPx - blSize;
-      bly = displaySize - borderPx + (borderPx - blSize) / 2;
-    }
-    ctx.drawImage(borderLogoImg, blx, bly, blSize, blSize);
+  if (hasLogo && borderLogoImg) {
+    const blx =
+      config.borderLogoPosition === 'bottom-right'
+        ? displaySize - borderPx - blSize
+        : (displaySize - blSize) / 2;
+    const fitted = fitImageInSquare(borderLogoImg, blx, bly, blSize);
+    ctx.drawImage(borderLogoImg, fitted.x, fitted.y, fitted.width, fitted.height);
   }
 };
 

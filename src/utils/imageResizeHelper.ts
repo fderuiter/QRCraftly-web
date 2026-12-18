@@ -165,6 +165,11 @@ export const processImageOnMainThread = (file: File | Blob, maxDim: number): Pro
         maxDim
       );
 
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+        reject(new Error('Image has invalid or zero dimensions.'));
+        return;
+      }
+
       try {
         const { canvas, ctx } = getRecycledMainThreadCanvas(width, height);
         ctx.drawImage(img, 0, 0, width, height);
@@ -174,6 +179,10 @@ export const processImageOnMainThread = (file: File | Blob, maxDim: number): Pro
         if (!dataUrl.startsWith('data:image/webp')) {
           // Fallback if browser doesn't support WebP canvas export
           dataUrl = canvas.toDataURL('image/png');
+        }
+        if (!dataUrl || dataUrl === 'data:,' || !dataUrl.startsWith('data:image/')) {
+          reject(new Error('Failed to encode the uploaded image.'));
+          return;
         }
         resolve(dataUrl);
       } catch (err) {

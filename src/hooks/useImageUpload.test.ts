@@ -90,7 +90,8 @@ describe('useImageUpload', () => {
   it.each([
     ['malformed markup', '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"></svg>'],
     ['no xmlns', '<svg><rect width="10" height="10" /></svg>'],
-  ])('rejects an SVG upload the browser cannot draw (%s) and keeps the current logo (#1257)', async (_case, svg) => {
+    ['namespace-prefixed <svg:svg>', '<svg:svg xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><svg:rect width="24" height="24" fill="#000"/></svg:svg>'],
+  ])('rejects an SVG upload the browser cannot draw (%s) and keeps the current logo (#1257, #2000)', async (_case, svg) => {
     const { result } = renderHook(() => useImageUpload());
     const onSuccess = vi.fn();
     const file = new File([svg], 'logo.svg', { type: 'image/svg+xml' });
@@ -102,6 +103,77 @@ describe('useImageUpload', () => {
 
     await waitFor(() => expect(result.current.error).toBe(UNDRAWABLE_SVG_MESSAGE));
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('rejects SVG upload when sanitizeSvg returns FALLBACK_SVG (#2000)', async () => {
+    vi.spyOn(security, 'sanitizeSvg').mockReturnValue(security.FALLBACK_SVG);
+    const { result } = renderHook(() => useImageUpload());
+    const onSuccess = vi.fn();
+    const file = new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>'], 'logo.svg', { type: 'image/svg+xml' });
+
+    act(() => {
+      result.current.handleFile(file, onSuccess);
+    });
+
+    await waitFor(() => expect(result.current.error).toBe(UNDRAWABLE_SVG_MESSAGE));
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('allows valid .svg with empty file.type and rejects .txt or text/plain .svg (#2000)', async () => {
+    vi.restoreAllMocks();
+    const { result } = renderHook(() => useImageUpload());
+    const onSuccess = vi.fn();
+    const validSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#000"/></svg>';
+
+    act(() => {
+      result.current.handleFile(new File([validSvg], 'logo.svg', { type: '' }), onSuccess);
+    });
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(result.current.error).toBeNull();
+
+    const failOnSuccess = vi.fn();
+    act(() => {
+      result.current.handleFile(new File(['hello'], 'notes.txt', { type: '' }), failOnSuccess);
+    });
+    expect(result.current.error).toBe('Invalid file type. Only JPEG, PNG, WebP, and SVG are allowed.');
+    expect(failOnSuccess).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.handleFile(new File([validSvg], 'logo.svg', { type: 'text/plain' }), failOnSuccess);
+    });
+    expect(result.current.error).toBe('Invalid file type. Only JPEG, PNG, WebP, and SVG are allowed.');
+    expect(failOnSuccess).not.toHaveBeenCalled();
+  });
+
+  it('surfaces FileReader.onerror when reading an SVG fails (#2000)', () => {
+    const originalFileReader = global.FileReader;
+    const instances: { onerror: (() => void) | null }[] = [];
+    class FailingFileReader {
+      onload: ((event: ProgressEvent<FileReader>) => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsText() {
+        instances.push(this);
+      }
+    }
+    vi.stubGlobal('FileReader', FailingFileReader);
+
+    try {
+      const { result } = renderHook(() => useImageUpload());
+      const onSuccess = vi.fn();
+      const file = new File(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], 'logo.svg', { type: 'image/svg+xml' });
+
+      act(() => {
+        result.current.handleFile(file, onSuccess);
+      });
+      act(() => {
+        instances[0]?.onerror?.();
+      });
+
+      expect(result.current.error).toBe('Could not read the SVG file. Try uploading it again.');
+      expect(onSuccess).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal('FileReader', originalFileReader);
+    }
   });
 
   it('handles valid image upload off-thread on high-tier devices', async () => {
