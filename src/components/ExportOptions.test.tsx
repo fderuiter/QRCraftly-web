@@ -5,24 +5,22 @@ import { QRType } from '@/packages/core/types';
 import { ExportOptions, clampSize, printHint, type DownloadFormat } from './ExportOptions';
 import { suggestFilename } from '@/hooks/useExportFlow';
 
-function renderOptions(format: DownloadFormat = 'png', size = 2048) {
+function renderOptions(format: DownloadFormat = 'png', size = 2048, variant?: 'popover' | 'sheet') {
   const handlers = {
     onFormatChange: vi.fn(),
     onSizeChange: vi.fn(),
     onFilenameChange: vi.fn(),
-    onCopyImage: vi.fn(),
     onCopySvg: vi.fn(),
     onWallet: vi.fn(),
   };
   const view = render(
     <ExportOptions
       id="opts"
+      variant={variant}
       format={format}
       size={size}
       filename="url-example.com"
       copySvgBusy={false}
-      copyImageBusy={false}
-      copiedImage={false}
       {...handlers}
     />
   );
@@ -56,7 +54,7 @@ describe('ExportOptions (#1052)', () => {
   });
 
   it('has no axe violations and reports each choice', async () => {
-    const { container, onFormatChange, onSizeChange, onFilenameChange, onCopyImage, onCopySvg, onWallet } = renderOptions();
+    const { container, onFormatChange, onSizeChange, onFilenameChange, onCopySvg, onWallet } = renderOptions();
     expect(await axe(container)).toHaveNoViolations();
 
     fireEvent.click(screen.getByRole('radio', { name: 'JPEG' }));
@@ -65,44 +63,25 @@ describe('ExportOptions (#1052)', () => {
     expect(onSizeChange).toHaveBeenCalledWith(512);
     fireEvent.change(screen.getByLabelText('File name'), { target: { value: 'menu' } });
     expect(onFilenameChange).toHaveBeenCalledWith('menu');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy image' }));
-    expect(onCopyImage).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Copy image' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Copy as SVG' }));
     expect(onCopySvg).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Add to phone wallet' }));
     expect(onWallet).toHaveBeenCalled();
   });
 
-  it('handles raster copy click, busy, and feedback states with no axe violations', async () => {
-    const onCopyImage = vi.fn();
-    const props = {
-      id: 'opts',
-      format: 'png' as const,
-      size: 2048,
-      filename: 'file',
-      copySvgBusy: false,
-      onFormatChange: vi.fn(),
-      onSizeChange: vi.fn(),
-      onFilenameChange: vi.fn(),
-      onCopyImage,
-      onCopySvg: vi.fn(),
-      onWallet: vi.fn(),
-    };
-    const { rerender, container } = render(<ExportOptions {...props} copyImageBusy={false} copiedImage={false} />);
-    const copyBtn = screen.getByRole('button', { name: 'Copy image' });
-    expect(copyBtn).toBeInTheDocument();
-    fireEvent.click(copyBtn);
-    expect(onCopyImage).toHaveBeenCalledTimes(1);
-
-    // Busy state
-    rerender(<ExportOptions {...props} copyImageBusy={true} copiedImage={false} />);
-    expect(screen.getByRole('button', { name: 'Copy image' })).toHaveAttribute('aria-busy', 'true');
-
-    // Copied feedback state
-    rerender(<ExportOptions {...props} copyImageBusy={false} copiedImage={true} />);
-    const copiedBtn = screen.getByRole('button', { name: 'Copied' });
-    expect(copiedBtn).toBeInTheDocument();
+  it('renders all six formats as a keyboard-navigable radiogroup and supports sheet variant with no axe violations', async () => {
+    const { container, onFormatChange } = renderOptions('png', 2048, 'sheet');
     expect(await axe(container)).toHaveNoViolations();
+
+    for (const label of ['PNG', 'SVG', 'EPS', 'PDF', 'JPEG', 'WebP']) {
+      expect(screen.getByRole('radio', { name: label })).toBeInTheDocument();
+    }
+
+    const pngRadio = screen.getByRole('radio', { name: 'PNG' });
+    pngRadio.focus();
+    fireEvent.keyDown(pngRadio, { key: 'ArrowRight' });
+    expect(onFormatChange).toHaveBeenCalledWith('svg');
   });
 
   it('takes a custom width and hides the size for SVG, EPS, and PDF', () => {
@@ -131,13 +110,13 @@ describe('ExportOptions (#1052)', () => {
     expect(suggestFilename({ type: QRType.URL, value: 'not a url' })).toBe('url-qr-code');
   });
 
-  it('renders a reassurance card saying the static code never expires', () => {
+  it('renders a condensed single-line note saying the static code never expires', () => {
     renderOptions();
-    const card = screen.getByTestId('export-reassurance-card');
-    expect(card).toBeInTheDocument();
-    expect(card).toHaveTextContent('Never expires');
-    expect(card).toHaveTextContent(/static code/i);
-    expect(card).toHaveTextContent(/no account, scan limit or subscription/i);
+    const note = screen.getByTestId('export-reassurance-card');
+    expect(note).toBeInTheDocument();
+    expect(note).toHaveTextContent(/static code/i);
+    expect(note).toHaveTextContent(/never expires/i);
+    expect(note).toHaveTextContent(/no scan limit/i);
   });
 
   it('does not show inline error for small custom widths before blur and clamps on blur', () => {
@@ -225,7 +204,6 @@ describe('ExportOptions (#1052)', () => {
       onFormatChange: vi.fn(),
       onSizeChange: vi.fn(),
       onFilenameChange: vi.fn(),
-      onCopyImage: vi.fn(),
       onCopySvg: vi.fn(),
       onWallet: vi.fn(),
     };

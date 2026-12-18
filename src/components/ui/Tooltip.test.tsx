@@ -272,4 +272,46 @@ describe('Tooltip', () => {
       document.removeEventListener('keydown', bubbleListener);
     }
   });
+
+  it('closes immediately and stays suppressed while disabled is true', () => {
+    const { rerender } = render(
+      <Tooltip content="Download options" disabled={false}>
+        <Button iconOnly aria-label="Download options">
+          O
+        </Button>
+      </Tooltip>
+    );
+
+    const btn = screen.getByRole('button', { name: 'Download options' });
+    fireEvent.pointerEnter(btn);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    rerender(
+      <Tooltip content="Download options" disabled={true}>
+        <Button iconOnly aria-label="Download options">
+          O
+        </Button>
+      </Tooltip>
+    );
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    // Hover and keyboard focus are suppressed while disabled.
+    fireEvent.pointerEnter(btn);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => btn.focus());
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    // Re-enabling does not unexpectedly reopen until hovered again.
+    rerender(
+      <Tooltip content="Download options" disabled={false}>
+        <Button iconOnly aria-label="Download options">
+          O
+        </Button>
+      </Tooltip>
+    );
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    fireEvent.pointerEnter(btn);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+  });
 });

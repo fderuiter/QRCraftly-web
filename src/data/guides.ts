@@ -1888,13 +1888,13 @@ console.log(\`Prism session ready, symbol size: \${session.symbolSize} bytes\`);
           },
           {
             type: 'p',
-            text: 'Below the File name field, two one-click clipboard buttons let you skip saving a file altogether:',
+            text: 'Two one-click clipboard actions let you skip saving a file altogether:',
           },
           {
             type: 'ul',
             items: [
-              '“Copy image”: Renders a crisp PNG of your styled code and copies the bitmap straight to your clipboard for pasting into slides, documents, or chat messages.',
-              '“Copy as SVG”: Generates self-contained vector SVG XML markup and copies the text to your clipboard for pasting inline into HTML, React components, Figma, or Illustrator.',
+              '“Copy image” (in the main export bar): Renders a crisp PNG of your styled code and copies the bitmap straight to your clipboard for pasting into slides, documents, or chat messages.',
+              '“Copy as SVG” (below File name in Download options): Generates self-contained vector SVG XML markup and copies the text to your clipboard for pasting inline into HTML, React components, Figma, or Illustrator.',
             ],
           },
         ],

@@ -124,20 +124,69 @@ describe('ExportBar', () => {
     expect(screen.queryByRole('group', { name: 'Download options' })).not.toBeInTheDocument();
   });
 
-  it('copies image from the download options panel and reports status with no axe violations', async () => {
+  it('copies SVG from the download options panel without duplicating Copy image and passes axe', async () => {
     const { container } = renderBar();
     const toggle = screen.getByRole('button', { name: 'Download options' });
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     expect(await axe(container)).toHaveNoViolations();
+    expect(screen.queryByRole('button', { name: 'Copy image' })).not.toBeInTheDocument();
 
-    const copyImageButton = screen.getByRole('button', { name: 'Copy image' });
-    expect(copyImageButton).toBeInTheDocument();
+    const copySvgButton = screen.getByRole('button', { name: 'Copy as SVG' });
+    expect(copySvgButton).toBeInTheDocument();
 
-    await userEvent.click(copyImageButton);
-    expect(exportAsset).toHaveBeenCalledWith('clipboard', expect.objectContaining({ size: 2048 }));
-    expect(await screen.findAllByRole('button', { name: 'Copied' })).not.toHaveLength(0);
+    await userEvent.click(copySvgButton);
+    expect(exportAsset).toHaveBeenCalledWith('svg-copy', expect.objectContaining({ size: 2048 }));
+  });
+
+  it('renders download options inside a bottom sheet modal below md with close button, backdrop dismiss, Escape, and zero axe violations', async () => {
+    const originalMatchMedia = window.matchMedia;
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+
+    try {
+      const user = userEvent.setup();
+      renderBar();
+      const toggle = screen.getByRole('button', { name: 'Download options' });
+      await user.click(toggle);
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const dialog = screen.getByRole('dialog', { name: 'Download options' });
+      expect(dialog).toBeInTheDocument();
+      expect(document.body.style.overflow).toBe('hidden');
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      expect(await axe(document.body)).toHaveNoViolations();
+
+      // Selecting Custom size reveals Width in pixels inside the sheet without closing it.
+      await user.click(screen.getByRole('radio', { name: 'Custom' }));
+      expect(screen.getByLabelText('Width in pixels')).toBeInTheDocument();
+
+      // Close button dismisses the sheet and restores scroll lock.
+      await user.click(screen.getByRole('button', { name: 'Close download options' }));
+      expect(screen.queryByRole('dialog', { name: 'Download options' })).not.toBeInTheDocument();
+      expect(document.body.style.overflow).toBe('');
+
+      // Reopen and dismiss via backdrop click.
+      await user.click(toggle);
+      expect(screen.getByRole('dialog', { name: 'Download options' })).toBeInTheDocument();
+      const backdrop = document.body.querySelector('[role="presentation"]');
+      expect(backdrop).not.toBeNull();
+      await user.click(backdrop!);
+      expect(screen.queryByRole('dialog', { name: 'Download options' })).not.toBeInTheDocument();
+
+      // Reopen and dismiss via Escape.
+      await user.click(toggle);
+      expect(screen.getByRole('dialog', { name: 'Download options' })).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Download options' })).not.toBeInTheDocument();
+    } finally {
+      vi.stubGlobal('matchMedia', originalMatchMedia);
+    }
   });
 
   it('has no axe violations, with exports on or off', async () => {
