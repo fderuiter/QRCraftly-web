@@ -1209,21 +1209,39 @@ export function checkRepositoryDeepLinks(options = {}) {
         if (key === 'subpath') {
           const val = evalStringNode(node.initializer, constants);
           if (val !== null) {
-            links.push({ target: val, context: `subpath: '${val}'` });
+            let kind = 'tree';
+            if (ts.isObjectLiteralExpression(node.parent)) {
+              const kindProp = node.parent.properties.find(
+                (prop) =>
+                  ts.isPropertyAssignment(prop) &&
+                  (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) &&
+                  prop.name.text === 'kind'
+              );
+              if (kindProp && ts.isPropertyAssignment(kindProp)) {
+                const kindVal = evalStringNode(kindProp.initializer, constants);
+                if (kindVal === 'blob') {
+                  kind = 'blob';
+                }
+              }
+            }
+            links.push({ target: val, kind, context: `subpath: '${val}'` });
           }
         }
       } else if (ts.isCallExpression(node)) {
         const callee = node.expression;
-        const isTreeCall =
-          (ts.isIdentifier(callee) && callee.text === 'getRepositoryTreeUrl') ||
-          (ts.isPropertyAccessExpression(callee) && callee.name.text === 'getRepositoryTreeUrl');
-        if (isTreeCall) {
+        const calleeName = ts.isIdentifier(callee)
+          ? callee.text
+          : ts.isPropertyAccessExpression(callee)
+            ? callee.name.text
+            : null;
+        if (calleeName === 'getRepositoryTreeUrl' || calleeName === 'getRepositoryBlobUrl') {
+          const kind = calleeName === 'getRepositoryBlobUrl' ? 'blob' : 'tree';
           if (node.arguments.length === 0) {
-            links.push({ target: '', context: 'getRepositoryTreeUrl()' });
+            links.push({ target: '', kind, context: `${calleeName}()` });
           } else {
             const val = evalStringNode(node.arguments[0], constants);
             if (val !== null) {
-              links.push({ target: val, context: `getRepositoryTreeUrl('${val}')` });
+              links.push({ target: val, kind, context: `${calleeName}('${val}')` });
             }
           }
         }
@@ -1233,13 +1251,15 @@ export function checkRepositoryDeepLinks(options = {}) {
 
     visit(sourceFile);
 
-    for (const { target, context } of links) {
+    for (const { target, kind, context } of links) {
       const clean = target.trim().replace(/^\/+|\/+$/g, '');
-      const readmePath = clean ? `${clean}/README.md` : 'README.md';
-      if (!exists(readmePath) || readFile(readmePath).trim().length === 0) {
+      const checkPath = kind === 'blob' ? (clean || 'README.md') : (clean ? `${clean}/README.md` : 'README.md');
+      if (!exists(checkPath) || readFile(checkPath).trim().length === 0) {
         reportError(
           file,
-          `Repository deep link (${context}) targets '${clean || '.'}' which lacks a non-empty '${readmePath}'.`,
+          kind === 'blob'
+            ? `Repository deep link (${context}) targets missing or empty file '${checkPath}'.`
+            : `Repository deep link (${context}) targets '${clean || '.'}' which lacks a non-empty '${checkPath}'.`,
           'deepLinkReadme'
         );
         localHasErrors = true;

@@ -1,9 +1,11 @@
+import { statSync } from 'node:fs';
+import path from 'node:path';
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../tests/utils/axe';
 import { auxiliaryRegistry } from '@/data/contentRegistry';
 import { getGuideArticle, guides, readingMinutes } from '@/data/guides';
-import { getRepositoryIssueUrl, getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
+import { getRepositoryIssueUrl, getRepositorySourceUrl, getRepositoryTreeUrl, REPOSITORY_URL } from '@/data/repository';
 import { PageContentContext } from '@/data/PageContentContext';
 import { generateGuideIndexSchema, generateGuideSchema } from '@/utils/schemaGenerator';
 import { CurrentGuideArticle, GuideArticle, formatGuideDate, renderInline } from './GuideArticle';
@@ -161,32 +163,58 @@ describe('GuideArticle', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('renders an open-source footer with source links and issue link across every guide', () => {
+  it('renders an open-source footer with verified source links and issue link across every guide', () => {
     const issueUrl = getRepositoryIssueUrl();
     for (const guide of guides) {
+      expect(guide.sourceLinks.length, `${guide.slug} missing sourceLinks`).toBeGreaterThan(0);
       const { unmount } = render(<GuideArticle article={getGuideArticle(guide.slug)!} />);
       const issueLink = screen.getByRole('link', { name: 'Report a documentation issue' });
       expect(issueLink).toHaveAttribute('href', issueUrl);
       expect(issueLink).toHaveAttribute('target', '_blank');
       expect(issueLink).toHaveAttribute('rel', 'noopener noreferrer');
 
-      if (guide.sourceLinks && guide.sourceLinks.length > 0) {
-        for (const sourceLink of guide.sourceLinks) {
-          const matches = screen.getAllByRole('link', { name: sourceLink.label });
-          expect(matches.some((el) => el.getAttribute('href') === getRepositoryTreeUrl(sourceLink.subpath))).toBe(true);
-          for (const el of matches) {
-            expect(el).toHaveAttribute('target', '_blank');
-            expect(el).toHaveAttribute('rel', 'noopener noreferrer');
-          }
+      for (const sourceLink of guide.sourceLinks) {
+        const label = sourceLink.label.trim();
+        const subpath = sourceLink.subpath?.trim() ?? '';
+        expect(label.length, `${guide.slug} empty sourceLink.label`).toBeGreaterThan(0);
+        expect(subpath.length, `${guide.slug} empty sourceLink.subpath`).toBeGreaterThan(0);
+
+        const targetPath = path.join(import.meta.dirname, '..', '..', ...subpath.split('/'));
+        const stats = statSync(targetPath);
+        if (sourceLink.kind === 'blob') {
+          expect(stats.isFile(), `${guide.slug} subpath ${subpath} is not a file`).toBe(true);
+        } else {
+          expect(stats.isDirectory(), `${guide.slug} subpath ${subpath} is not a directory`).toBe(true);
         }
-      } else {
-        const repoLink = screen.getByRole('link', { name: 'QRCraftly on GitHub' });
-        expect(repoLink).toHaveAttribute('href', REPOSITORY_URL);
-        expect(repoLink).toHaveAttribute('target', '_blank');
-        expect(repoLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+        const matches = screen.getAllByRole('link', { name: sourceLink.label });
+        expect(matches.some((el) => el.getAttribute('href') === getRepositorySourceUrl(sourceLink))).toBe(true);
+        for (const el of matches) {
+          expect(el).toHaveAttribute('target', '_blank');
+          expect(el).toHaveAttribute('rel', 'noopener noreferrer');
+        }
       }
       unmount();
     }
+  });
+
+  it('falls back to REPOSITORY_URL when an article has an empty sourceLinks array', () => {
+    const baseArticle = getGuideArticle(guides[0].slug)!;
+    render(
+      <GuideArticle
+        article={{
+          ...baseArticle,
+          guide: {
+            ...baseArticle.guide,
+            sourceLinks: [],
+          },
+        }}
+      />
+    );
+    const repoLink = screen.getByRole('link', { name: 'QRCraftly on GitHub' });
+    expect(repoLink).toHaveAttribute('href', REPOSITORY_URL);
+    expect(repoLink).toHaveAttribute('target', '_blank');
+    expect(repoLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('links inline crates and packages in error-correction and quishing guides', () => {
