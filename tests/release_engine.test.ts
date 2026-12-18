@@ -475,9 +475,13 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(formatted).toContain('<details>\n<summary>Show 2 maintenance changes</summary>');
     expect(formatted).toContain('- **release**: Pin checkout SHA (`eee5555`)');
     expect(formatted).toContain('</details>');
+    expect(formatted).toContain('qrcraftly-v0.16.0.cdx.json');
     expect(formatted).toContain('sha256sum -c SHA256SUMS');
     expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
     expect(formatted).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
+    expect(formatted).toContain(
+      'gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom'
+    );
   });
 
   it('omits the compare link when no previous version is provided', () => {
@@ -512,8 +516,12 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(formatted).toContain('Release v0.16.0');
     expect(formatted).not.toContain('### Highlights');
     expect(formatted).not.toContain('/compare/');
+    expect(formatted).toContain('qrcraftly-v0.16.0.cdx.json');
     expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
     expect(formatted).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
+    expect(formatted).toContain(
+      'gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom'
+    );
   });
 
   it('emits enriched release notes from the CLI for 0.16.0', () => {
@@ -530,9 +538,13 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(stdout).toContain('<details>\n<summary>Show 39 maintenance changes</summary>');
     expect(stdout).not.toContain('- feat(');
     expect(stdout).not.toContain('- fix(');
+    expect(stdout).toContain('qrcraftly-v0.16.0.cdx.json');
     expect(stdout).toContain('sha256sum -c SHA256SUMS');
     expect(stdout).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
     expect(stdout).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
+    expect(stdout).toContain(
+      'gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom'
+    );
   });
 
   it('supports --changelog <path> in CLI --notes mode', () => {

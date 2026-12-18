@@ -372,6 +372,254 @@ export function verifySelfHostingReleaseVersion(
 }
 
 /**
+ * Strips matching surrounding single or double quotes from a shell argument.
+ */
+function stripShellQuotes(arg: string): string {
+  if (
+    (arg.startsWith('"') && arg.endsWith('"')) ||
+    (arg.startsWith("'") && arg.endsWith("'"))
+  ) {
+    return arg.slice(1, -1);
+  }
+  return arg;
+}
+
+/**
+ * Normalizes a release asset template (such as `qrcraftly-v${VERSION}.tar.gz`)
+ * into canonical `vX.Y.Z` placeholder form.
+ */
+function normalizeReleaseAssetTemplate(rawAsset: string): string {
+  return rawAsset
+    .replaceAll('v${VERSION}', 'vX.Y.Z')
+    .replaceAll('v$VERSION', 'vX.Y.Z');
+}
+
+/**
+ * Parses the release assets hashed into `SHA256SUMS` in `.github/workflows/release.yml`
+ * and returns them in canonical `vX.Y.Z` placeholder form (e.g. `qrcraftly-vX.Y.Z.tar.gz`,
+ * `MANIFEST.sha256`, `qrcraftly-vX.Y.Z.cdx.json`). Fails closed by throwing on missing
+ * `SHA256SUMS` commands or unresolved shell variables.
+ */
+export function extractReleaseSha256SumsAssets(releaseWorkflowContent: string): string[] {
+  const shellVars = new Map<string, string>();
+  const assets: string[] = [];
+  const seen = new Set<string>();
+  let matchedChecksumCommand = false;
+
+  for (const line of releaseWorkflowContent.split(/\r?\n/)) {
+    const varMatch = /^\s*([A-Z][A-Z0-9_]*)=([^\s#]+)\s*$/.exec(line);
+    if (varMatch && varMatch[1] && varMatch[2]) {
+      shellVars.set(varMatch[1], stripShellQuotes(varMatch[2]));
+      continue;
+    }
+
+    const shaMatch = /^\s*sha256sum\s+(.+?)\s*>>?\s*["']?SHA256SUMS["']?\s*$/.exec(line);
+    if (!shaMatch || !shaMatch[1]) continue;
+
+    matchedChecksumCommand = true;
+    const args = shaMatch[1].trim().split(/\s+/);
+    for (const rawArg of args) {
+      const arg = stripShellQuotes(rawArg);
+      if (!arg || arg.startsWith('-')) continue;
+
+      let resolved = arg;
+      const simpleVarMatch = /^\$(?:\{([A-Z][A-Z0-9_]*)\}|([A-Z][A-Z0-9_]*))$/.exec(arg);
+      if (simpleVarMatch) {
+        const varName = simpleVarMatch[1] ?? simpleVarMatch[2] ?? '';
+        const value = shellVars.get(varName);
+        if (!value) {
+          throw new Error(
+            `.github/workflows/release.yml references unresolved shell variable "${arg}" when writing SHA256SUMS.`,
+          );
+        }
+        resolved = value;
+      }
+
+      const canonical = normalizeReleaseAssetTemplate(resolved);
+      if (canonical.includes('$')) {
+        throw new Error(
+          `.github/workflows/release.yml contains unresolved placeholder in SHA256SUMS entry "${resolved}".`,
+        );
+      }
+
+      if (!seen.has(canonical)) {
+        seen.add(canonical);
+        assets.push(canonical);
+      }
+    }
+  }
+
+  if (!matchedChecksumCommand || assets.length === 0) {
+    throw new Error(
+      '.github/workflows/release.yml is missing a "sha256sum ... > SHA256SUMS" command with hashed release assets.',
+    );
+  }
+
+  return assets;
+}
+
+/**
+ * Extracts fenced code blocks from Markdown content without third-party parsers.
+ */
+function extractFencedCodeBlocks(markdownContent: string): string[] {
+  const blocks: string[] = [];
+  let inBlock = false;
+  let currentLines: string[] = [];
+
+  for (const line of markdownContent.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('```')) {
+      if (inBlock) {
+        blocks.push(currentLines.join('\n'));
+        currentLines = [];
+        inBlock = false;
+      } else {
+        inBlock = true;
+      }
+      continue;
+    }
+    if (inBlock) {
+      currentLines.push(line);
+    }
+  }
+
+  return blocks;
+}
+
+/**
+ * Extracts the download step (step 1) from the `## Air-gapped intranet hosting` section.
+ */
+function extractAirGappedDownloadStep(selfHostingContent: string): string | null {
+  const lines = selfHostingContent.split(/\r?\n/);
+  let inAirGappedSection = false;
+  let inStepOne = false;
+  const stepLines: string[] = [];
+
+  for (const line of lines) {
+    if (/^##\s+Air-gapped intranet hosting\b/i.test(line)) {
+      inAirGappedSection = true;
+      continue;
+    }
+    if (inAirGappedSection && /^##\s+/.test(line)) {
+      break;
+    }
+    if (!inAirGappedSection) continue;
+
+    if (!inStepOne) {
+      if (/^\s*1\.\s+/.test(line)) {
+        inStepOne = true;
+        stepLines.push(line);
+      }
+    } else if (/^\s*2\.\s+/.test(line)) {
+      break;
+    } else {
+      stepLines.push(line);
+    }
+  }
+
+  return stepLines.length > 0 ? stepLines.join('\n') : null;
+}
+
+/**
+ * Verifies that every release asset hashed into `SHA256SUMS` in `.github/workflows/release.yml`
+ * is downloaded in `docs/public/SELF_HOSTING.md` across the `curl`, `gh release download`,
+ * and air-gapped download instructions.
+ */
+export function verifySelfHostingSha256SumsParity(
+  selfHostingContent: string,
+  releaseWorkflowContent: string,
+): DocConstantIssue[] {
+  const issues: DocConstantIssue[] = [];
+  const file = 'docs/public/SELF_HOSTING.md';
+  const hashedAssets = extractReleaseSha256SumsAssets(releaseWorkflowContent);
+
+  const codeBlocks = extractFencedCodeBlocks(selfHostingContent);
+  const curlBlock = codeBlocks.find((block) =>
+    block.split(/\r?\n/).some((line) => /^\s*curl\s+/.test(line) && line.includes('SHA256SUMS')),
+  );
+  const ghDownloadBlock = codeBlocks.find((block) => block.includes('gh release download'));
+  const airGappedDownloadStep = extractAirGappedDownloadStep(selfHostingContent);
+
+  if (!curlBlock) {
+    issues.push({
+      file,
+      message: 'Missing curl release download code block in self-hosting documentation.',
+      hint: `Ensure ${file} includes a fenced bash block that downloads SHA256SUMS and every hashed release asset with curl.`,
+    });
+  }
+
+  if (!ghDownloadBlock) {
+    issues.push({
+      file,
+      message: 'Missing "gh release download" code block in self-hosting documentation.',
+      hint: `Ensure ${file} includes a fenced bash block that downloads SHA256SUMS and every hashed release asset with gh release download.`,
+    });
+  }
+
+  if (!airGappedDownloadStep) {
+    issues.push({
+      file,
+      message: 'Missing air-gapped download step in self-hosting documentation.',
+      hint: `Ensure ${file} includes step 1 under "## Air-gapped intranet hosting" listing every asset hashed into SHA256SUMS.`,
+    });
+  }
+
+  for (const asset of hashedAssets) {
+    const shellAsset = asset.replaceAll('vX.Y.Z', '${VERSION}');
+
+    if (curlBlock) {
+      const hasCurlDownload = curlBlock
+        .split(/\r?\n/)
+        .some(
+          (line) =>
+            /^\s*curl\s+/.test(line) &&
+            (line.includes(`/${shellAsset}`) || line.includes(`/${asset}`)),
+        );
+      if (!hasCurlDownload) {
+        issues.push({
+          file,
+          message: `Release asset "${asset}" is hashed into SHA256SUMS in .github/workflows/release.yml but missing from the curl download block.`,
+          hint: `Add \`curl -fsSLO "\${BASE}/${shellAsset}"\` to the curl download block in ${file}.`,
+        });
+      }
+    }
+
+    if (ghDownloadBlock) {
+      const ghCandidates = [
+        `--pattern "${shellAsset}"`,
+        `--pattern '${shellAsset}'`,
+        `--pattern ${shellAsset}`,
+        `--pattern "${asset}"`,
+        `--pattern '${asset}'`,
+        `--pattern ${asset}`,
+      ];
+      const hasGhDownload = ghCandidates.some((candidate) => ghDownloadBlock.includes(candidate));
+      if (!hasGhDownload) {
+        issues.push({
+          file,
+          message: `Release asset "${asset}" is hashed into SHA256SUMS in .github/workflows/release.yml but missing from the "gh release download" block.`,
+          hint: `Add \`--pattern "${shellAsset}"\` to the "gh release download" block in ${file}.`,
+        });
+      }
+    }
+
+    if (airGappedDownloadStep) {
+      const hasAirGappedDownload =
+        airGappedDownloadStep.includes(asset) || airGappedDownloadStep.includes(shellAsset);
+      if (!hasAirGappedDownload) {
+        issues.push({
+          file,
+          message: `Release asset "${asset}" is hashed into SHA256SUMS in .github/workflows/release.yml but missing from the air-gapped download instructions.`,
+          hint: `Add \`${asset}\` to step 1 under "## Air-gapped intranet hosting" in ${file}.`,
+        });
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
  * Reads the package version string from package.json.
  */
 function readPackageJsonVersion(repoRoot: string): string {
@@ -461,6 +709,7 @@ export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocCon
   const productContent = fs.readFileSync(path.join(repoRoot, 'product.md'), 'utf8');
   const scalingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SCALING.md'), 'utf8');
   const selfHostingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SELF_HOSTING.md'), 'utf8');
+  const releaseWorkflowContent = fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8');
   const rustMdContent = fs.readFileSync(path.join(repoRoot, 'docs/RUST.md'), 'utf8');
   const agentsMdContent = fs.readFileSync(path.join(repoRoot, 'AGENTS.md'), 'utf8');
   const contributingMdContent = fs.readFileSync(path.join(repoRoot, 'CONTRIBUTING.md'), 'utf8');
@@ -474,6 +723,7 @@ export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocCon
     ...verifyScalingBundleLimits(scalingContent),
     ...verifyReadmeAndProductBundleLimits(readmeContent, productContent),
     ...verifySelfHostingReleaseVersion(selfHostingContent, packageJsonVersion),
+    ...verifySelfHostingSha256SumsParity(selfHostingContent, releaseWorkflowContent),
     ...verifyRustWasmDocs(rustMdContent, wasmReport),
     ...verifyReadmeWasmRange(readmeContent, wasmReport),
     ...verifyGuardrailDocs(agentsMdContent, contributingMdContent, jscpdThreshold, prePushContent),

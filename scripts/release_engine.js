@@ -536,6 +536,7 @@ export function formatReleaseNotes(version, changelogBody, previousVersion = nul
   const cleanPrev = previousVersion ? previousVersion.replace(/^v/, '').trim() : '';
   const prevTag = cleanPrev ? `v${cleanPrev}` : null;
   const archive = `qrcraftly-${tag}.tar.gz`;
+  const sbom = `qrcraftly-${tag}.cdx.json`;
 
   let body;
   if (!changelogBody || changelogBody.trim().length === 0) {
@@ -583,12 +584,13 @@ export function formatReleaseNotes(version, changelogBody, previousVersion = nul
     '',
     '### Verification',
     '',
-    'Verify release archive and `MANIFEST.sha256` integrity and SLSA build provenance:',
+    `Verify release archive, \`MANIFEST.sha256\`, and \`${sbom}\` integrity, SLSA build provenance, and CycloneDX SBOM attestation:`,
     '',
     '```bash',
     'sha256sum -c SHA256SUMS',
     `gh attestation verify ${archive} --repo fderuiter/QRCraftly-web`,
     'gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web',
+    `gh attestation verify ${archive} --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom`,
     '```',
   ].join('\n');
 }

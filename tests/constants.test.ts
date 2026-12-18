@@ -3,6 +3,7 @@ import { join } from 'path';
 import {
   MIN_SELF_HOSTING_RELEASE_VERSION,
   extractPrePushProductionKnipCommand,
+  extractReleaseSha256SumsAssets,
   extractSelfHostingExampleTags,
   verifyDocConstants,
   verifyGuardrailDocs,
@@ -12,6 +13,7 @@ import {
   verifyRustWasmDocs,
   verifyScalingBundleLimits,
   verifySelfHostingReleaseVersion,
+  verifySelfHostingSha256SumsParity,
 } from '../scripts/verify_doc_constants';
 import { SYSTEM_LIMITS } from '../src/packages/scannability';
 import { IMAGE_UPLOAD_LIMITS } from '../src/packages/core/security';
@@ -306,5 +308,114 @@ describe('Automated Unit Test Verification for Centralized Constants', () => {
         hint: expect.stringContaining('pnpm exec knip --production'),
       }),
     ]);
+  });
+
+  it('verifies self-hosting download instructions stay in parity with SHA256SUMS inputs in release.yml', () => {
+    const selfHostingContent = readFileSync(join(import.meta.dirname, '../docs/public/SELF_HOSTING.md'), 'utf8');
+    const releaseWorkflowContent = readFileSync(
+      join(import.meta.dirname, '../.github/workflows/release.yml'),
+      'utf8',
+    );
+
+    expect(extractReleaseSha256SumsAssets(releaseWorkflowContent)).toEqual([
+      'qrcraftly-vX.Y.Z.tar.gz',
+      'MANIFEST.sha256',
+      'qrcraftly-vX.Y.Z.cdx.json',
+    ]);
+    expect(verifySelfHostingSha256SumsParity(selfHostingContent, releaseWorkflowContent)).toEqual([]);
+  });
+
+  it('reports parity issues when SBOM downloads are omitted or new SHA256SUMS entries are added', () => {
+    const selfHostingContent = readFileSync(join(import.meta.dirname, '../docs/public/SELF_HOSTING.md'), 'utf8');
+    const releaseWorkflowContent = readFileSync(
+      join(import.meta.dirname, '../.github/workflows/release.yml'),
+      'utf8',
+    );
+
+    const missingCurlSbom = selfHostingContent.replace(
+      'curl -fsSLO "${BASE}/qrcraftly-${VERSION}.cdx.json"\n',
+      '',
+    );
+    expect(verifySelfHostingSha256SumsParity(missingCurlSbom, releaseWorkflowContent)).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('qrcraftly-vX.Y.Z.cdx.json'),
+        hint: expect.stringContaining('curl -fsSLO "${BASE}/qrcraftly-${VERSION}.cdx.json"'),
+      }),
+    ]);
+
+    const missingGhSbom = selfHostingContent.replace(
+      '  --pattern "MANIFEST.sha256" \\\n  --pattern "qrcraftly-${VERSION}.cdx.json"\n',
+      '  --pattern "MANIFEST.sha256"\n',
+    );
+    expect(verifySelfHostingSha256SumsParity(missingGhSbom, releaseWorkflowContent)).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('gh release download'),
+        hint: expect.stringContaining('--pattern "qrcraftly-${VERSION}.cdx.json"'),
+      }),
+    ]);
+
+    const missingAirGappedSbom = selfHostingContent.replace(
+      '1. On a connected workstation, download `qrcraftly-vX.Y.Z.tar.gz`, `SHA256SUMS`, `MANIFEST.sha256`, and `qrcraftly-vX.Y.Z.cdx.json`',
+      '1. On a connected workstation, download `qrcraftly-vX.Y.Z.tar.gz`, `SHA256SUMS`, and `MANIFEST.sha256`',
+    );
+    expect(verifySelfHostingSha256SumsParity(missingAirGappedSbom, releaseWorkflowContent)).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/SELF_HOSTING.md',
+        message: expect.stringContaining('air-gapped download instructions'),
+        hint: expect.stringContaining('qrcraftly-vX.Y.Z.cdx.json'),
+      }),
+    ]);
+
+    const workflowWithNewAsset = releaseWorkflowContent.replace(
+      '          sha256sum "$SBOM_NAME" >> SHA256SUMS',
+      '          SIG_NAME="qrcraftly-v${VERSION}.sig"\n          sha256sum "$SBOM_NAME" >> SHA256SUMS\n          sha256sum "$SIG_NAME" >> SHA256SUMS',
+    );
+    const newAssetIssues = verifySelfHostingSha256SumsParity(selfHostingContent, workflowWithNewAsset);
+    expect(newAssetIssues).toHaveLength(3);
+    expect(newAssetIssues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          file: 'docs/public/SELF_HOSTING.md',
+          message: expect.stringContaining('qrcraftly-vX.Y.Z.sig'),
+          hint: expect.stringContaining('curl'),
+        }),
+        expect.objectContaining({
+          file: 'docs/public/SELF_HOSTING.md',
+          message: expect.stringContaining('qrcraftly-vX.Y.Z.sig'),
+          hint: expect.stringContaining('gh release download'),
+        }),
+        expect.objectContaining({
+          file: 'docs/public/SELF_HOSTING.md',
+          message: expect.stringContaining('qrcraftly-vX.Y.Z.sig'),
+          hint: expect.stringContaining('Air-gapped intranet hosting'),
+        }),
+      ]),
+    );
+  });
+
+  it('fails closed when release.yml SHA256SUMS commands cannot be parsed or SELF_HOSTING.md sections are missing', () => {
+    const releaseWorkflowContent = readFileSync(
+      join(import.meta.dirname, '../.github/workflows/release.yml'),
+      'utf8',
+    );
+
+    expect(() => extractReleaseSha256SumsAssets('name: empty workflow\n')).toThrow(
+      'missing a "sha256sum ... > SHA256SUMS" command',
+    );
+    expect(() =>
+      extractReleaseSha256SumsAssets('          sha256sum "$UNDECLARED_ASSET" > SHA256SUMS\n'),
+    ).toThrow('unresolved shell variable "$UNDECLARED_ASSET"');
+
+    const emptyDocIssues = verifySelfHostingSha256SumsParity('# Empty doc\n', releaseWorkflowContent);
+    expect(emptyDocIssues).toHaveLength(3);
+    expect(emptyDocIssues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ message: expect.stringContaining('Missing curl release download') }),
+        expect.objectContaining({ message: expect.stringContaining('Missing "gh release download"') }),
+        expect.objectContaining({ message: expect.stringContaining('Missing air-gapped download step') }),
+      ]),
+    );
   });
 });
