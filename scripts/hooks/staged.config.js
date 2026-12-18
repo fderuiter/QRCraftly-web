@@ -81,6 +81,17 @@ export default [
     commands: eslintAndPrettier(),
   },
   {
+    name: 'ESLint config and rules',
+    match: (file) => file === 'eslint.config.js' || file.startsWith('eslint/'),
+    commands: [
+      {
+        label: 'ESLint (whole repo)',
+        run: ['eslint', '.', '--max-warnings', '0'],
+        files: false,
+      },
+    ],
+  },
+  {
     name: 'CSS, JSON and YAML',
     match: (file) => /\.(?:css|json|yml|yaml)$/.test(file),
     commands: [prettier()],

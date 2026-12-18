@@ -290,4 +290,54 @@ describe('scripts/hooks/gate.js git integration', () => {
       }),
     ).toBe('run');
   });
+
+  it('does not skip pre-commit, pre-push, or pre-push ShellCheck gates when a hook or code file is renamed to Markdown', () => {
+    write('.githooks/pre-push', '#!/bin/sh\nset -eu\necho "hook body"\n');
+    git('add', '.githooks/pre-push');
+    git('commit', '--quiet', '-m', 'add hook');
+    const baseSha = git('rev-parse', 'HEAD');
+
+    git('checkout', '--quiet', '-b', 'chore/rename-hook');
+    fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
+    git('mv', '.githooks/pre-push', 'docs/old-hook.md');
+
+    expect(decidePreCommit({ root: repo })).toBe('run');
+
+    git('commit', '--quiet', '-m', 'rename hook to markdown');
+    const renamedSha = git('rev-parse', 'HEAD');
+
+    expect(
+      decidePrePush({
+        root: repo,
+        stdinText: `refs/heads/chore/rename-hook ${renamedSha} refs/heads/chore/rename-hook ${baseSha}\n`,
+      }),
+    ).toBe('run');
+    expect(decidePrePush({ root: repo, stdinText: '' })).toBe('run');
+    expect(
+      decidePrePushShell({
+        root: repo,
+        stdinText: `refs/heads/chore/rename-hook ${renamedSha} refs/heads/chore/rename-hook ${baseSha}\n`,
+      }),
+    ).toBe('run');
+    expect(decidePrePushShell({ root: repo, stdinText: '' })).toBe('run');
+  });
+
+  it('keeps docs-only fast paths for genuine Markdown-only renames', () => {
+    write('docs/old-guide.md', '# Guide\nSome content\n');
+    git('add', 'docs/old-guide.md');
+    git('commit', '--quiet', '-m', 'add guide');
+    const baseSha = git('rev-parse', 'HEAD');
+
+    git('mv', 'docs/old-guide.md', 'docs/new-guide.md');
+    expect(decidePreCommit({ root: repo })).toBe('skip');
+
+    git('commit', '--quiet', '-m', 'rename guide');
+    const renamedSha = git('rev-parse', 'HEAD');
+    expect(
+      decidePrePush({
+        root: repo,
+        stdinText: `refs/heads/main ${renamedSha} refs/heads/main ${baseSha}\n`,
+      }),
+    ).toBe('skip');
+  });
 });

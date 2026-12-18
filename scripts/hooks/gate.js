@@ -109,7 +109,7 @@ function findBaseRef(root, git) {
       git(['rev-parse', '--verify', '--quiet', candidate], root);
       return candidate;
     } catch {
-      // fail-open: allow -- probe the next base branch candidate when this ref does not exist
+      // fail-open-audit: allow -- probe the next base branch candidate when this ref does not exist
     }
   }
   return null;
@@ -121,7 +121,7 @@ function findBaseRef(root, git) {
  * @returns {'run' | 'skip'}
  */
 export function decidePreCommit({ root, git = runGit }) {
-  const allStaged = splitNul(git(['diff', '--cached', '--name-only', '-z'], root));
+  const allStaged = splitNul(git(['diff', '--cached', '--name-only', '-z', '--no-renames'], root));
   return hasCodeFiles(allStaged) ? 'run' : 'skip';
 }
 
@@ -144,10 +144,10 @@ function decidePrePushWithPredicate({ stdinText, root, git = runGit, predicate }
     const baseRef = findBaseRef(root, git);
     if (!baseRef) return 'run';
     try {
-      const files = splitNul(git(['diff', '--name-only', '-z', `${baseRef}...HEAD`], root));
+      const files = splitNul(git(['diff', '--name-only', '-z', '--no-renames', `${baseRef}...HEAD`], root));
       return predicate(files) ? 'run' : 'skip';
     } catch {
-      // fail-open: allow -- fail safe by running pre-push checks when git diff cannot be computed
+      // fail-open-audit: allow -- fail safe by running pre-push checks when git diff cannot be computed
       return 'run';
     }
   }
@@ -172,10 +172,10 @@ function decidePrePushWithPredicate({ stdinText, root, git = runGit, predicate }
     }
 
     try {
-      const files = splitNul(git(['diff', '--name-only', '-z', range], root));
+      const files = splitNul(git(['diff', '--name-only', '-z', '--no-renames', range], root));
       if (predicate(files)) return 'run';
     } catch {
-      // fail-open: allow -- fail safe by running pre-push checks when git diff cannot be computed
+      // fail-open-audit: allow -- fail safe by running pre-push checks when git diff cannot be computed
       return 'run';
     }
   }
