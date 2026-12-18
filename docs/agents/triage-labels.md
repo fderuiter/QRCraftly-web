@@ -69,20 +69,35 @@ These additive labels help external contributors discover issues they can pick u
 
 Repository settings and live GitHub Issues state are managed outside Git via the GitHub UI or `gh` CLI (see [issue-tracker.md](./issue-tracker.md)). GitHub Discussions is enabled and linked from `README.md`, `CONTRIBUTING.md`, and `.github/ISSUE_TEMPLATE/config.yml`.
 
-The weekly `Tracker Hygiene` workflow (`.github/workflows/tracker-hygiene.yml`, running `scripts/ci/tracker_hygiene.js` every Monday at 09:00 UTC or via `workflow_dispatch`) audits open starter queues and obsolete private-repo issue titles automatically. It never auto-closes or auto-labels user issues; instead, it writes a summary to `$GITHUB_STEP_SUMMARY` and opens, updates, or closes one marked alert issue (`<!-- tracker-hygiene -->`) assigned to `fderuiter` via `scripts/ci/alert_issue.js`.
+The weekly `Tracker Hygiene` workflow (`.github/workflows/tracker-hygiene.yml`, running `scripts/ci/tracker_hygiene.js` every Monday at 09:00 UTC or via `workflow_dispatch`) audits open starter queues and obsolete private-repo issue titles automatically. Scheduled runs are strictly read-only on user issues: they write a summary to `$GITHUB_STEP_SUMMARY` and open, update, or close one marked alert issue (`<!-- tracker-hygiene -->`) assigned to `fderuiter` via `scripts/ci/alert_issue.js`.
 
-Maintainers keep the public tracker aligned with the public AGPL-3.0-or-later repository state through these ongoing checks:
+Maintainers can reconcile findings either with the `workflow_dispatch` reconciliation mode or directly with `gh`:
 
-1. **Keep starter queues populated**: Periodically review open, self-contained issues and apply `good first issue` and `help wanted` (using the criteria above) so the filtered links in `CONTRIBUTING.md` always return actionable starting points for external contributors:
+1. **Preview reconciliation with `workflow_dispatch` (`dry_run: true`, default)**: Pass explicit comma-separated issue numbers for `close_obsolete_issues`, `add_good_first_issue`, and `add_help_wanted` and inspect the reconciliation table in `$GITHUB_STEP_SUMMARY` before mutating any issue:
+
+   ```bash
+   gh workflow run tracker-hygiene.yml \
+     -f dry_run=true \
+     -f close_obsolete_issues="1431" \
+     -f add_good_first_issue="<number>" \
+     -f add_help_wanted="<number>"
+   ```
+
+2. **Apply reconciliation with `workflow_dispatch` (`dry_run: false`)**: Once the dry-run summary looks right, rerun with `dry_run=false`. The script validates every issue number (rejecting invalid, duplicate, or non-open targets and refusing to close any issue whose title does not match `PRIVATE_REPO_TITLE_PATTERNS`), closes obsolete private-repo issues as `not planned`, applies the starter labels, re-audits the tracker, and closes the `<!-- tracker-hygiene -->` alert issue in the same run when checks pass:
+
+   ```bash
+   gh workflow run tracker-hygiene.yml \
+     -f dry_run=false \
+     -f close_obsolete_issues="1431" \
+     -f add_good_first_issue="<number>" \
+     -f add_help_wanted="<number>"
+   ```
+
+3. **Direct `gh` CLI fallback**: You can also apply starter labels and resolve obsolete private-repository issues directly from the terminal (for example, closing `#1431` as not planned and reviewing `#1432` to confirm public Dependabot alerts and secret scanning or remove private-repo scope):
 
    ```bash
    gh issue edit <number> --add-label "good first issue"
    gh issue edit <number> --add-label "help wanted"
-   ```
-
-2. **Verify public-repo tracker state**: Ensure no open issues contradict the public open-source status or reference obsolete private-repository plans. If still open on GitHub, close `#1431` as not planned (referencing PR `#1883` and the public AGPL-3.0-or-later status) and review `#1432` to either close it after confirming public Dependabot alerts and secret scanning or update it to remove private-repo plans:
-
-   ```bash
    gh issue close 1431 --reason "not planned" --comment "Closing as not planned: the repository remains public under AGPL-3.0-or-later (see PR #1883)."
    gh issue view 1432
    ```
