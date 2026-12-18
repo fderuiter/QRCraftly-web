@@ -95,4 +95,16 @@ describe('browser sink inventory (#1350)', () => {
     const users = files.filter(({ file, text }) => file !== 'src/components/ui/SanitizedHtml.tsx' && /<SanitizedHtml\b/.test(text)).map(({ file }) => file);
     expect(users).toEqual(['src/pages/security/+Page.tsx']);
   });
+
+  it('keeps trustedBuildHtml calls in SanitizedHtml only (#1172)', () => {
+    const callers = files
+      .filter(
+        ({ file, text }) =>
+          file !== 'src/packages/core/lib/trustedTypes.ts' &&
+          file !== 'src/packages/core/security.ts' &&
+          /\btrustedBuildHtml\b/.test(text),
+      )
+      .map(({ file }) => file);
+    expect(callers).toEqual(['src/components/ui/SanitizedHtml.tsx']);
+  });
 });
