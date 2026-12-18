@@ -90,6 +90,7 @@ function hashFile(file) {
   try {
     return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   } catch {
+    // fail-open-audit: allow -- unreadable file hashes to null so fixer change detection degrades safely
     return null;
   }
 }
@@ -121,6 +122,7 @@ function runCommand(args, files, { root, maxArgLength }) {
     try {
       execBinary(executable, [...leading, ...chunk], { cwd: root, shell: false, stdio: 'inherit' });
     } catch (error) {
+      // fail-open-audit: allow -- propagates non-zero command failure as { ok: false, status } to caller
       const status = typeof error?.status === 'number' ? error.status : 1;
       return { ok: false, status, files: chunk };
     }
@@ -141,7 +143,7 @@ function runCommand(args, files, { root, maxArgLength }) {
  * @returns {number} The exit code: 0 when every command passed.
  */
 export function runStaged({ root, rules, maxArgLength = DEFAULT_MAX_ARG_LENGTH, log = console.log, error = console.error }) {
-  const allStaged = splitNul(git(['diff', '--cached', '--name-only', '-z'], root));
+  const allStaged = splitNul(git(['diff', '--cached', '--name-only', '-z', '--no-renames'], root));
   if (allStaged.length === 0) {
     log('pre-commit: no staged files to check.');
     return 0;

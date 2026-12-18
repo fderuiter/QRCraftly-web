@@ -17,7 +17,7 @@ runs:
       shell: bash
 
     - name: Run ShellCheck Static Analysis
-      run: shellcheck scripts/ci/*.sh scripts/wizards/*.sh .githooks/pre-commit .githooks/pre-push
+      run: pnpm run check:shellcheck
       shell: bash
 
     - name: Run Secret Scanning Guardrail

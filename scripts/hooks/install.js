@@ -43,6 +43,7 @@ export function installHooks({ cwd, env = process.env }) {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch {
+    // fail-open-audit: allow -- prepare script skips hook installation quietly when git config fails
     return { installed: false, reason: 'git config failed' };
   }
   return { installed: true, reason: `core.hooksPath is ${HOOKS_PATH}` };

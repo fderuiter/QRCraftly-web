@@ -33,6 +33,7 @@ function git(args, cwd) {
   try {
     return execBinary('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
+    // fail-open-audit: allow -- callers treat null git output as diff failure and fail safe to scanning all tracked files
     return null;
   }
 }

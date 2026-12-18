@@ -234,6 +234,39 @@ describe('scripts/hooks/staged.js', () => {
     ]);
   });
 
+  it('triggers whole-repo rules for the deleted source path on git mv to Markdown without passing deleted paths to per-file commands', () => {
+    write('src/retired.ts', 'export const retired = true;\n');
+    git('add', 'src/retired.ts');
+    git('commit', '--quiet', '-m', 'add retired source file');
+
+    fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
+    git('mv', 'src/retired.ts', 'docs/retired.md');
+
+    const result = runStagedScript(
+      config(`[
+        { name: 'every staged file', match: () => true, commands: [
+          { label: 'per-file', run: ['node', STUB(log), 'all-per-file'] },
+        ] },
+        { name: 'code whole-repo', match: (f) => f.endsWith('.ts'), commands: [
+          { label: 'ts-per-file', run: ['node', STUB(log), 'ts-per-file'] },
+          { label: 'ts-whole', run: ['node', STUB(log), 'ts-whole'], files: false },
+        ] },
+        { name: 'Markdown', match: (f) => f.endsWith('.md'), commands: [
+          { label: 'md-per-file', run: ['node', STUB(log), 'md-per-file'] },
+          { label: 'md-whole', run: ['node', STUB(log), 'md-whole'], files: false },
+        ] },
+      ]`),
+    );
+
+    expect(result.status).toBe(0);
+    expect(calls()).toEqual([
+      { label: 'all-per-file', files: ['docs/retired.md'] },
+      { label: 'ts-whole', files: [] },
+      { label: 'md-per-file', files: ['docs/retired.md'] },
+      { label: 'md-whole', files: [] },
+    ]);
+  });
+
   const FIXER = `[{ name: 'ts', match: (f) => f.endsWith('.ts'), commands: [{ label: 'Fixer', run: ['node', STUB(fix)], check: ['node', STUB(check)] }] }]`;
 
   it('re-adds fully staged files that a fixer changed', () => {
@@ -398,6 +431,24 @@ describe('scripts/hooks/staged.config.js', () => {
         check: ['prettier', '--check'],
       },
     ]);
+  });
+
+  it('runs whole-repo ESLint with files: false when eslint.config.js or eslint/** changes', () => {
+    const eslintConfigRule = stagedRules.find((rule) => rule.name === 'ESLint config and rules');
+    expect(eslintConfigRule).toBeDefined();
+    expect(eslintConfigRule?.commands).toEqual([
+      {
+        label: 'ESLint (whole repo)',
+        run: ['eslint', '.', '--max-warnings', '0'],
+        files: false,
+      },
+    ]);
+    for (const file of ['eslint.config.js', 'eslint/rules/exec-through-helper.js', 'eslint/legacy-type-assertions.js']) {
+      expect(eslintConfigRule?.match(file), `should match ${file}`).toBe(true);
+    }
+    for (const file of ['src/App.tsx', 'README.md', 'scripts/lint.js', 'docs/eslint.config.js']) {
+      expect(eslintConfigRule?.match(file), `should not match ${file}`).toBe(false);
+    }
   });
 
   it.each(['a.css', 'a.json', 'a.yml', 'a.yaml'])('formats %s with Prettier', (file) => {

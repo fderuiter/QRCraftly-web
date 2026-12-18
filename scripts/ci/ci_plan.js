@@ -142,6 +142,7 @@ function parseLabels(raw) {
     const labels = JSON.parse(raw || '[]');
     return Array.isArray(labels) ? labels.filter(label => typeof label === 'string') : [];
   } catch {
+    // fail-open-audit: allow -- malformed LABELS JSON falls back to empty label list rather than crashing CI planning
     return [];
   }
 }

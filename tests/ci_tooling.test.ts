@@ -78,7 +78,7 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
 
     // Shared static-security-checks composite action runs lint, ShellCheck, secret scan, Python setup, and Semgrep.
     expect(staticChecksAction).toContain('run: pnpm run lint');
-    expect(staticChecksAction).toContain('shellcheck scripts/ci/*.sh scripts/wizards/*.sh .githooks/pre-commit .githooks/pre-push');
+    expect(staticChecksAction).toContain('run: pnpm run check:shellcheck');
     expect(staticChecksAction).toContain('run: node scripts/secret-scanner.js');
     expect(staticChecksAction).toMatch(/uses: actions\/setup-python@[0-9a-f]{40}/);
     const pipInstallMatches = staticChecksAction.match(/pip install --require-hashes -r requirements\.txt/g) ?? [];
@@ -871,7 +871,15 @@ describe('Branch cleanup workflow (cleanup.yml)', () => {
 const FAIL_OPEN_ALLOW_MARKER = 'fail-open-audit: allow';
 
 function collectGuardrailScripts(): string[] {
-  const scripts = new Set<string>(['scripts/utils/auditRunner.js']);
+  const scripts = new Set<string>([
+    'scripts/utils/auditRunner.js',
+    'scripts/hooks/gate.js',
+    'scripts/hooks/staged.js',
+    'scripts/hooks/install.js',
+    'scripts/ci/changed_files.js',
+    'scripts/ci/ci_plan.js',
+    'scripts/ci/ci_gate.js',
+  ]);
 
   const addNodeScriptsFromBody = (scriptBody: string) => {
     for (const segment of scriptBody.split(/\s*(?:&&|\|\||;)\s*/)) {
