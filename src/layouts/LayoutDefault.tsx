@@ -24,10 +24,10 @@ import { ThemeProvider } from '../context/ThemeContext';
 import { ServiceWorkerUpdatePrompt } from '../components/ServiceWorkerUpdatePrompt';
 import { AppShell } from '../components/AppShell';
 import { PageContentContext } from '../data/PageContentContext';
-import type { PageContent } from '../data/pageContent';
+import type { AnyPageContent } from '../data/pageContent';
 import { usePageContext } from 'vike-react/usePageContext';
 
-function isPageContent(value: unknown): value is PageContent {
+function isPageContent(value: unknown): value is AnyPageContent {
   return typeof value === 'object' && value !== null && 'title' in value && typeof value.title === 'string';
 }
 
@@ -42,9 +42,16 @@ function isPageContent(value: unknown): value is PageContent {
  */
 export default function LayoutDefault({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
-  // The page's own content from the global `+data` hook (#1058).
-  const rawData: unknown = usePageContext()?.data;
-  const content = isPageContent(rawData) ? rawData : null;
+  // Full prose is attached on the server (`serverPageContent`, excluded from `passToClient`);
+  // in the browser, `pageContext.data` carries only the minimal `ClientPageContent`.
+  const pageContext = usePageContext();
+  const rawServerData: unknown = pageContext?.serverPageContent;
+  const rawClientData: unknown = pageContext?.data;
+  const content = isPageContent(rawServerData)
+    ? rawServerData
+    : isPageContent(rawClientData)
+      ? rawClientData
+      : null;
   useEffect(() => {
     setHydrated(true);
   }, []);

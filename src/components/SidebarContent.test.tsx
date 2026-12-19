@@ -210,4 +210,52 @@ describe('Generator page template (#1029)', () => {
     const related = screen.getByRole('heading', { name: 'More QR code types' });
     expect(faq.compareDocumentPosition(related) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it('preserves prerendered sidebar HTML on initial hydration and toggles FAQ accordions via delegation', async () => {
+    const { renderToString } = await import('react-dom/server');
+    const { fireEvent } = await import('@testing-library/react');
+    const { PageContentContext } = await import('@/data/PageContentContext');
+    const { buildPageContent, toClientPageContent } = await import('@/data/pageProseBuilder');
+
+    const fullPage = buildPageContent({ urlPathname: '/wifi-qr-code' });
+    const clientPage = toClientPageContent(fullPage);
+
+    const ssrHtml = renderToString(
+      <PageContentContext.Provider value={fullPage}>
+        <PageCopyContext.Provider value={pageCopy('wifi-qr-code')}>
+          <SidebarContent toolId="wifi-qr-code" />
+        </PageCopyContext.Provider>
+      </PageContentContext.Provider>,
+    );
+
+    const container = document.createElement('div');
+    container.innerHTML = ssrHtml;
+    document.body.appendChild(container);
+
+    const { unmount } = render(
+      <PageContentContext.Provider value={clientPage}>
+        <SidebarContent toolId="wifi-qr-code" />
+      </PageContentContext.Provider>,
+      { container, hydrate: true },
+    );
+
+    const faqButton = container.querySelector<HTMLButtonElement>('button[aria-controls][aria-expanded]');
+    expect(faqButton).not.toBeNull();
+    const panelId = faqButton!.getAttribute('aria-controls')!;
+    const panel = document.getElementById(panelId)!;
+
+    expect(faqButton!.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.hidden).toBe(true);
+
+    fireEvent.click(faqButton!);
+    expect(faqButton!.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.hidden).toBe(false);
+
+    fireEvent.click(faqButton!);
+    expect(faqButton!.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.hidden).toBe(true);
+
+    unmount();
+    container.remove();
+  });
 });

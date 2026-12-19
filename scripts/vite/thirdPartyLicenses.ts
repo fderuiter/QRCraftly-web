@@ -61,6 +61,7 @@ export type ShippedPackageSummary = Omit<ShippedPackage, 'licenseText' | 'notice
 export const LICENSES_FILE = 'third-party-licenses.txt';
 
 import { DOCS_MANIFEST_ID } from './docsManifest';
+import { PAGE_PROSE_LOADER_ID, PAGE_PROSE_ROUTE_PREFIX } from './pageProseModules';
 
 const VIRTUAL_ID = 'virtual:shipped-packages';
 const RESOLVED_VIRTUAL_ID = `\0${VIRTUAL_ID}`;
@@ -134,6 +135,8 @@ export function packageOfModule(moduleId: string): { name: string; dir?: string 
   if (id === VIRTUAL_ID) return null;
   // The /security page's docs, compiled from our own Markdown (scripts/vite/docsManifest.ts).
   if (id === DOCS_MANIFEST_ID) return null;
+  // Code-split lazy per-route prose modules built from our own src/data (scripts/vite/pageProseModules.ts).
+  if (id === PAGE_PROSE_LOADER_ID || id.startsWith(PAGE_PROSE_ROUTE_PREFIX)) return null;
   // Entry glue Vike generates for each page.
   if (id.startsWith('virtual:vike:')) return { name: 'vike' };
   return isVirtual ? { unknown: moduleId.slice(1) } : null;

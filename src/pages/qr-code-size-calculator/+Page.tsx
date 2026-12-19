@@ -23,7 +23,7 @@ import { acceptIncomingContent } from '@/components/inputs/retainedDrafts';
 import { stageGeneratorContent } from '@/context/QRContext';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { QR_TYPE_ROUTES } from '@/data/navigation';
-import { usePageContent } from '@/data/PageContentContext';
+import { hasFullPageContent, usePageContent } from '@/data/PageContentContext';
 import { getRepositoryTreeUrl } from '@/data/repository';
 import type { ToolCopy } from '@/data/copy/types';
 import { QRType, type QRErrorCorrectionLevel } from '@/packages/core/types';
@@ -54,7 +54,7 @@ function openInGeneratorFromCalculator(content: string, errorCorrectionLevel: QR
  */
 export default function Page() {
   const page = usePageContent();
-  const copy = page?.landing ?? NO_COPY;
+  const copy = (hasFullPageContent(page) ? page.landing : undefined) ?? NO_COPY;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">

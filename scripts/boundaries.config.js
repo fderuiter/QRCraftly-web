@@ -173,7 +173,7 @@ export const rules = [
     forbids: (edge) =>
       /^src\/(components|hooks|context|layouts|pages)\//.test(edge.from) &&
       !/^src\/layouts\/Head\.tsx$|^src\/pages\/\+(data|description)\.ts$|\.test\.tsx?$/.test(edge.from) &&
-      /^src\/(data\/(contentRegistry|typeGuides|landingPageContent|relatedPages|pageContent|guides)|utils\/schemaGenerator)\.ts$/.test(
+      /^src\/(data\/(contentRegistry|typeGuides|landingPageContent|relatedPages|pageContent|pageProseBuilder|guides)|utils\/schemaGenerator)\.ts$/.test(
         edge.to,
       ) &&
       !edge.typeOnly,

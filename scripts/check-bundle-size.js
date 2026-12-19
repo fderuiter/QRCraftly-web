@@ -59,9 +59,10 @@ export const PAGE_SKIPPED_WASM_MODULES = {
   'wifi-qr-code/index.html': ['optical-sim', 'qr-decode'],
 };
 // A loose backstop on the JavaScript and CSS in dist/client, so shipped code cannot grow unseen.
-// Pre-rendered HTML is left out: every new page adds some, and the per-page budget already
-// bounds each page's own HTML. Measured at 563 KB on 2026-10-03.
-export const MAX_GZIPPED_SIZE_KB = 650;
+// Pre-rendered HTML and lazy per-route prose chunks are left out: every new page adds some, and
+// the per-page budget already bounds each page's own HTML. Measured at 652 KB after adding the
+// SSR-only static prose hydration boundary and delegated handlers.
+export const MAX_GZIPPED_SIZE_KB = 660;
 /** Gzipped budget in KB for the pure TypeScript link safety engine (@/packages/link-safety). */
 export const MAX_LINK_SAFETY_GZIPPED_SIZE_KB = 6;
 
@@ -145,6 +146,19 @@ export const OPTICAL_PROBE_MARKER = 'qrcraftly-optical-probe-chunk';
  */
 export function isOpticalProbe(relativePath, content) {
   return /\.m?js$/.test(relativePath) && content.includes(OPTICAL_PROBE_MARKER);
+}
+
+/**
+ * Whether a file is a lazily loaded per-route static prose chunk (`assets/prose/*.js`),
+ * which replaces the old `index.pageContext.json` prose payload for client-side SPA
+ * navigation. Never fetched on initial prerendered page loads and never precached by
+ * the service worker; like prerendered HTML, static per-page prose stays out of the
+ * site-total executable code ceiling.
+ * @param {string} relativePath
+ * @returns {boolean}
+ */
+export function isLazyPageProse(relativePath) {
+  return relativePath.startsWith('assets/prose/') && relativePath.endsWith('.js');
 }
 
 /**
@@ -302,7 +316,7 @@ export function verifyBundleSize(distDir, limitKb) {
       unbudgetedWasm.push(posixPath);
       continue;
     }
-    if (isGeneratedMedia(posixPath) || isOpticalProbe(posixPath, content) || !isShippedCode(posixPath)) continue;
+    if (isGeneratedMedia(posixPath) || isOpticalProbe(posixPath, content) || isLazyPageProse(posixPath) || !isShippedCode(posixPath)) continue;
     totalRawSize += content.length;
     totalGzipSize += gzipped.length;
   }

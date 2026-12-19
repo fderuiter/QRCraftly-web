@@ -17,14 +17,17 @@
 */
 
 import type { PageContextServer } from 'vike/types';
-import { buildPageContent, type PageContent } from '@/data/pageContent';
+import { buildPageContent, toClientPageContent, type ClientPageContent } from '@/data/pageContent';
 
 /**
- * Hands each page its own content at prerender time, so the shared content modules stay on the
- * server (#1058). Vike serializes the result into the page's HTML.
+ * Hands each page its full prose on `pageContext.serverPageContent` (excluded from `passToClient`,
+ * so static prose stays SSR-only) and returns only the lightweight {@link ClientPageContent}
+ * that Vike serializes into `vike_pageContext` and `index.pageContext.json`.
  * @param pageContext - The page being rendered.
- * @returns The page's content.
+ * @returns The minimal client-serializable page content.
  */
-export default function data(pageContext: PageContextServer): PageContent {
-  return buildPageContent(pageContext);
+export default function data(pageContext: PageContextServer): ClientPageContent {
+  const fullContent = buildPageContent(pageContext);
+  pageContext.serverPageContent = fullContent;
+  return toClientPageContent(fullContent);
 }

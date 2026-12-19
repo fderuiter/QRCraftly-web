@@ -20,7 +20,7 @@ import { QRTypePage, type AnyInputComponent } from '@/components/QRTypePage';
 import type { AnyInputRuntime } from '@/components/inputs/inputRuntimes';
 import type { QRType } from '@/packages/core/types';
 import { LANDING_PRESETS } from '@/data/landingPages';
-import { usePageContent } from '@/data/PageContentContext';
+import { hasFullPageContent, usePageContent } from '@/data/PageContentContext';
 
 interface LandingPageProps {
   /** Registry id and route of the page (a key of `LANDING_PRESETS`). */
@@ -43,7 +43,8 @@ interface LandingPageProps {
  */
 export function LandingPage({ id, inputComponent, inputRuntime }: LandingPageProps) {
   const preset = LANDING_PRESETS[id];
-  const copy = usePageContent()?.landing;
+  const page = usePageContent();
+  const copy = hasFullPageContent(page) ? page.landing : undefined;
 
   return (
     <QRTypePage<QRType>

@@ -262,3 +262,56 @@ describe('guide schema', () => {
     expect(page['@type']).toBe('CollectionPage');
   });
 });
+
+describe('CurrentGuideArticle hydration preservation', () => {
+  it('preserves prerendered guide HTML on initial hydration and keeps CopyButton and section copy-link interactive', async () => {
+    const { renderToString } = await import('react-dom/server');
+    const { buildPageContent, toClientPageContent } = await import('@/data/pageProseBuilder');
+    const { fireEvent } = await import('@testing-library/react');
+
+    const fullPage = buildPageContent({ urlPathname: '/guides/developer-integration-guide' });
+    const clientPage = toClientPageContent(fullPage);
+
+    const ssrHtml = renderToString(
+      <PageContentContext.Provider value={fullPage}>
+        <CurrentGuideArticle />
+      </PageContentContext.Provider>,
+    );
+
+    const container = document.createElement('div');
+    container.innerHTML = ssrHtml;
+    document.body.appendChild(container);
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const { unmount } = render(
+      <PageContentContext.Provider value={clientPage}>
+        <CurrentGuideArticle />
+      </PageContentContext.Provider>,
+      { container, hydrate: true },
+    );
+
+    const copyButton = container.querySelector<HTMLButtonElement>('button[data-copy-code="true"]');
+    expect(copyButton).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(copyButton!);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(copyButton?.getAttribute('aria-label')).toBe('Code copied to clipboard');
+
+    const sectionLink = container.querySelector<HTMLAnchorElement>('a[data-copy-section-link]');
+    expect(sectionLink).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(sectionLink!);
+    });
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText.mock.calls[1]?.[0]).toContain(`#${sectionLink?.getAttribute('data-copy-section-link')}`);
+
+    unmount();
+    container.remove();
+  });
+});

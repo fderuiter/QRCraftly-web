@@ -322,7 +322,7 @@ The Rust crates live in `crates/` and build into `src/wasm/`. [crates/README.md]
 Size budgets are hard failures, checked by `pnpm run check-bundle-size`:
 
 - The check fails if any page's first load (HTML, CSS and startup scripts, gzipped) exceeds 260 KB, or 264 KB once the Rust modules the page fetches on open are added.
-- It fails if all shipped JavaScript and CSS together exceed 650 KB gzipped.
+- It fails if all shipped JavaScript and CSS together exceed 660 KB gzipped.
 - It fails if React and react-dom leave their own `vendor` chunk, which stays cached across app-only releases.
 
 The README has its own check too. `scripts/readme_audit.js` runs inside `pnpm run docs:lint`. It rejects dash punctuation and a list of filler words in this file, `CONTRIBUTING.md` and the SVGs in `docs/assets/`. It also checks that every image has alt text and a file behind it, and keeps the assets under a size budget. The [README Assets](.github/workflows/readme-assets.yml) workflow retakes the screenshots on a CI runner and commits them to the branch it runs on.

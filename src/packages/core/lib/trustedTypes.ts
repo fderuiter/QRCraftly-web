@@ -79,9 +79,9 @@ export function getPolicy(): QrcraftlyPolicy | null {
 }
 
 /**
- * Wraps build-time HTML through the `qrcraftly` Trusted Types policy for `SanitizedHtml` (#1172).
- * Never call this on user input or runtime-fetched markup; `tests/xss_sink_inventory.test.ts`
- * restricts its use to `src/components/ui/SanitizedHtml.tsx`.
+ * Wraps build-time HTML through the `qrcraftly` Trusted Types policy for `SanitizedHtml` and
+ * `PrerenderedContentSlot` (#1172). Never call this on user input or runtime-fetched markup;
+ * `tests/xss_sink_inventory.test.ts` restricts its use to those two audited components.
  * @param html - Build-time HTML string.
  * @returns A `TrustedHTML` value where Trusted Types exists, otherwise the raw string unchanged.
  */

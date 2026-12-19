@@ -25,6 +25,14 @@ declare namespace Vike {
   interface ConfigResolved {
     imageAlt?: string;
   }
+  interface PageContext {
+    /**
+     * Full per-page prose populated on the server in `src/pages/+data.ts`.
+     * Excluded from `passToClient` so static prose stays SSR-only and never serializes into
+     * `vike_pageContext` or `index.pageContext.json`.
+     */
+    serverPageContent?: import('./data/pageProseBuilder').PageContent;
+  }
 }
 
 /** Package version from package.json, replaced at build time (see `define` in vite.config.ts). */
@@ -49,4 +57,9 @@ declare module 'virtual:shipped-packages' {
 declare module 'virtual:docs-manifest' {
   const docs: readonly { id: string; filename: string; title: string; html: string }[];
   export default docs;
+}
+
+/** Code-split lazy per-route prose loader for client-side SPA navigation (see `scripts/vite/pageProseModules.ts`). */
+declare module 'virtual:page-prose-loader' {
+  export function loadPageProse(routeId: string): Promise<import('./data/pageProseBuilder').PageContent | null>;
 }

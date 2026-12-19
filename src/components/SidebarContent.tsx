@@ -1,11 +1,14 @@
 import { useContext } from 'react';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
-import { usePageContent } from '@/data/PageContentContext';
+import type { ToolCopy } from '@/data/copy/types';
+import { hasFullPageContent, PageContentContext, usePageContent } from '@/data/PageContentContext';
+import type { PageContent } from '@/data/pageProseBuilder';
 import { getGuideFaqs } from '@/data/guideFaqs';
 import { getRepositoryTreeUrl } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/url';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GuideLinks } from './GuideLinks';
+import { PrerenderedContentSlot } from './ui/PrerenderedContentSlot';
 import { SectionHeading } from './ui/SectionHeading';
 import { Accordion, AccordionItem } from './ui/Accordion';
 
@@ -26,20 +29,80 @@ export function getAboutHeading(name: string): string {
 }
 
 /**
- * Renders the overview, how-to and FAQ sections for a tool's registry entry.
- * @param root0 - Component properties.
- * @param root0.toolId - Content registry id.
- * @param root0.showBreadcrumbs - Whether to show the breadcrumb trail (default `true`).
- * @returns The content sections, or null for unknown ids.
+ * Toggles a prerendered `AccordionItem` disclosure button and its controlled panel in place.
+ * @param button - The disclosure button element.
+ * @param open - Desired expanded state.
  */
-export function SidebarContent({ toolId, showBreadcrumbs = true }: SidebarContentProps) {
-  const page = usePageContent();
-  const copy = useContext(PageCopyContext);
-  const content = page?.tool;
+function setPreservedAccordionOpen(button: HTMLButtonElement, open: boolean): void {
+  const panelId = button.getAttribute('aria-controls');
+  if (!panelId) return;
+  const panel = document.getElementById(panelId);
+  if (!panel) return;
+  button.setAttribute('aria-expanded', String(open));
+  button.classList.toggle('rounded-b-none', open);
+  const chevron = button.querySelector('svg');
+  if (chevron) chevron.classList.toggle('rotate-180', open);
+  panel.hidden = !open;
+}
 
-  if (!page || !content) return null;
+/**
+ * Delegated click handler for prerendered FAQ `AccordionItem` controls preserved across hydration.
+ * @param event - Native click event inside the preserved sidebar slot.
+ */
+function handlePreservedSidebarClick(event: MouseEvent): void {
+  const target = event.target instanceof Element ? event.target : null;
+  const button = target?.closest<HTMLButtonElement>('button[aria-controls][aria-expanded]');
+  if (!button) return;
+  const isOpen = button.getAttribute('aria-expanded') === 'true';
+  setPreservedAccordionOpen(button, !isOpen);
+}
 
-  const displayFaqs = copy?.faqs ?? [];
+/**
+ * Opens any collapsed prerendered FAQ panel containing the current URL hash target.
+ * @param root - Preserved sidebar root element.
+ * @returns Cleanup removing the `hashchange` listener.
+ */
+function mountPreservedAccordionHash(root: HTMLElement): () => void {
+  const openForHash = () => {
+    const rawHash = window.location.hash.slice(1);
+    if (!rawHash) return;
+    let targetId: string;
+    try {
+      targetId = decodeURIComponent(rawHash);
+    } catch {
+      return;
+    }
+    const target = targetId ? document.getElementById(targetId) : null;
+    if (!target || !root.contains(target)) return;
+    const panel = target.closest<HTMLElement>('[role="region"][id]');
+    if (!panel || !panel.hidden) return;
+    const button = root.querySelector<HTMLButtonElement>(`button[aria-controls="${CSS.escape(panel.id)}"]`);
+    if (!button) return;
+    setPreservedAccordionOpen(button, true);
+    requestAnimationFrame(() => target.scrollIntoView());
+    panel.addEventListener('transitionend', () => target.scrollIntoView(), { once: true });
+  };
+  openForHash();
+  window.addEventListener('hashchange', openForHash);
+  return () => window.removeEventListener('hashchange', openForHash);
+}
+
+function SidebarContentBody({
+  page,
+  copy,
+  toolId,
+  showBreadcrumbs,
+}: {
+  page: PageContent;
+  copy: ToolCopy;
+  toolId: string;
+  showBreadcrumbs: boolean;
+}) {
+  const content = page.tool;
+  if (!content) return null;
+
+  const effectiveCopy = copy.howTo || copy.faqs ? copy : (page.landing ?? copy);
+  const displayFaqs = effectiveCopy.faqs ?? [];
 
   const { example, related, gallery, guide } = page;
   // Background reading lives in the FAQ, below the tool, so it never sits in the way (#1354).
@@ -63,7 +126,7 @@ export function SidebarContent({ toolId, showBreadcrumbs = true }: SidebarConten
   }
 
   return (
-    <div id="content-section" className="mt-12 border-t border-line-subtle pt-8 text-fg-soft">
+    <PageContentContext.Provider value={page}>
       {showBreadcrumbs && <Breadcrumbs pageId={toolId} />}
 
       {intro && (
@@ -111,12 +174,12 @@ export function SidebarContent({ toolId, showBreadcrumbs = true }: SidebarConten
         </section>
       )}
 
-      {copy.howTo && copy.howTo.steps && copy.howTo.steps.length > 0 && (
+      {effectiveCopy.howTo && effectiveCopy.howTo.steps && effectiveCopy.howTo.steps.length > 0 && (
         <section className="mb-10">
-          <h2 className="mb-5 text-2xl font-bold text-fg">{copy.howTo.name}</h2>
-          {copy.howTo.description && <p className="mb-5 text-sm text-fg-muted">{copy.howTo.description}</p>}
+          <h2 className="mb-5 text-2xl font-bold text-fg">{effectiveCopy.howTo.name}</h2>
+          {effectiveCopy.howTo.description && <p className="mb-5 text-sm text-fg-muted">{effectiveCopy.howTo.description}</p>}
           <div className="space-y-4">
-            {copy.howTo.steps.map((step, idx) => (
+            {effectiveCopy.howTo.steps.map((step, idx) => (
               <div key={idx} className="flex gap-4 rounded-xl border border-line bg-surface-sunken p-4">
                 <div className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-bold text-accent">
                   {idx + 1}
@@ -194,7 +257,7 @@ export function SidebarContent({ toolId, showBreadcrumbs = true }: SidebarConten
         </section>
       )}
 
-      <GuideLinks />
+      <GuideLinks embedded />
 
       {related.length > 0 && (
         <section className="mb-10" aria-labelledby="related-types-heading">
@@ -202,12 +265,12 @@ export function SidebarContent({ toolId, showBreadcrumbs = true }: SidebarConten
             More QR code types
           </h2>
           <ul className="list-none space-y-2 text-sm">
-            {related.map((page) => {
-              if (!isDangerousUrl(page.href)) {
+            {related.map((relatedPage) => {
+              if (!isDangerousUrl(relatedPage.href)) {
                 return (
-                  <li key={page.id}>
-                    <a href={page.href} className="inline-flex min-h-6 items-center font-semibold text-accent underline-offset-2 hover:underline">
-                      {page.name}
+                  <li key={relatedPage.id}>
+                    <a href={relatedPage.href} className="inline-flex min-h-6 items-center font-semibold text-accent underline-offset-2 hover:underline">
+                      {relatedPage.name}
                     </a>
                   </li>
                 );
@@ -217,6 +280,40 @@ export function SidebarContent({ toolId, showBreadcrumbs = true }: SidebarConten
           </ul>
         </section>
       )}
-    </div>
+    </PageContentContext.Provider>
+  );
+}
+
+/**
+ * Renders the overview, how-to and FAQ sections for a tool's registry entry.
+ * During SSR full prose is rendered into the HTML; during initial client hydration the
+ * prerendered DOM is preserved with delegated FAQ disclosure interactivity, and during
+ * client-side SPA navigation the target route's prose loads lazily.
+ * @param root0 - Component properties.
+ * @param root0.toolId - Content registry id.
+ * @param root0.showBreadcrumbs - Whether to show the breadcrumb trail (default `true`).
+ * @returns The content sections, or null for unknown ids.
+ */
+export function SidebarContent({ toolId, showBreadcrumbs = true }: SidebarContentProps) {
+  const page = usePageContent();
+  const copy = useContext(PageCopyContext);
+
+  if (!page || !page.tool) return null;
+
+  const fullPage = hasFullPageContent(page) ? page : null;
+
+  return (
+    <PrerenderedContentSlot
+      key={page.id}
+      id="content-section"
+      routeId={page.id}
+      className="mt-12 border-t border-line-subtle pt-8 text-fg-soft"
+      serverContent={fullPage}
+      render={(loadedPage) => (
+        <SidebarContentBody page={loadedPage} copy={copy} toolId={toolId} showBreadcrumbs={showBreadcrumbs} />
+      )}
+      onPreservedClick={handlePreservedSidebarClick}
+      onPreservedMount={mountPreservedAccordionHash}
+    />
   );
 }

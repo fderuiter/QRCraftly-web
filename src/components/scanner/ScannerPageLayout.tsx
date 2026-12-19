@@ -18,7 +18,7 @@
 
 import type { ReactNode } from 'react';
 import { isDangerousUrl } from '@/packages/core/security';
-import { usePageContent } from '@/data/PageContentContext';
+import { hasFullPageContent, usePageContent } from '@/data/PageContentContext';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import type { ToolCopy } from '@/data/copy/types';
 import { PrivacyPromiseGrid, type PrivacyPromiseItem } from '@/components/ui/PrivacyPromiseGrid';
@@ -72,7 +72,7 @@ export function ScannerPageLayout({
 }: ScannerPageLayoutProps) {
   const page = usePageContent();
   const pageHeading = heading ?? title ?? page?.tool?.heading;
-  const pageCopy = copy ?? page?.landing ?? NO_COPY;
+  const pageCopy = copy ?? (hasFullPageContent(page) ? page.landing : undefined) ?? NO_COPY;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
