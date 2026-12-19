@@ -16,10 +16,21 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { QRStyle } from '@/packages/core/types';
 import { ensureRenderEngines, loadQrEncoder, type RenderSurface } from '@/packages/qr-matrix';
 import { generateMaze, type MazeData } from '@/packages/qr-matrix/maze';
+
+let forceEnginesPending = false;
+
+vi.mock('@/packages/qr-matrix', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/packages/qr-matrix')>();
+  return {
+    ...actual,
+    hasRequiredRenderEngines: (config: Parameters<typeof actual.hasRequiredRenderEngines>[0]) =>
+      forceEnginesPending ? false : actual.hasRequiredRenderEngines(config),
+  };
+});
 import type { ArcadeTarget } from '../handoff';
 import {
   ArcadeTargetLayerCache,
@@ -35,6 +46,10 @@ import { buildTargetLayerKey } from '../lib/targetRenderer';
 
 beforeAll(async () => {
   await ensureRenderEngines({ style: QRStyle.FLUID, isMazeEnabled: true });
+});
+
+afterEach(() => {
+  forceEnginesPending = false;
 });
 
 interface RecordedCall {
@@ -249,7 +264,41 @@ describe('arcade targetRenderer', () => {
     expect(cache.getOrRender(matrix, { ...BASE_TARGET, style: QRStyle.MODERN }, 256, null)).not.toBe(b);
   });
 
-  it('changes boardKey when style or any maze control or maze revision changes', async () => {
+  it('invalidates target layer cache once optional style or maze engines finish loading', async () => {
+    const encoder = await loadQrEncoder();
+    const matrix = buildTargetMatrix('ENGINE_READY_TEST', 'M', encoder);
+    const { createCanvas, getCreatedCount } = createFakeCanvasFactory();
+    const cache = new ArcadeTargetLayerCache(createCanvas, 8);
+
+    const fluidTarget: ArcadeTarget = { ...BASE_TARGET, style: QRStyle.FLUID, isMazeEnabled: false };
+    forceEnginesPending = true;
+    const pendingFluidKey = buildTargetLayerKey(matrix, fluidTarget, 360, null);
+    const pendingFluidCanvas = cache.getOrRender(matrix, fluidTarget, 360, null);
+    expect(pendingFluidKey).toContain('|pending|');
+
+    forceEnginesPending = false;
+    const readyFluidKey = buildTargetLayerKey(matrix, fluidTarget, 360, null);
+    const readyFluidCanvas = cache.getOrRender(matrix, fluidTarget, 360, null);
+    expect(readyFluidKey).toContain('|ready|');
+    expect(readyFluidKey).not.toBe(pendingFluidKey);
+    expect(readyFluidCanvas).not.toBe(pendingFluidCanvas);
+
+    const mazeTarget: ArcadeTarget = { ...BASE_TARGET, isMazeEnabled: true };
+    forceEnginesPending = true;
+    const pendingMazeKey = buildTargetLayerKey(matrix, mazeTarget, 360, null);
+    const pendingMazeCanvas = cache.getOrRender(matrix, mazeTarget, 360, null);
+    expect(pendingMazeKey).toContain('|pending|');
+
+    forceEnginesPending = false;
+    const readyMazeKey = buildTargetLayerKey(matrix, mazeTarget, 360, null);
+    const readyMazeCanvas = cache.getOrRender(matrix, mazeTarget, 360, null);
+    expect(readyMazeKey).toContain('|ready|');
+    expect(readyMazeKey).not.toBe(pendingMazeKey);
+    expect(readyMazeCanvas).not.toBe(pendingMazeCanvas);
+    expect(getCreatedCount()).toBe(4);
+  });
+
+  it('changes boardKey when style, maze controls, or engine/maze revision changes', async () => {
     const encoder = await loadQrEncoder();
     const matrix = buildTargetMatrix('BOARD_KEY_TEST', 'H', encoder);
     const base = buildArcadeBoardKey(matrix, BASE_TARGET, 0, true, 0);
@@ -258,6 +307,11 @@ describe('arcade targetRenderer', () => {
     expect(buildArcadeBoardKey(matrix, { ...BASE_TARGET, isMazeEnabled: true }, 0, true, 0)).not.toBe(base);
     expect(buildArcadeBoardKey(matrix, { ...BASE_TARGET, isMazeEnabled: true }, 0, true, 1)).not.toBe(
       buildArcadeBoardKey(matrix, { ...BASE_TARGET, isMazeEnabled: true }, 0, true, 0)
+    );
+    // Fluid style with maze disabled must still invalidate boardKey when engine revision advances.
+    const fluidTarget: ArcadeTarget = { ...BASE_TARGET, style: QRStyle.FLUID, isMazeEnabled: false };
+    expect(buildArcadeBoardKey(matrix, fluidTarget, 0, true, 1)).not.toBe(
+      buildArcadeBoardKey(matrix, fluidTarget, 0, true, 0)
     );
     expect(buildArcadeBoardKey(matrix, { ...BASE_TARGET, isMazeBridgesEnabled: false }, 0, true, 0)).not.toBe(base);
     expect(buildArcadeBoardKey(matrix, { ...BASE_TARGET, mazePathWidth: 0.4 }, 0, true, 0)).not.toBe(base);

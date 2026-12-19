@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { QRConfig, QRModules } from '@/packages/core/types';
 import { createSupervisedWorker, type SupervisedWorker } from '@/packages/core/worker';
 import type { MazeData } from '@/packages/qr-matrix/maze';
@@ -212,7 +212,7 @@ export function useMazeData(configRef: RefObject<QRConfig>): MazeDataState {
     dispatchRef.current = dispatch;
   }, [dispatch]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     disposedRef.current = false;
     isFallbackRef.current = false;
 

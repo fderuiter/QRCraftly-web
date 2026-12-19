@@ -16,8 +16,8 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { act, renderHook } from '@testing-library/react';
-import type { RefObject } from 'react';
+import { act, render, renderHook } from '@testing-library/react';
+import { StrictMode, useLayoutEffect, type RefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import type { QRConfig, QRModules } from '@/packages/core/types';
@@ -236,5 +236,40 @@ describe('useMazeData worker recovery (#1709)', () => {
     act(() => vi.runAllTimers());
     expect(generateMaze).not.toHaveBeenCalled();
     expect(hook.result.current.mazeData).toBeNull();
+  });
+
+  it('dispatches synchronous layout-effect maze requests after React StrictMode remounts', async () => {
+    const { workers, create } = workerFactory();
+    restore = setQrCanvasRuntime({ createMazeWorker: create });
+    const configRef: RefObject<QRConfig> = { current: mazeOn };
+
+    // Warm the cached maze module so startWithModule executes synchronously inside requestMaze.
+    const warmup = renderHook(() => useMazeData(configRef));
+    await act(async () => {
+      warmup.result.current.requestMaze(modules);
+      await Promise.resolve();
+    });
+    warmup.unmount();
+
+    const beforeStrict = workers.length;
+
+    function StrictHarness() {
+      const { requestMaze } = useMazeData(configRef);
+      useLayoutEffect(() => {
+        requestMaze(modules);
+      }, [requestMaze]);
+      return null;
+    }
+
+    render(
+      <StrictMode>
+        <StrictHarness />
+      </StrictMode>
+    );
+
+    // After StrictMode's simulated unmount + remount, the surviving worker must receive the request.
+    const activeWorker = workers.slice(beforeStrict).find((worker) => !worker.terminated);
+    expect(activeWorker).toBeDefined();
+    expect(activeWorker!.posted).toHaveLength(1);
   });
 });

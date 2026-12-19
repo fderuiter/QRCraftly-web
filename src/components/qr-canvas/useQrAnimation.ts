@@ -134,7 +134,13 @@ export function useQrAnimation({
     const ensureFrameAssets = (cfg: QRConfig, useTemplate: boolean) => {
       const missingEngines = !hasRequiredRenderEngines(cfg);
       const missingTemplate = useTemplate && !getTemplateRenderer();
-      if (!missingEngines && !missingTemplate) return;
+      if (!missingEngines && !missingTemplate) {
+        if (inFlightLoadKey) {
+          inFlightLoadKey = '';
+          loadGeneration += 1;
+        }
+        return;
+      }
 
       const key = `${cfg.style}|${cfg.isBorderEnabled ? cfg.borderSize : 0}|${cfg.frameStyle}|${cfg.isMazeEnabled}|${Boolean(cfg.mosaicImageUrl)}|${useTemplate}`;
       if (inFlightLoadKey === key) return;
