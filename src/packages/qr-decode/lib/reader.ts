@@ -51,6 +51,11 @@ export interface QrReadOptions {
   dense?: boolean;
   /** The most codes to return, 1 to 8. Defaults to 1. */
   maxCodes?: number;
+  /**
+   * Optional longest-side pixel limit for WASM-side box downscaling (quantized to 16-pixel units,
+   * up to 4080). Decoded coordinates are rescaled back to original frame pixels.
+   */
+  maxDimension?: number;
 }
 
 /** One code found in a frame. Points are in the frame's pixels. */
@@ -291,11 +296,15 @@ export function createQrReader(instance: WasmInstance): QrReader {
     read(pixels, width, height, options = {}) {
       const channels = channelsOf(pixels, width, height);
       const maxCodes = Math.min(MAX_CODES, Math.max(1, Math.floor(options.maxCodes ?? 1)));
-      const pixelCount = width * height;
-      const header = headerOf(REQUEST_HEADER, width, height, [1, flagsOf(options), maxCodes, 0]);
-      const reads = call(decode, 'qr_decode', REQUEST_HEADER + pixelCount, maxCodes, (dest) => {
+      const maxDim = options.maxDimension;
+      const downscaleUnit =
+        maxDim !== undefined && Number.isFinite(maxDim) && maxDim > 0 && Math.max(width, height) > maxDim
+          ? Math.min(255, Math.max(1, Math.round(maxDim / 16)))
+          : 0;
+      const header = headerOf(REQUEST_HEADER, width, height, [channels, flagsOf(options), maxCodes, downscaleUnit]);
+      const reads = call(decode, 'qr_decode', REQUEST_HEADER + pixels.length, maxCodes, (dest) => {
         dest.set(header, 0);
-        writeLuma(dest, REQUEST_HEADER, pixels, channels, pixelCount);
+        dest.set(pixels, REQUEST_HEADER);
       });
       return reads.filter((read): read is QrRead => read !== null);
     },

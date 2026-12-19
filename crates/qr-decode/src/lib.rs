@@ -35,7 +35,9 @@
 //!   every other row, 2 also try light-on-dark, 4 also try one global
 //!   threshold, 8 also try at half size, 16 light-on-dark only; 2 and 16 are
 //!   mutually exclusive); byte 10: the most codes to return
-//!   (1 to 8); byte 11: 0.
+//!   (1 to 8); byte 11: optional downscale target in 16-pixel units (0 = none,
+//!   1 to 255 = downscale longest side to `byte11 * 16` pixels and rescale
+//!   decoded coordinates back to original frame pixels).
 //! - Then `width * height * channels` pixel bytes, row by row.
 //!
 //! Result: byte 0 is the number of codes; bytes 1 to 3 are 0. Per code:
@@ -320,6 +322,20 @@ pub fn decode(luma: &Luma, options: &Options) -> Vec<Decoded> {
     decode_view(luma.as_view(), options)
 }
 
+/// Scales decoded corner, finder, and alignment coordinates by `(sx, sy)`.
+fn scale_points(codes: &mut [Decoded], sx: f32, sy: f32) {
+    for d in codes {
+        for p in d
+            .corners
+            .iter_mut()
+            .chain(d.finders.iter_mut())
+            .chain(d.alignment.iter_mut())
+        {
+            *p = (p.0 * sx, p.1 * sy);
+        }
+    }
+}
+
 fn decode_view(luma: LumaView<'_>, options: &Options) -> Vec<Decoded> {
     let max = options.max_codes.clamp(1, MAX_CODES);
     let mut out = Vec::new();
@@ -375,16 +391,7 @@ fn decode_view(luma: LumaView<'_>, options: &Options) -> Vec<Decoded> {
         } else {
             scan(&binary, half_view, options.dense, max, true, &mut out);
         }
-        for d in &mut out {
-            for p in d
-                .corners
-                .iter_mut()
-                .chain(d.finders.iter_mut())
-                .chain(d.alignment.iter_mut())
-            {
-                *p = (p.0 * 2.0, p.1 * 2.0);
-            }
-        }
+        scale_points(&mut out, 2.0, 2.0);
     }
     out
 }
@@ -394,13 +401,23 @@ fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 
+struct RequestParts<'a> {
+    width: usize,
+    height: usize,
+    channels: usize,
+    max_dim: usize,
+    pixels: &'a [u8],
+    options: Options,
+}
+
 /// Validates a request header and slices out its pixel payload without copying.
-fn parse_request_parts(bytes: &[u8]) -> Option<(usize, usize, usize, &[u8], Options)> {
+fn parse_request_parts(bytes: &[u8]) -> Option<RequestParts<'_>> {
     let width = read_u32(bytes, 0)? as usize;
     let height = read_u32(bytes, 4)? as usize;
     let channels = *bytes.get(8)? as usize;
     let flags = *bytes.get(9)?;
     let max_codes = *bytes.get(10)? as usize;
+    let max_dim = (*bytes.get(11)? as usize) * 16;
     if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
         return None;
     }
@@ -410,7 +427,7 @@ fn parse_request_parts(bytes: &[u8]) -> Option<(usize, usize, usize, &[u8], Opti
     {
         return None;
     }
-    if !(1..=MAX_CODES).contains(&max_codes) || *bytes.get(11)? != 0 {
+    if !(1..=MAX_CODES).contains(&max_codes) {
         return None;
     }
     let pixels = &bytes[REQUEST_HEADER..];
@@ -425,22 +442,36 @@ fn parse_request_parts(bytes: &[u8]) -> Option<(usize, usize, usize, &[u8], Opti
         half: flags & FLAG_HALF != 0,
         max_codes,
     };
-    Some((width, height, channels, pixels, options))
+    Some(RequestParts {
+        width,
+        height,
+        channels,
+        max_dim,
+        pixels,
+        options,
+    })
 }
 
 /// Validates a request and converts its pixels to grey.
 pub fn parse_request(bytes: &[u8]) -> Option<(Luma, Options)> {
-    let (width, height, channels, pixels, options) = parse_request_parts(bytes)?;
-    let luma = if channels == 4 {
-        Luma::from_rgba(width, height, pixels)
+    let req = parse_request_parts(bytes)?;
+    let luma = if req.max_dim > 0 && req.width.max(req.height) > req.max_dim {
+        let (out_w, out_h) = image::downscaled_size(req.width, req.height, req.max_dim);
+        if req.channels == 4 {
+            Luma::from_rgba_downscaled(req.width, req.height, req.pixels, out_w, out_h)
+        } else {
+            LumaView::new(req.width, req.height, req.pixels).downscaled(out_w, out_h)
+        }
+    } else if req.channels == 4 {
+        Luma::from_rgba(req.width, req.height, req.pixels)
     } else {
         Luma {
-            width,
-            height,
-            data: pixels.to_vec(),
+            width: req.width,
+            height: req.height,
+            data: req.pixels.to_vec(),
         }
     };
-    Some((luma, options))
+    Some((luma, req.options))
 }
 
 /// Bytes one decoded code takes in the result.
@@ -560,14 +591,31 @@ pub unsafe extern "C" fn qr_decode(
     let request = unsafe { core::slice::from_raw_parts(req_ptr, req_len) };
     // SAFETY: guaranteed by the caller.
     let out = unsafe { core::slice::from_raw_parts_mut(out_ptr, out_len) };
-    let Some((width, height, channels, pixels, options)) = parse_request_parts(request) else {
+    let Some(req) = parse_request_parts(request) else {
         return STATUS_BAD_INPUT;
     };
-    let codes = if channels == 1 {
-        decode_view(LumaView::new(width, height, pixels), &options)
+    let codes = if req.max_dim > 0 && req.width.max(req.height) > req.max_dim {
+        let (out_w, out_h) = image::downscaled_size(req.width, req.height, req.max_dim);
+        let luma = if req.channels == 4 {
+            Luma::from_rgba_downscaled(req.width, req.height, req.pixels, out_w, out_h)
+        } else {
+            LumaView::new(req.width, req.height, req.pixels).downscaled(out_w, out_h)
+        };
+        let mut found = decode_view(luma.as_view(), &req.options);
+        scale_points(
+            &mut found,
+            req.width as f32 / out_w as f32,
+            req.height as f32 / out_h as f32,
+        );
+        found
+    } else if req.channels == 1 {
+        decode_view(
+            LumaView::new(req.width, req.height, req.pixels),
+            &req.options,
+        )
     } else {
-        let luma = Luma::from_rgba(width, height, pixels);
-        decode_view(luma.as_view(), &options)
+        let luma = Luma::from_rgba(req.width, req.height, req.pixels);
+        decode_view(luma.as_view(), &req.options)
     };
     match write_result(&codes, out) {
         Ok(_) => STATUS_OK,

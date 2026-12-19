@@ -222,11 +222,12 @@ describe('qr-decode reader (#1178)', () => {
     expect(freeSpy).toHaveBeenCalledTimes(freesAfterGrow);
   });
 
-  it('writes bit-exact BT.601 luma into the 1-channel request buffer', async () => {
+  it('passes 4-channel RGBA directly to WASM and matches BT.601 greyscale bit-for-bit', async () => {
     const mod = await compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'));
     const instance = await instantiateWasm(mod);
     let capturedHeaderChannel = -1;
-    let capturedLuma: Uint8Array | null = null;
+    let capturedDownscaleByte = -1;
+    let capturedPayload: Uint8Array | null = null;
     const originalFn = instance.fn.bind(instance);
     vi.spyOn(instance, 'fn').mockImplementation((name: string) => {
       const target = originalFn(name);
@@ -235,7 +236,8 @@ describe('qr-decode reader (#1178)', () => {
         const [reqPtr, reqLen] = args;
         const reqBytes = new Uint8Array(instance.memory.buffer, reqPtr, reqLen);
         capturedHeaderChannel = reqBytes[8];
-        capturedLuma = reqBytes.slice(12);
+        capturedDownscaleByte = reqBytes[11];
+        capturedPayload = reqBytes.slice(12);
         return target(...args);
       };
     });
@@ -271,13 +273,24 @@ describe('qr-decode reader (#1178)', () => {
     }
 
     const fromRgba = reader.read(rgba, width, height);
-    expect(capturedHeaderChannel).toBe(1);
-    expect(capturedLuma).toEqual(expectedGrey);
+    expect(capturedHeaderChannel).toBe(4);
+    expect(capturedDownscaleByte).toBe(0);
+    expect(capturedPayload).toEqual(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength));
 
     const fromGrey = reader.read(expectedGrey, width, height);
+    expect(capturedHeaderChannel).toBe(1);
     expect(fromRgba).toHaveLength(1);
     expect(fromRgba[0].text).toBe('bt601-luma-parity');
     expect(fromRgba).toEqual(fromGrey);
+
+    // maxDimension encodes 16-pixel units into byte 11 and rescales decoded coordinates back to source pixels.
+    const downscaled = reader.read(rgba, width, height, { maxDimension: 160 });
+    expect(capturedHeaderChannel).toBe(4);
+    expect(capturedDownscaleByte).toBe(10);
+    expect(downscaled).toHaveLength(1);
+    expect(downscaled[0].text).toBe('bt601-luma-parity');
+    expect(downscaled[0].corners[0].x).toBeCloseTo(40, -1);
+    expect(downscaled[0].corners[0].y).toBeCloseTo(40, -1);
   });
 
   it('writes 1-byte BT.601 luma with channels = 1 in readTracked and decodes identically to greyscale', async () => {
