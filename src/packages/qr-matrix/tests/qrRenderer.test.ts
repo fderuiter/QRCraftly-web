@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
-import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { drawQR } from '../index';
+import { vi, describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { drawQR, ensureRenderEngines } from '../index';
 import { calculateLayout, getLogoMetrics } from '../lib/utils';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRStyle, type FramePosition, type QRConfig } from '@/packages/core/types';
 
 describe('drawQR', () => {
+  beforeAll(async () => {
+    await ensureRenderEngines({
+      style: QRStyle.FLUID,
+      isBorderEnabled: true,
+      borderSize: 0.1,
+      frameStyle: 'banner',
+      isMazeEnabled: true,
+    });
+  });
   let mockContext: any;
   let mockModules: any;
 

@@ -1,8 +1,12 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { renderModules } from '../lib/modules';
+import { ensureRenderEngines } from '../index';
 import { QRStyle } from '@/packages/core/types';
 
 describe('renderModules', () => {
+  beforeAll(async () => {
+    await ensureRenderEngines({ style: QRStyle.FLUID });
+  });
   const createMockCtx = () => {
     const mockGradient = {
       addColorStop: vi.fn(),

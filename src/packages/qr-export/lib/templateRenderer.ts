@@ -23,16 +23,6 @@ import { hexToRgba, getContrastRatio } from '@/packages/core/encoding';
 import { parseWifiSummary, type WifiSummary } from '@/packages/qr-payload/core';
 
 /**
- * Standard high-resolution dimensions for each social media format.
- * Width × Height in pixels (portrait-first for Story/Portrait).
- */
-export const SOCIAL_DIMENSIONS: Record<SocialFormat, { width: number; height: number }> = {
-  [SocialFormat.SQUARE_1_1]: { width: 1080, height: 1080 },
-  [SocialFormat.PORTRAIT_4_5]: { width: 1080, height: 1350 },
-  [SocialFormat.STORY_9_16]: { width: 1080, height: 1920 },
-};
-
-/**
  * Resolves the effective template background color.
  * Returns `templateBgColor` if explicitly set, otherwise falls back to `bgColor`.
  */

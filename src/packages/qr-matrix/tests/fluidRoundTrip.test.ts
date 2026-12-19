@@ -25,14 +25,18 @@
  * decoded with our real decoder (#1178).
  */
 
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { type QRConfig, QRStyle, QRType, QRErrorCorrectionLevel, SocialFormat, TemplateStyle } from '@/packages/core/types';
-import { drawQRInternal } from '../index';
+import { drawQRInternal, ensureRenderEngines } from '../index';
 import { calculateLayout } from '../lib/utils';
 import { clearFluidCache } from '../lib/fluid';
 import { RasterContext, toContext } from '../../../../tests/fixtures/rasterContext';
+
+beforeAll(async () => {
+  await ensureRenderEngines({ style: QRStyle.FLUID });
+});
 
 function isFinderSeparatorZone(r: number, c: number, moduleCount: number): boolean {
   if ((r === 7 && c <= 7) || (c === 7 && r <= 7)) return true;

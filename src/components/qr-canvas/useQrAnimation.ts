@@ -18,11 +18,11 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import type { QRConfig, QRModules } from '@/packages/core/types';
-import { drawWithTemplate } from '@/packages/qr-export';
-import { buildMatrix, drawQR } from '@/packages/qr-matrix';
+import { buildMatrix, drawQR, ensureRenderEngines, hasRequiredRenderEngines } from '@/packages/qr-matrix';
 import type { MazeData } from '@/packages/qr-matrix/maze';
 import { getQrCanvasRuntime } from '@/utils/qrCanvasRuntime';
 import { calculateCanvasDimensions } from './canvasDimensions';
+import { getTemplateRenderer, loadTemplateRenderer } from './templateLoader';
 import type { RenderedInfo } from './virtualRender';
 
 /** Inputs for {@link useQrAnimation}. The refs are read on every frame, so a style change shows without restarting the loop. */
@@ -127,6 +127,50 @@ export function useQrAnimation({
     let lastFrameTime = performance.now();
     let currentFrameIdx = 0;
     const frameInterval = 1000 / (fps || 30);
+    let isMounted = true;
+    let loadGeneration = 0;
+    let inFlightLoadKey = '';
+
+    const ensureFrameAssets = (cfg: QRConfig, useTemplate: boolean) => {
+      const missingEngines = !hasRequiredRenderEngines(cfg);
+      const missingTemplate = useTemplate && !getTemplateRenderer();
+      if (!missingEngines && !missingTemplate) {
+        if (inFlightLoadKey) {
+          inFlightLoadKey = '';
+          loadGeneration += 1;
+        }
+        return;
+      }
+
+      const key = `${cfg.style}|${cfg.isBorderEnabled ? cfg.borderSize : 0}|${cfg.frameStyle}|${cfg.isMazeEnabled}|${Boolean(cfg.mosaicImageUrl)}|${useTemplate}`;
+      if (inFlightLoadKey === key) return;
+
+      inFlightLoadKey = key;
+      loadGeneration += 1;
+      const myGen = loadGeneration;
+      const tasks: Promise<unknown>[] = [];
+      if (missingEngines) {
+        tasks.push(ensureRenderEngines(cfg));
+      }
+      if (missingTemplate) {
+        tasks.push(loadTemplateRenderer());
+      }
+      Promise.all(tasks)
+        .then(() => {
+          if (!isMounted || myGen !== loadGeneration || !isAnimatingRef.current) return;
+          inFlightLoadKey = '';
+          // Force an immediate frame draw on the next animation tick once async engines settle.
+          lastFrameTime = 0;
+        })
+        .catch((err) => {
+          if (isMounted && myGen === loadGeneration) {
+            inFlightLoadKey = '';
+            console.warn('Optional QR style engine failed to load during animation:', err);
+          }
+        });
+    };
+
+    ensureFrameAssets(configRef.current, dims.useTemplate);
 
     const loop = (now: number) => {
       if (!isAnimatingRef.current) return;
@@ -143,12 +187,16 @@ export function useQrAnimation({
 
           const currentConfig = configRef.current;
           const currentDims = calculateCanvasDimensions(currentConfig, size, dims.pixelRatio);
+          ensureFrameAssets(currentConfig, currentDims.useTemplate);
 
           if (currentDims.useTemplate) {
-            ctx.save();
-            ctx.scale(dims.pixelRatio, dims.pixelRatio);
-            drawWithTemplate(ctx, frame.modules, currentConfig, { logoImg: logoImgRef.current, borderLogoImg: borderLogoImgRef.current, width: dims.displayWidth, height: dims.displayHeight, moduleCount: frame.modules.size, mazeData: mazeDataRef.current });
-            ctx.restore();
+            const templateRenderer = getTemplateRenderer();
+            if (templateRenderer) {
+              ctx.save();
+              ctx.scale(dims.pixelRatio, dims.pixelRatio);
+              templateRenderer.drawWithTemplate(ctx, frame.modules, currentConfig, { logoImg: logoImgRef.current, borderLogoImg: borderLogoImgRef.current, width: dims.displayWidth, height: dims.displayHeight, moduleCount: frame.modules.size, mazeData: mazeDataRef.current });
+              ctx.restore();
+            }
           } else {
             drawQR(ctx, frame.modules, currentConfig, logoImgRef.current, borderLogoImgRef.current, size, mazeDataRef.current);
           }
@@ -168,6 +216,8 @@ export function useQrAnimation({
     animationFrameId = requestAnimationFrame(loop);
 
     return () => {
+      isMounted = false;
+      loadGeneration += 1;
       cancelAnimationFrame(animationFrameId);
     };
   }, [isAnimating, size, fps, onRendered, canvasRef, configRef, logoImgRef, borderLogoImgRef, mazeDataRef]);

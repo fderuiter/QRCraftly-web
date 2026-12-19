@@ -18,8 +18,8 @@
 
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { type QRConfig, type QRModules, QRStyle, QRType } from '@/packages/core/types';
-import { getLogoMetrics, renderEyes, renderModules, type RenderSurface } from '@/packages/qr-matrix';
-import { getStyleAdaptiveMazePathWidth, renderMaze, type MazeData } from '@/packages/qr-matrix/maze';
+import { getLogoMetrics, hasRequiredRenderEngines, renderEyes, renderModules, renderRegisteredMaze, type MazeData, type RenderSurface } from '@/packages/qr-matrix';
+import { getStyleAdaptiveMazePathWidth } from '@/packages/qr-matrix/maze-sizing';
 import type { ArcadeTarget } from '../handoff';
 import type { TargetMatrix } from './matrix';
 
@@ -96,7 +96,7 @@ export function arcadeTargetToQrConfig(target: ArcadeTarget, payload: string = t
 
 /**
  * Builds the cache identity for an isolated pristine arcade target canvas layer.
- * Covers the matrix, colors, style, all five maze controls, maze readiness, and pixel size.
+ * Covers the matrix, colors, style, all five maze controls, maze readiness, engine readiness, and pixel size.
  * @param matrix - The encoded target matrix.
  * @param target - The arcade target settings.
  * @param pixelSize - Width and height of the offscreen layer in pixels.
@@ -115,6 +115,7 @@ export function buildTargetLayerKey(
   const mazeWidth = getStyleAdaptiveMazePathWidth(style, target.mazePathWidth);
   const mazeColor = target.mazeColor || DEFAULT_MAZE_COLOR;
   const showSolution = Boolean(target.showMazeSolution);
+  const enginesReady = hasRequiredRenderEngines({ style, isMazeEnabled: mazeEnabled });
   return [
     getMatrixBufferId(matrix.modules),
     matrix.size,
@@ -130,18 +131,19 @@ export function buildTargetLayerKey(
     mazeColor,
     showSolution ? '1' : '0',
     mazeEnabled ? getMazeDataId(mazeData) : 'off',
+    enginesReady ? 'ready' : 'pending',
     pixelSize,
   ].join('|');
 }
 
 /**
  * Builds the `boardKey` used by `useEmpiricalScan` in both BlasterMode and SimulatorMode so any
- * target color, style, maze control, maze readiness, reset, or encoder state change triggers a re-scan.
+ * target color, style, maze control, maze/engine readiness, reset, or encoder state change triggers a re-scan.
  * @param matrix - The encoded target matrix.
  * @param target - The arcade target settings.
  * @param resetCount - Heal/rebuild counter.
  * @param isEncoderReady - Whether the QR encoder has finished loading.
- * @param mazeRevision - Revision counter that advances when async maze data becomes ready or changes.
+ * @param mazeRevision - Revision counter that advances when async maze data or optional style engines become ready or change.
  * @returns A deterministic board identity string.
  */
 export function buildArcadeBoardKey(
@@ -169,7 +171,7 @@ export function buildArcadeBoardKey(
     mazeWidth.toFixed(4),
     mazeColor,
     showSolution ? '1' : '0',
-    mazeEnabled ? String(mazeRevision) : '0',
+    String(mazeRevision),
     String(resetCount),
     isEncoderReady ? 'ready' : 'blank',
   ].join('|');
@@ -204,7 +206,7 @@ export function renderPristineArcadeTarget(
 
   renderModules(ctx, modules, config, drawX, drawY, cellSize, matrix.size, logoMetrics, false);
   if (config.isMazeEnabled && mazeData !== null) {
-    renderMaze(ctx, modules, config, drawX, drawY, cellSize, matrix.size, mazeData);
+    renderRegisteredMaze(ctx, modules, config, drawX, drawY, cellSize, matrix.size, mazeData);
   }
   renderEyes(ctx, config, drawX, drawY, cellSize, matrix.size);
 }

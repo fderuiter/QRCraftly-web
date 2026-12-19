@@ -17,6 +17,12 @@
 */
 
 export { drawQR, drawQRInternal } from './lib/renderer';
+export {
+  ensureRenderEngines,
+  hasRequiredRenderEngines,
+  renderRegisteredMaze,
+  type RenderEngineConfig,
+} from './lib/engineRegistry';
 export { buildMatrix, resolveEncodedValue, type QrEncoder, type MatrixSource } from './lib/buildMatrix';
 export { loadQrEncoder, QrEncodeError, type QrSymbolEncoder, type QrSymbol, type QrModuleGrid, type QrEncodeOptions, type QrEncodeErrorKind, type QrEncodedSegment, type QrSegmentInput, type QrSegmentMode, type QrEccLetter } from './lib/encoder';
 export { createMatrixWorker, createMazeWorker } from './lib/workerFactory';
@@ -29,5 +35,6 @@ export {
 export { renderModules, type ModuleRenderOptions } from './lib/modules';
 export { renderEyes } from './lib/eyes';
 export type { RenderSurface } from './lib/surface';
-export { isFinderPattern, type Contour } from './lib/fluid';
+export { isFinderPattern } from './lib/finderPattern';
+export type { Contour } from './lib/fluid';
 export type { MazeData } from './lib/maze';

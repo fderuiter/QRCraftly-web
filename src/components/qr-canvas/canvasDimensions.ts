@@ -17,7 +17,7 @@
 */
 
 import { type QRConfig, SocialFormat, TemplateStyle } from '@/packages/core/types';
-import { SOCIAL_DIMENSIONS } from '@/packages/qr-export';
+import { SOCIAL_DIMENSIONS } from '@/packages/qr-export/social';
 
 /**
  * Interface representing the computed dimensions and pixel scaling properties for a canvas.

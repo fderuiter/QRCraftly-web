@@ -24,6 +24,8 @@ import { clearStagedArcadeTarget, stageArcadeTarget } from '@/packages/arcade/ha
 import { getQrCanvasRuntime, setQrCanvasRuntime } from '@/utils/qrCanvasRuntime';
 import { axe } from '../../../tests/utils/axe';
 import { ArcadeApp } from './ArcadeApp';
+import { SimulatorMode } from './SimulatorMode';
+import { blankTargetMatrix } from '@/packages/arcade';
 
 vi.mock('vike/client/router', () => ({ navigate: vi.fn(() => Promise.resolve()) }));
 
@@ -775,5 +777,66 @@ describe('Generator style display and maze re-scan triggers', () => {
     // 5. Toggle Show Maze Solution
     fireEvent.click(screen.getByRole('switch', { name: 'Show Maze Solution' }));
     await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThan(prevCalls));
+  });
+
+  it('repaints SimulatorMode canvas when mazeRevision increments after optional engine loads', () => {
+    const fillRectCalls: unknown[][] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+      const ctx = fastContext(this);
+      const originalFillRect = ctx.fillRect.bind(ctx);
+      return new Proxy(ctx, {
+        get: (obj, key) => {
+          if (key === 'fillRect') {
+            return (...args: unknown[]) => {
+              if (this.dataset.testid === 'arcade-simulator-canvas') {
+                fillRectCalls.push(args);
+              }
+              return originalFillRect(...(args as [number, number, number, number]));
+            };
+          }
+          return Reflect.get(obj, key);
+        },
+      });
+    } as unknown as typeof HTMLCanvasElement.prototype.getContext);
+
+    const target = {
+      payload: 'FLUID_SIM_TEST',
+      ecc: 'M' as const,
+      fgColor: '#000000',
+      bgColor: '#ffffff',
+      eyeColor: '#000000',
+      style: QRStyle.FLUID,
+      isMazeEnabled: false,
+    };
+    const matrix = blankTargetMatrix(target.payload, target.ecc);
+
+    const { rerender } = render(
+      <SimulatorMode
+        target={target}
+        matrix={matrix}
+        isEncoderReady={true}
+        mazeData={null}
+        mazeRevision={0}
+        settings={null}
+        announce={vi.fn()}
+      />
+    );
+
+    const drawsBefore = fillRectCalls.length;
+    expect(drawsBefore).toBeGreaterThan(0);
+
+    rerender(
+      <SimulatorMode
+        target={target}
+        matrix={matrix}
+        isEncoderReady={true}
+        mazeData={null}
+        mazeRevision={1}
+        settings={null}
+        announce={vi.fn()}
+      />
+    );
+
+    expect(fillRectCalls.length).toBeGreaterThan(drawsBefore);
   });
 });

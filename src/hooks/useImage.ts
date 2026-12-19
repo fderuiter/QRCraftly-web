@@ -17,7 +17,7 @@
 */
 
 import { useState, useEffect } from 'react';
-import { setCachedAsset, convertImageToBase64 } from '@/packages/qr-export';
+import { setCachedAsset, convertImageToBase64 } from '@/packages/qr-export/assets';
 
 /**
  * Hook to load an image asynchronously.

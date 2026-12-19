@@ -28,7 +28,7 @@ import { qrEncoder } from '../../tests/fixtures/qrEncoder';
 import { setQrCanvasRuntime } from '../utils/qrCanvasRuntime';
 import { QrEncodeError, type QrEncoder } from '@/packages/qr-matrix';
 import { unregisterGeneratorContractForTest } from '@/packages/qr-payload/contracts';
-import * as qrExport from '@/packages/qr-export';
+import * as qrExportTemplate from '@/packages/qr-export/template';
 import React from 'react';
 
 const QRCode = createFakeQrEncoder();
@@ -1582,7 +1582,7 @@ describe('QRCanvas Animation Loop', () => {
   });
 
   it('maintains start-time template display dimensions when socialFormat changes mid-animation', async () => {
-    const drawSpy = vi.spyOn(qrExport, 'drawWithTemplate').mockImplementation(() => {});
+    const drawSpy = vi.spyOn(qrExportTemplate, 'drawWithTemplate').mockImplementation(() => {});
 
     const initialConfig: QRConfig = {
       ...DEFAULT_CONFIG,
@@ -2442,7 +2442,7 @@ describe('QRCanvas flat-mode direct capture and template pooling', () => {
     const bitmap = { close: vi.fn() };
     const createImageBitmap = vi.fn(() => Promise.resolve(bitmap));
     vi.stubGlobal('createImageBitmap', createImageBitmap);
-    const drawTemplateSpy = vi.spyOn(qrExport, 'drawWithTemplate');
+    const drawTemplateSpy = vi.spyOn(qrExportTemplate, 'drawWithTemplate');
     const qrMatrix = await import('@/packages/qr-matrix');
     const drawInternalSpy = vi.spyOn(qrMatrix, 'drawQRInternal');
     const onRendered = vi.fn();
@@ -2509,3 +2509,72 @@ describe('QRCanvas flat-mode direct capture and template pooling', () => {
     expect(scheduleSpy.mock.calls[0][0].sourceCanvas).toBeNull();
   });
 });
+
+describe('QRCanvas on-demand style engine loading', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      createMockContext() as unknown as CanvasRenderingContext2D
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('triggers a repaint when async engine loading completes and ignores stale loads after config changes', async () => {
+    const qrMatrix = await import('@/packages/qr-matrix');
+    vi.spyOn(qrMatrix, 'hasRequiredRenderEngines').mockReturnValue(false);
+
+    let resolveFirst!: (value: boolean) => void;
+    let resolveSecond!: (value: boolean) => void;
+    const firstPromise = new Promise<boolean>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<boolean>((resolve) => {
+      resolveSecond = resolve;
+    });
+
+    const ensureSpy = vi
+      .spyOn(qrMatrix, 'ensureRenderEngines')
+      .mockReturnValueOnce(firstPromise)
+      .mockReturnValueOnce(secondPromise);
+    const drawSpy = vi.spyOn(qrMatrix, 'drawQR');
+
+    const { rerender } = render(
+      <QRCanvas config={{ ...DEFAULT_CONFIG, style: QRStyle.FLUID }} captureScanCopy={false} />
+    );
+
+    expect(ensureSpy).toHaveBeenCalledTimes(1);
+    const drawsAfterFirstMount = drawSpy.mock.calls.length;
+
+    // Change an engine-relevant config field before the first engine load resolves
+    rerender(
+      <QRCanvas
+        config={{ ...DEFAULT_CONFIG, style: QRStyle.FLUID, isBorderEnabled: true }}
+        captureScanCopy={false}
+      />
+    );
+
+    expect(ensureSpy).toHaveBeenCalledTimes(2);
+    const drawsAfterConfigChange = drawSpy.mock.calls.length;
+    expect(drawsAfterConfigChange).toBeGreaterThan(drawsAfterFirstMount);
+
+    // Resolve the stale first load — it must NOT trigger a repaint
+    await act(async () => {
+      resolveFirst(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(drawSpy.mock.calls.length).toBe(drawsAfterConfigChange);
+
+    // Resolve the current second load — it MUST trigger a repaint
+    await act(async () => {
+      resolveSecond(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(drawSpy.mock.calls.length).toBeGreaterThan(drawsAfterConfigChange);
+  });
+});
+

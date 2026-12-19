@@ -68,7 +68,7 @@ export interface ModeProps {
   isEncoderReady: boolean;
   /** Precomputed playable maze overlay data, or null when disabled/pending. */
   mazeData?: MazeData | null;
-  /** Revision counter incremented when active maze data changes. */
+  /** Revision counter incremented when active maze data or optional style engines change. */
   mazeRevision?: number;
   /** Target settings panel. */
   settings: React.ReactNode;
@@ -208,7 +208,7 @@ export function SimulatorMode({ target, matrix, isEncoderReady, mazeData = null,
 
   useEffect(() => {
     redraw();
-  }, [damage, matrix, target, mazeData, palette, cursor, redraw]);
+  }, [damage, matrix, target, mazeData, mazeRevision, palette, cursor, redraw]);
 
   useEffect(() => () => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);

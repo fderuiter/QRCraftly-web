@@ -22,7 +22,8 @@ import { drawCircularModule, drawCircuitModule, drawStandardModule } from './mod
 import { SHAPE_SIZES } from './shapeSizes';
 import { getIsCoveredByLogo, type LogoMetrics, iterateMatrix } from './utils';
 import { getLuminance } from '@/packages/core/encoding';
-import { renderFluidModules, isFinderPattern } from './fluid';
+import { isFinderPattern } from './finderPattern';
+import { getFluidEngine } from './engineStore';
 import type { RenderSurface } from './surface';
 
 export interface ModuleRenderOptions {
@@ -329,7 +330,8 @@ export const renderModules = (
   }
 
   // 4. Two-Pass Batched Vector Path Execution
-  if (config.style === QRStyle.FLUID) {
+  const fluidEngine = config.style === QRStyle.FLUID ? getFluidEngine() : null;
+  if (fluidEngine) {
     if (group0Count > 0) {
       const grid0 = getSharedFluidGrid(total);
       for (let i = 0; i < group0Count; i++) {
@@ -341,7 +343,7 @@ export const renderModules = (
       }
       ctx.fillStyle = fgColorDark;
       ctx.beginPath();
-      renderFluidModules(ctx, grid0, drawX, drawY, cellSize, moduleCount);
+      fluidEngine.renderFluidModules(ctx, grid0, drawX, drawY, cellSize, moduleCount);
       ctx.fill();
     }
 
@@ -356,7 +358,7 @@ export const renderModules = (
       }
       ctx.fillStyle = fgColorLight;
       ctx.beginPath();
-      renderFluidModules(ctx, grid1, drawX, drawY, cellSize, moduleCount);
+      fluidEngine.renderFluidModules(ctx, grid1, drawX, drawY, cellSize, moduleCount);
       ctx.fill();
     }
     return;
