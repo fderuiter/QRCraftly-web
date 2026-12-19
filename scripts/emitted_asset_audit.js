@@ -80,6 +80,11 @@ export const REVIEWED_HOSTS = {
   'help.qr.io': 'Source cited in the no-subscription guide',
   'www.qrcode-tiger.com': 'Source cited in the no-subscription guide',
   'me-qr.com': 'Source cited in the no-subscription guide',
+  'doi.org': 'Source cited in the error-correction guide (Reed-Solomon paper DOI)',
+  'developer.apple.com': 'Source cited in the export and wallet guide (Apple Wallet documentation)',
+  'support.google.com': 'Source cited in the export and wallet guide (Google Wallet documentation)',
+  'html.spec.whatwg.org': 'Source cited in the developer integration guide (WHATWG HTML Living Standard)',
+  'www.rfc-editor.org': 'Source cited in the developer integration guide (RFC specification link)',
 };
 
 const EXTERNAL_URL = /^\s*(?:[a-z][a-z0-9+.-]*:)?\/\//i;

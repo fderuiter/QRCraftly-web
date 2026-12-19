@@ -17,18 +17,31 @@
 */
 
 import { createContext, useContext } from 'react';
-import type { PageContent } from './pageContent';
+import type { AnyPageContent, PageContent } from './pageProseBuilder';
 
 /**
  * The content of the page being rendered, from the global `+data` hook (see `pageContent.ts`).
- * LayoutDefault provides it; null outside a page, for example in a component test.
+ * During SSR (and in component tests), this holds the full `PageContent` prose; in the browser,
+ * it holds the minimal `ClientPageContent` while static prose is preserved from SSR DOM or
+ * loaded lazily on client-side SPA navigation.
  */
-export const PageContentContext = createContext<PageContent | null>(null);
+export const PageContentContext = createContext<AnyPageContent | null>(null);
 
 /**
  * Reads the content of the page being rendered.
  * @returns The page's content, or null when no page provides it.
  */
-export function usePageContent(): PageContent | null {
+export function usePageContent(): AnyPageContent | null {
   return useContext(PageContentContext);
+}
+
+/**
+ * Checks whether a {@link PageContentContext} value carries full prose (from SSR
+ * `serverPageContent`, a lazy SPA chunk, or a test helper) rather than only the minimal
+ * client payload.
+ * @param content - The page content value to inspect.
+ * @returns True when `content` carries full prose fields.
+ */
+export function hasFullPageContent(content: AnyPageContent | null | undefined): content is PageContent {
+  return content !== null && content !== undefined && 'related' in content && Array.isArray(content.related);
 }

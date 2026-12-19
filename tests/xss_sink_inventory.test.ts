@@ -21,6 +21,7 @@ const SINKS: Record<string, RegExp> = {
 const INVENTORY: Record<string, string[]> = {
   'raw HTML': [
     'src/components/ui/JsonLdScript.tsx', // build-time data through safeJsonLdStringify
+    'src/components/ui/PrerenderedContentSlot.tsx', // preserves build-time SSR static prose during client hydration
     'src/components/ui/SanitizedHtml.tsx', // build-time docs only (the /security page)
     'src/layouts/Head.tsx', // static theme script, allowed by its CSP hash
     'src/pages/security/+Page.tsx', // reads its own prerendered docs back
@@ -95,7 +96,7 @@ describe('browser sink inventory (#1350)', () => {
     expect(users).toEqual(['src/pages/security/+Page.tsx']);
   });
 
-  it('keeps trustedBuildHtml calls in SanitizedHtml only (#1172)', () => {
+  it('keeps trustedBuildHtml calls in SanitizedHtml and PrerenderedContentSlot only (#1172)', () => {
     const callers = files
       .filter(
         ({ file, text }) =>
@@ -103,7 +104,11 @@ describe('browser sink inventory (#1350)', () => {
           file !== 'src/packages/core/security.ts' &&
           /\btrustedBuildHtml\b/.test(text),
       )
-      .map(({ file }) => file);
-    expect(callers).toEqual(['src/components/ui/SanitizedHtml.tsx']);
+      .map(({ file }) => file)
+      .sort();
+    expect(callers).toEqual([
+      'src/components/ui/PrerenderedContentSlot.tsx',
+      'src/components/ui/SanitizedHtml.tsx',
+    ]);
   });
 });

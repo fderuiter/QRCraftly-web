@@ -24,6 +24,7 @@ import type { Plugin } from 'vite';
 import type { Connect } from 'vite';
 import { shippedPackages } from './scripts/vite/thirdPartyLicenses';
 import { docsManifest } from './scripts/vite/docsManifest';
+import { pageProseModules, PAGE_PROSE_LOADER_ID, PAGE_PROSE_ROUTE_PREFIX } from './scripts/vite/pageProseModules';
 import { foundryDefines, isModemRequired } from './scripts/utils/rustWorkspace.js';
 import coverageThresholds from './scripts/ci/coverage_thresholds.json';
 
@@ -70,7 +71,16 @@ const vendorChunkName = (): Plugin => ({
     for (const output of Array.isArray(outputs) ? outputs : outputs ? [outputs] : []) {
       const vikeNames = output.chunkFileNames;
       if (typeof vikeNames !== 'function') continue;
-      output.chunkFileNames = (chunk) => (chunk.name === 'vendor' ? `${config.build.assetsDir}/chunks/vendor.[hash].js` : vikeNames(chunk));
+      output.chunkFileNames = (chunk) => {
+        if (chunk.name === 'vendor') return `${config.build.assetsDir}/chunks/vendor.[hash].js`;
+        if (
+          chunk.facadeModuleId === `\0${PAGE_PROSE_LOADER_ID}` ||
+          chunk.facadeModuleId?.startsWith(`\0${PAGE_PROSE_ROUTE_PREFIX}`)
+        ) {
+          return `${config.build.assetsDir}/prose/[name].[hash].js`;
+        }
+        return vikeNames(chunk);
+      };
     }
   },
 });
@@ -114,6 +124,7 @@ export default defineConfig(({ command }) => {
         vendorChunkName(),
         redirectsFile(),
         docsManifest(),
+        pageProseModules(),
         licenses.plugin,
       ],
       // Vite's own esbuild compiles JSX with React's automatic runtime, for the client and SSR

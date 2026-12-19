@@ -371,3 +371,36 @@ describe('generator copy parity with shipped inputs and payload validators', () 
     expect(socialGuide).not.toContain('%20');
   });
 });
+
+describe('toClientPageContent minimal hydration contract', () => {
+  it('strips static prose from generator routes while keeping id, title, and tool heading', async () => {
+    const { buildPageContent, toClientPageContent } = await import('./pageProseBuilder');
+    const full = buildPageContent({ urlPathname: '/mosaic-qr-code' });
+    const client = toClientPageContent(full);
+
+    expect(client.id).toBe('mosaic-qr-code');
+    expect(client.title).toBe(full.title);
+    expect(client.tool).toEqual({
+      heading: full.tool?.heading,
+    });
+    expect(client.hasGuides).toBe(Boolean(full.guides && full.guides.length > 0));
+    expect('landing' in client).toBe(false);
+    expect('guide' in client).toBe(false);
+    expect('related' in client).toBe(false);
+    expect('guides' in client).toBe(false);
+    expect('gallery' in client).toBe(false);
+    expect(JSON.stringify(client).length).toBeLessThan(300);
+  });
+
+  it('strips guide body blocks and sources while keeping articleMeta for ArticleLayout TOC', async () => {
+    const { buildPageContent, toClientPageContent } = await import('./pageProseBuilder');
+    const full = buildPageContent({ urlPathname: '/guides/developer-integration-guide' });
+    const client = toClientPageContent(full);
+
+    expect(client.id).toBe('guides/developer-integration-guide');
+    expect(client.articleMeta?.slug).toBe('developer-integration-guide');
+    expect(client.articleMeta?.sections.length).toBeGreaterThan(1);
+    expect(client.articleMeta?.sections.at(-1)).toEqual({ id: 'sources', label: 'Sources' });
+    expect('article' in client).toBe(false);
+  });
+});

@@ -43,6 +43,10 @@ export default {
 
   lang: 'en',
 
+  // Full static prose lives on `pageContext.serverPageContent`, intentionally excluded from
+  // `passToClient` so only the minimal `pageContext.data` payload is serialized to the client.
+  passToClient: [],
+
   // Register custom config for Open Graph images
   // https://vike.dev/meta
   meta: {

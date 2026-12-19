@@ -18,9 +18,23 @@
 
 import { useEffect } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import LayoutDefault from './LayoutDefault';
 import { useToast } from '../components/ui/Toast';
+import { usePageContent } from '../data/PageContentContext';
+
+const { mockUsePageContext } = vi.hoisted(() => ({
+  mockUsePageContext: vi.fn(),
+}));
+
+vi.mock('vike-react/usePageContext', () => ({
+  usePageContext: mockUsePageContext,
+}));
+
+const PageContentProbe = () => {
+  const content = usePageContent();
+  return <div data-testid="page-content-title">{content ? content.title : 'none'}</div>;
+};
 
 const ProblematicComponent = () => {
   throw new Error('Simulated fatal rendering error');
@@ -35,6 +49,10 @@ const NotificationTrigger = () => {
 };
 
 describe('LayoutDefault', () => {
+  beforeEach(() => {
+    mockUsePageContext.mockReturnValue(undefined);
+  });
+
   it('provides one global theme that survives route changes and themes toasts', () => {
     window.localStorage.clear();
     const { rerender } = render(
@@ -214,5 +232,58 @@ describe('LayoutDefault', () => {
       window.history.replaceState({}, '', originalUrl);
       consoleSpy.mockRestore();
     }
+  });
+
+  it('prefers serverPageContent over minimal client data when both are present', () => {
+    mockUsePageContext.mockReturnValue({
+      serverPageContent: { id: 'url', title: 'Full SSR Title', related: [] },
+      data: { id: 'url', title: 'Minimal Client Title' },
+    });
+
+    render(
+      <LayoutDefault>
+        <PageContentProbe />
+      </LayoutDefault>
+    );
+
+    expect(screen.getByTestId('page-content-title')).toHaveTextContent('Full SSR Title');
+  });
+
+  it('falls back to minimal client data when serverPageContent is absent', () => {
+    mockUsePageContext.mockReturnValue({
+      data: { id: 'url', title: 'Minimal Client Title' },
+    });
+
+    render(
+      <LayoutDefault>
+        <PageContentProbe />
+      </LayoutDefault>
+    );
+
+    expect(screen.getByTestId('page-content-title')).toHaveTextContent('Minimal Client Title');
+  });
+
+  it('provides null page content when serverPageContent and data are null or lack a string title', () => {
+    mockUsePageContext.mockReturnValue({
+      serverPageContent: null,
+      data: { id: 'url' },
+    });
+    const { rerender } = render(
+      <LayoutDefault>
+        <PageContentProbe />
+      </LayoutDefault>
+    );
+    expect(screen.getByTestId('page-content-title')).toHaveTextContent('none');
+
+    mockUsePageContext.mockReturnValue({
+      serverPageContent: { title: 42 },
+      data: 'not-an-object',
+    });
+    rerender(
+      <LayoutDefault>
+        <PageContentProbe />
+      </LayoutDefault>
+    );
+    expect(screen.getByTestId('page-content-title')).toHaveTextContent('none');
   });
 });

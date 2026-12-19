@@ -39,6 +39,8 @@ interface ArticleLayoutProps {
   lead?: ReactNode;
   /** The article's H2 sections, in order; they become the table of contents. */
   sections: readonly ArticleSection[];
+  /** Incremented when lazily loaded body sections mount during SPA navigation so IntersectionObserver re-attaches. */
+  contentVersion?: number;
   children: ReactNode;
 }
 
@@ -46,9 +48,10 @@ interface ArticleLayoutProps {
  * Tracks which section is being read: the last section whose top has scrolled past the
  * upper third of the viewport.
  * @param ids - Section ids in document order.
+ * @param contentVersion - Optional version bumped when lazy body content mounts.
  * @returns The id of the active section.
  */
-function useActiveSection(ids: readonly string[]): string {
+function useActiveSection(ids: readonly string[], contentVersion = 0): string {
   const [active, setActive] = useState(ids[0] ?? '');
   // A string key keeps the observer stable while the caller passes a new array each render.
   const key = ids.join(' ');
@@ -72,7 +75,7 @@ function useActiveSection(ids: readonly string[]): string {
       if (element) observer.observe(element);
     }
     return () => observer.disconnect();
-  }, [key]);
+  }, [key, contentVersion]);
   return active;
 }
 
@@ -108,8 +111,8 @@ function TocLinks({ sections, active }: { sections: readonly ArticleSection[]; a
  * @param props - Layout properties.
  * @returns The article layout.
  */
-export function ArticleLayout({ pageId, title, lead, sections, children }: ArticleLayoutProps) {
-  const active = useActiveSection(sections.map((section) => section.id));
+export function ArticleLayout({ pageId, title, lead, sections, contentVersion = 0, children }: ArticleLayoutProps) {
+  const active = useActiveSection(sections.map((section) => section.id), contentVersion);
   return (
     <div className="mx-auto max-w-6xl min-w-0 px-4 py-10 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_14rem] lg:gap-12">
       <article className="max-w-[68ch] min-w-0">
@@ -179,6 +182,7 @@ export function ArticleHeading({ id, label, children }: { id: string; label?: st
       <Tooltip content={copied ? 'Link copied' : copyLabel}>
         <ButtonLink
           href={`#${id}`}
+          data-copy-section-link={id}
           variant="ghost"
           size="xs"
           iconOnly
