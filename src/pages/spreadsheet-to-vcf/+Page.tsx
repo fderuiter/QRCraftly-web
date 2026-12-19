@@ -17,6 +17,7 @@
 */
 
 import { useMemo, useRef, useState } from 'react';
+import { ContactFileOptions, ContactFilePreview } from '@/components/inputs/ContactFileOptions';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { Alert } from '@/components/ui/Alert';
 import { Disclosure } from '@/components/ui/Disclosure';
@@ -27,23 +28,24 @@ import { useFileDrop } from '@/hooks/useFileDrop';
 import { useLatestSelection } from '@/hooks/useLatestSelection';
 import {
   CONTACT_SPREADSHEET_FIELDS, CONTACT_SPREADSHEET_MAX_ROWS, checkContactSpreadsheet, contactCsvTemplate,
-  createContactFilesZip, loadContactSpreadsheet, reviewContactRows, suggestContactMapping,
+  createContactFilesZip, loadContactSpreadsheet, reviewContactRows, analyzeContactColumns,
   type ContactSpreadsheetMapping, type CsvTable,
 } from '@/packages/bulk-csv/contactFiles';
 import { CsvParseError } from '@/packages/qr-payload/bulkCsv';
-import { CONTACT_FILE_MIME } from '@/packages/qr-payload/vcard';
+import { type ContactFileFormat } from '@/packages/qr-payload/vcard';
 import { triggerFileDownload } from '@/utils/downloadManager';
 
 type ImportState =
   | { status: 'empty' }
   | { status: 'reading'; name: string }
   | { status: 'invalid'; message: string }
-  | { status: 'ready'; name: string; table: CsvTable };
+  | { status: 'ready'; name: string; table: CsvTable; ambiguous: Set<keyof ContactSpreadsheetMapping> };
 
 const PREVIEW_SIZE = 5;
 
-function ColumnMapping({ table, mapping, onChange }: {
+function ColumnMapping({ table, mapping, ambiguous, onChange }: {
   table: CsvTable;
+  ambiguous: Set<keyof ContactSpreadsheetMapping>;
   mapping: ContactSpreadsheetMapping;
   onChange: (next: ContactSpreadsheetMapping) => void;
 }) {
@@ -53,6 +55,7 @@ function ColumnMapping({ table, mapping, onChange }: {
       <p className="text-sm text-fg-muted">Check the suggestions. Leave fields you don’t want to use unmapped.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {CONTACT_SPREADSHEET_FIELDS.map(({ key, label }) => {
+          const pending = ambiguous.has(key) && !Object.hasOwn(mapping, key);
           const column = mapping[key] ?? '';
           const sample = table.rows.find((row) => row[column]?.trim())?.[column];
           return (
@@ -60,10 +63,11 @@ function ColumnMapping({ table, mapping, onChange }: {
               <SelectField
                 id={'contact-column-' + key}
                 label={label}
-                value={column}
-                onChange={(event) => onChange({ ...mapping, [key]: event.target.value || undefined })}
+                value={pending ? '' : column}
+                onChange={(event) => onChange({ ...mapping, [key]: event.target.value.trim() || undefined })}
               >
-                <option value="">Unmapped</option>
+                <option value="" disabled={pending}>{pending ? 'Multiple matches — choose a column' : 'Unmapped'}</option>
+                {pending && <option value=" ">Skip this field</option>}
                 {table.headers.map((id, index) => (
                   <option key={id} value={id}>
                     {index + 1} · {table.sourceHeaders?.[index] || '(blank header)'}
@@ -81,6 +85,8 @@ function ColumnMapping({ table, mapping, onChange }: {
 
 /** Converts a spreadsheet into contact files using its reviewed rows. */
 export default function Page() {
+  const [version, setVersion] = useState<ContactFileFormat>('3.0');
+  const mecard = version === 'mecard';
   const [file, setFile] = useState<ImportState>({ status: 'empty' });
   const [mapping, setMapping] = useState<ContactSpreadsheetMapping>({});
   const [page, setPage] = useState(0);
@@ -89,7 +95,8 @@ export default function Page() {
   const latestFile = useLatestSelection();
   const latestExport = useLatestSelection();
   const table = file.status === 'ready' ? file.table : undefined;
-  const review = useMemo(() => table && reviewContactRows(table, mapping), [table, mapping]);
+  const pending = file.status === 'ready' && [...file.ambiguous].some(key => !Object.hasOwn(mapping, key));
+  const review = useMemo(() => table && !pending && reviewContactRows(table, mapping, version), [table, mapping, pending, version]);
 
   const clearReview = () => {
     latestExport.retire();
@@ -108,8 +115,9 @@ export default function Page() {
       if (!current()) return;
       const next = await loadContactSpreadsheet(new Uint8Array(contents), picked.name);
       if (!current()) return;
-      setMapping(suggestContactMapping(next));
-      setFile({ status: 'ready', name: picked.name, table: next });
+      const { mapping, ambiguous } = analyzeContactColumns(next);
+      setMapping(mapping);
+      setFile({ status: 'ready', name: picked.name, table: next, ambiguous });
     } catch (error) {
       if (!current()) return;
       setFile({
@@ -124,7 +132,7 @@ export default function Page() {
   const { dropProps, isDragging, inputProps, inputRef } = useFileDrop({ accept: '.xlsx,.csv', onFiles: ([picked]) => { void read(picked); } });
 
   const save = async (format: 'vcf' | 'zip') => {
-    if (!review?.valid.length) return;
+    if (!review || !review.valid.length || (mecard && format === 'vcf')) return;
     const current = latestExport.begin();
     setDownload('preparing');
     try {
@@ -132,7 +140,7 @@ export default function Page() {
         ? await createContactFilesZip(review.valid)
         : new TextEncoder().encode(review.valid.map(({ file }) => file.content).join(''));
       if (!current()) return;
-      triggerFileDownload(bytes, 'contacts.' + format, format === 'zip' ? 'application/zip' : CONTACT_FILE_MIME);
+      triggerFileDownload(bytes, 'contacts.' + format, format === 'zip' ? 'application/zip' : review.valid[0].file.mime);
       setDownload('started');
     } catch {
       if (current()) setDownload('error');
@@ -171,7 +179,7 @@ export default function Page() {
           className={mergeClasses('space-y-3 rounded-lg border-2 border-dashed p-4 text-center', isDragging ? 'border-action bg-accent-soft' : 'border-line-strong bg-surface-sunken')}
         >
           <p id="contact-sheet-formats" className="text-sm text-fg-muted">
-            Drop a .xlsx or .csv file here. Up to {CONTACT_SPREADSHEET_MAX_ROWS} contacts and 2 MiB per file.
+            Drop a .xlsx or .csv file here. Up to {CONTACT_SPREADSHEET_MAX_ROWS} contacts, 256 columns and 2 MiB per file.
           </p>
           <Button ref={browseButton} type="button" variant="outline" aria-describedby="contact-sheet-formats" onClick={() => inputRef.current?.click()}>
             Choose spreadsheet
@@ -192,76 +200,86 @@ export default function Page() {
           </Button>
         )}
       </section>
-      {table && review && (
+      {file.status === 'ready' && (
         <>
-          <ColumnMapping table={table} mapping={mapping} onChange={(next) => {
+          <ColumnMapping table={file.table} ambiguous={file.ambiguous} mapping={mapping} onChange={(next) => {
             latestExport.retire();
             setDownload('idle');
             setPage(0);
             setMapping(next);
           }} />
-          <section aria-labelledby="review-contacts" className="space-y-3">
-            <h2 id="review-contacts" className="text-xl font-bold text-fg">Review and download contacts</h2>
-            <p role="status" className="text-sm text-fg">
-              {review.valid.length} valid · {review.invalid.length} excluded
-            </p>
-            <p className="text-sm text-fg-muted">
-              Data row 1 is the first record after the headers. A quoted multiline CSV value counts as part of one record.
-            </p>
-            {review.invalid.length > 0 && (
-              <Alert variant="warning" role="note">
-                <Disclosure open={!review.valid.length} summary="See excluded rows and how to fix them">
-                  <ul className="mt-2 list-inside list-disc">
-                    {review.invalid.map(({ number, problems }) => (
-                      <li key={number}><strong>Data row {number}.</strong> {problems.join(' ')}</li>
-                    ))}
-                  </ul>
-                </Disclosure>
-              </Alert>
-            )}
-            {review.valid.length > 0 && (
-              <>
-                <ul aria-label="Contact preview" className="grid gap-2 sm:grid-cols-2">
-                  {review.valid.slice(start, start + PREVIEW_SIZE).map(({ number, values, file: card }) => (
-                    <li key={number} className="min-w-0 rounded-lg border border-line bg-surface p-3">
-                      <h3 className="font-bold break-words text-fg">{card.name}</h3>
-                      <p className="text-xs text-fg-muted">Data row {number}</p>
-                      <dl className="mt-2 space-y-1 text-sm">
-                        {CONTACT_SPREADSHEET_FIELDS.map(({ key, label }) => values[key]?.trim() && (
-                          <div key={key} className="flex flex-wrap gap-x-2">
-                            <dt className="font-semibold text-fg">{label}</dt>
-                            <dd className="min-w-0 break-words whitespace-pre-wrap text-fg-muted">{values[key]?.trim()}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </li>
+          {pending && <Alert variant="warning">For each field with multiple matches, choose a column or select Skip this field before downloading.</Alert>}
+        </>
+      )}
+      {review && (
+        <section aria-labelledby="review-contacts" className="space-y-3">
+          <h2 id="review-contacts" className="text-xl font-bold text-fg">Review and download contacts</h2>
+          <ContactFileOptions value={version} onChange={next => {
+            latestExport.retire();
+            setDownload('idle');
+            setPage(0);
+            setVersion(next);
+          }} />
+          <p role="status" className="text-sm text-fg">
+            {review.valid.length} valid · {review.invalid.length} excluded
+          </p>
+          <p className="text-sm text-fg-muted">
+            Data row 1 is the first record after the headers. A quoted multiline CSV value counts as part of one record.
+          </p>
+          {review.invalid.length > 0 && (
+            <Alert variant="warning" role="note">
+              <Disclosure open={!review.valid.length} summary="See excluded rows and how to fix them">
+                <ul className="mt-2 list-inside list-disc">
+                  {review.invalid.map(({ number, problems }) => (
+                    <li key={number}><strong>Data row {number}.</strong> {problems.join(' ')}</li>
                   ))}
                 </ul>
-                {review.valid.length > PREVIEW_SIZE && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={!page}>Previous contacts</Button>
-                    <p role="status" className="text-sm text-fg-muted">
-                      Showing {start + 1}–{Math.min(start + PREVIEW_SIZE, review.valid.length)} of {review.valid.length}
-                    </p>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={start + PREVIEW_SIZE >= review.valid.length}>Next contacts</Button>
-                  </div>
-                )}
-              </>
-            )}
-            <p className="text-sm text-fg-muted">Use the combined vCard 3.0 file to import the list, or the ZIP to share contacts individually.</p>
-            <div className="flex flex-wrap gap-3">
-              <Button type="button" disabled={!review.valid.length || download === 'preparing'} onClick={() => { void save('vcf'); }}>
-                Download {review.valid.length} valid {review.valid.length === 1 ? 'contact' : 'contacts'} (.vcf)
-              </Button>
-              <Button type="button" variant="outline" disabled={!review.valid.length || download === 'preparing'} onClick={() => { void save('zip'); }}>
-                Download individual contact files (.zip)
-              </Button>
-            </div>
-            {download === 'preparing' && <p role="status" className="text-sm text-fg-muted">Preparing download…</p>}
-            {download === 'started' && <p role="status" className="text-sm text-fg-muted">Contact file download started.</p>}
-            {download === 'error' && <Alert variant="error">The download could not start. Try downloading the contacts again.</Alert>}
-          </section>
-        </>
+              </Disclosure>
+            </Alert>
+          )}
+          {review.valid.length > 0 && (
+            <>
+              <ul aria-label="Contact preview" className="grid gap-2 sm:grid-cols-2">
+                {review.valid.slice(start, start + PREVIEW_SIZE).map(({ number, values, file: card }) => (
+                  <li key={number} className="min-w-0 rounded-lg border border-line bg-surface p-3">
+                    <h3 className="font-bold break-words text-fg">{card.name}</h3>
+                    <p className="text-xs text-fg-muted">Data row {number}</p>
+                    {!mecard && <dl className="mt-2 space-y-1 text-sm">
+                      {CONTACT_SPREADSHEET_FIELDS.map(({ key, label }) => values[key]?.trim() && (
+                        <div key={key} className="flex flex-wrap gap-x-2">
+                          <dt className="font-semibold text-fg">{label}</dt>
+                          <dd className="min-w-0 break-words whitespace-pre-wrap text-fg-muted">{values[key]?.trim()}</dd>
+                        </div>
+                      ))}
+                    </dl>}
+                    <ContactFilePreview format={version} content={card.content} />
+                  </li>
+                ))}
+              </ul>
+              {review.valid.length > PREVIEW_SIZE && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={!page}>Previous contacts</Button>
+                  <p role="status" className="text-sm text-fg-muted">
+                    Showing {start + 1}–{Math.min(start + PREVIEW_SIZE, review.valid.length)} of {review.valid.length}
+                  </p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={start + PREVIEW_SIZE >= review.valid.length}>Next contacts</Button>
+                </div>
+              )}
+            </>
+          )}
+          <p className="text-sm text-fg-muted">{mecard ? 'The ZIP contains one MECard text file per valid contact.' : 'Use the combined vCard file to import the list, or the ZIP to share contacts individually.'}</p>
+          <div className="flex flex-wrap gap-3">
+            {!mecard && <Button type="button" disabled={!review.valid.length || download === 'preparing'} onClick={() => { void save('vcf'); }}>
+              Download {review.valid.length} valid {review.valid.length === 1 ? 'contact' : 'contacts'} (.vcf)
+            </Button>}
+            <Button type="button" variant="outline" disabled={!review.valid.length || download === 'preparing'} onClick={() => { void save('zip'); }}>
+              {mecard ? 'Download MECard text files (.zip)' : 'Download individual contact files (.zip)'}
+            </Button>
+          </div>
+          {download === 'preparing' && <p role="status" className="text-sm text-fg-muted">Preparing download…</p>}
+          {download === 'started' && <p role="status" className="text-sm text-fg-muted">Contact file download started.</p>}
+          {download === 'error' && <Alert variant="error">The download could not start. Try downloading the contacts again.</Alert>}
+        </section>
       )}
     </div>
   );

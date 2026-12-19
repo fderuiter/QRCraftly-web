@@ -13,7 +13,7 @@ first_name,last_name,phone,postal_code
 Zoë,Rivera,+1 202-555-0104,02108
 ```
 
-The review builds each validated card once for the preview and both downloads. Valid cards stay in spreadsheet order. They become one combined vCard 3.0 file or distinct sanitized `.vcf` entries in a ZIP. File data stays in browser memory until download and the Excel WebAssembly module loads on demand.
+The review builds each validated card once for the preview and both downloads. Valid cards stay in spreadsheet order. They become one combined vCard file (3.0 by default, 4.0 or legacy 2.1) or distinct sanitized `.vcf` entries in a ZIP. MECard is ZIP-only with one `.txt` per contact. Ambiguous matches need a selection or explicit skip. File data stays in browser memory until download and the Excel WebAssembly module loads on demand.
 
 ## Entry points
 

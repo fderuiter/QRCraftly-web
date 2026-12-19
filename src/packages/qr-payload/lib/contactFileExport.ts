@@ -18,30 +18,33 @@
 
 import { sanitizeFileName } from '@/packages/core/files';
 import { CONTAINMENT_PROFILES } from './containment';
-import { CARD_FIELDS, constructVCardString, vCardFieldError } from './generators/vcard';
+import { VCARD_SOCIAL_FIELDS } from './vcardSocial';
+import { type CARD_FIELDS, cardFieldsFor, constructVCardString, vCardFieldError } from './generators/vcard';
 import type { VCardData } from './types';
 
 type ContactField = (typeof CARD_FIELDS)[number];
 type ContactFileProblem = { field?: ContactField; message: string };
 
-export type PreparedContactFile = { ok: true; name: string; content: string };
+export type ContactFileFormat = NonNullable<VCardData['version']>;
+export type PreparedContactFile = { ok: true; name: string; content: string; extension: string; mime: string };
 type ContactFileResult = PreparedContactFile | { ok: false; problems: ContactFileProblem[] };
 
-export const CONTACT_FILE_MIME = 'text/vcard;charset=utf-8';
+const CONTACT_FILE_MIME = 'text/vcard;charset=utf-8';
 
 /** Returns a safe stem, leaving room for the extension and any collision suffix. */
 export function contactFileStem(name: string): string {
   return sanitizeFileName(name, { fallback: 'contact', stem: true, maxBytes: 180 });
 }
 
-/** Validates a contact draft independently of its QR format and prepares one vCard 3.0 record. */
-export function prepareContactFile(draft: Partial<VCardData>): ContactFileResult {
+/** Validates a contact draft independently of its QR format and prepares a single file. */
+export function prepareContactFile(draft: Partial<VCardData>, version: ContactFileFormat = '3.0'): ContactFileResult {
   const card: VCardData = {
     firstName: '', lastName: '', organization: '', title: '', phone: '', email: '', website: '',
-    street: '', city: '', zip: '', country: '', ...draft, version: '3.0',
+    street: '', city: '', zip: '', country: '', ...draft, version,
   };
   const problems: ContactFileProblem[] = [];
-  for (const field of CARD_FIELDS) {
+  for (const field of cardFieldsFor(version)) {
+    if (version === '2.1' && VCARD_SOCIAL_FIELDS.some(key => key === field)) continue;
     const value = card[field];
     if (!value) continue;
     const error = vCardFieldError(field, value);
@@ -59,5 +62,8 @@ export function prepareContactFile(draft: Partial<VCardData>): ContactFileResult
   const name = [card.firstName, card.lastName].filter(Boolean).join(' ') || card.organization;
   if (!name) problems.push({ message: 'Enter a first name, last name, or organization.' });
   if (problems.length) return { ok: false, problems };
-  return { ok: true, name, content: constructVCardString(card) + '\r\n' };
+  const content = constructVCardString(card, 'file');
+  return version === 'mecard'
+    ? { ok: true, name, content, extension: '.txt', mime: 'text/plain;charset=utf-8' }
+    : { ok: true, name, content: content + '\r\n', extension: '.vcf', mime: CONTACT_FILE_MIME };
 }

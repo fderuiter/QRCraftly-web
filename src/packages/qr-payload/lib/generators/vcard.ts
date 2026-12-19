@@ -337,16 +337,35 @@ export const vCardFieldError = (
   return undefined;
 };
 
+/** Keep UTF-8 byte escapes intact across legacy quoted-printable soft breaks. */
+function legacyProperty(name: string, value: string): string {
+  if (!/[^\x20-\x7e]/.test(value)) return name + ':' + value;
+  let line = name + ';CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:';
+  const lines = [];
+  for (const byte of new TextEncoder().encode(value)) {
+    const token = byte > 32 && byte < 127 && byte !== 61
+      ? String.fromCharCode(byte)
+      : '=' + byte.toString(16).toUpperCase().padStart(2, '0');
+    if (line.length + token.length > 74) {
+      lines.push(line + '=');
+      line = '';
+    }
+    line += token;
+  }
+  return [...lines, line].join('\r\n');
+}
+
 /**
  * Constructs the contact payload string (vCard 2.1, 3.0, 4.0, or MECard).
  */
-export const constructVCardString = (data: VCardData): string => {
+export const constructVCardString = (data: VCardData, target: 'qr' | 'file' = 'qr'): string => {
   // An empty card gives no code, so the generator shows its sample state (#1272).
   const version = data?.version || '3.0';
   if (!data || !cardFieldsFor(version).some((field) => isPopulated(data[field]))) return '';
 
+  const file = target === 'file';
   if (version === 'mecard') {
-    const lastName = escapeMECard(data.lastName);
+    const lastName = escapeMECard(data.lastName || (file && !data.firstName ? data.organization : ''));
     const firstName = escapeMECard(data.firstName);
     const org = escapeMECard(data.organization);
     const title = escapeMECard(data.title);
@@ -354,7 +373,7 @@ export const constructVCardString = (data: VCardData): string => {
     const workPhone = escapeMECard(data.workPhone);
     const homePhone = escapeMECard(data.homePhone);
     const fax = escapeMECard(data.fax);
-    const note = escapeMECard(data.note);
+    const note = escapeMECard(file ? data.note?.replace(/\r\n|\r|\n/g, ' ') : data.note);
     const email = escapeMECard(data.email);
     const normalizedWebsite = normalizeUrl(data.website);
     const website = escapeMECard(normalizedWebsite);
@@ -378,7 +397,7 @@ export const constructVCardString = (data: VCardData): string => {
 
     // One readable line without empty fields: ZXing-style readers show ADR as written, so the
     // positional form (`,,1 Main,X,,,`) would show its stray commas (#1367).
-    const address = [street, city, zip, country].filter(isPopulated).join(', ');
+    const address = [street, city, file ? escapeMECard(data.state) : '', zip, country].filter(isPopulated).join(', ');
     if (address) parts.push(`ADR:${address};`);
     if (isPopulated(note)) parts.push(`NOTE:${note};`);
     parts.push(';');
@@ -390,6 +409,7 @@ export const constructVCardString = (data: VCardData): string => {
   const is40 = version === '4.0';
   const escape = is21 ? escapeVCard21 : escapeVCardEvent;
   const prop = (name: string, value: string): string =>
+    file && is21 ? legacyProperty(name, value) :
     is21 && /[^\x00-\x7F]/.test(value) ? `${name};CHARSET=UTF-8:${value}` : `${name}:${value}`;
 
   const lastName = escape(data.lastName);
@@ -400,7 +420,9 @@ export const constructVCardString = (data: VCardData): string => {
   const workPhone = escape(data.workPhone);
   const homePhone = escape(data.homePhone);
   const fax = escape(data.fax);
-  const note = escape(data.note);
+  const note = file && is21
+    ? data.note?.split(/\r\n|\r|\n/).map(escapeVCard21).join('\r\n') ?? ''
+    : escape(data.note);
   const email = escape(data.email);
 
   // Normalize URL first to handle spaces/protocols
@@ -430,17 +452,18 @@ export const constructVCardString = (data: VCardData): string => {
 
   if (isPopulated(org)) parts.push(prop('ORG', org));
   if (isPopulated(title)) parts.push(prop('TITLE', title));
+  const text = file && is40 ? ';VALUE=text' : '';
   if (isPopulated(phone)) {
-    parts.push(prop(is21 ? 'TEL;CELL' : is40 ? 'TEL;TYPE=cell' : 'TEL;TYPE=CELL', phone));
+    parts.push(prop(is21 ? 'TEL;CELL' : is40 ? 'TEL;TYPE=cell' + text : 'TEL;TYPE=CELL', phone));
   }
   if (isPopulated(workPhone)) {
-    parts.push(prop(is21 ? 'TEL;WORK;VOICE' : is40 ? 'TEL;TYPE=work,voice' : 'TEL;TYPE=WORK,VOICE', workPhone));
+    parts.push(prop(is21 ? 'TEL;WORK;VOICE' : is40 ? 'TEL;TYPE=work,voice' + text : 'TEL;TYPE=WORK,VOICE', workPhone));
   }
   if (isPopulated(homePhone)) {
-    parts.push(prop(is21 ? 'TEL;HOME;VOICE' : is40 ? 'TEL;TYPE=home,voice' : 'TEL;TYPE=HOME,VOICE', homePhone));
+    parts.push(prop(is21 ? 'TEL;HOME;VOICE' : is40 ? 'TEL;TYPE=home,voice' + text : 'TEL;TYPE=HOME,VOICE', homePhone));
   }
   if (isPopulated(fax)) {
-    parts.push(prop(is21 ? 'TEL;WORK;FAX' : is40 ? 'TEL;TYPE=fax' : 'TEL;TYPE=FAX', fax));
+    parts.push(prop(is21 ? 'TEL;WORK;FAX' : is40 ? 'TEL;TYPE=fax' + text : 'TEL;TYPE=FAX', fax));
   }
   if (isPopulated(email)) parts.push(prop('EMAIL', email));
   if (isPopulated(website)) parts.push(`URL:${website}`);
@@ -449,8 +472,10 @@ export const constructVCardString = (data: VCardData): string => {
   }
   // One `URL;TYPE=<network>:` line per profile: iOS and Google Contacts both import extra URL lines.
   for (const field of VCARD_SOCIAL_FIELDS) {
+    if (file && is21) continue;
     const profile = socialProfileUrl(field, data[field]);
-    if (profile?.url) parts.push(`URL;TYPE=${VCARD_SOCIAL_NETWORKS[field].type}:${profile.url}`);
+    const prefix = file && is40 ? 'x-' : '';
+    if (profile?.url) parts.push(`URL;TYPE=${prefix}${VCARD_SOCIAL_NETWORKS[field].type}:${profile.url}`);
   }
 
   if (isPopulated(street) || isPopulated(city) || isPopulated(state) || isPopulated(zip) || isPopulated(country)) {

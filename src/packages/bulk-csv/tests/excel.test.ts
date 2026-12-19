@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { WasmInstance, WasmModuleError } from '@/packages/wasm-runtime';
 import { CsvParseError, MAX_BULK_CSV_CHARS, parseExcelToCsv } from '../index';
-import { CONTACT_SPREADSHEET_FIELDS, contactCsvTemplate, loadContactSpreadsheet, reviewContactRows, suggestContactMapping } from '../contactFiles';
+import { CONTACT_SPREADSHEET_FIELDS, contactCsvTemplate, loadContactSpreadsheet, reviewContactRows, analyzeContactColumns } from '../contactFiles';
 
 function createZip(files: { name: string; content: string; deflate?: boolean }[]): Uint8Array {
   const parts: Uint8Array[] = [];
@@ -354,7 +354,7 @@ describe('Excel contact-file import', () => {
       { name: 'xl/worksheets/sheet7.xml', content: '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>first_name</t></is></c><c r="B1" t="inlineStr"><is><t>phone</t></is></c><c r="C1" t="inlineStr"><is><t>postal_code</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Zoë</t></is></c><c r="B2" t="inlineStr"><is><t>+0123</t></is></c><c r="C2" t="inlineStr"><is><t>00123</t></is></c></row></sheetData></worksheet>', deflate: true },
     ]);
     const table = await loadContactSpreadsheet(workbook, 'sample.xlsx');
-    const review = reviewContactRows(table, suggestContactMapping(table));
+    const review = reviewContactRows(table, analyzeContactColumns(table).mapping);
     expect(review.valid[0]?.file.content).toContain('FN:Zoë\r\nTEL;TYPE=CELL:+0123\r\nADR:;;;;;00123;');
   });
 

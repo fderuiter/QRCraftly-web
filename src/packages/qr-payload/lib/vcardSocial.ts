@@ -268,5 +268,5 @@ export const socialProfileUrl = (field: VCardSocialField, value: string | undefi
  */
 export const socialFieldForParams = (params: string): VCardSocialField | null => {
   const types = (/(?:^|;)TYPE=([^;:]+)/i.exec(params)?.[1] || '').toLowerCase().split(',');
-  return VCARD_SOCIAL_FIELDS.find((field) => types.includes(VCARD_SOCIAL_NETWORKS[field].type)) ?? null;
+  return VCARD_SOCIAL_FIELDS.find((field) => types.includes(VCARD_SOCIAL_NETWORKS[field].type) || types.includes('x-' + VCARD_SOCIAL_NETWORKS[field].type)) ?? null;
 };

@@ -21,7 +21,7 @@ import {
   MAX_BULK_CSV_ROWS, parseCsv, readMappedContactFields,
   type ContactSpreadsheetMapping, type CsvTable,
 } from '@/packages/qr-payload/bulkCsv';
-import { contactFileStem, prepareContactFile, type PreparedContactFile } from '@/packages/qr-payload/vcard';
+import { contactFileStem, prepareContactFile, type ContactFileFormat, type PreparedContactFile } from '@/packages/qr-payload/vcard';
 import { parseExcelToCsv } from './lib/excel';
 
 export { CONTACT_SPREADSHEET_FIELDS, type ContactSpreadsheetMapping, type CsvTable };
@@ -77,7 +77,7 @@ export async function loadContactSpreadsheet(bytes: Uint8Array, name: string): P
 const headerKey = (header: string) => header.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Suggests only unambiguous header matches, with no guesses based on cell values. */
-export function suggestContactMapping(table: CsvTable): ContactSpreadsheetMapping {
+export function analyzeContactColumns(table: CsvTable) {
   const sourceHeaders = (table.sourceHeaders ?? table.headers).map(headerKey);
   const matches = CONTACT_SPREADSHEET_FIELDS.map(({ key, header, aliases }) => {
     const variants = new Set([header, ...aliases].map(headerKey));
@@ -85,23 +85,24 @@ export function suggestContactMapping(table: CsvTable): ContactSpreadsheetMappin
     return { key, candidates };
   });
   const mapping: ContactSpreadsheetMapping = {};
+  const ambiguous = new Set<keyof ContactSpreadsheetMapping>();
   for (const { key, candidates } of matches) {
     const [column] = candidates;
     if (candidates.length === 1 && matches.every((other) => other.key === key || !other.candidates.includes(column))) {
       mapping[key] = column;
-    }
+    } else if (candidates.length) ambiguous.add(key);
   }
-  return mapping;
+  return { mapping, ambiguous };
 }
 
 /** Returns the rows used by both the preview and downloads, in original order. */
-export function reviewContactRows(table: CsvTable, mapping: ContactSpreadsheetMapping): ContactReview {
+export function reviewContactRows(table: CsvTable, mapping: ContactSpreadsheetMapping, format: ContactFileFormat = '3.0'): ContactReview {
   const valid: ReviewedContact[] = [];
   const invalid: ContactReview['invalid'] = [];
   for (const [index, row] of table.rows.entries()) {
     const number = table.rowNumbers[index];
     const values = readMappedContactFields(row, mapping);
-    const file = prepareContactFile(values);
+    const file = prepareContactFile(values, format);
     if (file.ok) valid.push({ number, values, file });
     else invalid.push({
       number,
@@ -120,10 +121,10 @@ export async function createContactFilesZip(rows: readonly ReviewedContact[]): P
   const used = new Set<string>();
   const entries = rows.map(({ file }) => {
     const stem = contactFileStem(file.name);
-    let name = stem + '.vcf';
+    let name = stem + file.extension;
     let suffix = 2;
     while (used.has(name.normalize('NFC').toLowerCase())) {
-      name = stem + '-' + suffix + '.vcf';
+      name = stem + '-' + suffix + file.extension;
       suffix += 1;
     }
     used.add(name.normalize('NFC').toLowerCase());

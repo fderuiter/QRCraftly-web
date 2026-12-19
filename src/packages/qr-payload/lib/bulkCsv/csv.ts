@@ -52,7 +52,7 @@ export interface ParseCsvOptions {
   maxRows?: number;
   /** Keep original header labels so manual mappers can identify blank and repeated columns. */
   keepSourceHeaders?: boolean;
-  /** Reject headers wider than this when rendering column-mapping controls. */
+  /** Reject headers wider than this and data rows wider than the header. */
   maxColumns?: number;
 }
 
@@ -246,6 +246,9 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): CsvTable 
       headers = normalizeHeaders(fields);
       if (options.keepSourceHeaders) sourceHeaders = fields.map((field) => field.trim());
       return;
+    }
+    if (options.maxColumns !== undefined && fields.length > headers.length) {
+      throw new CsvParseError('Data row ' + recordsAfterHeader + ' has more columns than the header. Add missing headers or quote values containing separators.');
     }
     totalRows += 1;
     if (rows.length >= maxRows) return;

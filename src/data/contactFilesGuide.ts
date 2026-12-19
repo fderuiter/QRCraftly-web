@@ -36,8 +36,21 @@ export const contactFilesGuide: Guide = {
         { type: 'ol', items: [
           'Open the [vCard QR page](/vcard-qr-code). Enter a first name, last name, or organization. Add any other details you want to share.',
           'If you already have a vCard, select Choose a .vcf file to fill the form, then edit the details. The form opens the first contact from a file with several contacts.',
-          'Select Download contact file (.vcf) near the form. The file uses vCard 3.0. You can select the QR contact format independently.',
+          'Choose Contact file format. Open the preview to check the exact file contents, then select Download contact file (.vcf) or Download MECard text (.txt). You can select the QR contact format independently.',
         ] },
+      ],
+    },
+    {
+      id: 'choose-format',
+      heading: 'Which contact file format should I choose?',
+      blocks: [
+        { type: 'table', caption: 'Contact file formats', head: ['Format', 'When to use it', 'What changes'], rows: [
+          ['vCard 3.0 (.vcf)', 'Start here for Apple Contacts or Google Contacts.', 'Keeps phone labels, photo links, social profiles and multiline notes.'],
+          ['vCard 4.0 (.vcf)', 'Choose this when your reader requests version 4.', 'Social links use custom labels that some apps ignore.'],
+          ['vCard 2.1 (.vcf)', 'Use for a legacy address book.', 'Omits social profiles. Encoded text such as =C3=AB is normal in the preview. A compatible app decodes the original characters.'],
+          ['MECard text (.txt)', 'Open the file in a text editor and paste the entire record into a MECard reader.', 'Omits photos, social links and phone labels. Addresses and notes each become one line. Some readers ignore job titles and organizations.'],
+        ] },
+        { type: 'p', text: 'In tests with single and combined files, the Apple Contacts framework preserved Zoë 李 in 3.0 and 2.1 but misread the name in 4.0. The ical.js reader preserved the name and multiline note in 4.0. ZXing read the MECard name, number and address. Test a sample before importing a large list.' },
       ],
     },
     {
@@ -68,9 +81,9 @@ export const contactFilesGuide: Guide = {
       blocks: [
         { type: 'ol', items: [
           'Select Choose spreadsheet or drop your file onto the upload area. Each file can contain up to 500 data rows and 256 columns and be up to 2 MiB. Split a larger list into smaller files or remove unused columns before uploading.',
-          'Review the suggested matches. For a custom header, choose its column manually beside the contact field. Use the column number and sample value to distinguish repeated headers.',
-          'Check the preview and excluded rows. In the example, Zoë Rivera and Example Library are valid. Data row 2 (Excel row 3) needs a name or organization. Add it in Excel and choose the spreadsheet again, or download only the two valid contacts.',
-          'Choose Download valid contacts for one combined contacts.vcf file. Choose Download individual contact files to get a ZIP with a separate .vcf for each contact. Open the ZIP before opening an individual card.',
+          'Review the suggested matches. For a custom header, choose its column manually beside the contact field. For multiple matches, use column numbers and sample values to choose a column or select Skip this field.',
+          'Choose Contact file format and check the preview and excluded rows. In the example, Zoë Rivera and Example Library are valid. Data row 2 (Excel row 3) needs a name or organization. Add it in Excel and choose the spreadsheet again, or download only the two valid contacts.',
+          'Choose Download valid contacts for one combined contacts.vcf file. Choose Download individual contact files to get a ZIP with a separate .vcf for each contact. For MECard, choose Download MECard text files to get one .txt per valid row in a ZIP. Extract the ZIP before opening individual files.',
         ] },
         { type: 'p', text: 'Blank data rows count toward the displayed row number, and a quoted multiline CSV note belongs to one record. The review shows which rows are excluded. Repeated contacts stay in the download.' },
       ],

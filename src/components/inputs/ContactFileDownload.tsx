@@ -18,20 +18,22 @@
 
 import { useState } from 'react';
 import type { VCardData } from '@/packages/qr-payload';
-import { CONTACT_FILE_MIME, contactFileStem, prepareContactFile } from '@/packages/qr-payload/vcard';
+import { type ContactFileFormat, contactFileStem, prepareContactFile } from '@/packages/qr-payload/vcard';
 import { triggerFileDownload } from '@/utils/downloadManager';
+import { ContactFileOptions, ContactFilePreview } from './ContactFileOptions';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
 import { editorialLinkClasses } from '../ui/styles';
 
-/** Saves the current contact as a standalone vCard, independently of QR rendering. */
+/** Saves the current contact as a vCard or MECard text file, independently of QR rendering. */
 export function ContactFileDownload({ contact, importPending }: { contact: VCardData; importPending: boolean }) {
+  const [format, setFormat] = useState<ContactFileFormat>('3.0');
+  const file = prepareContactFile(contact, format);
   const [attempt, setAttempt] = useState<{ contact: VCardData; errors: string[] }>();
   const errors = !importPending && attempt?.contact === contact ? attempt.errors : undefined;
 
   const download = () => {
     if (importPending) return;
-    const file = prepareContactFile(contact);
     if (!file.ok) {
       setAttempt({
         contact,
@@ -42,7 +44,7 @@ export function ContactFileDownload({ contact, importPending }: { contact: VCard
       return;
     }
     try {
-      triggerFileDownload(new TextEncoder().encode(file.content), contactFileStem(file.name) + '.vcf', CONTACT_FILE_MIME);
+      triggerFileDownload(new TextEncoder().encode(file.content), contactFileStem(file.name) + file.extension, file.mime);
       setAttempt({ contact, errors: [] });
     } catch {
       setAttempt({ contact, errors: ['The download could not start. Try downloading the contact again.'] });
@@ -51,11 +53,16 @@ export function ContactFileDownload({ contact, importPending }: { contact: VCard
 
   return (
     <div className="space-y-2">
+      <ContactFileOptions value={format} onChange={next => {
+        setFormat(next);
+        setAttempt(undefined);
+      }} />
+      {file.ok && !importPending && <ContactFilePreview format={format} content={file.content} />}
       <Button type="button" variant="outline" size="sm" disabled={importPending} onClick={download}>
-        Download contact file (.vcf)
+        {format === 'mecard' ? 'Download MECard text (.txt)' : 'Download contact file (.vcf)'}
       </Button>
       <p className="text-sm text-fg-muted">
-        Contact files use vCard 3.0. Enter a first name, last name, or organization to save a contact.
+        Enter a first name, last name, or organization to save a contact.
       </p>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <a href="/spreadsheet-to-vcf" className={editorialLinkClasses('inline')}>Import contacts from Excel or CSV</a>

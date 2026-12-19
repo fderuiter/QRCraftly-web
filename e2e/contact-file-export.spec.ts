@@ -17,6 +17,7 @@
 */
 
 import AxeBuilder from '@axe-core/playwright';
+import { createZip } from '../src/packages/core/zip';
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
@@ -135,4 +136,76 @@ test('can revisit the tool and export offline after using it once', async ({ pag
   } finally {
     await site.dispose();
   }
+});
+
+test('switches contact file formats while leaving the QR setting alone', async ({ page }) => {
+  await page.goto('/vcard-qr-code');
+  await page.waitForSelector('main[data-hydrated="true"]');
+  await page.getByLabel('First Name').fill('Zoë');
+  const selector = page.getByLabel('Contact file format');
+  const qr = page.getByLabel('QR contact format');
+  const original = await qr.inputValue();
+  for (const version of ['4.0', '2.1', 'mecard', '3.0']) {
+    await selector.selectOption(version);
+    const text = version === 'mecard';
+    const file = await download(page, text ? 'Download MECard text (.txt)' : 'Download contact file (.vcf)');
+    expect(file.name.normalize('NFC')).toBe('Zoë' + (text ? '.txt' : '.vcf'));
+    expect(file.bytes.toString()).toContain(text ? 'MECARD:N:,Zoë;;' : 'VERSION:' + version + '\r\n');
+    await expect(qr).toHaveValue(original);
+  }
+});
+
+test('keeps each ZIP in review order and offers combined downloads only for vCards', async ({ page }) => {
+  await page.goto('/spreadsheet-to-vcf');
+  await page.waitForSelector('main[data-hydrated="true"]');
+  await chooseCsv(page);
+  for (const version of ['mecard', '4.0', '2.1']) {
+    await page.getByLabel('Contact file format').selectOption(version);
+    const text = version === 'mecard';
+    const combined = 'Download 2 valid contacts (.vcf)';
+    const zip = await download(page, text ? 'Download MECard text files (.zip)' : 'Download individual contact files (.zip)');
+    const entries = zip.bytes.toString();
+    const extension = text ? '.txt' : '.vcf';
+    expect(entries).toContain('Zoë' + extension);
+    expect(entries.indexOf('zoë-2' + extension)).toBeGreaterThan(entries.indexOf('Zoë' + extension));
+    expect(entries).not.toContain('+0555');
+    if (text) {
+      expect(entries).toContain('MECARD:N:,Zoë;TEL:+0123;ADR:00123;;');
+      await expect(page.getByRole('button', { name: combined })).toHaveCount(0);
+    } else {
+      const contents = (await download(page, combined)).bytes.toString();
+      const cards = contents.split('END:VCARD\r\n');
+      expect(cards).toHaveLength(3);
+      for (const card of cards.slice(0, 2)) {
+        expect(card).toContain('VERSION:' + version);
+        expect(entries).toContain(card + 'END:VCARD\r\n');
+      }
+    }
+  }
+});
+
+test('reviews a workbook locally and requires a choice for repeated phones', async ({ page }) => {
+  await page.goto('/spreadsheet-to-vcf');
+  await page.waitForSelector('main[data-hydrated="true"]');
+  const leaks: string[] = [];
+  page.on('request', request => {
+    if ((request.url() + request.postData()).includes('SampleLocalContact')) leaks.push(request.method());
+  });
+  const rows = [['first_name', 'phone', 'phone'], ['SampleLocalContact', '0123', '0456']];
+  const sheet = rows.map((row, i) => '<row r="' + (i + 1) + '">' + row.map((value, j) =>
+    '<c r="' + 'ABC'[j] + (i + 1) + '" t="inlineStr"><is><t>' + value + '</t></is></c>').join('') + '</row>').join('');
+  const workbook = createZip([
+    { name: 'xl/workbook.xml', data: '<workbook/>' },
+    { name: 'xl/worksheets/sheet1.xml', data: '<worksheet><sheetData>' + sheet + '</sheetData></worksheet>' },
+  ]);
+  const picker = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Choose spreadsheet' }).press('Enter');
+  await (await picker).setFiles({ name: 'sample.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(workbook) });
+  await expect(page.getByText(/For each field with multiple matches/)).toBeVisible();
+  await expect(page.getByLabel('Contact file format')).toHaveCount(0);
+  await page.getByLabel('Phone', { exact: true }).selectOption({ label: '3 · phone' });
+  const contact = await download(page, 'Download 1 valid contact (.vcf)');
+  expect(contact.bytes.toString()).toContain('TEL;TYPE=CELL:0456');
+  expect(contact.bytes.toString()).not.toContain('0123');
+  expect(leaks).toEqual([]);
 });
