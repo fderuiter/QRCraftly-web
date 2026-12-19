@@ -3,60 +3,6 @@
 import type { QrRead, QrReader } from '@/packages/qr-decode';
 import type { DecodedCode, ScanCorners } from './contracts';
 
-/**
- * Box-averages RGBA pixels directly into a 1-channel greyscale (BT.601 luma) buffer, matching
- * `Luma::from_rgba` in `crates/qr-decode`.
- * @param data RGBA pixels.
- * @param width Source width.
- * @param height Source height.
- * @param scale Factor in (0, 1).
- * @returns The downscaled 1-channel luma pixels and size.
- */
-function downscaleRgbaToLuma(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  scale: number
-): { data: Uint8Array; width: number; height: number } {
-  const outW = Math.max(1, Math.round(width * scale));
-  const outH = Math.max(1, Math.round(height * scale));
-  const out = new Uint8Array(outW * outH);
-  const stepX = width / outW;
-  const stepY = height / outH;
-  const x0Bytes = new Uint32Array(outW);
-  const x1Bytes = new Uint32Array(outW);
-  for (let x = 0; x < outW; x++) {
-    const x0 = Math.min(width - 1, Math.floor(x * stepX));
-    x0Bytes[x] = x0 * 4;
-    x1Bytes[x] = Math.max(x0 + 1, Math.min(width, Math.floor((x + 1) * stepX))) * 4;
-  }
-  const rowStride = width * 4;
-  for (let y = 0; y < outH; y++) {
-    const y0 = Math.min(height - 1, Math.floor(y * stepY));
-    const y1 = Math.max(y0 + 1, Math.min(height, Math.floor((y + 1) * stepY)));
-    const rows = y1 - y0;
-    const outRow = y * outW;
-    for (let x = 0; x < outW; x++) {
-      const x0Byte = x0Bytes[x];
-      const x1Byte = x1Bytes[x];
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let sy = y0; sy < y1; sy++) {
-        const rowOffset = sy * rowStride;
-        for (let i = rowOffset + x0Byte, end = rowOffset + x1Byte; i < end; i += 4) {
-          r += data[i];
-          g += data[i + 1];
-          b += data[i + 2];
-        }
-      }
-      const n = rows * ((x1Byte - x0Byte) >> 2);
-      out[outRow + x] = Math.floor((306 * r + 601 * g + 117 * b + 512 * n) / (1024 * n));
-    }
-  }
-  return { data: out, width: outW, height: outH };
-}
-
 /** Maps a point of a transformed image back to the frame it was cut from. */
 interface Transform {
   offsetX: number;
@@ -161,23 +107,15 @@ export function decodeCameraCode(
 ): DecodedCode | null {
   try {
     const cut = strategy === 'frame' ? { data, width, height, left: 0, top: 0 } : cropCentre(data, width, height);
-    let image: { data: Uint8ClampedArray | Uint8Array; width: number; height: number } = {
-      data: cut.data,
-      width: cut.width,
-      height: cut.height,
-    };
-    const longest = Math.max(image.width, image.height);
-    if (strategy === 'frame' && longest > FRAME_PASS_MAX_DIMENSION) {
-      image = downscaleRgbaToLuma(cut.data, cut.width, cut.height, FRAME_PASS_MAX_DIMENSION / longest);
-    }
-    const [code] = reader.read(image.data, image.width, image.height, strategy === 'inverted' ? { invertedOnly: true } : undefined);
+    const options =
+      strategy === 'inverted'
+        ? { invertedOnly: true }
+        : strategy === 'frame' && Math.max(cut.width, cut.height) > FRAME_PASS_MAX_DIMENSION
+          ? { maxDimension: FRAME_PASS_MAX_DIMENSION }
+          : undefined;
+    const [code] = reader.read(cut.data, cut.width, cut.height, options);
     if (!code) return null;
-    return toDecodedCode(code, {
-      offsetX: cut.left,
-      offsetY: cut.top,
-      scaleX: cut.width / image.width,
-      scaleY: cut.height / image.height,
-    });
+    return toDecodedCode(code, { offsetX: cut.left, offsetY: cut.top, scaleX: 1, scaleY: 1 });
   } catch {
     return null;
   }

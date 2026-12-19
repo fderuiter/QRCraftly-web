@@ -454,3 +454,61 @@ fn qr_decode_abi_one_channel_matches_four_channel() {
     assert_eq!(out_grey[0], 1);
     assert_eq!(out_grey, out_rgba);
 }
+
+#[test]
+fn qr_decode_abi_downscale_rescales_coordinates() {
+    let payload = b"wasm-downscale-coords";
+    let c = code(payload, 1, 2, 3);
+    // 10 px per module -> (25 + 8) * 10 = 330 px square.
+    let luma = plain(&c, 10);
+
+    let mut req_full = Vec::with_capacity(12 + luma.data.len() * 4);
+    req_full.extend_from_slice(&(luma.width as u32).to_le_bytes());
+    req_full.extend_from_slice(&(luma.height as u32).to_le_bytes());
+    req_full.extend_from_slice(&[4, 0, 1, 0]);
+    for &v in &luma.data {
+        req_full.extend_from_slice(&[v, v, v, 255]);
+    }
+
+    // Downscale longest side to 160 px (byte 11 = 10 -> 10 * 16 = 160).
+    let mut req_down = req_full.clone();
+    req_down[11] = 10;
+
+    let mut out_full = vec![0u8; qr_decode_capacity(1)];
+    let mut out_down = vec![0u8; qr_decode_capacity(1)];
+    // SAFETY: request and output slices are valid for their lengths.
+    let s1 = unsafe {
+        qr_decode(
+            req_full.as_ptr(),
+            req_full.len(),
+            out_full.as_mut_ptr(),
+            out_full.len(),
+        )
+    };
+    // SAFETY: request and output slices are valid for their lengths.
+    let s2 = unsafe {
+        qr_decode(
+            req_down.as_ptr(),
+            req_down.len(),
+            out_down.as_mut_ptr(),
+            out_down.len(),
+        )
+    };
+    assert_eq!(s1, STATUS_OK);
+    assert_eq!(s2, STATUS_OK);
+    assert_eq!(out_full[0], 1);
+    assert_eq!(out_down[0], 1);
+
+    // Compare corners (4 pairs of f32 starting at byte 4 + 8 = 12).
+    let read_f32 = |buf: &[u8], at: usize| -> f32 {
+        f32::from_le_bytes([buf[at], buf[at + 1], buf[at + 2], buf[at + 3]])
+    };
+    for k in 0..8 {
+        let a = read_f32(&out_full, 12 + k * 4);
+        let b = read_f32(&out_down, 12 + k * 4);
+        assert!(
+            (a - b).abs() < 4.0,
+            "corner coord {k} mismatch: full={a}, down={b}"
+        );
+    }
+}

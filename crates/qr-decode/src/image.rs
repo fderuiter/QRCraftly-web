@@ -73,20 +73,141 @@ impl<'a> LumaView<'a> {
             data,
         }
     }
+
+    /// Box-averages greyscale pixels down to `out_w` x `out_h`.
+    pub fn downscaled(&self, out_w: usize, out_h: usize) -> Luma {
+        let mut data = vec![0u8; out_w * out_h];
+        let x_counts = axis_counts(self.width, out_w);
+        let mut row_sums = vec![0u32; out_w];
+        for (y, out_row) in data.chunks_exact_mut(out_w).enumerate() {
+            let (y0, y1) = axis_span(y, self.height, out_h);
+            let rows = (y1 - y0) as u32;
+            row_sums.fill(0);
+            for sy in y0..y1 {
+                let src_row = &self.data[sy * self.width..(sy + 1) * self.width];
+                let mut sx = 0;
+                for (acc, &cnt) in row_sums.iter_mut().zip(&x_counts) {
+                    let end = sx + cnt;
+                    let mut s = 0u32;
+                    for &v in &src_row[sx..end] {
+                        s += v as u32;
+                    }
+                    *acc += s;
+                    sx = end;
+                }
+            }
+            for ((dst, &sum), &cnt) in out_row.iter_mut().zip(&row_sums).zip(&x_counts) {
+                let n = rows * cnt as u32;
+                *dst = ((sum + (n >> 1)) / n) as u8;
+            }
+        }
+        Luma {
+            width: out_w,
+            height: out_h,
+            data,
+        }
+    }
+}
+
+fn axis_span(i: usize, src: usize, dst: usize) -> (usize, usize) {
+    let start = (i * src / dst).min(src - 1);
+    let end = ((i + 1) * src / dst).min(src).max(start + 1);
+    (start, end)
+}
+
+fn axis_counts(src: usize, dst: usize) -> Vec<usize> {
+    (0..dst)
+        .map(|i| {
+            let (start, end) = axis_span(i, src, dst);
+            end - start
+        })
+        .collect()
+}
+
+/// Target dimensions when scaling `(width, height)` so the longest side is `max_dim`.
+pub fn downscaled_size(width: usize, height: usize, max_dim: usize) -> (usize, usize) {
+    if width >= height {
+        let out_h = ((height * max_dim + width / 2) / width).max(1);
+        (max_dim, out_h)
+    } else {
+        let out_w = ((width * max_dim + height / 2) / height).max(1);
+        (out_w, max_dim)
+    }
 }
 
 impl Luma {
     /// Converts RGBA pixels with integer weights (BT.601), so every engine gets the same bytes.
     pub fn from_rgba(width: usize, height: usize, rgba: &[u8]) -> Luma {
-        let data = rgba
-            .chunks_exact(4)
-            .map(|p| {
-                ((306 * p[0] as u32 + 601 * p[1] as u32 + 117 * p[2] as u32 + 512) >> 10) as u8
-            })
-            .collect();
+        let mut data = vec![0u8; width * height];
+        for (dst, p) in data.iter_mut().zip(rgba.chunks_exact(4)) {
+            *dst = ((306 * p[0] as u32 + 601 * p[1] as u32 + 117 * p[2] as u32 + 512) >> 10) as u8;
+        }
         Luma {
             width,
             height,
+            data,
+        }
+    }
+
+    /// Fused box-average downscale from 4-channel RGBA directly into BT.601 luma.
+    pub fn from_rgba_downscaled(
+        width: usize,
+        height: usize,
+        rgba: &[u8],
+        out_w: usize,
+        out_h: usize,
+    ) -> Luma {
+        let mut data = vec![0u8; out_w * out_h];
+        let x_counts = axis_counts(width, out_w);
+        let row_stride = width * 4;
+        let mut row_rgb = vec![0u32; out_w * 3];
+        for (y, out_row) in data.chunks_exact_mut(out_w).enumerate() {
+            let (y0, y1) = axis_span(y, height, out_h);
+            let rows = (y1 - y0) as u32;
+            row_rgb.fill(0);
+            for sy in y0..y1 {
+                let src_row = &rgba[sy * row_stride..(sy + 1) * row_stride];
+                let mut sx = 0;
+                for (acc, &cnt) in row_rgb.chunks_exact_mut(3).zip(&x_counts) {
+                    let end = sx + cnt * 4;
+                    let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
+                    for p in src_row[sx..end].chunks_exact(4) {
+                        r += p[0] as u32;
+                        g += p[1] as u32;
+                        b += p[2] as u32;
+                    }
+                    acc[0] += r;
+                    acc[1] += g;
+                    acc[2] += b;
+                    sx = end;
+                }
+            }
+            for ((dst, rgb), &cnt) in out_row
+                .iter_mut()
+                .zip(row_rgb.chunks_exact(3))
+                .zip(&x_counts)
+            {
+                let n = rows * cnt as u32;
+                let (r, g, b) = (rgb[0], rgb[1], rgb[2]);
+                *dst = if n <= 16_384 {
+                    let weighted = 306 * r + 601 * g + 117 * b + (n << 9);
+                    if n.is_power_of_two() {
+                        (weighted >> (10 + n.trailing_zeros())) as u8
+                    } else {
+                        ((weighted >> 10) / n) as u8
+                    }
+                } else {
+                    let weighted = 306 * u64::from(r)
+                        + 601 * u64::from(g)
+                        + 117 * u64::from(b)
+                        + (u64::from(n) << 9);
+                    ((weighted >> 10) / u64::from(n)) as u8
+                };
+            }
+        }
+        Luma {
+            width: out_w,
+            height: out_h,
             data,
         }
     }
@@ -369,15 +490,23 @@ fn valley(buckets: &[u32; 32]) -> Option<u8> {
     if hi - lo <= 2 {
         return None;
     }
+    let shorter_peak = buckets[lo].min(buckets[hi]);
+    let mut min_between = u32::MAX;
     let mut best = hi - 1;
     let mut best_score = -1i64;
     for (x, &bucket) in buckets.iter().enumerate().take(hi).skip(lo + 1) {
+        min_between = min_between.min(bucket);
         let from_lo = (x - lo) as i64;
         let score = from_lo * from_lo * (hi - x) as i64 * (max_count - bucket) as i64;
         if score > best_score {
             best_score = score;
             best = x;
         }
+    }
+    // Reject flat plateaus and uniform noise where intermediate buckets do not dip
+    // meaningfully below the shorter of the two selected peaks.
+    if u64::from(min_between) * 4 >= u64::from(shorter_peak) * 3 {
+        return None;
     }
     Some((best << 3) as u8)
 }
@@ -445,6 +574,63 @@ mod tests {
         // Narrow unimodal noise spanning 3 adjacent buckets (hi - lo <= 2).
         let noise = frame(64, 64, |x, y| 120 + ((x * 7 + y * 13) % 16) as u8);
         assert!(Binary::try_global(noise.as_view()).is_none());
+
+        // Uniform noise spanning 8 buckets (128 +/- 30, matching no-code/noise-pm30).
+        let mut seed = 0x1234_5678u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as usize
+        };
+        let mut plateau_data = Vec::with_capacity(256 * 256);
+        for _ in 0..256 * 256 {
+            plateau_data.push((98 + (next() % 61)) as u8);
+        }
+        let plateau = Luma {
+            width: 256,
+            height: 256,
+            data: plateau_data,
+        };
+        assert!(Binary::try_global(plateau.as_view()).is_none());
+
+        // Low-contrast bimodal frame with a clear valley still returns Some.
+        let bimodal = frame(64, 64, |x, y| {
+            let jitter = ((x * 3 + y * 5) % 8) as u8;
+            if x < 32 {
+                96 + jitter
+            } else {
+                152 + jitter
+            }
+        });
+        let bin = Binary::try_global(bimodal.as_view()).expect("bimodal low-contrast has valley");
+        assert!(bin.get(4, 4));
+        assert!(!bin.get(60, 4));
+    }
+
+    #[test]
+    fn from_rgba_downscaled_box_averages_bt601() {
+        let (w, h) = (4, 4);
+        let mut rgba = vec![0u8; w * h * 4];
+        for p in rgba.chunks_exact_mut(4) {
+            p.copy_from_slice(&[100, 150, 200, 255]);
+        }
+        // Top-left 2x2 black/white checkerboard -> box average = round(127.5) = 128.
+        for &(x, y, v) in &[(0, 0, 0u8), (1, 0, 255), (0, 1, 255), (1, 1, 0)] {
+            let idx = (y * w + x) * 4;
+            rgba[idx..idx + 4].copy_from_slice(&[v, v, v, 255]);
+        }
+        let (out_w, out_h) = downscaled_size(w, h, 2);
+        assert_eq!((out_w, out_h), (2, 2));
+        let luma = Luma::from_rgba_downscaled(w, h, &rgba, out_w, out_h);
+        assert_eq!(luma.data[0], 128);
+        // Uniform RGB(100, 150, 200) -> (306*100 + 601*150 + 117*200 + 512) >> 10 = 141.
+        assert_eq!(luma.data[1], 141);
+        assert_eq!(luma.data[2], 141);
+        assert_eq!(luma.data[3], 141);
+
+        // 1-channel downscaled matches the same box-averaging.
+        let full = Luma::from_rgba(w, h, &rgba);
+        let grey_down = full.as_view().downscaled(out_w, out_h);
+        assert_eq!(grey_down.data, luma.data);
     }
 
     #[test]

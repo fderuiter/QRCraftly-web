@@ -104,33 +104,15 @@ describe('camera-frame decoding', () => {
     expect(decodeCameraFrame(normal.data, normal.width, normal.height, 'inverted')).toBeNull();
   });
 
-  it('downscales oversized frame passes to a 1-channel luma buffer capped at FRAME_PASS_MAX_DIMENSION and maps corners back', () => {
+  it('delegates oversized frame-pass downscaling to WASM via maxDimension and preserves frame coordinates', () => {
     const srcWidth = 1600;
     const srcHeight = 1200;
     const rgba = new Uint8ClampedArray(srcWidth * srcHeight * 4);
-    for (let i = 0; i < rgba.length; i += 4) {
-      rgba[i] = 100;
-      rgba[i + 1] = 150;
-      rgba[i + 2] = 200;
-      rgba[i + 3] = 255;
-    }
-    // Set the top-left 2x2 source block to a black/white checkerboard to verify box-averaging
-    // (point sampling would yield 0 or 255; box-averaging yields 128).
-    const setPixel = (x: number, y: number, v: number) => {
-      const idx = (y * srcWidth + x) * 4;
-      rgba[idx] = v;
-      rgba[idx + 1] = v;
-      rgba[idx + 2] = v;
-      rgba[idx + 3] = 255;
-    };
-    setPixel(0, 0, 0);
-    setPixel(1, 0, 255);
-    setPixel(0, 1, 255);
-    setPixel(1, 1, 0);
 
     let capturedPixels: Uint8ClampedArray | Uint8Array | null = null;
     let capturedWidth = 0;
     let capturedHeight = 0;
+    let capturedOptions: unknown;
 
     const fakeRead: QrRead = {
       text: TEXT,
@@ -143,15 +125,15 @@ describe('camera-frame decoding', () => {
       inverted: false,
       corrected: 0,
       corners: [
-        { x: 100, y: 50 },
-        { x: 300, y: 50 },
-        { x: 300, y: 250 },
-        { x: 100, y: 250 },
+        { x: 200, y: 100 },
+        { x: 600, y: 100 },
+        { x: 600, y: 500 },
+        { x: 200, y: 500 },
       ],
       finders: [
-        { x: 110, y: 60 },
-        { x: 290, y: 60 },
-        { x: 110, y: 240 },
+        { x: 220, y: 120 },
+        { x: 580, y: 120 },
+        { x: 220, y: 480 },
       ],
       alignment: null,
       structuredAppend: null,
@@ -159,10 +141,11 @@ describe('camera-frame decoding', () => {
     };
 
     const spyReader: QrReader = {
-      read: (pixels, width, height) => {
+      read: (pixels, width, height, options) => {
         capturedPixels = pixels;
         capturedWidth = width;
         capturedHeight = height;
+        capturedOptions = options;
         return [fakeRead];
       },
       readTracked: (...args) => qrReader.readTracked(...args),
@@ -170,19 +153,24 @@ describe('camera-frame decoding', () => {
 
     const decoded = decodeCameraCode(spyReader, rgba, srcWidth, srcHeight, 'frame');
     expect(decoded?.text).toBe(TEXT);
-    expect(capturedWidth).toBe(FRAME_PASS_MAX_DIMENSION);
-    expect(capturedHeight).toBe(600);
-    expect(capturedPixels).toBeInstanceOf(Uint8Array);
-    expect(capturedPixels).toHaveLength(FRAME_PASS_MAX_DIMENSION * 600);
-    // Top-left 2x2 block is a black/white checkerboard: box-average = round(127.5) = 128
-    expect(capturedPixels?.[0]).toBe(128);
-    // Remaining pixels are uniform RGB(100, 150, 200): (306*100 + 601*150 + 117*200 + 512) >> 10 = 141
-    expect(capturedPixels?.[1]).toBe(141);
-    expect(decoded?.corners).toEqual([
-      { x: 200, y: 100 },
-      { x: 600, y: 100 },
-      { x: 600, y: 500 },
-      { x: 200, y: 500 },
-    ]);
+    expect(capturedPixels).toBe(rgba);
+    expect(capturedWidth).toBe(srcWidth);
+    expect(capturedHeight).toBe(srcHeight);
+    expect(capturedOptions).toEqual({ maxDimension: FRAME_PASS_MAX_DIMENSION });
+    expect(decoded?.corners).toEqual(fakeRead.corners);
+
+    // End-to-end check with the real WASM reader on an oversized frame.
+    const big = renderCorpusFrame({ text: TEXT, modulePx: 8, width: 1600, height: 1200 });
+    const full = qrReader.read(big.data, big.width, big.height)[0];
+    const fromFramePass = decodeCameraCode(qrReader, big.data, big.width, big.height, 'frame');
+    expect(fromFramePass?.text).toBe(TEXT);
+    expect(full).toBeDefined();
+    expect(fromFramePass?.corners).not.toBeNull();
+    if (fromFramePass?.corners) {
+      for (let i = 0; i < 4; i++) {
+        expect(fromFramePass.corners[i].x).toBeCloseTo(full.corners[i].x, -1);
+        expect(fromFramePass.corners[i].y).toBeCloseTo(full.corners[i].y, -1);
+      }
+    }
   });
 });
