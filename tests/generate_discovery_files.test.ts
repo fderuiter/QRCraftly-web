@@ -24,16 +24,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   buildLlmsTxt,
   buildSecurityTxt,
+  DEVELOPER_DOCS,
   formatSecurityTxtExpires,
   generateDiscoveryFiles,
 } from '../scripts/generate_discovery_files';
-import { contentRegistry } from '../src/data/contentRegistry';
+import { auxiliaryRegistry, contentRegistry } from '../src/data/contentRegistry';
 import { guides } from '../src/data/guides';
-import { REPOSITORY_URL } from '../src/data/repository';
+import { getRepositoryBlobUrl, getRepositoryDiscussionsUrl, REPOSITORY_URL } from '../src/data/repository';
 import { execBinary } from './utils/execHelper';
 
-const scriptPath = join(import.meta.dirname, '../scripts/generate_discovery_files.ts');
-const registerUrl = pathToFileURL(join(import.meta.dirname, '../scripts/utils/register-ts.js')).href;
+const repoRoot = join(import.meta.dirname, '..');
+const scriptPath = join(repoRoot, 'scripts/generate_discovery_files.ts');
+const registerUrl = pathToFileURL(join(repoRoot, 'scripts/utils/register-ts.js')).href;
 
 describe('generate_discovery_files', () => {
   let tempDir: string;
@@ -79,13 +81,15 @@ describe('generate_discovery_files', () => {
   });
 
   describe('llms.txt', () => {
-    it('synchronizes project summary, AGPL-3.0 license, repository URL, tools, and guides', () => {
+    it('synchronizes project summary, AGPL-3.0 license, repository links, tools, auxiliary routes, guides, and developer docs', () => {
       const output = buildLlmsTxt({ domain: 'https://qrcraftly.com' });
 
       expect(output).toContain('# QRCraftly');
       expect(output).toContain('AGPL-3.0-or-later');
       expect(output).toContain('https://www.gnu.org/licenses/agpl-3.0.html');
       expect(output).toContain(REPOSITORY_URL);
+      expect(output).toContain(`- Discussions: ${getRepositoryDiscussionsUrl()}`);
+      expect(output).toContain(`- Releases: ${REPOSITORY_URL}/releases`);
       expect(output).toContain('https://qrcraftly.com/.well-known/security.txt');
       expect(output).toContain('100% client-side execution');
 
@@ -94,8 +98,63 @@ describe('generate_discovery_files', () => {
         expect(output).toContain(`(${expectedUrl})`);
       }
 
+      const toolsSection = output.slice(output.indexOf('## Tools'), output.indexOf('## Project & Trust'));
+      const projectSection = output.slice(output.indexOf('## Project & Trust'), output.indexOf('## Guides'));
+      const docsSection = output.slice(output.indexOf('## Developer & Architecture Docs'));
+
+      expect(toolsSection).toContain('(https://qrcraftly.com/file-transfer/receive)');
+      expect(projectSection).toContain('(https://qrcraftly.com/acknowledgements)');
+      expect(projectSection).toContain('(https://qrcraftly.com/support)');
+      expect(projectSection).toContain('(https://qrcraftly.com/videos)');
+
+      const expectedDocs = [
+        'docs/public/SELF_HOSTING.md',
+        'docs/RUST.md',
+        'crates/README.md',
+        'docs/public/INTEGRATION.md',
+        'docs/optical-transfer/README.md',
+        'CONTRIBUTING.md',
+      ];
+      expect(DEVELOPER_DOCS.map((doc) => doc.subpath)).toEqual(expectedDocs);
+
+      for (const subpath of expectedDocs) {
+        expect(docsSection).toContain(`(${getRepositoryBlobUrl(subpath)})`);
+      }
+
       for (const guide of guides) {
         expect(output).toContain(`(https://qrcraftly.com/guides/${guide.slug})`);
+      }
+    });
+
+    it('excludes underscore-prefixed internal routes and never duplicates guide URLs', () => {
+      const output = buildLlmsTxt({ domain: 'https://qrcraftly.com' });
+
+      expect(output).not.toContain('_error');
+      for (const entry of Object.values(auxiliaryRegistry)) {
+        if (entry.id.startsWith('_')) {
+          expect(output).not.toContain(`https://qrcraftly.com/${entry.id}`);
+        }
+      }
+
+      const guidesIndexMatches = output.match(/\(https:\/\/qrcraftly\.com\/guides\)/g) ?? [];
+      expect(guidesIndexMatches).toHaveLength(1);
+
+      for (const guide of guides) {
+        const target = `(https://qrcraftly.com/guides/${guide.slug})`;
+        const occurrences = output.split(target).length - 1;
+        expect(occurrences).toBe(1);
+      }
+    });
+
+    it('references only repository doc paths that exist on disk', () => {
+      const output = buildLlmsTxt({ domain: 'https://qrcraftly.com' });
+      const blobPrefix = `${REPOSITORY_URL}/blob/main/`;
+      const blobUrlPattern = new RegExp(`${blobPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^)\\s]+)`, 'g');
+      const referencedPaths = Array.from(output.matchAll(blobUrlPattern), (match) => match[1]);
+
+      expect(referencedPaths.length).toBeGreaterThanOrEqual(DEVELOPER_DOCS.length);
+      for (const docPath of referencedPaths) {
+        expect(existsSync(join(repoRoot, docPath)), `Expected repository doc to exist: ${docPath}`).toBe(true);
       }
     });
   });
