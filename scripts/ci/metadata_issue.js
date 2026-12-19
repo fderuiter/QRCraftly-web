@@ -60,7 +60,13 @@ function buildRemediationSteps(repo) {
     '',
     `2. If the custom Social preview image is missing, upload \`docs/assets/social-preview.png\` at ${settingsUrl} (**Settings -> General -> Social preview -> Edit -> Upload an image**).`,
     '',
-    'The next passing metadata parity check closes this issue automatically.',
+    '3. Trigger an immediate parity check to verify and close this issue right away (without waiting for the weekly Monday schedule):',
+    '',
+    '```bash',
+    'gh workflow run sync-repo-metadata.yml --ref main',
+    '```',
+    '',
+    'The next passing metadata parity check closes this issue automatically (or run `pnpm run repo:sync-metadata -- --dispatch-check` when the Social preview image is already uploaded).',
   ].join('\n');
 }
 

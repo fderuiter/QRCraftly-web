@@ -219,7 +219,7 @@ pause "Press Enter once no Cloudflare deploy secrets remain."
 # ── Stage 3: Repository Metadata & Social Preview ───────────────────────────
 stage "GitHub: Repository Metadata & Social Preview"
 say "Apply .github/repo-metadata.json (description, homepage, and topics) locally using your gh CLI login."
-say "No REPO_METADATA_TOKEN secret is required: weekly CI checks live parity with GITHUB_TOKEN and manages one alert issue on drift."
+say "No PAT or Actions secret is required: CI checks live parity with GITHUB_TOKEN and manages one alert issue on drift."
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
   if confirm "Run 'pnpm run repo:sync-metadata' now?"; then
     pnpm run repo:sync-metadata || warn "Metadata sync failed; re-run 'pnpm run repo:sync-metadata' after fixing auth or permissions."
@@ -234,6 +234,16 @@ fi
 step "Upload docs/assets/social-preview.png under Settings -> General -> Social preview -> Edit -> Upload an image."
 open_url "https://github.com/fderuiter/QRCraftly-web/settings"
 pause "Press Enter after confirming repository metadata and Social preview."
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  if confirm "Dispatch 'sync-repo-metadata.yml' now to verify live parity and close any drift alert issue?"; then
+    gh workflow run sync-repo-metadata.yml --ref main || warn "Workflow dispatch failed; run 'gh workflow run sync-repo-metadata.yml --ref main' manually."
+  else
+    SKIPPED+=("Verify metadata parity in CI (run: gh workflow run sync-repo-metadata.yml --ref main)")
+  fi
+else
+  step "After authenticating gh CLI, run: gh workflow run sync-repo-metadata.yml --ref main"
+  SKIPPED+=("Verify metadata parity in CI (run: gh workflow run sync-repo-metadata.yml --ref main)")
+fi
 
 # ── Stage 4: Workflow Actions Verification ──────────────────────────────────
 stage "GitHub: CI Workflows Verification"

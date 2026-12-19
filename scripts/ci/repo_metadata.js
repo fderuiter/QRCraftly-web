@@ -2,8 +2,9 @@
 /**
  * scripts/ci/repo_metadata.js
  *
- * Validates `.github/repo-metadata.json` against GitHub repository metadata limits
- * and optionally writes JSON request payloads for `.github/workflows/sync-repo-metadata.yml`.
+ * Validates `.github/repo-metadata.json` against GitHub repository metadata limits,
+ * checks live parity for `.github/workflows/sync-repo-metadata.yml`, applies metadata locally,
+ * and optionally dispatches the drift-check workflow for immediate verification.
  *
  * Uses only Node.js built-ins so workflows can run it without installing npm dependencies.
  */
@@ -13,6 +14,7 @@ import path from 'path';
 import { execBinary } from '../utils/execHelper.js';
 
 export const DEFAULT_REPO = 'fderuiter/QRCraftly-web';
+export const METADATA_WORKFLOW_FILE = 'sync-repo-metadata.yml';
 export const MAX_DESCRIPTION_LENGTH = 350;
 export const MIN_TOPICS = 15;
 export const MAX_TOPICS = 20;
@@ -401,22 +403,50 @@ export function checkLiveRepoMetadata({
 }
 
 /**
+ * Dispatches `.github/workflows/sync-repo-metadata.yml` on `main` via `gh workflow run`
+ * so live parity verification runs immediately and closes any open drift alert issue.
+ *
+ * @param {{
+ *   repo: string;
+ *   ref?: string;
+ *   gh?: (args: string[], options?: { input?: string }) => string;
+ *   log?: (message: string) => void;
+ * }} options
+ * @returns {{ dispatched: true; workflow: string; ref: string }}
+ */
+export function dispatchMetadataDriftCheck({ repo, ref = 'main', gh = runGh, log = console.log }) {
+  if (!REPO_SLUG_PATTERN.test(repo)) {
+    throw new Error(`Invalid repository slug "${repo}". Expected "owner/repo".`);
+  }
+
+  gh(['workflow', 'run', METADATA_WORKFLOW_FILE, '--repo', repo, '--ref', ref]);
+  log(
+    `[repo-metadata] Dispatched ${METADATA_WORKFLOW_FILE} on ${repo} (ref: ${ref}) to verify live parity and close any open drift alert issue.`
+  );
+
+  return { dispatched: true, workflow: METADATA_WORKFLOW_FILE, ref };
+}
+
+/**
  * Applies committed metadata (`description`, `homepage`, `topics`) to GitHub via REST API,
- * then checks live parity and prints the Social preview upload URL when needed.
+ * checks live parity, prints the Social preview upload URL when needed, and optionally
+ * dispatches `.github/workflows/sync-repo-metadata.yml` for immediate verification.
  *
  * @param {{
  *   metadata: { description: string; homepage: string; topics: string[] };
  *   repo: string;
  *   gh?: (args: string[], options?: { input?: string }) => string;
  *   log?: (message: string) => void;
+ *   dispatchCheck?: boolean;
  * }} options
  * @returns {{
  *   live: { description: string; homepage: string; topics: string[]; usesCustomOpenGraphImage: boolean };
  *   diff: ReturnType<typeof diffRepoMetadata>;
  *   settingsUrl: string;
+ *   dispatched: boolean;
  * }}
  */
-export function applyRepoMetadata({ metadata, repo, gh = runGh, log = console.log }) {
+export function applyRepoMetadata({ metadata, repo, gh = runGh, log = console.log, dispatchCheck = false }) {
   if (!REPO_SLUG_PATTERN.test(repo)) {
     throw new Error(`Invalid repository slug "${repo}". Expected "owner/repo".`);
   }
@@ -448,7 +478,17 @@ export function applyRepoMetadata({ metadata, repo, gh = runGh, log = console.lo
     log('[repo-metadata] Custom Social preview image is configured (usesCustomOpenGraphImage=true).');
   }
 
-  return { live, diff, settingsUrl };
+  let dispatched = false;
+  if (dispatchCheck) {
+    dispatchMetadataDriftCheck({ repo, gh, log });
+    dispatched = true;
+  } else {
+    log(
+      `[repo-metadata] To run the CI parity check immediately (and close any open drift issue), run: gh workflow run ${METADATA_WORKFLOW_FILE} --repo ${repo} --ref main`
+    );
+  }
+
+  return { live, diff, settingsUrl, dispatched };
 }
 
 /**
@@ -484,9 +524,13 @@ if (isMain) {
     const reportPath = readFlagValue(args, '--report');
     const checkLive = args.includes('--check-live');
     const apply = args.includes('--apply');
+    const dispatchCheck = args.includes('--dispatch-check');
 
     if (checkLive && apply) {
       throw new Error('Cannot combine --check-live and --apply in the same invocation.');
+    }
+    if (dispatchCheck && !apply) {
+      throw new Error('--dispatch-check requires --apply.');
     }
 
     const metadata = loadRepoMetadata(metadataPath);
@@ -506,7 +550,7 @@ if (isMain) {
       }
     } else if (apply) {
       const repo = resolveRepoSlug({ repoArg });
-      applyRepoMetadata({ metadata, repo });
+      applyRepoMetadata({ metadata, repo, dispatchCheck });
     } else {
       console.log(
         `[repo-metadata] Validated ${metadata.topics.length} topics and ${metadata.description.length}-char description (${metadata.homepage}).`
