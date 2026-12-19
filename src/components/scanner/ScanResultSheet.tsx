@@ -23,6 +23,7 @@ import {
   Calendar,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   CreditCard,
@@ -45,7 +46,8 @@ import { QRType } from '@/packages/core/types';
 import { Button, ButtonLink } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { isDangerousUrl } from '@/packages/core/security';
-import type { ScanDescription } from './describeScan';
+import { triggerFileDownload } from '@/utils/downloadManager';
+import type { ScanDescription, ScanFileDownload } from './describeScan';
 
 const TYPE_ICONS: Record<QRType, React.ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' }>> = {
   [QRType.URL]: Link,
@@ -101,10 +103,13 @@ export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({
 }) => {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [fieldCopy, setFieldCopy] = useState<{ target: 'wifi-password' | 'wifi-ssid'; status: 'copied' | 'failed' } | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [shareSecret, setShareSecret] = useState(false);
   const Icon = scan.blocked ? Ban : TYPE_ICONS[scan.type];
   const { link } = scan;
+  const actions = scan.actions ?? {};
+  const { downloadVcf, downloadIcs, wifiPassphrase, wifiSsid, telHref, smsHref, mailtoHref } = actions;
   const cautions = link?.findings.filter((finding) => finding.severity === 'caution') ?? [];
   const notes = link?.findings.filter((finding) => finding.severity === 'info') ?? [];
 
@@ -119,6 +124,7 @@ export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({
     setRevealed(false);
     setShareSecret(false);
     setCopyState('idle');
+    setFieldCopy(null);
   }, [scan, autoFocus]);
 
   const copy = async () => {
@@ -131,9 +137,40 @@ export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({
     }
   };
 
+  const copyField = async (target: 'wifi-password' | 'wifi-ssid', value: string) => {
+    const copied = scan;
+    try {
+      await navigator.clipboard.writeText(value);
+      if (scanRef.current === copied) setFieldCopy({ target, status: 'copied' });
+    } catch {
+      if (scanRef.current === copied) setFieldCopy({ target, status: 'failed' });
+    }
+  };
+
+  const downloadFile = (file: ScanFileDownload) => {
+    triggerFileDownload(new TextEncoder().encode(file.content), file.fileName, file.mimeType);
+  };
+
   const share = () => {
     navigator.share({ text: shareSecret ? scan.text : scan.shareText }).catch(() => undefined);
   };
+
+  const hasSafeTel = Boolean(!scan.blocked && telHref && !isDangerousUrl(telHref));
+  const hasSafeSms = Boolean(!scan.blocked && smsHref && !isDangerousUrl(smsHref));
+  const hasSafeMailto = Boolean(!scan.blocked && mailtoHref && !isDangerousUrl(mailtoHref));
+  const hasStructuredPrimary = Boolean(
+    !scan.blocked &&
+      (downloadVcf || downloadIcs || wifiPassphrase || hasSafeTel || hasSafeSms || hasSafeMailto)
+  );
+
+  let statusAnnouncement = '';
+  if (copyState === 'copied') statusAnnouncement = 'Copied to the clipboard.';
+  else if (fieldCopy?.status === 'copied') {
+    statusAnnouncement =
+      fieldCopy.target === 'wifi-password'
+        ? 'Wi-Fi password copied to the clipboard.'
+        : 'Wi-Fi network name copied to the clipboard.';
+  }
 
   return (
     <section aria-labelledby="scan-result-title" className="flex flex-col gap-4 p-4 sm:p-6" data-testid="scan-result">
@@ -250,10 +287,68 @@ export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button variant={scan.blocked || !link ? 'primary' : 'secondary'} size="sm" onClick={() => void copy()}>
+        <Button variant={scan.blocked || (!link && !hasStructuredPrimary) ? 'primary' : 'secondary'} size="sm" onClick={() => void copy()}>
           {copyState === 'copied' ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
           {copyState === 'copied' ? 'Copied' : 'Copy'}
         </Button>
+        {!scan.blocked && downloadVcf && (
+          <Button variant="primary" size="sm" onClick={() => downloadFile(downloadVcf)}>
+            <Download className="size-4" aria-hidden="true" />
+            Download .vcf
+          </Button>
+        )}
+        {!scan.blocked && downloadIcs && (
+          <Button variant="primary" size="sm" onClick={() => downloadFile(downloadIcs)}>
+            <Download className="size-4" aria-hidden="true" />
+            Download .ics
+          </Button>
+        )}
+        {!scan.blocked && wifiPassphrase && (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => void copyField('wifi-password', wifiPassphrase)}
+          >
+            {fieldCopy?.target === 'wifi-password' && fieldCopy.status === 'copied' ? (
+              <Check className="size-4" aria-hidden="true" />
+            ) : (
+              <Copy className="size-4" aria-hidden="true" />
+            )}
+            {fieldCopy?.target === 'wifi-password' && fieldCopy.status === 'copied' ? 'Password copied' : 'Copy password'}
+          </Button>
+        )}
+        {!scan.blocked && wifiSsid && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void copyField('wifi-ssid', wifiSsid)}
+          >
+            {fieldCopy?.target === 'wifi-ssid' && fieldCopy.status === 'copied' ? (
+              <Check className="size-4" aria-hidden="true" />
+            ) : (
+              <Copy className="size-4" aria-hidden="true" />
+            )}
+            {fieldCopy?.target === 'wifi-ssid' && fieldCopy.status === 'copied' ? 'Network name copied' : 'Copy network name'}
+          </Button>
+        )}
+        {!scan.blocked && telHref && !isDangerousUrl(telHref) && (
+          <ButtonLink variant={downloadVcf ? 'secondary' : 'primary'} size="sm" href={telHref}>
+            <Phone className="size-4" aria-hidden="true" />
+            Call
+          </ButtonLink>
+        )}
+        {!scan.blocked && smsHref && !isDangerousUrl(smsHref) && (
+          <ButtonLink variant="primary" size="sm" href={smsHref}>
+            <MessageSquare className="size-4" aria-hidden="true" />
+            Send SMS
+          </ButtonLink>
+        )}
+        {!scan.blocked && mailtoHref && !isDangerousUrl(mailtoHref) && (
+          <ButtonLink variant={downloadVcf ? 'secondary' : 'primary'} size="sm" href={mailtoHref}>
+            <Mail className="size-4" aria-hidden="true" />
+            Send Email
+          </ButtonLink>
+        )}
         {link && !isDangerousUrl(link.href) && (
           <ButtonLink variant="primary" size="sm" href={link.href} target="_blank" rel="noopener noreferrer">
             <Link className="size-4" aria-hidden="true" />
@@ -277,10 +372,10 @@ export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({
           Scan another
         </Button>
       </div>
-      <p className="sr-only" role="status">
-        {copyState === 'copied' ? 'Copied to the clipboard.' : ''}
+      <p className="sr-only" role="status" aria-live="polite">
+        {statusAnnouncement}
       </p>
-      {copyState === 'failed' && (
+      {(copyState === 'failed' || fieldCopy?.status === 'failed') && (
         <p className="text-sm text-danger" role="alert">
           The browser did not allow copying. Select the content above and copy it yourself.
         </p>

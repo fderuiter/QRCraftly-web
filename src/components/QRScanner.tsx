@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Upload, Volume2, VolumeX } from 'lucide-react';
+import { Camera, Repeat, Upload, Volume2, VolumeX } from 'lucide-react';
 import { useQrScanner, type CameraScanResult } from '@/packages/optical-scanner/client';
 import { Button } from './ui/Button';
 import { ScannerCameraControls } from './ScannerCameraControls';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { ScanResultSheet } from './scanner/ScanResultSheet';
 import { describeScanAsync, scanHeadline, type ScanDescription } from './scanner/describeScan';
-import { currentScanHistory, rememberScan } from './scanner/scanHistory';
+import { clearScanHistory, currentScanHistory, rememberScan } from './scanner/scanHistory';
 import { useCameraPermission } from './scanner/useCameraPermission';
 import { prefersReducedMotion, useScanFeedback } from './scanner/useScanFeedback';
-import { canReadClipboardImages, useImageScan } from './scanner/useImageScan';
+import { canReadClipboardImages, useImageScan, type ImageBatchSummary } from './scanner/useImageScan';
 import { ImageScanPanel } from './scanner/ImageScanPanel';
 import { ScanHistoryList } from './scanner/ScanHistoryList';
 import { WebcamViewfinder } from './scanner/WebcamViewfinder';
@@ -56,6 +56,9 @@ export const QRScanner: React.FC<QRScannerProps> = ({
 }) => {
   const [mode, setMode] = useState<'webcam' | 'file'>('webcam');
   const [cameraWanted, setCameraWanted] = useState(autoStartCamera);
+  const [continuousMode, setContinuousMode] = useState(false);
+  const [latestContinuousScan, setLatestContinuousScan] = useState<ScanDescription | null>(null);
+  const [continuousCount, setContinuousCount] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<ScanDescription | null>(null);
   const [lock, setLock] = useState<CameraScanResult['corners']>(null);
@@ -67,6 +70,8 @@ export const QRScanner: React.FC<QRScannerProps> = ({
   const lockTimerRef = useRef<number | null>(null);
   const foundRef = useRef(false);
   const scanRequestIdRef = useRef(0);
+  const continuousModeRef = useRef(continuousMode);
+  const mountedRef = useRef(true);
   const scannerInputRef = useRef<HTMLDivElement>(null);
   const onScanSuccessRef = useRef(onScanSuccess);
 
@@ -77,17 +82,53 @@ export const QRScanner: React.FC<QRScannerProps> = ({
   useEffect(() => {
     onScanSuccessRef.current = onScanSuccess;
   });
+  useEffect(() => {
+    continuousModeRef.current = continuousMode;
+  }, [continuousMode]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const showResult = useCallback((text: string) => {
     const requestId = ++scanRequestIdRef.current;
     void describeScanAsync(text).then((scan) => {
-      if (requestId !== scanRequestIdRef.current) return;
+      if (!mountedRef.current || requestId !== scanRequestIdRef.current) return;
       setLock(null);
       setResult(scan);
       setHistory(rememberScan(scan));
       setAnnouncement(`QR code found: ${scanHeadline(scan)}`);
       onScanSuccessRef.current?.(text);
     });
+  }, []);
+
+  const recordContinuousScan = useCallback((text: string) => {
+    void describeScanAsync(text).then((scan) => {
+      if (!mountedRef.current) return;
+      setHistory(rememberScan(scan));
+      setLatestContinuousScan(scan);
+      setContinuousCount((count) => count + 1);
+      setAnnouncement(`QR code found: ${scanHeadline(scan)}`);
+      onScanSuccessRef.current?.(text);
+    });
+  }, []);
+
+  const recordBatchScan = useCallback((text: string) => {
+    void describeScanAsync(text).then((scan) => {
+      if (!mountedRef.current) return;
+      setHistory(rememberScan(scan));
+      onScanSuccessRef.current?.(text);
+    });
+  }, []);
+
+  /** Drops a camera result that is still waiting to open, so it cannot cover image mode (#1296). */
+  const cancelPendingLock = useCallback(() => {
+    if (lockTimerRef.current === null) return;
+    window.clearTimeout(lockTimerRef.current);
+    lockTimerRef.current = null;
+    setLock(null);
   }, []);
 
   // The scan session owns the camera stream, the video element's source and the frame loop.
@@ -104,6 +145,19 @@ export const QRScanner: React.FC<QRScannerProps> = ({
     status: frameStatus,
   } = useQrScanner({
     onScanSuccess: (data, found) => {
+      if (continuousModeRef.current) {
+        announceFound();
+        if (found?.corners && !prefersReducedMotion()) {
+          cancelPendingLock();
+          setLock(found.corners);
+          lockTimerRef.current = window.setTimeout(() => {
+            lockTimerRef.current = null;
+            setLock(null);
+          }, LOCK_MS);
+        }
+        recordContinuousScan(data);
+        return;
+      }
       if (foundRef.current) return;
       foundRef.current = true;
       announceFound();
@@ -121,23 +175,28 @@ export const QRScanner: React.FC<QRScannerProps> = ({
     },
   });
 
-  /** Drops a camera result that is still waiting to open, so it cannot cover image mode (#1296). */
-  const cancelPendingLock = () => {
-    if (lockTimerRef.current === null) return;
-    window.clearTimeout(lockTimerRef.current);
-    lockTimerRef.current = null;
-    setLock(null);
-  };
+  const handleBatchComplete = useCallback((summary: ImageBatchSummary) => {
+    const failedPart = summary.failed.length > 0 ? `, ${summary.failed.length} failed` : '';
+    setAnnouncement(`Finished scanning ${summary.total} images: ${summary.succeeded} QR codes found${failedPart}.`);
+  }, []);
 
   const image = useImageScan({
     scanFile,
     onFound: showResult,
+    onBatchFound: recordBatchScan,
+    onBatchComplete: handleBatchComplete,
     onStart: cancelPendingLock,
     onShowImageMode: () => {
       setMode('file');
       setResult(null);
     },
-    onReading: () => setAnnouncement('Reading the image…'),
+    onReading: (current, total) => {
+      if (total && total > 1 && current) {
+        setAnnouncement(`Reading image ${current} of ${total}…`);
+      } else {
+        setAnnouncement('Reading the image…');
+      }
+    },
   });
 
   const cameraRunning = mode === 'webcam' && cameraWanted && result === null;
@@ -165,6 +224,21 @@ export const QRScanner: React.FC<QRScannerProps> = ({
     if (camera.status === 'streaming') setAnnouncement('Camera on. Point it at a QR code.');
   }, [camera.status]);
 
+  const toggleContinuousMode = () => {
+    cancelPendingLock();
+    const next = !continuousMode;
+    continuousModeRef.current = next;
+    setContinuousMode(next);
+    if (next) {
+      foundRef.current = false;
+      setAnnouncement('Continuous scan on. Camera will stay running after each code.');
+    } else {
+      setLatestContinuousScan(null);
+      setContinuousCount(0);
+      setAnnouncement('Continuous scan off.');
+    }
+  };
+
   const switchMode = (next: 'webcam' | 'file') => {
     cancelPendingLock();
     image.reset();
@@ -180,7 +254,15 @@ export const QRScanner: React.FC<QRScannerProps> = ({
     setAnnouncement('');
   };
 
-  // Drop an image anywhere on the scanner.
+  const handleClearHistory = () => {
+    clearScanHistory();
+    setHistory([]);
+    setLatestContinuousScan(null);
+    setContinuousCount(0);
+    setAnnouncement('Scan history cleared.');
+  };
+
+  // Drop one or more images anywhere on the scanner.
   const dropHandlers = {
     onDragOver: (e: React.DragEvent) => {
       if (!e.dataTransfer?.types?.includes?.('Files') && !e.dataTransfer?.files?.length) return;
@@ -194,8 +276,8 @@ export const QRScanner: React.FC<QRScannerProps> = ({
     onDrop: (e: React.DragEvent) => {
       e.preventDefault();
       setDragging(false);
-      const file = e.dataTransfer.files?.[0];
-      if (file) image.scanImage(file);
+      const files = Array.from(e.dataTransfer.files ?? []);
+      if (files.length > 0) image.scanImages(files);
     },
   };
 
@@ -217,7 +299,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({
         <ScanResultSheet scan={result} onEdit={onEdit} editLabel={editLabel} onScanAnother={scanAnother} />
       ) : (
         <>
-          <div ref={scannerInputRef} className="flex items-center justify-between gap-2 border-b border-line-subtle bg-surface-sunken p-3">
+          <div ref={scannerInputRef} className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface-sunken p-3">
             <SegmentedControl<'webcam' | 'file'>
               label="Scanner input"
               value={mode}
@@ -244,21 +326,33 @@ export const QRScanner: React.FC<QRScannerProps> = ({
               ]}
             />
             {mode === 'webcam' && (
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                pressed={soundOn}
-                onClick={toggleSound}
-                aria-label="Scan sound"
-                title={soundOn ? 'Mute scan sound' : 'Unmute scan sound'}
-              >
-                {soundOn ? (
-                  <Volume2 className="size-4" aria-hidden="true" />
-                ) : (
-                  <VolumeX className="size-4" aria-hidden="true" />
-                )}
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  pressed={continuousMode}
+                  onClick={toggleContinuousMode}
+                  title={continuousMode ? 'Turn off continuous scan' : 'Keep camera running for multiple scans'}
+                >
+                  <Repeat className="size-4" aria-hidden="true" />
+                  Continuous scan
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  pressed={soundOn}
+                  onClick={toggleSound}
+                  aria-label="Scan sound"
+                  title={soundOn ? 'Mute scan sound' : 'Unmute scan sound'}
+                >
+                  {soundOn ? (
+                    <Volume2 className="size-4" aria-hidden="true" />
+                  ) : (
+                    <VolumeX className="size-4" aria-hidden="true" />
+                  )}
+                </Button>
+              </div>
             )}
           </div>
           <div className="relative h-[60vh] max-h-160 min-h-72 w-full">
@@ -282,12 +376,37 @@ export const QRScanner: React.FC<QRScannerProps> = ({
                 dragging={dragging}
                 fileError={image.fileError}
                 fileProcessing={image.fileProcessing}
+                queueProgress={image.queueProgress}
+                batchSummary={image.batchSummary}
                 canPaste={canPaste}
-                onFile={(file) => void image.processFile(file)}
+                onFiles={(files) => void image.processFiles(files)}
                 onPaste={pasteImage}
               />
             )}
           </div>
+          {mode === 'webcam' && continuousMode && latestContinuousScan && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle bg-surface-sunken px-4 py-2.5 text-sm"
+              data-testid="continuous-scan-bar"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
+                  {continuousCount} scanned
+                </span>
+                <span className="truncate font-medium text-fg">{scanHeadline(latestContinuousScan)}</span>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  cancelPendingLock();
+                  setResult(latestContinuousScan);
+                }}
+              >
+                Review
+              </Button>
+            </div>
+          )}
           {mode === 'webcam' && streamingCamera && (
             <ScannerCameraControls
               camera={streamingCamera}
@@ -299,7 +418,12 @@ export const QRScanner: React.FC<QRScannerProps> = ({
           )}
         </>
       )}
-      <ScanHistoryList history={history} onOpen={setResult} onExport={() => downloadHistory(history)} />
+      <ScanHistoryList
+        history={history}
+        onOpen={setResult}
+        onExport={() => downloadHistory(history)}
+        onClear={handleClearHistory}
+      />
       {dragging && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-accent-soft/90 text-base font-semibold text-accent">
           Drop the image to scan it

@@ -2,7 +2,7 @@ import { escapeCsvCell } from '@/packages/core/security';
 import type { ScanDescription } from './describeScan';
 
 /** Results kept for this tab (#1101). */
-const HISTORY_LIMIT = 5;
+export const HISTORY_LIMIT = 500;
 
 /**
  * Recent results, newest first, in module memory for this tab only: never stored, so a reload

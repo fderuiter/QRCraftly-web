@@ -23,8 +23,10 @@ import { isDangerousUrl } from '@/packages/core/security';
 import { analyseLink, hasMixedScripts, toUnicodeHostname, type LinkFinding } from '@/packages/link-safety';
 import { revealInvisibleCharacters } from '@/packages/core/files';
 import { describeContent, describeContentAsync, type ContentNotes, type ScanSummaryRow } from './contentNotes';
+import { buildScanActions, type ScanStructuredActions } from './scanActions';
 
 export type { ScanSummaryRow } from './contentNotes';
+export type { ScanFileDownload, ScanStructuredActions } from './scanActions';
 
 /** What a scanned web address really points at. */
 export interface ScanLink {
@@ -71,6 +73,8 @@ export interface ScanDescription {
    * including obfuscated forms). Only Copy is offered then.
    */
   blocked: boolean;
+  /** Safe contextual actions derived from recognized structured payloads (empty when blocked). */
+  actions?: ScanStructuredActions;
 }
 
 /**
@@ -113,6 +117,7 @@ function buildScanDescription(text: string, detected: QRType, blocked: boolean, 
     hasSecret: notes.secret !== null,
     link: blocked ? null : readLink(text),
     blocked,
+    actions: buildScanActions(detected, text, blocked),
   };
 }
 

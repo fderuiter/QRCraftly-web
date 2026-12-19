@@ -26,7 +26,7 @@ import { openInGenerator } from '@/utils/scanHandover';
 /** The plain promises under the scanner, each backed by how the scanner works. */
 const PROMISES = [
   { icon: CloudUpload, title: 'Nothing uploaded', text: 'Camera video and images are read on this device and never sent anywhere.' },
-  { icon: Camera, title: 'Camera only on request', text: 'The camera starts when you press Start camera and stops when a code is found.' },
+  { icon: Camera, title: 'Camera only on request', text: 'The camera starts when you press Start camera and stops when a code is found, or stays running until stopped in continuous mode.' },
   { icon: ShieldCheck, title: 'Links checked first', text: 'See the real address before opening a link. Script links are blocked.' },
 ] as const;
 

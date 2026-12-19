@@ -2,31 +2,70 @@ import { useEffect, useRef, useState } from 'react';
 import type { useQrScanner } from '@/packages/optical-scanner/client';
 import { isErrorLike } from '../../utils/errorLike';
 
+export interface ImageQueueProgress {
+  /** 1-based index of the file currently being decoded. */
+  current: number;
+  /** Total number of files in the active batch. */
+  total: number;
+}
+
+export interface ImageBatchFailure {
+  fileName: string;
+  reason: string;
+}
+
+export interface ImageBatchSummary {
+  total: number;
+  succeeded: number;
+  failed: ImageBatchFailure[];
+}
+
 interface UseImageScanOptions {
   /** The scan session's image decoder. */
   scanFile: ReturnType<typeof useQrScanner>['scanFile'];
-  /** Called with the text of a code found in an image. */
+  /** Called with the text of a code found in a single image (opens result sheet). */
   onFound: (text: string) => void;
+  /** Called with each code found during a multi-image batch (records without opening sheet). */
+  onBatchFound?: (text: string) => void;
+  /** Called when a multi-image batch finishes decoding all files. */
+  onBatchComplete?: (summary: ImageBatchSummary) => void;
   /** Called as any image scan starts, so a camera result still waiting cannot cover it (#1296). */
   onStart: () => void;
   /** Called when an image arrives by paste or drop, so image mode shows its errors. */
   onShowImageMode: () => void;
   /** Called when decoding an image begins (for the live announcement). */
-  onReading: () => void;
+  onReading: (current?: number, total?: number) => void;
+}
+
+/** Formats a summary alert listing per-file failures without aborting the batch. */
+function formatBatchFailureAlert(total: number, failed: readonly ImageBatchFailure[]): string {
+  const details = failed.map((item) => `${item.fileName}: ${item.reason}`).join('; ');
+  return `Could not read ${failed.length} of ${total} images (${details}).`;
 }
 
 /**
  * Image input for the scanner (#1603): chosen files, pasted and dropped images, and the clipboard
- * button. Each new image retires the scan still running, so it cannot overwrite this one (#1588).
+ * button. Supports single images and sequential multi-image queues under one batch operation ID.
+ * Each new batch retires the scan still running, so it cannot overwrite this one (#1588).
  * @returns The image scan state and its entry points.
  */
-export function useImageScan({ scanFile, onFound, onStart, onShowImageMode, onReading }: UseImageScanOptions) {
+export function useImageScan({
+  scanFile,
+  onFound,
+  onBatchFound,
+  onBatchComplete,
+  onStart,
+  onShowImageMode,
+  onReading,
+}: UseImageScanOptions) {
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileProcessing, setFileProcessing] = useState(false);
+  const [queueProgress, setQueueProgress] = useState<ImageQueueProgress | null>(null);
+  const [batchSummary, setBatchSummary] = useState<ImageBatchSummary | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   // Each image input (file pick, drop, paste, clipboard button) is one operation. It owns the
-  // clipboard read, the item lookup and the decode. Starting another input, reset or unmount
-  // retires it (#1704): clipboard promises cannot be cancelled, so every later step checks it.
+  // clipboard read, the item lookup and the decode (or sequential batch). Starting another input,
+  // reset or unmount retires it (#1704): clipboard promises cannot be cancelled, so every later step checks it.
   const operationRef = useRef(0);
 
   /**
@@ -51,14 +90,16 @@ export function useImageScan({ scanFile, onFound, onStart, onShowImageMode, onRe
     []
   );
 
-  /** Decodes an image for an operation that is still current. */
+  /** Decodes a single image for an operation that is still current. */
   const decode = async (file: File, operation: number) => {
     const controller = new AbortController();
     controllerRef.current = controller;
 
     setFileError(null);
+    setBatchSummary(null);
+    setQueueProgress({ current: 1, total: 1 });
     setFileProcessing(true);
-    onReading();
+    onReading(1, 1);
 
     try {
       const scanned = await scanFile(file, { signal: controller.signal });
@@ -77,6 +118,71 @@ export function useImageScan({ scanFile, onFound, onStart, onShowImageMode, onRe
       if (controllerRef.current === controller) {
         controllerRef.current = null;
         setFileProcessing(false);
+        setQueueProgress(null);
+      }
+    }
+  };
+
+  /** Decodes multiple images sequentially under a single batch operation ID. */
+  const decodeBatch = async (files: readonly File[], operation: number) => {
+    setFileError(null);
+    setBatchSummary(null);
+    setFileProcessing(true);
+
+    let succeeded = 0;
+    const failed: ImageBatchFailure[] = [];
+    const total = files.length;
+
+    try {
+      for (let i = 0; i < total; i++) {
+        if (!isCurrent(operation)) return;
+        const file = files[i];
+        const current = i + 1;
+        setQueueProgress({ current, total });
+        onReading(current, total);
+
+        if (file.type && !file.type.startsWith('image/')) {
+          failed.push({ fileName: file.name, reason: 'Not an image file.' });
+          continue;
+        }
+
+        const controller = new AbortController();
+        controllerRef.current = controller;
+
+        try {
+          const scanned = await scanFile(file, { signal: controller.signal });
+          if (controller.signal.aborted || !isCurrent(operation)) return;
+          if (scanned.status === 'pass' && scanned.data) {
+            succeeded += 1;
+            (onBatchFound ?? onFound)(scanned.data);
+          } else {
+            failed.push({ fileName: file.name, reason: scanned.error || 'No QR code found.' });
+          }
+        } catch (err) {
+          const isAbort = isErrorLike(err) && err.name === 'AbortError';
+          if (controller.signal.aborted || isAbort || !isCurrent(operation)) return;
+          failed.push({
+            fileName: file.name,
+            reason: (isErrorLike(err) && err.message) || 'Failed to parse file.',
+          });
+        } finally {
+          if (controllerRef.current === controller) {
+            controllerRef.current = null;
+          }
+        }
+      }
+
+      if (!isCurrent(operation)) return;
+      const summary: ImageBatchSummary = { total, succeeded, failed };
+      setBatchSummary(summary);
+      if (failed.length > 0) {
+        setFileError(formatBatchFailureAlert(total, failed));
+      }
+      onBatchComplete?.(summary);
+    } finally {
+      if (isCurrent(operation)) {
+        setFileProcessing(false);
+        setQueueProgress(null);
       }
     }
   };
@@ -87,11 +193,24 @@ export function useImageScan({ scanFile, onFound, onStart, onShowImageMode, onRe
     await decode(file, retire());
   };
 
+  const processFiles = async (files: readonly File[]) => {
+    if (files.length === 0) return;
+    onStart();
+    const operation = retire();
+    if (files.length === 1) {
+      await decode(files[0], operation);
+      return;
+    }
+    await decodeBatch(files, operation);
+  };
+
   /** Retires any running scan and shows image mode for an image that arrived by paste or drop. */
   const beginIncoming = () => {
     onStart();
     const operation = retire();
     setFileProcessing(false);
+    setQueueProgress(null);
+    setBatchSummary(null);
     onShowImageMode();
     return operation;
   };
@@ -105,6 +224,17 @@ export function useImageScan({ scanFile, onFound, onStart, onShowImageMode, onRe
     }
     void decode(file, operation);
   };
+
+  /** Scans one or more images that arrived by drag-and-drop. */
+  const scanImages = (files: readonly File[]) => {
+    if (files.length <= 1) {
+      scanImage(files[0]);
+      return;
+    }
+    const operation = beginIncoming();
+    void decodeBatch(files, operation);
+  };
+
   const scanImageRef = useRef(scanImage);
   useEffect(() => {
     scanImageRef.current = scanImage;
@@ -150,9 +280,23 @@ export function useImageScan({ scanFile, onFound, onStart, onShowImageMode, onRe
     retire();
     setFileError(null);
     setFileProcessing(false);
+    setQueueProgress(null);
+    setBatchSummary(null);
   };
 
-  return { fileError, setFileError, fileProcessing, processFile, scanImage, pasteFromClipboard, reset };
+  return {
+    fileError,
+    setFileError,
+    fileProcessing,
+    queueProgress,
+    batchSummary,
+    processFile,
+    processFiles,
+    scanImage,
+    scanImages,
+    pasteFromClipboard,
+    reset,
+  };
 }
 
 /** Whether the async clipboard can read images here (`navigator.clipboard.read`). */
