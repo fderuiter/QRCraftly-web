@@ -53,20 +53,31 @@ pub enum FrameStatus {
     Blended = 2,
 }
 
+/// Borrowed inputs for [`ingest_grid`].
+pub struct ProbeGridInput<'a> {
+    pub symbols: &'a [u8],
+    pub confidence: &'a [u8],
+    pub means: &'a [u8],
+    pub own: &'a [u8],
+    pub other: &'a [u8],
+    pub cols: usize,
+    pub data_rows: usize,
+    pub size: usize,
+}
+
 /// Sorts one grid frame and, when it is clean, adds its cells to `state`.
 /// Returns the verdict and, for a clean frame, its mean confidence.
-#[allow(clippy::too_many_arguments)]
-pub fn ingest_grid(
-    symbols: &[u8],
-    confidence: &[u8],
-    means: &[u8],
-    own: &[u8],
-    other: &[u8],
-    cols: usize,
-    data_rows: usize,
-    size: usize,
-    state: &mut [f64],
-) -> (FrameStatus, f64) {
+pub fn ingest_grid(input: &ProbeGridInput<'_>, state: &mut [f64]) -> (FrameStatus, f64) {
+    let ProbeGridInput {
+        symbols,
+        confidence,
+        means,
+        own,
+        other,
+        cols,
+        data_rows,
+        size,
+    } = *input;
     let rows_per_band = data_rows.div_ceil(BANDS);
     let mut own_hits = [0u32; BANDS];
     let mut other_hits = [0u32; BANDS];
@@ -283,16 +294,19 @@ pub fn camera_cell_size(h: &[f32; 9], cols: u32, rows: u32) -> f64 {
 /// Plug-in estimate of the mutual information between the symbol sent and
 /// the symbol read, the sent symbols equally likely, from a `size x size`
 /// confusion matrix of counts (sent by row). In bits per cell.
-#[allow(clippy::needless_range_loop)]
 pub fn mutual_information(confusion: &[f64], size: usize) -> f64 {
     let mut row_totals = [0f64; 16];
     let mut active = 0u32;
-    for x in 0..size {
+    for (row, total_slot) in confusion
+        .chunks_exact(size)
+        .zip(row_totals.iter_mut())
+        .take(size)
+    {
         let mut total = 0.0;
-        for y in 0..size {
-            total += confusion[x * size + y];
+        for &v in row {
+            total += v;
         }
-        row_totals[x] = total;
+        *total_slot = total;
         active += u32::from(total > 0.0);
     }
     if active == 0 {
@@ -316,10 +330,10 @@ pub fn mutual_information(confusion: &[f64], size: usize) -> f64 {
     }
     let mut bits = 0.0;
     for x in 0..size {
-        for y in 0..size {
+        for (y, &read_y) in read.iter().enumerate().take(size) {
             let j = joint(x, y);
             if j > 0.0 {
-                bits += j * log2(j / ((1.0 / active) * read[y]));
+                bits += j * log2(j / ((1.0 / active) * read_y));
             }
         }
     }
@@ -350,14 +364,16 @@ mod tests {
         let means = alloc::vec![128u8; n * 3];
         let mut state = alloc::vec![0f64; grid_state_len(4)];
         let (status, mean_confidence) = ingest_grid(
-            &own,
-            &confidence,
-            &means,
-            &own,
-            &other,
-            cols,
-            rows,
-            4,
+            &ProbeGridInput {
+                symbols: &own,
+                confidence: &confidence,
+                means: &means,
+                own: &own,
+                other: &other,
+                cols,
+                data_rows: rows,
+                size: 4,
+            },
             &mut state,
         );
         assert_eq!(status, FrameStatus::Clean);
@@ -368,15 +384,17 @@ mod tests {
         torn[n / 2..].copy_from_slice(&other[n / 2..]);
         assert_eq!(
             ingest_grid(
-                &torn,
-                &confidence,
-                &means,
-                &own,
-                &other,
-                cols,
-                rows,
-                4,
-                &mut state
+                &ProbeGridInput {
+                    symbols: &torn,
+                    confidence: &confidence,
+                    means: &means,
+                    own: &own,
+                    other: &other,
+                    cols,
+                    data_rows: rows,
+                    size: 4,
+                },
+                &mut state,
             )
             .0,
             FrameStatus::Torn

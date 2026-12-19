@@ -187,23 +187,28 @@ fn classify_wide(r: u32, g: u32, b: u32, palette: &[i32]) -> (u8, u8) {
     (best as u8, confidence)
 }
 
+/// Output buffers written by [`sample_grid`]: one symbol, one confidence, and
+/// three mean colour bytes per data cell.
+pub struct SampleOutput<'a> {
+    pub symbols: &'a mut [u8],
+    pub confidence: &'a mut [u8],
+    pub means: &'a mut [u8],
+}
+
 /// Samples and classifies every data cell: symbols, confidences and three
-/// mean bytes per cell go to the three slices.
-#[allow(clippy::too_many_arguments)]
+/// mean bytes per cell go to the three slices in `out`.
 pub fn sample_grid(
     image: &Image,
     h: &[f32; 9],
     cols: u32,
     row_offset: u32,
     palette: &[i32],
-    symbols: &mut [u8],
-    confidence: &mut [u8],
-    means: &mut [u8],
+    out: &mut SampleOutput<'_>,
 ) {
     let cols = cols as usize;
     let bytes = palette_in_range(palette);
     let mut vs = products(h, 1, row_offset as f64);
-    for i in 0..symbols.len() {
+    for i in 0..out.symbols.len() {
         let col = i % cols;
         if col == 0 && i > 0 {
             vs = products(h, 1, (row_offset as usize + i / cols) as f64);
@@ -215,11 +220,11 @@ pub fn sample_grid(
         } else {
             classify_wide(cell[0], cell[1], cell[2], palette)
         };
-        symbols[i] = symbol;
-        confidence[i] = sure;
-        means[i * 3] = cell[0] as u8;
-        means[i * 3 + 1] = cell[1] as u8;
-        means[i * 3 + 2] = cell[2] as u8;
+        out.symbols[i] = symbol;
+        out.confidence[i] = sure;
+        out.means[i * 3] = cell[0] as u8;
+        out.means[i * 3 + 1] = cell[1] as u8;
+        out.means[i * 3 + 2] = cell[2] as u8;
     }
 }
 
