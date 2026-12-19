@@ -65,8 +65,8 @@ export function ContactFileDownload({ contact, importPending }: { contact: VCard
         Enter a first name, last name, or organization to save a contact.
       </p>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <a href="/spreadsheet-to-vcf" className={editorialLinkClasses('inline')}>Import contacts from Excel or CSV</a>
-        <a href="/guides/create-contact-files" className={editorialLinkClasses('inline')}>Contact file guide</a>
+        <a href="/spreadsheet-to-vcf" className={editorialLinkClasses('standalone')}>Import contacts from Excel or CSV</a>
+        <a href="/guides/create-contact-files" className={editorialLinkClasses('standalone')}>Contact file guide</a>
       </p>
       {importPending && <p role="status" className="text-sm text-fg-muted">Reading contact file…</p>}
       {errors && errors.length > 0 && (
