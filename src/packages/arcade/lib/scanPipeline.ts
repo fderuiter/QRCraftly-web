@@ -20,6 +20,10 @@ import { createScannabilityClient, isWorkerResponse, type ScannabilityClient, ty
 import { DoubleBufferPool } from '@/packages/optical-scanner/scheduler';
 import { isDangerousUrl } from '@/packages/core/security';
 import type { SupervisedWorkerFailure, WorkerLike } from '@/packages/core/worker';
+import type { MazeData } from '@/packages/qr-matrix/maze';
+import type { ArcadeTarget } from '../handoff';
+import type { TargetMatrix } from './matrix';
+import { renderPristineArcadeTarget } from './targetRenderer';
 
 export type { WorkerLike };
 
@@ -332,6 +336,7 @@ export interface FramePainter {
  * @param colors - Foreground and background colours.
  * @param colors.fg - Dark cell colour.
  * @param colors.bg - Light cell and quiet zone colour.
+ * @publicApi
  */
 export function paintScanFrame(
   ctx: FramePainter,
@@ -351,4 +356,63 @@ export function paintScanFrame(
       if (isDark(row, col)) ctx.fillRect(offset + col * cell, offset + row * cell, cell + 0.5, cell + 0.5);
     }
   }
+}
+
+/** Options for {@link paintStyledScanFrame}. */
+export interface StyledScanFrameOptions {
+  /** Target QR matrix. */
+  matrix: TargetMatrix;
+  /** Target style, colors, and maze settings. */
+  target: ArcadeTarget;
+  /** Precomputed maze data (or `null` when pending/disabled). */
+  mazeData?: MazeData | null;
+  /** Quiet-zone width in QR modules on each side (defaults to 4). */
+  quietModules?: number;
+  /** Optional pre-rendered pristine target layer to composite instead of re-rendering. */
+  pristineLayer?: HTMLCanvasElement | null;
+  /** Optional callback to paint current micro-cell or macro-module damage over the QR region. */
+  paintDamage?: (ctx: CanvasRenderingContext2D, offset: number, qrPx: number) => void;
+}
+
+/**
+ * Paints a square empirical scan frame with quiet zone, styled QR modules, finder eyes, optional
+ * maze overlay, and current damage (excluding arena effects like particles, reticles, or shake).
+ * @param ctx - Target 2D context, sized `px`².
+ * @param px - Frame side in pixels.
+ * @param options - Matrix, target styling/maze settings, cached layer, and damage painter.
+ */
+export function paintStyledScanFrame(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  options: StyledScanFrameOptions
+): void {
+  const { matrix, target, mazeData, quietModules = 4, pristineLayer, paintDamage } = options;
+  const totalModules = matrix.size + quietModules * 2;
+  const cell = totalModules > 0 ? px / totalModules : px;
+  const offset = quietModules * cell;
+  const qrPx = matrix.size * cell;
+
+  ctx.fillStyle = target.bgColor;
+  ctx.fillRect(0, 0, px, px);
+
+  if (pristineLayer) {
+    ctx.drawImage(pristineLayer, offset, offset, qrPx, qrPx);
+  } else if (target.isMazeEnabled && typeof document !== 'undefined') {
+    const isolated = document.createElement('canvas');
+    const side = Math.max(1, Math.round(qrPx));
+    isolated.width = side;
+    isolated.height = side;
+    const isolatedCtx = isolated.getContext('2d');
+    if (isolatedCtx) {
+      isolatedCtx.clearRect(0, 0, side, side);
+      renderPristineArcadeTarget(isolatedCtx, matrix, target, 0, 0, side, mazeData);
+      ctx.drawImage(isolated, offset, offset, qrPx, qrPx);
+    } else {
+      renderPristineArcadeTarget(ctx, matrix, target, offset, offset, qrPx, mazeData);
+    }
+  } else {
+    renderPristineArcadeTarget(ctx, matrix, target, offset, offset, qrPx, mazeData);
+  }
+
+  paintDamage?.(ctx, offset, qrPx);
 }

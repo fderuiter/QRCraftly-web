@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
-import { QRErrorCorrectionLevel, QRType } from '@/packages/core/types';
+import { QRErrorCorrectionLevel, QRStyle, QRType } from '@/packages/core/types';
 import { resolveEncodedValue } from '@/packages/qr-matrix';
 import { targetFromConfig } from './target';
 
@@ -44,5 +44,23 @@ describe('targetFromConfig', () => {
     });
     expect(target.ecc).toBe(QRErrorCorrectionLevel.Q);
     expect(target.eyeColor).toBe('#123456');
+  });
+
+  it('preserves generator style and all five playable maze settings', () => {
+    const target = targetFromConfig({
+      ...DEFAULT_CONFIG,
+      style: QRStyle.FLUID,
+      isMazeEnabled: true,
+      isMazeBridgesEnabled: false,
+      mazePathWidth: 0.34,
+      mazeColor: '#10b981',
+      showMazeSolution: true,
+    });
+    expect(target.style).toBe(QRStyle.FLUID);
+    expect(target.isMazeEnabled).toBe(true);
+    expect(target.isMazeBridgesEnabled).toBe(false);
+    expect(target.mazePathWidth).toBe(0.34);
+    expect(target.mazeColor).toBe('#10b981');
+    expect(target.showMazeSolution).toBe(true);
   });
 });

@@ -19,7 +19,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QRProvider } from '@/context/QRContext';
-import { QRErrorCorrectionLevel, QRType } from '@/packages/core/types';
+import { QRErrorCorrectionLevel, QRStyle, QRType } from '@/packages/core/types';
 import { clearStagedArcadeTarget, stageArcadeTarget } from '@/packages/arcade/handoff';
 import { getQrCanvasRuntime, setQrCanvasRuntime } from '@/utils/qrCanvasRuntime';
 import { axe } from '../../../tests/utils/axe';
@@ -710,5 +710,70 @@ describe('Shared matrix memoization and StatsCard', () => {
     expect(within(simulatorStats).getByText('Destroyed')).toBeInTheDocument();
     expect(within(simulatorStats).getByText('Block damage')).toBeInTheDocument();
     expect(within(simulatorStats).getByText('Blast math')).toBeInTheDocument();
+  });
+});
+
+describe('Generator style display and maze re-scan triggers', () => {
+  it('displays the active generator style label and scope clarification in TargetSettings', () => {
+    stageArcadeTarget({
+      payload: 'STYLE_TEST',
+      ecc: 'H',
+      fgColor: '#111827',
+      bgColor: '#ffffff',
+      eyeColor: '#0f766e',
+      style: QRStyle.FLUID,
+    });
+    render(<ArcadeApp />);
+
+    expect(screen.getByTestId('arcade-active-style')).toHaveTextContent('Active style');
+    expect(screen.getByTestId('arcade-active-style')).toHaveTextContent('Fluid Ink');
+    expect(
+      screen.getByText('Logos, gradients, and outer frames are excluded from arcade durability testing.')
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Arcade Blaster', 'blaster'],
+    ['Damage Simulator', 'simulator'],
+  ] as const)('triggers fresh empirical scans on every maze control change in %s', async (_label, mode) => {
+    const detect = stubDetector([['MAZE_SCAN']]);
+    stageArcadeTarget({
+      payload: 'MAZE_SCAN',
+      ecc: 'H',
+      fgColor: '#000000',
+      bgColor: '#ffffff',
+      eyeColor: '#000000',
+      style: QRStyle.MODERN,
+    });
+    window.history.replaceState(null, '', `/arcade?mode=${mode}`);
+    render(<ArcadeApp />);
+
+    await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThanOrEqual(1));
+    let prevCalls = detect.mock.calls.length;
+
+    // 1. Enable Playable Maze Overlay
+    fireEvent.click(screen.getByRole('switch', { name: 'Playable Maze Overlay' }));
+    await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThan(prevCalls));
+    prevCalls = detect.mock.calls.length;
+
+    // 2. Toggle Finder Pattern Bridges
+    fireEvent.click(screen.getByRole('switch', { name: 'Finder Pattern Bridges' }));
+    await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThan(prevCalls));
+    prevCalls = detect.mock.calls.length;
+
+    // 3. Change Maze Path Width
+    fireEvent.change(screen.getByLabelText('Maze Path Width'), { target: { value: '0.40' } });
+    await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThan(prevCalls));
+    prevCalls = detect.mock.calls.length;
+
+    // 4. Change Maze Path Color
+    const colorInputs = screen.getAllByLabelText('Maze Path Color');
+    fireEvent.change(colorInputs[0], { target: { value: '#10b981' } });
+    await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThan(prevCalls));
+    prevCalls = detect.mock.calls.length;
+
+    // 5. Toggle Show Maze Solution
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Maze Solution' }));
+    await waitFor(() => expect(detect.mock.calls.length).toBeGreaterThan(prevCalls));
   });
 });

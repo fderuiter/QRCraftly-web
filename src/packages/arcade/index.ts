@@ -30,12 +30,13 @@ export {
   blankTargetMatrix,
   buildTargetMatrix,
   isDarkModule,
-  finderAt,
   ECC_LEVELS,
   FALLBACK_PAYLOAD,
   type EccLevel,
   type TargetMatrix,
 } from './lib/matrix';
+/** @publicApi */
+export { finderAt } from './lib/matrix';
 export { analyzeDamage, applyBlast, planBarrage, healthTone, ECC_RECOVERY, type DamageAnalysis, type FailureCause, type HealthTone } from './lib/damage';
 export { MicroGrid } from './lib/microGrid';
 export { BLASTER_ARENA, MAX_ROCKETS_IN_FLIGHT, mapPointerToArena, backingStoreSize, aimAngle, spawnProjectile, stepProjectiles, burnLaser, burst, addParticles, stepParticles, addShake, decayShake, type Impact, type Particle, type ParticleTone, type Point, type Projectile, type ProjectileKind } from './lib/physics';
@@ -51,4 +52,20 @@ export {
   type BlasterWeaponId,
   type SimulatorWeaponId,
 } from './lib/modes';
-export { paintScanFrame, SCAN_FRAME_SIZE, type DetectorLike, type ScanOutcome, type WorkerLike } from './lib/scanPipeline';
+export {
+  paintStyledScanFrame,
+  SCAN_FRAME_SIZE,
+  type DetectorLike,
+  type ScanOutcome,
+  type StyledScanFrameOptions,
+  type WorkerLike,
+} from './lib/scanPipeline';
+/** @publicApi */
+export { paintScanFrame } from './lib/scanPipeline';
+export {
+  ArcadeTargetLayerCache,
+  arcadeTargetToQrConfig,
+  buildArcadeBoardKey,
+  renderPristineArcadeTarget,
+  targetMatrixToQrModules,
+} from './lib/targetRenderer';
