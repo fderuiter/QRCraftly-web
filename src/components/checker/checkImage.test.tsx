@@ -121,5 +121,93 @@ describe('checkQrImage (#1036)', () => {
     });
     const outcome = await checkQrImage(file);
     expect(outcome.kind === 'read' && outcome.status).toBe('digital-pass');
+    expect(outcome.kind === 'read' && outcome.printSimulationRan).toBe(true);
+  });
+
+  it('reports printSimulationRan false when createImageBitmap is unavailable for raster images', async () => {
+    vi.mocked(scan).mockResolvedValue(pass('https://example.com/menu'));
+    const outcome = await checkQrImage(file);
+    expect(outcome.kind).toBe('read');
+    if (outcome.kind !== 'read') return;
+    expect(outcome.status).toBe('digital-pass');
+    expect(outcome.printSimulationRan).toBe(false);
+    expect(outcome.diagnostics?.minWidthCm).toBeGreaterThan(0);
+    expect(outcome.diagnostics?.moduleCount).toBeGreaterThanOrEqual(21);
+  });
+
+  it('rasterizes SVG blobs onto a white canvas and achieves physical-pass with diagnostics and normalized corners', async () => {
+    const svgBlob = new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"></svg>'], { type: 'image/svg+xml' });
+    vi.mocked(scan).mockResolvedValue({
+      ...pass('https://example.com/svg-code'),
+      corners: [
+        { x: 128, y: 128 },
+        { x: 896, y: 128 },
+        { x: 896, y: 896 },
+        { x: 128, y: 896 },
+      ],
+    });
+
+    class FakeImage {
+      naturalWidth = 200;
+      naturalHeight = 200;
+      width = 200;
+      height = 200;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+
+    // Build a synthetic 512x512 frame: white outer quiet zone, alternating black & white inside.
+    const pixels = new Uint8ClampedArray(512 * 512 * 4);
+    for (let y = 0; y < 512; y++) {
+      for (let x = 0; x < 512; x++) {
+        const idx = (y * 512 + x) * 4;
+        const inCore = x >= 64 && x < 448 && y >= 64 && y < 448;
+        const dark = inCore && ((Math.floor(x / 16) + Math.floor(y / 16)) % 2 === 0);
+        const channel = dark ? 0 : 255;
+        pixels[idx] = channel;
+        pixels[idx + 1] = channel;
+        pixels[idx + 2] = channel;
+        pixels[idx + 3] = 255;
+      }
+    }
+    const frame = { data: pixels, width: 512, height: 512 };
+    const fillRect = vi.fn();
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect,
+      drawImage,
+      getImageData: vi.fn(() => frame),
+      fillStyle: '',
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,ZmFrZQ==');
+
+    mockEvaluatorCheck.mockResolvedValue({
+      status: 'physical-pass',
+      health: { score: 100 },
+      exportRisk: { risk: 'low' },
+      workerRecoveryActive: false,
+    });
+
+    const outcome = await checkQrImage(svgBlob);
+    expect(outcome.kind).toBe('read');
+    if (outcome.kind !== 'read') return;
+    expect(outcome.status).toBe('physical-pass');
+    expect(outcome.printSimulationRan).toBe(true);
+    expect(outcome.previewDataUrl).toBe('data:image/png;base64,ZmFrZQ==');
+    expect(outcome.normalizedCorners).toHaveLength(4);
+    expect(outcome.normalizedCorners?.[0].x).toBeGreaterThan(0);
+    expect(outcome.normalizedCorners?.[0].x).toBeLessThan(0.2);
+    expect(outcome.diagnostics?.contrastRatio).toBeCloseTo(21, 0);
+    expect(outcome.diagnostics?.contrastOk).toBe(true);
+    expect(outcome.diagnostics?.quietZoneOk).toBe(true);
+    expect(outcome.diagnostics?.minWidthCm).toBeGreaterThan(0);
+    // First drawImage call rasterizes the SVG to SVG_RASTER_SIZE (1024x1024).
+    expect(drawImage).toHaveBeenCalledWith(expect.any(FakeImage), 0, 0, 1024, 1024);
+
+    vi.unstubAllGlobals();
   });
 });

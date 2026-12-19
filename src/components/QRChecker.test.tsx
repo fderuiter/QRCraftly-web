@@ -119,5 +119,62 @@ describe('QRChecker (#1036)', () => {
       expect(await screen.findByText('No QR code was found in this picture.')).toHaveAttribute('role', 'alert');
       expect(screen.queryByText('example.com')).not.toBeInTheDocument();
     });
+
+    it('renders the cropped preview with SVG corner overlay, print diagnostics, and allows dropping a replacement file on the result view', async () => {
+      vi.mocked(checkQrImage).mockResolvedValueOnce({
+        kind: 'read',
+        scan: describeScan('https://example.com/first'),
+        status: 'physical-pass',
+        printSimulationRan: true,
+        previewDataUrl: 'data:image/png;base64,ZmFrZQ==',
+        normalizedCorners: [
+          { x: 0.12, y: 0.12 },
+          { x: 0.88, y: 0.12 },
+          { x: 0.88, y: 0.88 },
+          { x: 0.12, y: 0.88 },
+        ],
+        diagnostics: {
+          contrastRatio: 21,
+          contrastOk: true,
+          quietZoneOk: true,
+          moduleCount: 25,
+          minWidthCm: 1.32,
+        },
+      });
+      const { container } = render(<QRChecker />);
+      fireEvent.change(screen.getByLabelText('Choose a picture of a QR code'), { target: { files: [image()] } });
+      expect(await screen.findByTestId('checker-preview')).toBeInTheDocument();
+      expect(screen.getByTestId('checker-corner-overlay')).toBeInTheDocument();
+      const diagnostics = screen.getByTestId('checker-diagnostics');
+      expect(diagnostics).toHaveTextContent('21.0:1');
+      expect(diagnostics).toHaveTextContent('Clear margin');
+      expect(diagnostics).toHaveTextContent(/1\.4 cm/);
+      expect(await axe(container)).toHaveNoViolations();
+
+      // Drop a replacement file directly onto the result state without clicking "Scan another".
+      vi.mocked(checkQrImage).mockResolvedValueOnce({
+        kind: 'read',
+        scan: describeScan('https://example.org/second'),
+        status: 'physical-pass',
+        printSimulationRan: true,
+      });
+      const resultContainer = screen.getByTestId('qr-checker');
+      fireEvent.dragOver(resultContainer, { dataTransfer: { types: ['Files'] } });
+      fireEvent.drop(resultContainer, { dataTransfer: { files: [image()] } });
+      expect(await screen.findByText('example.org')).toBeInTheDocument();
+      expect(checkQrImage).toHaveBeenCalledTimes(2);
+    });
+
+    it('explicitly states when only the screen scan ran because print simulation was unavailable', async () => {
+      vi.mocked(checkQrImage).mockResolvedValueOnce({
+        kind: 'read',
+        scan: describeScan('https://example.com/screen-only'),
+        status: 'digital-pass',
+        printSimulationRan: false,
+      });
+      render(<QRChecker />);
+      fireEvent.change(screen.getByLabelText('Choose a picture of a QR code'), { target: { files: [image()] } });
+      expect(await screen.findByTestId('print-simulation-unavailable')).toHaveTextContent(/Only the screen scan ran/);
+    });
   });
 });

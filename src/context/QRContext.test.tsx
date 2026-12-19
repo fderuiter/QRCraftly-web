@@ -831,4 +831,35 @@ describe('QRStore appearance history', () => {
     expect(store.redo()).toBe(true);
     expect(store.getState().isScannabilityFallbackActive).toBe(true);
   });
+
+  it('stages optional errorCorrectionLevel in volatile memory and clears it after the generator mounts', () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    stageGeneratorContent({
+      type: QRType.URL,
+      value: 'https://example.com/from-calculator',
+      errorCorrectionLevel: QRErrorCorrectionLevel.H,
+    });
+
+    const first = renderHook(() => useQRStore(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QRProvider initialConfig={{ type: QRType.URL }} retainAppearance>
+          {children}
+        </QRProvider>
+      ),
+    });
+    expect(first.result.current.getState().config.value).toBe('https://example.com/from-calculator');
+    expect(first.result.current.getState().config.errorCorrectionLevel).toBe(QRErrorCorrectionLevel.H);
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // A subsequent mount does not re-read the consumed staged content.
+    const second = renderHook(() => useQRStore(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QRProvider initialConfig={{ type: QRType.URL }} retainAppearance>
+          {children}
+        </QRProvider>
+      ),
+    });
+    expect(second.result.current.getState().config.value).toBe(DEFAULT_CONFIG.value);
+    setItemSpy.mockRestore();
+  });
 });

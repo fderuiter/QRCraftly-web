@@ -85,6 +85,24 @@ test.describe('In the wild mockups (#1060)', () => {
     expect((await download).suggestedFilename()).toBe('qrcraftly-screen-mockup.png');
   });
 
+  test('the printed width scales the QR proportionally and formats dual units', async ({ page }) => {
+    await openGenerator(page);
+    await views(page).getByRole('radio', { name: 'Poster' }).click();
+    const qr = page.getByTestId('mockup-qr');
+    await expect(qr).toBeVisible();
+    const guidance = page.getByTestId('mockup-guidance');
+    await expect(guidance).toContainText('ft)');
+
+    const defaultWidth = Number(await qr.getAttribute('width'));
+    await page.getByLabel('Printed width').fill('10');
+    const smallerWidth = Number(await qr.getAttribute('width'));
+    expect(smallerWidth).toBeLessThan(defaultWidth);
+
+    await page.getByLabel('Printed width').fill('60');
+    const largerWidth = Number(await qr.getAttribute('width'));
+    expect(largerWidth).toBeGreaterThan(defaultWidth);
+  });
+
   test('the flat preview stays and the scene goes away on Flat', async ({ page }) => {
     await openGenerator(page);
     await views(page).getByRole('radio', { name: 'Sticker' }).click();

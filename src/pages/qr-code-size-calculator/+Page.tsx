@@ -16,12 +16,17 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { navigate } from 'vike/client/router';
 import { QRSizeCalculator } from '@/components/QRSizeCalculator';
 import { SidebarContent } from '@/components/SidebarContent';
+import { acceptIncomingContent } from '@/components/inputs/retainedDrafts';
+import { stageGeneratorContent } from '@/context/QRContext';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
+import { QR_TYPE_ROUTES } from '@/data/navigation';
 import { usePageContent } from '@/data/PageContentContext';
 import { getRepositoryTreeUrl } from '@/data/repository';
 import type { ToolCopy } from '@/data/copy/types';
+import { QRType, type QRErrorCorrectionLevel } from '@/packages/core/types';
 import { isDangerousUrl } from '@/packages/core/url';
 
 const LINK_CLASSES = 'inline-flex min-h-6 items-center font-medium text-accent underline-offset-2 hover:underline';
@@ -29,6 +34,18 @@ const ENCODER_SOURCE_URL = getRepositoryTreeUrl('crates/qr-encode');
 
 /** Copy used before the page's content is available. */
 const NO_COPY: ToolCopy = {};
+
+/**
+ * Hands calculator content and error correction level to the generator in volatile memory only,
+ * never placing user content or settings in URL query strings, hash fragments, or browser storage.
+ */
+function openInGeneratorFromCalculator(content: string, errorCorrectionLevel: QRErrorCorrectionLevel): void {
+  const type = /^https?:\/\//i.test(content.trim()) ? QRType.URL : QRType.TEXT;
+  stageGeneratorContent({ type, value: content, errorCorrectionLevel });
+  acceptIncomingContent(type);
+  // nosemgrep: require-isdangerousurl -- an internal route from a fixed table, not user text
+  void navigate(QR_TYPE_ROUTES[type]);
+}
 
 /**
  * QR code size calculator (/qr-code-size-calculator): how wide to print a code so phones scan it
@@ -47,7 +64,7 @@ export default function Page() {
         your content below for the exact size, since longer content makes a denser code that needs more room.
       </p>
 
-      <QRSizeCalculator />
+      <QRSizeCalculator onOpenInGenerator={openInGeneratorFromCalculator} />
 
       <PageCopyContext.Provider value={copy}>
         <SidebarContent toolId="qr-code-size-calculator" />

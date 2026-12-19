@@ -25,9 +25,9 @@ import { RangeInput } from '../ui/RangeInput';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { motionAllowed } from '../../hooks/usePresence';
 import { triggerFileDownload } from '../../utils/downloadManager';
-import { formatDistance, getPrintGuidance } from '../../utils/printGuidance';
+import { formatDistanceBoth, formatWidth, getPrintGuidance } from '../../utils/printGuidance';
 import { testViewingConditions, type ViewingResult } from '../../utils/viewingConditions';
-import { MOCKUP_SCENES, SCENE_HEIGHT, SCENE_WIDTH } from './scenes';
+import { computeScaledSlot, MOCKUP_SCENES, SCENE_HEIGHT, SCENE_WIDTH } from './scenes';
 import type { PreviewView } from './previewViews';
 
 /** Largest sideways shift of the near layer from parallax, in viewbox units. */
@@ -191,8 +191,18 @@ export default function MockupView({ sourceRef, renderKey, config, moduleCount, 
   };
 
   const { slot } = scene;
+  const scaledSlot = computeScaledSlot(scene, widthCm);
   const qr = qrUrl ? (
-    <image href={qrUrl} x={slot.x} y={slot.y} width={slot.size} height={slot.size} preserveAspectRatio="xMidYMid meet" transform={slot.transform} data-testid="mockup-qr" />
+    <image
+      href={qrUrl}
+      x={scaledSlot.x}
+      y={scaledSlot.y}
+      width={scaledSlot.size}
+      height={scaledSlot.size}
+      preserveAspectRatio="xMidYMid meet"
+      transform={slot.transform}
+      data-testid="mockup-qr"
+    />
   ) : null;
   const backShift = `translate(${(-offset.x * PARALLAX_RANGE) / 3} ${(-offset.y * PARALLAX_RANGE) / 3})`;
   const frontShift = `translate(${offset.x * PARALLAX_RANGE} ${offset.y * PARALLAX_RANGE})`;
@@ -209,7 +219,7 @@ export default function MockupView({ sourceRef, renderKey, config, moduleCount, 
         }}
         onPointerLeave={() => movement && move(0, 0)}
       >
-        <svg ref={svgRef} viewBox={`0 0 ${SCENE_WIDTH} ${SCENE_HEIGHT}`} role="img" aria-label={`${scene.description} ${scene.printed ? `Printed ${widthCm} cm wide.` : ''}`.trim()} className="block h-auto w-full">
+        <svg ref={svgRef} viewBox={`0 0 ${SCENE_WIDTH} ${SCENE_HEIGHT}`} role="img" aria-label={`${scene.description} ${scene.printed ? `Printed ${formatWidth(widthCm)} wide.` : ''}`.trim()} className="block h-auto w-full">
           <defs>
             <linearGradient id="mockup-light" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0" stopColor="#ffffff" stopOpacity="0.28" />
@@ -233,14 +243,14 @@ export default function MockupView({ sourceRef, renderKey, config, moduleCount, 
             step={0.5}
             value={widthCm}
             onChange={setWidthCm}
-            formatValue={(value) => `${value} cm`}
+            formatValue={formatWidth}
           />
           <p className="text-sm text-fg-soft" data-testid="mockup-guidance">
-            Modules print about {guidance.moduleMm.toFixed(2)} mm wide. A phone scans it from about <strong className="font-semibold text-fg">{formatDistance(guidance.distanceCm)}</strong> away.
+            Modules print about {guidance.moduleMm.toFixed(2)} mm wide. A phone scans it from about <strong className="font-semibold text-fg">{formatDistanceBoth(guidance.distanceCm)}</strong> away.
           </p>
           {guidance.tooSmall && (
             <Alert variant="warning" title="Too small for this content">
-              Modules print at {guidance.moduleMm.toFixed(2)} mm, below the 0.4 mm that scans reliably. Print it at least {(Math.ceil(guidance.minWidthCm * 10) / 10).toFixed(1)} cm wide, or shorten what it holds.
+              Modules print at {guidance.moduleMm.toFixed(2)} mm, below the 0.4 mm that scans reliably. Print it at least {formatWidth(guidance.minWidthCm)} wide, or shorten what it holds.
             </Alert>
           )}
         </div>

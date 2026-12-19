@@ -151,22 +151,29 @@ export function clearRetainedAppearance(): void {
   retainedFuture = [];
 }
 
-/**
- * Content a scan asked to open in the generator (#1101), kept in volatile module memory for
- * the client-side navigation to the generator route. Never persisted or put in the URL.
- */
-let stagedContent: Pick<QRConfig, 'type' | 'value'> | null = null;
+/** Content and optional error correction level staged in volatile memory for client-side navigation. */
+export type StagedGeneratorContent = Pick<QRConfig, 'type' | 'value'> & Partial<Pick<QRConfig, 'errorCorrectionLevel'>>;
 
 /**
- * Hands scanned content to the next generator route that opens for its type.
- * @param content - The QR type and the raw content.
+ * Content a scan or tool asked to open in the generator (#1101), kept in volatile module memory for
+ * the client-side navigation to the generator route. Never persisted or put in the URL.
  */
-export function stageGeneratorContent(content: Pick<QRConfig, 'type' | 'value'>): void {
-  stagedContent = { ...content };
+let stagedContent: StagedGeneratorContent | null = null;
+
+/**
+ * Hands scanned or calculator content to the next generator route that opens for its type.
+ * @param content - The QR type, raw content, and optional error correction level.
+ */
+export function stageGeneratorContent(content: StagedGeneratorContent): void {
+  stagedContent = {
+    type: content.type,
+    value: content.value,
+    ...(content.errorCorrectionLevel ? { errorCorrectionLevel: content.errorCorrectionLevel } : null),
+  };
 }
 
 /** Staged content for a generator route of this type, or null. */
-function stagedContentFor(type: QRConfig['type'] | undefined): Pick<QRConfig, 'type' | 'value'> | null {
+function stagedContentFor(type: QRConfig['type'] | undefined): StagedGeneratorContent | null {
   return stagedContent && stagedContent.type === type ? stagedContent : null;
 }
 
