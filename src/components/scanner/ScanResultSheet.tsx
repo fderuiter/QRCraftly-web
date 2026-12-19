@@ -331,19 +331,19 @@ export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({
             {fieldCopy?.target === 'wifi-ssid' && fieldCopy.status === 'copied' ? 'Network name copied' : 'Copy network name'}
           </Button>
         )}
-        {hasSafeTel && telHref && (
+        {!scan.blocked && telHref && !isDangerousUrl(telHref) && (
           <ButtonLink variant={downloadVcf ? 'secondary' : 'primary'} size="sm" href={telHref}>
             <Phone className="size-4" aria-hidden="true" />
             Call
           </ButtonLink>
         )}
-        {hasSafeSms && smsHref && (
+        {!scan.blocked && smsHref && !isDangerousUrl(smsHref) && (
           <ButtonLink variant="primary" size="sm" href={smsHref}>
             <MessageSquare className="size-4" aria-hidden="true" />
             Send SMS
           </ButtonLink>
         )}
-        {hasSafeMailto && mailtoHref && (
+        {!scan.blocked && mailtoHref && !isDangerousUrl(mailtoHref) && (
           <ButtonLink variant={downloadVcf ? 'secondary' : 'primary'} size="sm" href={mailtoHref}>
             <Mail className="size-4" aria-hidden="true" />
             Send Email

@@ -82,7 +82,7 @@ function sanitizeDialNumber(raw: string | undefined): string | null {
 function buildSafeTelHref(raw: string | undefined): string | undefined {
   const cleaned = sanitizeDialNumber(raw);
   if (!cleaned) return undefined;
-  const href = `tel:${cleaned}`;
+  const href = `tel:${cleanPhoneNumber(cleaned)}`;
   return isDangerousUrl(href) ? undefined : href;
 }
 
