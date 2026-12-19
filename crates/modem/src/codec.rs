@@ -256,25 +256,37 @@ pub fn read_stream(
     }
 }
 
+/// Parameters for repairing one block with [`decode_block`].
+pub struct BlockParams<'a> {
+    pub capacity: &'a Capacity,
+    pub session: u32,
+    pub seq: u32,
+    pub index: u32,
+    pub threshold: Option<f64>,
+    pub attempts: usize,
+}
+
 /// Repairs one block, `received` (its `block_bytes` bytes) with how sure each
 /// byte is in `sure`. Bytes under `threshold` are unsure; `None` decodes hard.
 /// The first `attempts` of [`ALL_ATTEMPTS`] sets of erasures are tried, the
 /// least sure bytes first. A repair counts only when the tag matches the
 /// block's data, `session`, `seq` and `index`. On success `word` holds the
 /// repaired codeword.
-#[allow(clippy::too_many_arguments)]
 pub fn decode_block(
-    capacity: &Capacity,
+    params: &BlockParams<'_>,
     received: &[u8],
     sure: &[u8],
-    session: u32,
-    seq: u32,
-    index: u32,
-    threshold: Option<f64>,
-    attempts: usize,
     word: &mut [u8; 255],
     scratch: &mut BlockScratch,
 ) -> BlockOutcome {
+    let BlockParams {
+        capacity,
+        session,
+        seq,
+        index,
+        threshold,
+        attempts,
+    } = *params;
     let BlockScratch { unsure, marked } = scratch;
     let parity = capacity.parity;
     let n = capacity.block_bytes;
@@ -327,24 +339,36 @@ pub fn decode_block(
     outcome
 }
 
+/// Borrowed inputs for [`decode`].
+pub struct DecodeParams<'a> {
+    pub capacity: &'a Capacity,
+    pub symbols: &'a [u8],
+    pub confidence: &'a [u8],
+    pub session: u32,
+    pub seq: u32,
+    pub threshold: Option<f64>,
+}
+
 /// Decodes every block of a frame from its sampled cells. `threshold` is the
 /// confidence under which a cell's bytes count as erasures; `None` decodes
 /// hard. Writes a flag per block into `ok` and each repaired block's data
 /// into `out` (`blocks * packet_bytes`); a failed block's data is zero. A
 /// repair counts only when the block's tag matches its data, `session`, `seq`
 /// and index; otherwise the next, smaller set of erasures is tried.
-#[allow(clippy::too_many_arguments)]
 pub fn decode(
-    capacity: &Capacity,
-    symbols: &[u8],
-    confidence: &[u8],
-    session: u32,
-    seq: u32,
-    threshold: Option<f64>,
+    params: &DecodeParams<'_>,
     ok: &mut [u8],
     out: &mut [u8],
     scratch: &mut DecodeScratch,
 ) -> Decoded {
+    let DecodeParams {
+        capacity,
+        symbols,
+        confidence,
+        session,
+        seq,
+        threshold,
+    } = *params;
     let DecodeScratch {
         stream,
         sure,
@@ -362,18 +386,15 @@ pub fn decode(
             received[i] = stream[i * capacity.blocks + b];
             block_sure[i] = sure[i * capacity.blocks + b];
         }
-        let outcome = decode_block(
+        let block_params = BlockParams {
             capacity,
-            &received,
-            &block_sure,
             session,
             seq,
-            b as u32,
+            index: b as u32,
             threshold,
-            ALL_ATTEMPTS,
-            &mut word,
-            block,
-        );
+            attempts: ALL_ATTEMPTS,
+        };
+        let outcome = decode_block(&block_params, &received, &block_sure, &mut word, block);
         if outcome.refused {
             decoded.refused += 1;
         }
@@ -444,12 +465,14 @@ mod tests {
         let mut ok = alloc::vec![0u8; c.blocks];
         let mut out = alloc::vec![0u8; c.payload_bytes()];
         let got = decode(
-            &c,
-            &symbols,
-            &confidence,
-            7,
-            9,
-            Some(32.0),
+            &DecodeParams {
+                capacity: &c,
+                symbols: &symbols,
+                confidence: &confidence,
+                session: 7,
+                seq: 9,
+                threshold: Some(32.0),
+            },
             &mut ok,
             &mut out,
             &mut DecodeScratch::default(),
@@ -488,12 +511,14 @@ mod tests {
         let mut ok = alloc::vec![0u8; c.blocks];
         let mut out = alloc::vec![0u8; c.payload_bytes()];
         let got = decode(
-            c,
-            symbols,
-            confidence,
-            session,
-            seq,
-            Some(32.0),
+            &DecodeParams {
+                capacity: c,
+                symbols,
+                confidence,
+                session,
+                seq,
+                threshold: Some(32.0),
+            },
             &mut ok,
             &mut out,
             &mut DecodeScratch::default(),
