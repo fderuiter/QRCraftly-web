@@ -3,14 +3,10 @@ name: Sync Repository Metadata
 # Checks live GitHub repository metadata and Social preview parity against `.github/repo-metadata.json`
 # on pushes to `main` touching metadata, workflow, sync scripts, or the Social preview asset, on a
 # weekly schedule, and on manual dispatches using the built-in GITHUB_TOKEN (no personal access token
-# required, ADR 0054). When live settings drift, `check-drift` opens or updates one tracking issue
-# with copy-paste remediation steps (`pnpm run repo:sync-metadata`) and closes it automatically once
-# parity returns.
-#
-# If optional repository secret `REPO_METADATA_TOKEN` (fine-grained PAT or GitHub App token scoped
-# to `fderuiter/QRCraftly-web` Administration: Read and write) is configured, the `sync` job also
-# applies `.github/repo-metadata.json` automatically on pushes to `main` and manual dispatches.
-# See RELEASING.md (One-time repository setup) for details.
+# or `Administration: Read and write` secret required, ADR 0054). When live settings drift,
+# `check-drift` opens or updates one tracking issue with copy-paste local remediation steps
+# (`pnpm run repo:sync-metadata` + manual Social preview upload + `gh workflow run`) and closes it
+# automatically once parity returns. See RELEASING.md (One-time repository setup) for details.
 on:
   push:
     branches: [main]
@@ -32,60 +28,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sync:
-    name: Sync GitHub metadata
-    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Validate .github/repo-metadata.json
-        env:
-          PAYLOAD_DIR: ${{ runner.temp }}/repo-metadata
-        run: |
-          set -euo pipefail
-          node scripts/ci/repo_metadata.js --write-payloads "$PAYLOAD_DIR"
-
-      - name: Sync repository description, homepage, and topics
-        env:
-          GH_TOKEN: ${{ secrets.REPO_METADATA_TOKEN }}
-          REPO: ${{ github.repository }}
-          PAYLOAD_DIR: ${{ runner.temp }}/repo-metadata
-        run: |
-          set -euo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::notice::REPO_METADATA_TOKEN secret is not set. Skipping automatic metadata sync; run 'pnpm run repo:sync-metadata' locally with gh CLI auth or configure REPO_METADATA_TOKEN. See RELEASING.md (One-time repository setup)."
-            exit 0
-          fi
-
-          gh api --method PATCH "repos/${REPO}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            --input "${PAYLOAD_DIR}/repo-patch.json" \
-            --silent
-
-          gh api --method PUT "repos/${REPO}/topics" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            --input "${PAYLOAD_DIR}/repo-topics.json" \
-            --silent
-
-          {
-            echo "### Repository metadata synced"
-            echo ""
-            echo "Applied \`.github/repo-metadata.json\` to \`${REPO}\` via \`PATCH /repos/${REPO}\` and \`PUT /repos/${REPO}/topics\`."
-          } >> "$GITHUB_STEP_SUMMARY"
-
   check-drift:
     name: Check live metadata parity
-    needs: sync
-    if: always() && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

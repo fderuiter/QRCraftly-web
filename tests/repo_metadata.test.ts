@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import {
   DEFAULT_REPO,
+  METADATA_WORKFLOW_FILE,
   MAX_DESCRIPTION_LENGTH,
   MIN_TOPICS,
   MAX_TOPICS,
@@ -15,6 +16,7 @@ import {
   diffRepoMetadata,
   formatMetadataDrift,
   checkLiveRepoMetadata,
+  dispatchMetadataDriftCheck,
   applyRepoMetadata,
 } from '../scripts/ci/repo_metadata.js';
 import { METADATA_MARKER, METADATA_TITLE, syncMetadataIssue } from '../scripts/ci/metadata_issue.js';
@@ -306,8 +308,10 @@ describe('live metadata parity checking and local apply', () => {
     });
     expect(result.settingsUrl).toBe(`https://github.com/${DEFAULT_REPO}/settings`);
     expect(result.diff.socialPreviewMissing).toBe(true);
+    expect(result.dispatched).toBe(false);
     expect(logs.join('\n')).toContain(`https://github.com/${DEFAULT_REPO}/settings`);
     expect(logs.join('\n')).toContain('docs/assets/social-preview.png');
+    expect(logs.join('\n')).toContain(`gh workflow run ${METADATA_WORKFLOW_FILE} --repo ${DEFAULT_REPO} --ref main`);
   });
 
   it('confirms custom Social preview when usesCustomOpenGraphImage is true after apply', () => {
@@ -332,8 +336,58 @@ describe('live metadata parity checking and local apply', () => {
     });
 
     expect(result.diff.inSync).toBe(true);
+    expect(result.dispatched).toBe(false);
     expect(logs.join('\n')).toContain('usesCustomOpenGraphImage=true');
     expect(logs.join('\n')).not.toContain('Upload docs/assets/social-preview.png manually');
+  });
+
+  it('dispatches sync-repo-metadata.yml via gh workflow run when dispatchCheck is enabled', () => {
+    const calls: Array<{ args: string[]; input?: string }> = [];
+    const logs: string[] = [];
+    const gh = (args: string[], options?: { input?: string }) => {
+      calls.push({ args, input: options?.input });
+      if (args[0] === 'api' && args[1] === 'graphql') {
+        return buildGraphQlResponse({
+          description: expected.description,
+          homepageUrl: expected.homepage,
+          topics: expected.topics,
+          usesCustomOpenGraphImage: true,
+        });
+      }
+      return '';
+    };
+
+    const result = applyRepoMetadata({
+      metadata: expected,
+      repo: DEFAULT_REPO,
+      gh,
+      log: (msg) => logs.push(msg),
+      dispatchCheck: true,
+    });
+
+    expect(result.dispatched).toBe(true);
+    expect(calls).toHaveLength(4);
+    expect(calls[3].args).toEqual(['workflow', 'run', METADATA_WORKFLOW_FILE, '--repo', DEFAULT_REPO, '--ref', 'main']);
+    expect(logs.join('\n')).toContain(`Dispatched ${METADATA_WORKFLOW_FILE} on ${DEFAULT_REPO} (ref: main)`);
+  });
+
+  it('validates repository slug and dispatches workflow with custom ref in dispatchMetadataDriftCheck', () => {
+    const calls: string[][] = [];
+    const dispatched = dispatchMetadataDriftCheck({
+      repo: 'octocat/demo',
+      ref: 'main',
+      gh: (args) => {
+        calls.push(args);
+        return '';
+      },
+      log: () => {},
+    });
+
+    expect(dispatched).toEqual({ dispatched: true, workflow: METADATA_WORKFLOW_FILE, ref: 'main' });
+    expect(calls).toEqual([['workflow', 'run', METADATA_WORKFLOW_FILE, '--repo', 'octocat/demo', '--ref', 'main']]);
+    expect(() => dispatchMetadataDriftCheck({ repo: 'invalid repo', gh: () => '', log: () => {} })).toThrow(
+      'Invalid repository slug'
+    );
   });
 });
 
@@ -370,6 +424,8 @@ describe('scripts/ci/metadata_issue.js alert lifecycle', () => {
     expect(joined).toContain(METADATA_MARKER);
     expect(joined).toContain('pnpm run repo:sync-metadata');
     expect(joined).toContain('docs/assets/social-preview.png');
+    expect(joined).toContain('gh workflow run sync-repo-metadata.yml --ref main');
+    expect(joined).toContain('pnpm run repo:sync-metadata -- --dispatch-check');
     expect(joined).toContain('- **Missing topics (17)**: `qr-code`');
     expect(joined).toContain(RUN_URL);
   });
@@ -421,12 +477,15 @@ describe('sync-repo-metadata.yml workflow invariants', () => {
     expect(workflow).toContain('workflow_dispatch:');
   });
 
-  it('guards jobs.sync to refs/heads/main on non-schedule events and guards jobs.check-drift to refs/heads/main', () => {
-    const syncJob = workflow.match(/^jobs:\r?\n {2}sync:\r?\n((?:(?: {4}[^\r\n]*|)\r?\n)*)/m)?.[1] ?? '';
-    expect(syncJob).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main' && github\.event_name != 'schedule'$/m);
+  it('runs only the secretless check-drift job guarded to refs/heads/main without REPO_METADATA_TOKEN', () => {
+    expect(workflow).not.toMatch(/^ {2}sync:/m);
+    expect(workflow).not.toContain('REPO_METADATA_TOKEN');
+    expect(workflow).not.toContain('secrets.');
+    expect(workflow).not.toMatch(/^\s+needs:\s+sync$/m);
 
     const checkDriftJob = workflow.match(/^ {2}check-drift:\r?\n((?:(?: {4}[^\r\n]*|)\r?\n)*)/m)?.[1] ?? '';
-    expect(checkDriftJob).toMatch(/^ {4}if: always\(\) && github\.ref == 'refs\/heads\/main'$/m);
+    expect(checkDriftJob).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+    expect(checkDriftJob).toMatch(/contents: read/);
     expect(checkDriftJob).toMatch(/issues: write/);
     expect(checkDriftJob).toContain('timeout-minutes: 10');
     expect(checkDriftJob).toContain('node scripts/ci/repo_metadata.js --check-live');
@@ -434,16 +493,19 @@ describe('sync-repo-metadata.yml workflow invariants', () => {
     expect(checkDriftJob).toContain('GH_TOKEN: ${{ github.token }}');
   });
 
-  it('declares least-privilege permissions, concurrency, timeout, SHA-pinned checkout, and optional token check', () => {
+  it('declares least-privilege permissions, concurrency, timeout, and SHA-pinned checkout with persist-credentials: false', () => {
     expect(workflow).toMatch(/^permissions:\r?\n {2}contents: read/m);
     expect(workflow).toMatch(/^concurrency:\r?\n {2}group: sync-repo-metadata-/m);
     expect(workflow).toContain('timeout-minutes: 10');
     expect(workflow).toMatch(/uses: actions\/checkout@[0-9a-f]{40}/);
     expect(workflow).toContain('persist-credentials: false');
-    expect(workflow).toContain('secrets.REPO_METADATA_TOKEN');
-    expect(workflow).toContain('REPO_METADATA_TOKEN secret is not set');
-    expect(workflow).toContain('gh api --method PATCH "repos/${REPO}"');
-    expect(workflow).toContain('gh api --method PUT "repos/${REPO}/topics"');
+  });
+
+  it('wizard Stage 3 offers immediate sync-repo-metadata.yml dispatch without requiring REPO_METADATA_TOKEN', () => {
+    const wizard = read('scripts/wizards/setup-github-ci.sh');
+    expect(wizard).not.toContain('REPO_METADATA_TOKEN');
+    expect(wizard).toContain('pnpm run repo:sync-metadata');
+    expect(wizard).toContain('gh workflow run sync-repo-metadata.yml --ref main');
   });
 });
 
