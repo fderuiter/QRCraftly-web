@@ -354,6 +354,17 @@ const toUtcValue = (formatted: FormattedDateTime): string =>
 const toExtendedIso = (value: string): string =>
   value.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/, '$1-$2-$3T$4:$5:$6');
 
+/** Adds one hour to a compact RFC 5545 DATE-TIME (`YYYYMMDDTHHMMSS[Z]`) using pure UTC arithmetic. */
+const addOneHour = (compact: string): string => {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/i.exec(compact);
+  if (!match) return compact;
+  const [, y, mo, d, h, mi, s, z] = match;
+  const next = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h) + 1, Number(mi), Number(s)));
+  const pad2 = (n: number): string => String(n).padStart(2, '0');
+  const formatted = `${next.getUTCFullYear()}${pad2(next.getUTCMonth() + 1)}${pad2(next.getUTCDate())}T${pad2(next.getUTCHours())}${pad2(next.getUTCMinutes())}${pad2(next.getUTCSeconds())}`;
+  return z ? `${formatted}Z` : formatted;
+};
+
 /** Date configuration for Google Calendar URLs. */
 export interface GoogleDateConfig {
   dates?: string;
@@ -445,11 +456,13 @@ export const constructEventString = (
 
   const startFormatted = formatEventDateTime(data.startDate, data.timezone);
   const endFormatted = formatEventDateTime(data.endDate, data.timezone);
-  const effectiveEnd = endFormatted.value || startFormatted.value;
 
   if (provider === CalendarProvider.GOOGLE) {
+    // Google Calendar's `dates` parameter requires a `start/end` pair. When end time is blank,
+    // default to a 1-hour duration rather than silently encoding a 0-minute interval.
+    const googleEnd = endFormatted.value || (startFormatted.value ? addOneHour(startFormatted.value) : '');
     return buildGoogleCalendarUrl(data, {
-      dates: startFormatted.value ? `${startFormatted.value}/${effectiveEnd}` : undefined,
+      dates: startFormatted.value ? `${startFormatted.value}/${googleEnd}` : undefined,
       ctz: data.timezone,
     });
   }
@@ -458,7 +471,7 @@ export const constructEventString = (
   // zone parameter (`ctz` is kept only so editing the scanned code restores the zone).
   if (provider === CalendarProvider.OUTLOOK || provider === CalendarProvider.OFFICE365) {
     const startIso = toExtendedIso(toUtcValue(startFormatted));
-    const endIso = toExtendedIso(toUtcValue(endFormatted)) || startIso;
+    const endIso = toExtendedIso(toUtcValue(endFormatted));
     return buildOutlookCalendarUrl(data, provider, {
       startdt: startIso || undefined,
       enddt: endIso || undefined,
@@ -469,7 +482,7 @@ export const constructEventString = (
   if (provider === CalendarProvider.YAHOO) {
     // Yahoo has no zone parameter, so a zoned time is sent as UTC.
     const yahooStart = toUtcValue(startFormatted);
-    const yahooEnd = toUtcValue(endFormatted) || yahooStart;
+    const yahooEnd = toUtcValue(endFormatted);
     return buildYahooCalendarUrl(data, {
       st: yahooStart || undefined,
       et: yahooEnd || undefined,

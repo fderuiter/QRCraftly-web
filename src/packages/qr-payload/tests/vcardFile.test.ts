@@ -139,7 +139,48 @@ describe('readVCardFile (#1558)', () => {
 
   it('says a card with no contact details is empty', () => {
     expect(readVCardFile('BEGIN:VCARD\nVERSION:3.0\nEND:VCARD\n')).toEqual({ ok: false, error: 'empty' });
-    expect(readVCardFile('BEGIN:VCARD\nVERSION:3.0\nN:;;;;\nNOTE:nothing here\n')).toEqual({ ok: false, error: 'empty' });
+    expect(readVCardFile('BEGIN:VCARD\nVERSION:3.0\nN:;;;;\nX-CUSTOM:nothing here\n')).toEqual({ ok: false, error: 'empty' });
+  });
+
+  it('imports multi-phone .vcf files with quoted-printable notes and vCard 4.0 VALUE=uri lines without overwriting', () => {
+    const v21Multi = [
+      'BEGIN:VCARD',
+      'VERSION:2.1',
+      'N:Doe;Jane',
+      'TEL;CELL:+1-555-0100',
+      'TEL;WORK;VOICE:+1-555-0101',
+      'TEL;HOME;VOICE:+1-555-0102',
+      'TEL;WORK;FAX:+1-555-0103',
+      'NOTE;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Caf=C3=A9 =',
+      'hours: 9-5',
+      'END:VCARD',
+    ].join('\r\n');
+    expect(fieldsOf(readVCardFile(v21Multi))).toMatchObject({
+      phone: '+1-555-0100',
+      workPhone: '+1-555-0101',
+      homePhone: '+1-555-0102',
+      fax: '+1-555-0103',
+      note: 'Café hours: 9-5',
+    });
+
+    const v40Multi = [
+      'BEGIN:VCARD',
+      'VERSION:4.0',
+      'FN:Ada Lovelace',
+      'TEL;VALUE=uri;TYPE=cell:tel:+44-20-7946-0000',
+      'TEL;VALUE=uri;TYPE="work,voice":tel:+44-20-7946-0001',
+      'TEL;VALUE=uri;TYPE=home:tel:+44-20-7946-0002',
+      'TEL;VALUE=uri;TYPE="work,fax":tel:+44-20-7946-0003',
+      'NOTE:Mathematician\\nAnalytical Engine',
+      'END:VCARD',
+    ].join('\r\n');
+    expect(fieldsOf(readVCardFile(v40Multi))).toMatchObject({
+      phone: '+44-20-7946-0000',
+      workPhone: '+44-20-7946-0001',
+      homePhone: '+44-20-7946-0002',
+      fax: '+44-20-7946-0003',
+      note: 'Mathematician\nAnalytical Engine',
+    });
   });
 
   it('never throws on malformed lines', () => {

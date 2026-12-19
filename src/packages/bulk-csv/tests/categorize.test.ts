@@ -233,7 +233,7 @@ describe('categorizeCsvRows Contact Card (vCard) Mode', () => {
 
     expect(report.validPayloads[0]).toContain('BEGIN:VCARD');
     expect(report.validPayloads[0]).toContain('FN:Jane Doe');
-    expect(report.validPayloads[0]).toContain('TEL:+1-555-1234');
+    expect(report.validPayloads[0]).toContain('TEL;TYPE=CELL:+1-555-1234');
     expect(report.validPayloads[0]).toContain('ORG:Acme');
 
     expect(report.validPayloads[1]).toContain('FN:John Smith');

@@ -290,3 +290,71 @@ describe('VCardInput address state/province field', () => {
     );
   });
 });
+
+describe('VCardInput typed phone fields and note', () => {
+  it('renders Work Phone, Home Phone, Fax, and Note inputs with expected attributes', () => {
+    render(<VCardInput data={blankCard()} onChange={vi.fn()} />);
+
+    const workPhone = screen.getByLabelText('Work Phone');
+    const homePhone = screen.getByLabelText('Home Phone');
+    const fax = screen.getByLabelText('Fax');
+    const note = screen.getByLabelText('Note');
+
+    expect(workPhone).toHaveAttribute('type', 'tel');
+    expect(workPhone).toHaveAttribute('maxlength', '20');
+    expect(homePhone).toHaveAttribute('type', 'tel');
+    expect(homePhone).toHaveAttribute('maxlength', '20');
+    expect(fax).toHaveAttribute('type', 'tel');
+    expect(fax).toHaveAttribute('maxlength', '20');
+    expect(note.tagName).toBe('TEXTAREA');
+    expect(note).toHaveAttribute('maxlength', '500');
+    expect(screen.getByText('0 / 500')).toBeInTheDocument();
+  });
+
+  it('shows inline control-character errors on typed phones and note while allowing multi-line notes', () => {
+    const { rerender } = render(
+      <VCardInput
+        data={blankCard({ workPhone: '+1\u0000', note: 'Line 1\nLine 2' })}
+        onChange={vi.fn()}
+      />
+    );
+    expect(screen.getByLabelText('Work Phone')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Note')).toHaveAttribute('aria-invalid', 'false');
+
+    rerender(<VCardInput data={blankCard({ note: 'Hidden\u200Bchar' })} onChange={vi.fn()} />);
+    expect(screen.getByLabelText('Note')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Contains invalid control or zero-width characters.')).toBeInTheDocument();
+  });
+
+  it('shows a muted helper line explaining MECard omits phone type labels only in MECard mode', () => {
+    const { rerender } = render(<VCardInput data={blankCard({ version: '3.0' })} onChange={vi.fn()} />);
+    expect(screen.queryByText(/MECard omits phone type labels/i)).not.toBeInTheDocument();
+
+    rerender(<VCardInput data={blankCard({ version: 'mecard' })} onChange={vi.fn()} />);
+    expect(screen.getByText(/MECard omits phone type labels/i)).toBeInTheDocument();
+  });
+
+  it('clears prior workPhone, homePhone, fax, and note values when importing a new .vcf file', async () => {
+    const onChange = vi.fn();
+    render(
+      <VCardInput
+        data={blankCard({
+          workPhone: '+1-555-1111',
+          homePhone: '+1-555-2222',
+          fax: '+1-555-3333',
+          note: 'Old note',
+        })}
+        onChange={onChange}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('Contact card file (.vcf)'), { target: { files: [vcf(CARD)] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(onChange.mock.calls[0][0]).toMatchObject({
+      phone: '+1 555 0100',
+      workPhone: '',
+      homePhone: '',
+      fax: '',
+      note: '',
+    });
+  });
+});

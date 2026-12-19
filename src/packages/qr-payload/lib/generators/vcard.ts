@@ -61,6 +61,37 @@ const escapeVCard21 = (str: string | undefined): string => {
   return str.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, ' ').replace(/;/g, '\\;');
 };
 
+/** Extracts uppercased phone type tokens from vCard 2.1 bare parameters and vCard 3.0/4.0 TYPE= parameters. */
+const extractTelTypes = (params: string): ReadonlySet<string> => {
+  const tokens = new Set<string>();
+  for (const part of params.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) {
+      tokens.add(trimmed.toUpperCase());
+    } else if (trimmed.slice(0, eqIdx).trim().toUpperCase() === 'TYPE') {
+      const rawVal = trimmed.slice(eqIdx + 1).trim().replace(/^"(.*)"$/, '$1');
+      for (const token of rawVal.split(',')) {
+        const normalized = token.trim().toUpperCase();
+        if (normalized) tokens.add(normalized);
+      }
+    }
+  }
+  return tokens;
+};
+
+type PhoneSlot = 'phone' | 'workPhone' | 'homePhone' | 'fax';
+
+const assignFirstEmptyPhone = (result: VCardData, slots: readonly PhoneSlot[], value: string): void => {
+  for (const slot of slots) {
+    if (!result[slot]) {
+      result[slot] = value;
+      return;
+    }
+  }
+};
+
 /**
  * Hydrates VCardData from a raw string (vCard or MECard format).
  */
@@ -72,6 +103,10 @@ export const hydrateVCardData = (raw: string): VCardData => {
     organization: '',
     title: '',
     phone: '',
+    workPhone: '',
+    homePhone: '',
+    fax: '',
+    note: '',
     email: '',
     website: '',
     street: '',
@@ -113,7 +148,10 @@ export const hydrateVCardData = (raw: string): VCardData => {
           result.title = unescapeMECard(val);
           break;
         case 'TEL':
-          result.phone = unescapeMECard(val);
+          assignFirstEmptyPhone(result, ['phone', 'workPhone', 'homePhone', 'fax'], unescapeMECard(val));
+          break;
+        case 'NOTE':
+          result.note = unescapeMECard(val);
           break;
         case 'EMAIL':
           result.email = unescapeMECard(val);
@@ -180,11 +218,27 @@ export const hydrateVCardData = (raw: string): VCardData => {
         result.title = unescapeVCardEvent(value);
         break;
       case 'TEL': {
-        const phone = unescapeVCardEvent(value);
+        const rawPhone = unescapeVCardEvent(value);
         // vCard 4.0 writes `TEL;VALUE=uri:tel:+1-555-0100`.
-        result.phone = /VALUE=uri/i.test(params) ? phone.replace(/^tel:/i, '') : phone;
+        const phone = /VALUE=uri/i.test(params) ? rawPhone.replace(/^tel:/i, '') : rawPhone;
+        const types = extractTelTypes(params);
+        // Check FAX before WORK/HOME so `TEL;TYPE=WORK,FAX:` maps to fax.
+        if (types.has('FAX')) {
+          if (!result.fax) result.fax = phone;
+        } else if (types.has('CELL')) {
+          if (!result.phone) result.phone = phone;
+        } else if (types.has('WORK')) {
+          if (!result.workPhone) result.workPhone = phone;
+        } else if (types.has('HOME')) {
+          if (!result.homePhone) result.homePhone = phone;
+        } else {
+          assignFirstEmptyPhone(result, ['phone', 'workPhone', 'homePhone'], phone);
+        }
         break;
       }
+      case 'NOTE':
+        result.note = unescapeVCardEvent(value);
+        break;
       case 'EMAIL':
         result.email = unescapeVCardEvent(value);
         break;
@@ -218,7 +272,14 @@ export const hydrateVCardData = (raw: string): VCardData => {
 
   // vCard 4.0 makes N optional; take the name from FN when N gave none. An FN that only
   // repeats the organisation, email or phone is the generator's fallback, not a name.
-  const fnIsFallback = [result.organization, result.email, result.phone].some((field) => field?.trim() === formattedName);
+  const fnIsFallback = [
+    result.organization,
+    result.email,
+    result.phone,
+    result.workPhone,
+    result.homePhone,
+    result.fax,
+  ].some((field) => field?.trim() === formattedName);
   if (!result.firstName && !result.lastName && formattedName && !fnIsFallback) {
     const space = formattedName.lastIndexOf(' ');
     result.firstName = space === -1 ? formattedName : formattedName.substring(0, space).trim();
@@ -231,7 +292,7 @@ export const hydrateVCardData = (raw: string): VCardData => {
 const isPopulated = (str: string | undefined): boolean => Boolean(str && str.trim().length > 0);
 
 /** The fields MECard carries too. */
-const CONTACT_FIELDS = ['firstName', 'lastName', 'organization', 'title', 'phone', 'email', 'website', 'street', 'city', 'state', 'zip', 'country', 'photo'] as const satisfies readonly (keyof VCardData)[];
+const CONTACT_FIELDS = ['firstName', 'lastName', 'organization', 'title', 'phone', 'workPhone', 'homePhone', 'fax', 'note', 'email', 'website', 'street', 'city', 'state', 'zip', 'country', 'photo'] as const satisfies readonly (keyof VCardData)[];
 
 /** The fields a visitor types; a card with none of them filled in is empty. */
 export const CARD_FIELDS = [...CONTACT_FIELDS, ...VCARD_SOCIAL_FIELDS] as const satisfies readonly (keyof VCardData)[];
@@ -290,6 +351,10 @@ export const constructVCardString = (data: VCardData): string => {
     const org = escapeMECard(data.organization);
     const title = escapeMECard(data.title);
     const phone = escapeMECard(data.phone);
+    const workPhone = escapeMECard(data.workPhone);
+    const homePhone = escapeMECard(data.homePhone);
+    const fax = escapeMECard(data.fax);
+    const note = escapeMECard(data.note);
     const email = escapeMECard(data.email);
     const normalizedWebsite = normalizeUrl(data.website);
     const website = escapeMECard(normalizedWebsite);
@@ -305,7 +370,9 @@ export const constructVCardString = (data: VCardData): string => {
 
     if (isPopulated(org)) parts.push(`ORG:${org};`);
     if (isPopulated(title)) parts.push(`TIL:${title};`);
-    if (isPopulated(phone)) parts.push(`TEL:${phone};`);
+    for (const num of [phone, workPhone, homePhone, fax]) {
+      if (isPopulated(num)) parts.push(`TEL:${num};`);
+    }
     if (isPopulated(email)) parts.push(`EMAIL:${email};`);
     if (isPopulated(website)) parts.push(`URL:${website};`);
 
@@ -313,12 +380,14 @@ export const constructVCardString = (data: VCardData): string => {
     // positional form (`,,1 Main,X,,,`) would show its stray commas (#1367).
     const address = [street, city, zip, country].filter(isPopulated).join(', ');
     if (address) parts.push(`ADR:${address};`);
+    if (isPopulated(note)) parts.push(`NOTE:${note};`);
     parts.push(';');
     return parts.join('');
   }
 
   // vCard 2.1 escapes only `;`, has no `\n` escape, and needs CHARSET for non-ASCII text.
   const is21 = version === '2.1';
+  const is40 = version === '4.0';
   const escape = is21 ? escapeVCard21 : escapeVCardEvent;
   const prop = (name: string, value: string): string =>
     is21 && /[^\x00-\x7F]/.test(value) ? `${name};CHARSET=UTF-8:${value}` : `${name}:${value}`;
@@ -328,6 +397,10 @@ export const constructVCardString = (data: VCardData): string => {
   const org = escape(data.organization);
   const title = escape(data.title);
   const phone = escape(data.phone);
+  const workPhone = escape(data.workPhone);
+  const homePhone = escape(data.homePhone);
+  const fax = escape(data.fax);
+  const note = escape(data.note);
   const email = escape(data.email);
 
   // Normalize URL first to handle spaces/protocols
@@ -344,7 +417,9 @@ export const constructVCardString = (data: VCardData): string => {
   // FN must not be empty (RFC 6350 §6.2.1), so a card with no name is named after its
   // organisation, email or phone.
   const formattedName =
-    [firstName, lastName].filter(isPopulated).join(' ') || [org, email, phone].find(isPopulated) || '';
+    [firstName, lastName].filter(isPopulated).join(' ') ||
+    [org, email, phone, workPhone, homePhone, fax].find(isPopulated) ||
+    '';
 
   const parts: string[] = [
     'BEGIN:VCARD',
@@ -355,7 +430,18 @@ export const constructVCardString = (data: VCardData): string => {
 
   if (isPopulated(org)) parts.push(prop('ORG', org));
   if (isPopulated(title)) parts.push(prop('TITLE', title));
-  if (isPopulated(phone)) parts.push(prop('TEL', phone));
+  if (isPopulated(phone)) {
+    parts.push(prop(is21 ? 'TEL;CELL' : is40 ? 'TEL;TYPE=cell' : 'TEL;TYPE=CELL', phone));
+  }
+  if (isPopulated(workPhone)) {
+    parts.push(prop(is21 ? 'TEL;WORK;VOICE' : is40 ? 'TEL;TYPE=work,voice' : 'TEL;TYPE=WORK,VOICE', workPhone));
+  }
+  if (isPopulated(homePhone)) {
+    parts.push(prop(is21 ? 'TEL;HOME;VOICE' : is40 ? 'TEL;TYPE=home,voice' : 'TEL;TYPE=HOME,VOICE', homePhone));
+  }
+  if (isPopulated(fax)) {
+    parts.push(prop(is21 ? 'TEL;WORK;FAX' : is40 ? 'TEL;TYPE=fax' : 'TEL;TYPE=FAX', fax));
+  }
   if (isPopulated(email)) parts.push(prop('EMAIL', email));
   if (isPopulated(website)) parts.push(`URL:${website}`);
   if (isPopulated(normalizedPhoto)) {
@@ -370,6 +456,7 @@ export const constructVCardString = (data: VCardData): string => {
   if (isPopulated(street) || isPopulated(city) || isPopulated(state) || isPopulated(zip) || isPopulated(country)) {
     parts.push(prop('ADR', `;;${street};${city};${state};${zip};${country}`));
   }
+  if (isPopulated(note)) parts.push(prop('NOTE', note));
 
   parts.push('END:VCARD');
 

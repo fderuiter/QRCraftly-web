@@ -70,8 +70,49 @@ export const CONTACT_PHONE_WORDS: readonly string[] = [
   'cell',
   'cellphone',
   'cellular',
+];
+
+export const CONTACT_WORK_PHONE_WORDS: readonly string[] = [
   'work_phone',
   'workphone',
+  'work phone',
+  'office_phone',
+  'officephone',
+  'office phone',
+  'business_phone',
+  'businessphone',
+  'business phone',
+  'work_tel',
+  'office_tel',
+];
+
+export const CONTACT_HOME_PHONE_WORDS: readonly string[] = [
+  'home_phone',
+  'homephone',
+  'home phone',
+  'home_tel',
+  'hometel',
+  'residential_phone',
+];
+
+export const CONTACT_FAX_WORDS: readonly string[] = [
+  'fax',
+  'fax_number',
+  'faxnumber',
+  'fax number',
+  'work_fax',
+  'office_fax',
+  'facsimile',
+];
+
+export const CONTACT_NOTE_WORDS: readonly string[] = [
+  'note',
+  'notes',
+  'bio',
+  'memo',
+  'comments',
+  'comment',
+  'description',
 ];
 
 export const CONTACT_EMAIL_WORDS: readonly string[] = [
@@ -194,7 +235,7 @@ export interface BulkContactFieldDescriptor {
 }
 
 /**
- * Single declarative registry of all eleven supported bulk vCard contact fields.
+ * Single declarative registry of all fifteen supported bulk vCard contact fields.
  * Drives CSV starter template headers, automatic column detection, mapping UI controls,
  * row preview column roles, and RFC 6350 vCard synthesis and validation.
  */
@@ -240,6 +281,30 @@ export const BULK_CONTACT_FIELDS: readonly BulkContactFieldDescriptor[] = [
     aliases: CONTACT_PHONE_WORDS,
   },
   {
+    key: 'workPhone',
+    label: 'Work Phone',
+    header: 'work_phone',
+    group: 'core',
+    controlId: 'bulk-contact-work-phone',
+    aliases: CONTACT_WORK_PHONE_WORDS,
+  },
+  {
+    key: 'homePhone',
+    label: 'Home Phone',
+    header: 'home_phone',
+    group: 'core',
+    controlId: 'bulk-contact-home-phone',
+    aliases: CONTACT_HOME_PHONE_WORDS,
+  },
+  {
+    key: 'fax',
+    label: 'Fax',
+    header: 'fax',
+    group: 'core',
+    controlId: 'bulk-contact-fax',
+    aliases: CONTACT_FAX_WORDS,
+  },
+  {
     key: 'email',
     label: 'Email',
     header: 'email',
@@ -254,6 +319,14 @@ export const BULK_CONTACT_FIELDS: readonly BulkContactFieldDescriptor[] = [
     group: 'core',
     controlId: 'bulk-contact-website',
     aliases: CONTACT_WEBSITE_WORDS,
+  },
+  {
+    key: 'note',
+    label: 'Note',
+    header: 'note',
+    group: 'core',
+    controlId: 'bulk-contact-note',
+    aliases: CONTACT_NOTE_WORDS,
   },
   {
     key: 'street',
@@ -414,10 +487,14 @@ export function autoDetectContactMapping(
   const lastNameDescriptor = BULK_CONTACT_FIELDS.find((f) => f.key === 'lastName');
   const orderedOrder: readonly (keyof BulkContactMapping)[] = [
     'email',
+    'workPhone',
+    'homePhone',
+    'fax',
     'phone',
     'website',
     'organization',
     'title',
+    'note',
     'street',
     'city',
     'zip',
@@ -513,8 +590,12 @@ export function synthesizeVCardPayload(
     organization: '',
     title: '',
     phone: '',
+    workPhone: '',
+    homePhone: '',
+    fax: '',
     ['email']: '',
     website: '',
+    note: '',
     street: '',
     city: '',
     zip: '',
@@ -531,11 +612,15 @@ export function synthesizeVCardPayload(
 
   const violations: string[] = [];
 
-  // 1. Control character & bidi checks across all eleven mapped contact fields
+  // 1. Control character & bidi checks across all mapped contact fields (notes allow multi-line text)
   for (const { key, label } of BULK_CONTACT_FIELDS) {
     const val = values[key];
     if (!val) continue;
-    if (REGEX_STRICT_CONTROL_NO_G.test(val) || CONTAINMENT_PROFILES.TEXT_NO_CONTROL.test(val)) {
+    const hasControl =
+      key === 'note'
+        ? CONTAINMENT_PROFILES.TEXT_NO_CONTROL.test(val)
+        : REGEX_STRICT_CONTROL_NO_G.test(val) || CONTAINMENT_PROFILES.TEXT_NO_CONTROL.test(val);
+    if (hasControl) {
       violations.push(`${label} contains invalid control or zero-width characters`);
     }
     if (CONTAINMENT_PROFILES.BIDI_CONTROL.test(val)) {
@@ -547,6 +632,9 @@ export function synthesizeVCardPayload(
   const emailValue = values.email;
   const website = values.website;
   const phone = values.phone;
+  const workPhone = values.workPhone;
+  const homePhone = values.homePhone;
+  const fax = values.fax;
   if (website) {
     const websiteSchemeViolation = validateUrlSchemePolicy(website, SafeUrlPipeline.LINK_SCHEME_ALLOWLIST);
     if (websiteSchemeViolation === 'URI_INJECTION_VIOLATION') {
@@ -558,8 +646,16 @@ export function synthesizeVCardPayload(
   if (emailValue && isDangerousUrl(emailValue)) {
     violations.push('Email contains unsafe URL scheme or dangerous payload');
   }
-  if (phone && isDangerousUrl(phone)) {
-    violations.push('Phone contains unsafe URL scheme or dangerous payload');
+  const phoneChecks: readonly [string, string][] = [
+    ['Phone', phone],
+    ['Work Phone', workPhone],
+    ['Home Phone', homePhone],
+    ['Fax', fax],
+  ];
+  for (const [label, num] of phoneChecks) {
+    if (num && isDangerousUrl(num)) {
+      violations.push(`${label} contains unsafe URL scheme or dangerous payload`);
+    }
   }
 
   // 3. Email format check (if present)
@@ -574,8 +670,12 @@ export function synthesizeVCardPayload(
     organization: values.organization,
     title: values.title,
     phone,
+    workPhone,
+    homePhone,
+    fax,
     ['email']: emailValue,
     website,
+    note: values.note,
     street: values.street,
     city: values.city,
     state: '',

@@ -1,9 +1,9 @@
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { type EventData, CalendarProvider, describeViolation } from "@/packages/qr-payload/core";
 import { hasChronologicalViolation } from "@/packages/qr-payload/event";
 import { TextField, TextAreaField, SelectField } from "../ui/FormFields";
 import { FieldNotes, LinkHints, firstWebAddress, hintsId } from "./FieldHints";
-import { CONTAINER_SPACING_CLASSES } from "../ui/styles";
+import { CONTAINER_SPACING_CLASSES, GRID_TWO_COLUMNS_CLASSES } from "../ui/styles";
 import { ToggleSwitch } from "../ui/ToggleSwitch";
 
 /** Provider names for the web-calendar notice. */
@@ -42,6 +42,85 @@ export function toggleAllDay(data: EventData, allDay: boolean): Partial<EventDat
   };
 }
 
+/** Curated fallback IANA timezones used during SSR and on runtimes without `Intl.supportedValuesOf`. */
+const FALLBACK_TIMEZONES: readonly string[] = [
+  "UTC",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Asia/Tokyo",
+  "Asia/Shanghai",
+  "Asia/Kolkata",
+  "Australia/Sydney",
+];
+
+/**
+ * Safely detects the user's local IANA timezone identifier via `Intl.DateTimeFormat`.
+ * @returns The detected IANA timezone string, or an empty string if unavailable.
+ */
+export function detectLocalTimezone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof tz === "string" && tz.trim().length > 0 ? tz.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Builds the sorted list of selectable IANA timezones, using `Intl.supportedValuesOf('timeZone')`
+ * when available and falling back to a curated list. Always includes `UTC`, any detected local
+ * timezone, and any currently selected timezone.
+ * @param localZone - Detected browser IANA timezone, if available.
+ * @param currentZone - Currently selected timezone value on the event, if any.
+ * @param useIntlCatalog - When true, queries `Intl.supportedValuesOf('timeZone')` if supported.
+ * @returns Deduplicated list of IANA timezone identifiers (with `UTC` first, then alphabetical).
+ */
+export function getAvailableTimezones(
+  localZone?: string,
+  currentZone?: string,
+  useIntlCatalog: boolean = true
+): string[] {
+  let base: readonly string[] = FALLBACK_TIMEZONES;
+  if (useIntlCatalog && typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function") {
+    try {
+      const supported = Intl.supportedValuesOf("timeZone");
+      if (supported.length > 0) base = supported;
+    } catch {
+      base = FALLBACK_TIMEZONES;
+    }
+  }
+  const set = new Set<string>(base);
+  set.add("UTC");
+  if (localZone && localZone.trim()) set.add(localZone.trim());
+  if (currentZone && currentZone.trim()) set.add(currentZone.trim());
+  set.delete("UTC");
+  const sorted = Array.from(set).sort((a, b) => a.localeCompare(b));
+  return ["UTC", ...sorted];
+}
+
+/** Region selector value that shows curated common IANA timezones before narrowing by continent. */
+const COMMON_TIMEZONE_REGION = "Common";
+
+/** Lookup set of curated fallback IANA timezones for O(1) membership checks. */
+const FALLBACK_TIMEZONE_SET = new Set<string>(FALLBACK_TIMEZONES);
+
+/** Extracts the continent/region prefix from an IANA timezone identifier. */
+function getTimezoneRegion(tz: string): string {
+  const slashIdx = tz.indexOf("/");
+  return slashIdx > 0 ? tz.slice(0, slashIdx) : "Other";
+}
+
+/** Chooses the initial region filter so any preselected non-common timezone is immediately grouped. */
+function initialTimezoneRegion(tz: string | undefined): string {
+  if (!tz || tz === "UTC" || FALLBACK_TIMEZONE_SET.has(tz)) return COMMON_TIMEZONE_REGION;
+  return getTimezoneRegion(tz);
+}
+
 interface EventInputProps {
   data: EventData;
   onChange: (updates: Partial<EventData>) => void;
@@ -55,6 +134,56 @@ export const EventInput: React.FC<EventInputProps> = ({ data, onChange }) => {
   const endDateError = chronologicalViolation
     ? describeViolation("EVENT_CHRONOLOGICAL_VIOLATION")
     : undefined;
+  const [localTimezone, setLocalTimezone] = useState<string>("");
+  const [clientMounted, setClientMounted] = useState(false);
+  const [selectedRegion, setSelectedRegion] = useState<string>(() =>
+    initialTimezoneRegion(data.timezone)
+  );
+
+  // Detect browser timezone and expand the full IANA catalog on client mount so SSR HTML stays deterministic.
+  useEffect(() => {
+    setLocalTimezone(detectLocalTimezone());
+    setClientMounted(true);
+  }, []);
+
+  const availableTimezones = useMemo(
+    () => getAvailableTimezones(localTimezone, data.timezone, clientMounted),
+    [localTimezone, data.timezone, clientMounted]
+  );
+  const zonesByRegion = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const tz of availableTimezones) {
+      if (tz === "UTC" || tz === localTimezone) continue;
+      const region = getTimezoneRegion(tz);
+      const list = groups.get(region);
+      if (list) list.push(tz);
+      else groups.set(region, [tz]);
+    }
+    return groups;
+  }, [availableTimezones, localTimezone]);
+  const availableRegions = useMemo(
+    () => Array.from(zonesByRegion.keys()).sort((a, b) => a.localeCompare(b)),
+    [zonesByRegion]
+  );
+  const visibleTimezones = useMemo(() => {
+    const base =
+      selectedRegion === COMMON_TIMEZONE_REGION
+        ? FALLBACK_TIMEZONES.filter((tz) => tz !== "UTC" && tz !== localTimezone)
+        : (zonesByRegion.get(selectedRegion) ?? []);
+    if (
+      data.timezone &&
+      data.timezone !== "UTC" &&
+      data.timezone !== localTimezone &&
+      !base.includes(data.timezone)
+    ) {
+      return [data.timezone, ...base];
+    }
+    return base;
+  }, [selectedRegion, zonesByRegion, localTimezone, data.timezone]);
+  const blankEndTimeNote =
+    currentProvider === CalendarProvider.GOOGLE
+      ? "Optional. Leaving end time blank defaults to 1 hour in Google Calendar."
+      : "Optional. Leave blank to omit an end time.";
 
   return (
     <div className={CONTAINER_SPACING_CLASSES}>
@@ -113,28 +242,46 @@ export const EventInput: React.FC<EventInputProps> = ({ data, onChange }) => {
         value={data.endDate}
         onChange={(e) => onChange({ endDate: e.target.value })}
         error={endDateError}
+        aria-describedby={!data.allDay && !endDateError ? "event-end-date-hint" : undefined}
       />
+      {!data.allDay && !endDateError && (
+        <p id="event-end-date-hint" aria-live="polite" className="mt-1 text-xs text-fg-muted">
+          {blankEndTimeNote}
+        </p>
+      )}
       {!data.allDay && (
-      <SelectField
-        id="event-timezone"
-        label="Timezone"
-        value={data.timezone || ""}
-        onChange={(e) => onChange({ timezone: e.target.value })}
-      >
-        <option value="">Floating / Local Time</option>
-        <option value="UTC">UTC</option>
-        <option value="America/New_York">Eastern Time (America/New_York)</option>
-        <option value="America/Chicago">Central Time (America/Chicago)</option>
-        <option value="America/Denver">Mountain Time (America/Denver)</option>
-        <option value="America/Los_Angeles">Pacific Time (America/Los_Angeles)</option>
-        <option value="Europe/London">London (Europe/London)</option>
-        <option value="Europe/Paris">Paris (Europe/Paris)</option>
-        <option value="Europe/Berlin">Berlin (Europe/Berlin)</option>
-        <option value="Asia/Tokyo">Tokyo (Asia/Tokyo)</option>
-        <option value="Asia/Shanghai">Shanghai (Asia/Shanghai)</option>
-        <option value="Asia/Kolkata">Kolkata (Asia/Kolkata)</option>
-        <option value="Australia/Sydney">Sydney (Australia/Sydney)</option>
-      </SelectField>
+        <div className={GRID_TWO_COLUMNS_CLASSES}>
+          <SelectField
+            id="event-timezone-region"
+            label="Timezone Region"
+            value={selectedRegion}
+            onChange={(e) => setSelectedRegion(e.target.value)}
+          >
+            <option value={COMMON_TIMEZONE_REGION}>Common</option>
+            {availableRegions.map((region) => (
+              <option key={region} value={region}>
+                {region}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField
+            id="event-timezone"
+            label="Timezone"
+            value={data.timezone || ""}
+            onChange={(e) => onChange({ timezone: e.target.value })}
+          >
+            <option value="">Floating / Local Time</option>
+            {localTimezone && localTimezone !== "UTC" && (
+              <option value={localTimezone}>Local ({localTimezone})</option>
+            )}
+            <option value="UTC">{localTimezone === "UTC" ? "Local (UTC)" : "UTC"}</option>
+            {visibleTimezones.map((tz) => (
+              <option key={tz} value={tz}>
+                {tz}
+              </option>
+            ))}
+          </SelectField>
+        </div>
       )}
       {supportsRecurrence && (
         <>

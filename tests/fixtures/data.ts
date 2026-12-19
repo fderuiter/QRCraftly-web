@@ -1,6 +1,6 @@
 export const FIXTURES = {
   vCard: {
-    johnDoe: `BEGIN:VCARD\r\nVERSION:3.0\r\nN:Doe;John;;;\r\nFN:John Doe\r\nORG:Acme Corp\r\nTITLE:Engineer\r\nTEL:555-0199\r\nEMAIL:john@example.com\r\nURL:https://example.com/\r\nADR:;;123 Main St;Metropolis;;;USA\r\nEND:VCARD`,
+    johnDoe: `BEGIN:VCARD\r\nVERSION:3.0\r\nN:Doe;John;;;\r\nFN:John Doe\r\nORG:Acme Corp\r\nTITLE:Engineer\r\nTEL;TYPE=CELL:555-0199\r\nEMAIL:john@example.com\r\nURL:https://example.com/\r\nADR:;;123 Main St;Metropolis;;;USA\r\nEND:VCARD`,
     baseData: {
       firstName: 'John',
       lastName: 'Doe',

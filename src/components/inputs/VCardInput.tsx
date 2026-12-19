@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { QRType } from "@/packages/core/types";
 import type { VCardData } from "@/packages/qr-payload/core";
-import { TextField, SelectField } from "../ui/FormFields";
+import { TextField, TextAreaField, SelectField } from "../ui/FormFields";
 import { LinkHints, hintsId } from "./FieldHints";
 import { VCardContract, cardFieldsFor, vCardFieldError, VCARD_SOCIAL_FIELDS, VCARD_SOCIAL_NETWORKS } from "@/packages/qr-payload/vcard";
 import type { InputRuntime } from "./inputRuntimes";
@@ -38,6 +38,10 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
   const firstNameError = vCardFieldError("firstName", data.firstName);
   const lastNameError = vCardFieldError("lastName", data.lastName);
   const phoneError = vCardFieldError("phone", data.phone);
+  const workPhoneError = vCardFieldError("workPhone", data.workPhone);
+  const homePhoneError = vCardFieldError("homePhone", data.homePhone);
+  const faxError = vCardFieldError("fax", data.fax);
+  const noteError = vCardFieldError("note", data.note);
   const emailError = vCardFieldError("email", data.email);
   const orgError = vCardFieldError("organization", data.organization);
   const titleError = vCardFieldError("title", data.title);
@@ -58,9 +62,14 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
     onChange(updates);
   };
 
-  // A file replaces the whole contact, so a social profile the file does not have is cleared too.
+  // A file replaces the whole contact, so fields the file does not have are cleared too.
   const importFields = (fields: Omit<VCardData, "version">) => {
-    const cleared: Partial<VCardData> = {};
+    const cleared: Partial<VCardData> = {
+      workPhone: "",
+      homePhone: "",
+      fax: "",
+      note: "",
+    };
     for (const field of VCARD_SOCIAL_FIELDS) cleared[field] = "";
     setBlurredSocials(new Set());
     onChange({ ...cleared, ...fields });
@@ -125,18 +134,60 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
           error={phoneError}
         />
         <TextField
-          id="vcard-email"
-          name="email"
-          label="Email"
-          autoComplete="email"
-          type="email"
-          maxLength={254}
-          placeholder="name@example.com"
-          value={data.email}
-          onChange={(e) => edit({ email: e.target.value })}
-          error={emailError}
+          id="vcard-work-phone"
+          name="workPhone"
+          label="Work Phone"
+          autoComplete="tel"
+          type="tel"
+          maxLength={20}
+          placeholder="+1 555 000 0001"
+          value={data.workPhone || ""}
+          onChange={(e) => edit({ workPhone: e.target.value })}
+          error={workPhoneError}
+        />
+        <TextField
+          id="vcard-home-phone"
+          name="homePhone"
+          label="Home Phone"
+          autoComplete="tel"
+          type="tel"
+          maxLength={20}
+          placeholder="+1 555 000 0002"
+          value={data.homePhone || ""}
+          onChange={(e) => edit({ homePhone: e.target.value })}
+          error={homePhoneError}
+        />
+        <TextField
+          id="vcard-fax"
+          name="fax"
+          label="Fax"
+          autoComplete="tel"
+          type="tel"
+          maxLength={20}
+          placeholder="+1 555 000 0003"
+          value={data.fax || ""}
+          onChange={(e) => edit({ fax: e.target.value })}
+          error={faxError}
         />
       </div>
+      {isMeCard && (
+        <p className="mt-1 text-xs text-fg-muted">
+          MECard omits phone type labels and encodes each number as a plain TEL entry.
+        </p>
+      )}
+
+      <TextField
+        id="vcard-email"
+        name="email"
+        label="Email"
+        autoComplete="email"
+        type="email"
+        maxLength={254}
+        placeholder="name@example.com"
+        value={data.email}
+        onChange={(e) => edit({ email: e.target.value })}
+        error={emailError}
+      />
 
       <TextField
         id="vcard-org"
@@ -286,6 +337,19 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
           </div>
         </div>
       </FormBlock>
+
+      <TextAreaField
+        id="vcard-note"
+        name="note"
+        label="Note"
+        rows={3}
+        maxLength={500}
+        placeholder="e.g. Bio, office hours, or extra details"
+        value={data.note || ""}
+        onChange={(e) => edit({ note: e.target.value })}
+        error={noteError}
+        showCharCount
+      />
     </FormBlock>
   );
 };

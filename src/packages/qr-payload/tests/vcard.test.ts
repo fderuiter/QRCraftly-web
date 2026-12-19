@@ -44,7 +44,15 @@ describe('VCard generator', () => {
     const str = constructVCardString(data);
     const hydrated = hydrateVCardData(str);
     // website gets a trailing slash due to normalization
-    expect(hydrated).toEqual({ ...data, website: 'https://example.com/', photo: '' });
+    expect(hydrated).toEqual({
+      ...data,
+      workPhone: '',
+      homePhone: '',
+      fax: '',
+      note: '',
+      website: 'https://example.com/',
+      photo: '',
+    });
   });
 
   it('handles empty values or non-vcard strings', () => {
@@ -55,6 +63,10 @@ describe('VCard generator', () => {
       organization: '',
       title: '',
       phone: '',
+      workPhone: '',
+      homePhone: '',
+      fax: '',
+      note: '',
       email: '',
       website: '',
       street: '',
@@ -296,7 +308,18 @@ describe('VCard generator', () => {
     expect(vCardFieldError('state', 'CA\x00')).toBe(
       'Contains invalid control or zero-width characters.'
     );
-    expect(CARD_FIELDS.length).toBe(18);
+    expect(vCardFieldError('workPhone', '+1-555-0101')).toBeUndefined();
+    expect(vCardFieldError('homePhone', '+1-555-0102')).toBeUndefined();
+    expect(vCardFieldError('fax', '+1-555-0103')).toBeUndefined();
+    expect(vCardFieldError('note', 'Line 1\nLine 2\tTabbed')).toBeUndefined();
+    expect(vCardFieldError('note', 'Bad\x00Note')).toBe(
+      'Contains invalid control or zero-width characters.'
+    );
+    expect(CARD_FIELDS.length).toBe(22);
+    expect(cardFieldsFor('mecard')).toContain('workPhone');
+    expect(cardFieldsFor('mecard')).toContain('homePhone');
+    expect(cardFieldsFor('mecard')).toContain('fax');
+    expect(cardFieldsFor('mecard')).toContain('note');
   });
 
   it('supports vCard 2.1, 3.0, and 4.0 versions', () => {
@@ -575,6 +598,116 @@ describe('VCard generator', () => {
     it('still takes a real name from FN when N is empty', () => {
       const hydrated = hydrateVCardData('BEGIN:VCARD\r\nVERSION:4.0\r\nN:;;;;\r\nFN:Ann Lee\r\nTEL:+15550100\r\nEND:VCARD');
       expect(hydrated).toMatchObject({ firstName: 'Ann', lastName: 'Lee', phone: '+15550100' });
+    });
+
+    it.each([
+      ['workPhone', 'TEL;TYPE=WORK,VOICE:+15550101', '+15550101'],
+      ['homePhone', 'TEL;TYPE=HOME,VOICE:+15550102', '+15550102'],
+      ['fax', 'TEL;TYPE=FAX:+15550103', '+15550103'],
+    ])('uses %s in FN fallback and keeps it out of First Name on hydration', (field, line, fn) => {
+      const card = constructVCardString({
+        version: '3.0',
+        firstName: '',
+        lastName: '',
+        organization: '',
+        title: '',
+        phone: '',
+        email: '',
+        website: '',
+        street: '',
+        city: '',
+        zip: '',
+        country: '',
+        [field]: fn,
+      });
+      expect(card).toContain(`FN:${fn}`);
+      expect(card).toContain(line);
+      const hydrated = hydrateVCardData(card);
+      expect(hydrated.firstName).toBe('');
+      expect(hydrated.lastName).toBe('');
+      expect(hydrated[field as 'workPhone' | 'homePhone' | 'fax']).toBe(fn);
+    });
+  });
+
+  describe('typed phone numbers and notes', () => {
+    const multiPhoneCard: VCardData = {
+      version: '3.0',
+      firstName: 'Jane',
+      lastName: 'Doe',
+      organization: 'Acme Corp',
+      title: 'VP',
+      phone: '+1-555-0100',
+      workPhone: '+1-555-0101',
+      homePhone: '+1-555-0102',
+      fax: '+1-555-0103',
+      note: 'Office hours: 9-5\nCall mobile first.',
+      email: 'jane@example.com',
+      website: 'https://example.com/',
+      street: '',
+      city: '',
+      state: '',
+      zip: '',
+      country: '',
+      photo: '',
+    };
+
+    it('emits typed TEL lines and NOTE and round-trips in vCard 3.0', () => {
+      const str = constructVCardString({ ...multiPhoneCard, version: '3.0' });
+      expect(str).toContain('TEL;TYPE=CELL:+1-555-0100');
+      expect(str).toContain('TEL;TYPE=WORK,VOICE:+1-555-0101');
+      expect(str).toContain('TEL;TYPE=HOME,VOICE:+1-555-0102');
+      expect(str).toContain('TEL;TYPE=FAX:+1-555-0103');
+      expect(str).toContain('NOTE:Office hours: 9-5\\nCall mobile first.');
+      expect(hydrateVCardData(str)).toEqual({ ...multiPhoneCard, version: '3.0' });
+    });
+
+    it('emits lowercase TYPE= parameters and NOTE and round-trips in vCard 4.0', () => {
+      const str = constructVCardString({ ...multiPhoneCard, version: '4.0' });
+      expect(str).toContain('TEL;TYPE=cell:+1-555-0100');
+      expect(str).toContain('TEL;TYPE=work,voice:+1-555-0101');
+      expect(str).toContain('TEL;TYPE=home,voice:+1-555-0102');
+      expect(str).toContain('TEL;TYPE=fax:+1-555-0103');
+      expect(str).toContain('NOTE:Office hours: 9-5\\nCall mobile first.');
+      expect(hydrateVCardData(str)).toEqual({ ...multiPhoneCard, version: '4.0' });
+    });
+
+    it('emits bare parameters and CHARSET=UTF-8 NOTE for non-ASCII in vCard 2.1', () => {
+      const card21: VCardData = { ...multiPhoneCard, version: '2.1', note: 'Café; hours' };
+      const str = constructVCardString(card21);
+      expect(str).toContain('TEL;CELL:+1-555-0100');
+      expect(str).toContain('TEL;WORK;VOICE:+1-555-0101');
+      expect(str).toContain('TEL;HOME;VOICE:+1-555-0102');
+      expect(str).toContain('TEL;WORK;FAX:+1-555-0103');
+      expect(str).toContain('NOTE;CHARSET=UTF-8:Café\\; hours');
+      expect(hydrateVCardData(str)).toEqual(card21);
+    });
+
+    it('emits ordered TEL segments and NOTE and round-trips in MECard', () => {
+      const str = constructVCardString({ ...multiPhoneCard, version: 'mecard' });
+      expect(str).toContain('TEL:+1-555-0100;TEL:+1-555-0101;TEL:+1-555-0102;TEL:+1-555-0103;');
+      expect(str).toContain('NOTE:Office hours\\: 9-5\\nCall mobile first.;');
+      expect(hydrateVCardData(str)).toEqual({ ...multiPhoneCard, version: 'mecard' });
+    });
+
+    it('maps TEL;TYPE=WORK,FAX to fax and places untyped TEL lines into first empty phone slot without overwriting', () => {
+      const raw = [
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'N:Doe;Jane;;;',
+        'TEL;TYPE=WORK,FAX:+1-555-9999',
+        'TEL:+1-555-0001',
+        'TEL:+1-555-0002',
+        'TEL:+1-555-0003',
+        'TEL:+1-555-0004',
+        'NOTE:Line 1\\nLine 2',
+        'END:VCARD',
+      ].join('\r\n');
+      const hydrated = hydrateVCardData(raw);
+      expect(hydrated.fax).toBe('+1-555-9999');
+      expect(hydrated.phone).toBe('+1-555-0001');
+      expect(hydrated.workPhone).toBe('+1-555-0002');
+      expect(hydrated.homePhone).toBe('+1-555-0003');
+      expect(hydrated.note).toBe('Line 1\nLine 2');
     });
   });
 });

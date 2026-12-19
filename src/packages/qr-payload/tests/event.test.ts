@@ -496,29 +496,43 @@ describe('Event generator', () => {
       expect(hydrated).toEqual(data);
     });
 
-    it('handles missing end dates across provider parameters', () => {
+    it('never encodes a blank end time on a timed event as a 0-minute interval across providers', () => {
       const baseData = {
-        title: 'All-day Keynote',
+        title: 'Keynote Session',
         startDate: '2026-10-15T10:00',
         endDate: '',
         location: 'Auditorium',
         description: 'Keynote presentation',
       };
 
+      const icalPayload = constructEventString({ ...baseData, provider: CalendarProvider.ICAL });
+      expect(icalPayload).toContain('DTSTART:20261015T100000');
+      expect(icalPayload).not.toContain('DTEND');
+
       const googleUrl = constructEventString({ ...baseData, provider: CalendarProvider.GOOGLE });
-      expect(googleUrl).toContain('dates=20261015T100000%2F20261015T100000');
+      expect(googleUrl).toContain('dates=20261015T100000%2F20261015T110000');
+      expect(googleUrl).not.toContain('dates=20261015T100000%2F20261015T100000');
+
+      // Handles midnight rollover cleanly when defaulting Google Calendar end time to +1 hour
+      const lateNightGoogle = constructEventString({
+        ...baseData,
+        startDate: '2026-10-15T23:30',
+        timezone: 'UTC',
+        provider: CalendarProvider.GOOGLE,
+      });
+      expect(lateNightGoogle).toContain('dates=20261015T233000Z%2F20261016T003000Z');
 
       const outlookUrl = constructEventString({ ...baseData, provider: CalendarProvider.OUTLOOK });
       expect(outlookUrl).toContain('startdt=2026-10-15T10%3A00%3A00');
-      expect(outlookUrl).toContain('enddt=2026-10-15T10%3A00%3A00');
+      expect(outlookUrl).not.toContain('enddt=');
 
       const officeUrl = constructEventString({ ...baseData, provider: CalendarProvider.OFFICE365 });
       expect(officeUrl).toContain('startdt=2026-10-15T10%3A00%3A00');
-      expect(officeUrl).toContain('enddt=2026-10-15T10%3A00%3A00');
+      expect(officeUrl).not.toContain('enddt=');
 
       const yahooUrl = constructEventString({ ...baseData, provider: CalendarProvider.YAHOO });
       expect(yahooUrl).toContain('ST=20261015T100000');
-      expect(yahooUrl).toContain('ET=20261015T100000');
+      expect(yahooUrl).not.toContain('ET=');
     });
 
     it('safely falls back to iCal if an invalid provider string arrives', () => {

@@ -64,8 +64,16 @@ export interface VCardData {
   organization: string;
   /** The job title of the contact. */
   title: string;
-  /** The phone number of the contact. */
+  /** The mobile phone number of the contact. */
   phone: string;
+  /** The work phone number of the contact. */
+  workPhone?: string;
+  /** The home phone number of the contact. */
+  homePhone?: string;
+  /** The fax number of the contact. */
+  fax?: string;
+  /** Free-form note or bio for the contact. */
+  note?: string;
   /** The email address of the contact. */
   email: string;
   /** The website URL of the contact. */
@@ -275,6 +283,14 @@ export interface BulkContactMapping {
   title?: string;
   /** Column holding the contact's phone or mobile number. */
   phone?: string;
+  /** Column holding the contact's work or office phone number. */
+  workPhone?: string;
+  /** Column holding the contact's home phone number. */
+  homePhone?: string;
+  /** Column holding the contact's fax number. */
+  fax?: string;
+  /** Column holding the contact's note or bio. */
+  note?: string;
   /** Column holding the contact's email address. */
   email?: string;
   /** Column holding the contact's website URL. */
