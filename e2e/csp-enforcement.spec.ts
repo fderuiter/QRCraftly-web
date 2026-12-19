@@ -190,10 +190,20 @@ test.describe('Trusted Types enforced (#1172)', { tag: '@prod' }, () => {
     ]);
     expect(fs.readFileSync(await download.path()).subarray(0, 5).toString('latin1')).toBe('%PDF-');
 
-    // The matrix, maze and scannability workers start with the generator.
+    // The matrix and scannability workers start with the generator; the maze worker
+    // starts lazily when Maze Mode is enabled.
     expect(workers.some((name) => name.startsWith('worker-matrix-'))).toBe(true);
-    expect(workers.some((name) => name.startsWith('worker-maze-'))).toBe(true);
+    expect(workers.some((name) => name.startsWith('worker-maze-'))).toBe(false);
     expect(workers.some((name) => /^worker-[\w-]+\.js$/.test(name) && !/^worker-(matrix|maze)-/.test(name))).toBe(true);
+
+    expect(errors).toEqual([]);
+    expect(await readViolations(page)).toEqual([]);
+
+    // Enabling Maze Mode on /arcade starts the maze worker through the Trusted Types policy.
+    await page.goto('/arcade');
+    await page.waitForSelector('main[data-hydrated="true"]');
+    await page.locator('label', { hasText: 'Playable Maze Overlay' }).click();
+    await expect.poll(() => workers.some((name) => name.startsWith('worker-maze-'))).toBe(true);
 
     expect(errors).toEqual([]);
     expect(await readViolations(page)).toEqual([]);
