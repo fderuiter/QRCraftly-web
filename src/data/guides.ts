@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { contactFilesGuide } from './contactFilesGuide';
 import { getRepositoryTreeUrl, REPOSITORY_URL, type RepositorySourceLink } from './repository';
 
 /**
@@ -103,6 +104,7 @@ export interface GuideSummary extends GuideLink {
 }
 
 export const guides: Guide[] = [
+  contactFilesGuide,
   {
     slug: 'why-qr-codes-stop-working',
     title: 'QR code not scanning or stopped working? Why, and how to fix it',

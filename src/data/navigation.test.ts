@@ -32,6 +32,7 @@ describe('primary navigation model', () => {
       ['Checker', '/qr-code-checker'],
       ['Size Calculator', '/qr-code-size-calculator'],
       ['Bulk CSV', '/bulk-csv-qr-code'],
+      ['Spreadsheet to contact files', '/spreadsheet-to-vcf'],
       ['Arcade', '/arcade'],
     ]);
   });

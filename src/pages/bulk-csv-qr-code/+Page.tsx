@@ -20,6 +20,7 @@ import { BulkCsvWorkspace } from '@/components/BulkCsvWorkspace';
 import { bulkCsvInputRuntime } from '@/components/inputs/bulkCsvRuntime';
 import { registerInputRuntime } from '@/components/inputs/inputRuntimes';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
+import { editorialLinkClasses } from '@/components/ui/styles';
 import { copy } from '@/data/copy/bulk-csv-qr-code';
 
 /**
@@ -33,6 +34,10 @@ export default function Page() {
 
   return (
     <PageCopyContext.Provider value={copy}>
+      <p className="mx-auto max-w-4xl px-4 pt-4 text-sm text-fg-muted">
+        Need contact files?{' '}
+        <a href="/spreadsheet-to-vcf" className={editorialLinkClasses('inline')}>Convert a spreadsheet to contact files</a>.
+      </p>
       <BulkCsvWorkspace title="Bulk QR Code Generator from CSV" toolId="bulk-csv-qr-code" />
     </PageCopyContext.Provider>
   );

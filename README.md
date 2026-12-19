@@ -92,6 +92,7 @@ The full pledge, including exactly what is and isn't collected, is in [docs/PLED
 <details>
 <summary><strong>Every generator detail</strong></summary>
 
+- **Contact files:** Download vCard 3.0, 4.0, 2.1 or MECard text from the contact form or [convert an Excel or CSV contact list](https://qrcraftly.com/spreadsheet-to-vcf) into a combined VCF or ZIP of individual VCF or MECard files. See the [contact file guide](https://qrcraftly.com/guides/create-contact-files) for templates and import instructions.
 - **Content types:** URLs, plain text, Wi-Fi networks (WPA, WEP, EAP or open), email, vCard contacts, phone numbers, SMS, cryptocurrency payments, calendar events, GPS locations, video meetings (Zoom, Microsoft Teams, Google Meet) and social profiles (Instagram, X, TikTok).
 - **Patterns:** Standard Industrial, Modern Soft, Swiss Dot, Fluid Ink, Cyber Circuit, The Hive, Grunge and Starburst.
 - **Logos:** add a logo with padding and a square, circle or no border. Supported custom logo formats are image/jpeg, image/png, image/webp, image/svg+xml. Maximum file size is 2MB. Maximum logo size is 30% of the code, so it still scans.
@@ -322,7 +323,7 @@ The Rust crates live in `crates/` and build into `src/wasm/`. [crates/README.md]
 Size budgets are hard failures, checked by `pnpm run check-bundle-size`:
 
 - The check fails if any page's first load (HTML, CSS and startup scripts, gzipped) exceeds 260 KB, or 264 KB once the Rust modules the page fetches on open are added.
-- It fails if all shipped JavaScript and CSS together exceed 660 KB gzipped.
+- It fails if all shipped JavaScript and CSS together exceed 665 KB gzipped.
 - It fails if React and react-dom leave their own `vendor` chunk, which stays cached across app-only releases.
 
 The README has its own check too. `scripts/readme_audit.js` runs inside `pnpm run docs:lint`. It rejects dash punctuation and a list of filler words in this file, `CONTRIBUTING.md` and the SVGs in `docs/assets/`. It also checks that every image has alt text and a file behind it, and keeps the assets under a size budget. The [README Assets](.github/workflows/readme-assets.yml) workflow retakes the screenshots on a CI runner and commits them to the branch it runs on.

@@ -61,8 +61,7 @@ export function isExcludedFile(filePath) {
 /**
  * Audit package.json dependencies.
  */
-export function auditPackageJson() {
-  const packageJsonPath = path.join(repoRoot, 'package.json');
+export function auditPackageJson(packageJsonPath = path.join(repoRoot, 'package.json')) {
   if (!fs.existsSync(packageJsonPath)) {
     console.error('❌ [Dependency Compliance] package.json not found.');
     return ['package.json not found'];

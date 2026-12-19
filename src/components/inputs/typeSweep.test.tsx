@@ -63,7 +63,7 @@ const FILLS: { [K in QRType]: Partial<Record<keyof InputDataMap[K], Fill>> } = {
   },
   [QRType.EMAIL]: { email: 'Email Address', cc: 'CC', bcc: 'BCC', subject: 'Subject', body: 'Body' },
   [QRType.VCARD]: {
-    version: 'Contact Format',
+    version: 'QR contact format',
     firstName: 'First Name',
     lastName: 'Last Name',
     organization: 'Company / Organization',

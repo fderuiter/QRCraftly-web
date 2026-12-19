@@ -27,6 +27,8 @@ export type CsvRow = Record<string, string>;
 export interface CsvTable {
   /** Header names in column order, trimmed, de-duplicated and never empty. */
   headers: string[];
+  /** Original header cells, when requested, in the same order as the normalized identifiers. */
+  sourceHeaders?: string[];
   /** Data rows (at most `maxRows`), keyed by header. Missing cells are `''`. */
   rows: CsvRow[];
   /** Number of non-empty data rows in the document, including any dropped past `maxRows`. */
@@ -48,6 +50,10 @@ export interface ParseCsvOptions {
   delimiter?: string;
   /** Maximum data rows to keep. Defaults to {@link MAX_BULK_CSV_ROWS}. */
   maxRows?: number;
+  /** Keep original header labels so manual mappers can identify blank and repeated columns. */
+  keepSourceHeaders?: boolean;
+  /** Reject headers wider than this and data rows wider than the header. */
+  maxColumns?: number;
 }
 
 /** Thrown when the CSV text cannot be parsed (unterminated quote, oversize input). */
@@ -222,6 +228,7 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): CsvTable 
   }
 
   let headers: string[] | null = null;
+  let sourceHeaders: string[] | undefined;
   const rows: CsvRow[] = [];
   let totalRows = 0;
 
@@ -233,8 +240,15 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): CsvTable 
     if (headers !== null) recordsAfterHeader += 1;
     if (isBlankRecord(fields)) return;
     if (headers === null) {
+      if (options.maxColumns !== undefined && fields.length > options.maxColumns) {
+        throw new CsvParseError(`Use no more than ${options.maxColumns} columns. Remove unused columns and try again.`);
+      }
       headers = normalizeHeaders(fields);
+      if (options.keepSourceHeaders) sourceHeaders = fields.map((field) => field.trim());
       return;
+    }
+    if (options.maxColumns !== undefined && fields.length > headers.length) {
+      throw new CsvParseError('Data row ' + recordsAfterHeader + ' has more columns than the header. Add missing headers or quote values containing separators.');
     }
     totalRows += 1;
     if (rows.length >= maxRows) return;
@@ -247,5 +261,5 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): CsvTable 
     rowNumbers.push(recordsAfterHeader);
   });
 
-  return { headers: headers ?? [], rows, totalRows, truncated: totalRows > rows.length, rowNumbers, delimiter };
+  return { headers: headers ?? [], rows, totalRows, truncated: totalRows > rows.length, rowNumbers, delimiter, ...(sourceHeaders && { sourceHeaders }) };
 }

@@ -53,6 +53,15 @@ const redirectsFileMiddleware = (): Connect.NextHandleFunction => {
   };
 };
 
+/** Match the production MIME type for Excel downloads in the development and preview servers. */
+const contactTemplateHeaders: Connect.NextHandleFunction = (req, res, next) => {
+  if ((req.url ?? '').split('?')[0] === '/templates/contact-import.xlsx') {
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="contact-import.xlsx"');
+  }
+  next();
+};
+
 /** Modules that go in the long-cached vendor chunk; see `manualChunks` below. */
 const VENDOR_MODULE = /[\\/]node_modules[\\/](react|react-dom|scheduler|vike-react)[\\/]/;
 
@@ -89,9 +98,11 @@ const redirectsFile = (): Plugin => ({
   name: 'qrcraftly:redirects-file',
   configureServer(server) {
     server.middlewares.use(redirectsFileMiddleware());
+    server.middlewares.use(contactTemplateHeaders);
   },
   configurePreviewServer(server) {
     server.middlewares.use(redirectsFileMiddleware());
+    server.middlewares.use(contactTemplateHeaders);
   },
 });
 

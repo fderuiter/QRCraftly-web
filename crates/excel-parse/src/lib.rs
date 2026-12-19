@@ -32,12 +32,14 @@ pub mod zip;
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use qrcraftly_core::abi::{STATUS_BUFFER_TOO_SMALL, STATUS_DATA_TOO_LONG, STATUS_OK};
+use qrcraftly_core::abi::{
+    STATUS_BAD_INPUT, STATUS_BUFFER_TOO_SMALL, STATUS_DATA_TOO_LONG, STATUS_OK,
+};
 use xml::{
     parse_shared_strings, try_format_matrix_to_csv, try_parse_sheet_xml_to_csv,
     try_parse_spreadsheetml_or_html, SheetBudgetError,
 };
-use zip::parse_zip;
+use zip::{parse_xlsx_zip, parse_zip, ZipFileEntry};
 
 /// Builds a slice from a pointer and length, treating a null or empty input as empty.
 ///
@@ -58,30 +60,7 @@ pub fn try_excel_bytes_to_csv(data: &[u8]) -> Result<Vec<u8>, SheetBudgetError> 
 
     // 1. Try XLSX (PKZip container)
     if let Some(zip_files) = parse_zip(data) {
-        let shared_strings = zip_files
-            .iter()
-            .find(|f| f.name.ends_with("sharedStrings.xml"))
-            .and_then(|f| core::str::from_utf8(&f.data).ok())
-            .map(parse_shared_strings)
-            .unwrap_or_default();
-
-        let sheet_xml = zip_files
-            .iter()
-            .find(|f| f.name.contains("sheet1.xml"))
-            .or_else(|| {
-                zip_files
-                    .iter()
-                    .find(|f| f.name.contains("sheet") && f.name.ends_with(".xml"))
-            })
-            .and_then(|f| core::str::from_utf8(&f.data).ok());
-
-        if let Some(xml_content) = sheet_xml {
-            return try_parse_sheet_xml_to_csv(xml_content, &shared_strings)
-                .map(String::into_bytes);
-        }
-
-        // Zip archive without sheet XML (e.g. corrupt XLSX or unrelated ZIP)
-        return Ok(Vec::new());
+        return zip_to_csv(&zip_files);
     }
 
     // 2. Try XML Spreadsheet 2003 / HTML table format (.xls XML/HTML fallback)
@@ -102,6 +81,52 @@ pub fn try_excel_bytes_to_csv(data: &[u8]) -> Result<Vec<u8>, SheetBudgetError> 
     Ok(Vec::new())
 }
 
+fn zip_to_csv(zip_files: &[ZipFileEntry]) -> Result<Vec<u8>, SheetBudgetError> {
+    let shared_strings = zip_files
+        .iter()
+        .find(|f| f.name.ends_with("sharedStrings.xml"))
+        .and_then(|f| core::str::from_utf8(&f.data).ok())
+        .map(parse_shared_strings)
+        .unwrap_or_default();
+
+    let sheet_xml = zip_files
+        .iter()
+        .find(|f| f.name.contains("sheet1.xml"))
+        .or_else(|| {
+            zip_files
+                .iter()
+                .find(|f| f.name.contains("sheet") && f.name.ends_with(".xml"))
+        })
+        .and_then(|f| core::str::from_utf8(&f.data).ok());
+
+    if let Some(xml_content) = sheet_xml {
+        return try_parse_sheet_xml_to_csv(xml_content, &shared_strings).map(String::into_bytes);
+    }
+
+    // Zip archive without sheet XML (e.g. corrupt XLSX or unrelated ZIP)
+    Ok(Vec::new())
+}
+
+const STATUS_MULTIPLE_SHEETS: i32 = 5;
+
+fn convert_excel(data: &[u8], single_sheet: bool) -> Result<Vec<u8>, i32> {
+    if !single_sheet {
+        return try_excel_bytes_to_csv(data).map_err(|_| STATUS_DATA_TOO_LONG);
+    }
+    let (entries, count) = parse_xlsx_zip(data).ok_or(STATUS_BAD_INPUT)?;
+    if count > 1 {
+        return Err(STATUS_MULTIPLE_SHEETS);
+    }
+    if count == 0
+        || !entries
+            .iter()
+            .any(|entry| entry.name.starts_with("xl/worksheets/") && !entry.data.is_empty())
+    {
+        return Err(STATUS_BAD_INPUT);
+    }
+    zip_to_csv(&entries).map_err(|_| STATUS_DATA_TOO_LONG)
+}
+
 pub fn excel_bytes_to_csv(data: &[u8]) -> Vec<u8> {
     try_excel_bytes_to_csv(data).unwrap_or_default()
 }
@@ -112,7 +137,8 @@ pub fn excel_bytes_to_csv(data: &[u8]) -> Vec<u8> {
 struct Converted {
     len: usize,
     hash: u64,
-    result: Result<Vec<u8>, SheetBudgetError>,
+    single_sheet: bool,
+    result: Result<Vec<u8>, i32>,
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -161,18 +187,20 @@ mod last {
 /// keeps a large CSV from leaving its block behind for the next conversion.
 fn with_converted<R>(
     src: &[u8],
-    f: impl FnOnce(Result<&[u8], SheetBudgetError>) -> (R, bool),
+    single_sheet: bool,
+    f: impl FnOnce(Result<&[u8], i32>) -> (R, bool),
 ) -> R {
     let hash = fnv1a(src);
     last::with(|slot| {
-        let fresh = !matches!(slot, Some(c) if c.len == src.len() && c.hash == hash);
+        let fresh = !matches!(slot, Some(c) if c.len == src.len() && c.hash == hash && c.single_sheet == single_sheet);
         if fresh {
             #[cfg(not(target_arch = "wasm32"))]
             last::CONVERSIONS.with(|n| n.set(n.get() + 1));
             *slot = Some(Converted {
                 len: src.len(),
                 hash,
-                result: try_excel_bytes_to_csv(src),
+                single_sheet,
+                result: convert_excel(src, single_sheet),
             });
         }
         let converted = match slot.as_ref() {
@@ -205,8 +233,34 @@ pub unsafe extern "C" fn excel_parse_to_csv(
     out_max_len: usize,
     out_len_ptr: *mut u32,
 ) -> i32 {
+    unsafe { parse_to_csv(in_ptr, in_len, out_ptr, out_max_len, out_len_ptr, false) }
+}
+
+/// Parses a single-sheet XLSX workbook into normalized CSV.
+///
+/// # Safety
+/// Uses the same readable input and writable output contract as `excel_parse_to_csv`.
+#[no_mangle]
+pub unsafe extern "C" fn excel_parse_single_sheet(
+    in_ptr: *const u8,
+    in_len: usize,
+    out_ptr: *mut u8,
+    out_max_len: usize,
+    out_len_ptr: *mut u32,
+) -> i32 {
+    unsafe { parse_to_csv(in_ptr, in_len, out_ptr, out_max_len, out_len_ptr, true) }
+}
+
+unsafe fn parse_to_csv(
+    in_ptr: *const u8,
+    in_len: usize,
+    out_ptr: *mut u8,
+    out_max_len: usize,
+    out_len_ptr: *mut u32,
+    single_sheet: bool,
+) -> i32 {
     let src = unsafe { input(in_ptr, in_len) };
-    with_converted(src, |converted| match converted {
+    with_converted(src, single_sheet, |converted| match converted {
         Ok(csv_bytes) => {
             let status = unsafe { write_csv(csv_bytes, out_ptr, out_max_len, out_len_ptr) };
             // Keep the CSV only for the copy that follows a size probe.
@@ -215,11 +269,11 @@ pub unsafe extern "C" fn excel_parse_to_csv(
                 status == STATUS_BUFFER_TOO_SMALL && !csv_bytes.is_empty(),
             )
         }
-        Err(_) => {
+        Err(status) => {
             if !out_len_ptr.is_null() {
                 unsafe { *out_len_ptr = 0 };
             }
-            (STATUS_DATA_TOO_LONG, false)
+            (status, false)
         }
     })
 }

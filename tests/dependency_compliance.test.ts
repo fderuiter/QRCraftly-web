@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import { tmpdir } from 'node:os';
 import {
   auditPackageJson,
   scanFileForCompliance,
@@ -8,14 +9,18 @@ import {
 } from '../scripts/dependency_compliance.js';
 
 describe('Dependency Compliance Guardrail', () => {
-  const tempViolatingFile = path.resolve('src/temp-compliance-violating.ts');
-  const tempCleanFile = path.resolve('src/temp-compliance-clean.ts');
-  const tempDynamicViolatingFile = path.resolve('src/temp-dynamic-violating.ts');
-  const tempDynamicCleanFile = path.resolve('src/temp-dynamic-clean.ts');
-  const tempOutsideSrcViolatingFile = path.resolve('public/temp-outside-src-violating.ts');
-  const tempCommentedFile = path.resolve('src/temp-commented.ts');
+  // Other test workers enumerate the real source tree during this suite.
+  const fixtureRoot = fs.mkdtempSync(path.join(tmpdir(), 'qrc-compliance-'));
+  const tempViolatingFile = path.join(fixtureRoot, 'src/temp-compliance-violating.ts');
+  const tempCleanFile = path.join(fixtureRoot, 'src/temp-compliance-clean.ts');
+  const tempDynamicViolatingFile = path.join(fixtureRoot, 'src/temp-dynamic-violating.ts');
+  const tempDynamicCleanFile = path.join(fixtureRoot, 'src/temp-dynamic-clean.ts');
+  const tempOutsideSrcViolatingFile = path.join(fixtureRoot, 'public/temp-outside-src-violating.ts');
+  const tempCommentedFile = path.join(fixtureRoot, 'src/temp-commented.ts');
 
   beforeAll(() => {
+    fs.mkdirSync(path.join(fixtureRoot, 'src'));
+    fs.mkdirSync(path.join(fixtureRoot, 'public'));
     // Write a temporary file that contains forbidden imports and calls
     fs.writeFileSync(
       tempViolatingFile,
@@ -99,45 +104,16 @@ describe('Dependency Compliance Guardrail', () => {
   });
 
   afterAll(() => {
-    [
-      tempViolatingFile,
-      tempCleanFile,
-      tempDynamicViolatingFile,
-      tempDynamicCleanFile,
-      tempOutsideSrcViolatingFile,
-      tempCommentedFile
-    ].forEach(f => {
-      if (fs.existsSync(f)) fs.unlinkSync(f);
-    });
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
   });
 
   describe('auditPackageJson', () => {
     it('should detect unauthorized production dependencies', () => {
-      // Temporarily write a package.json with an unauthorized dependency
-      const originalPath = path.resolve('package.json');
-      const originalContent = fs.readFileSync(originalPath, 'utf8');
-      const parsed = JSON.parse(originalContent);
-      
-      parsed.dependencies['axios'] = '^1.0.0';
-      const tempPath = path.resolve('package.json.temp');
-      fs.writeFileSync(tempPath, JSON.stringify(parsed, null, 2), 'utf8');
-
-      try {
-        // Swap package.json
-        fs.renameSync(originalPath, path.resolve('package.json.original'));
-        fs.renameSync(tempPath, originalPath);
-
-        const violations = auditPackageJson();
-        expect(violations.length).toBeGreaterThan(0);
-        expect(violations[0]).toContain("axios");
-      } finally {
-        // Restore original package.json
-        if (fs.existsSync(path.resolve('package.json.original'))) {
-          if (fs.existsSync(originalPath)) fs.unlinkSync(originalPath);
-          fs.renameSync(path.resolve('package.json.original'), originalPath);
-        }
-        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-      }
+      const manifest = path.join(fixtureRoot, 'package.json');
+      fs.writeFileSync(manifest, JSON.stringify({ dependencies: { axios: '^1.0.0' } }));
+      const violations = auditPackageJson(manifest);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain('axios');
     });
 
     it('should pass if all dependencies are whitelisted', () => {

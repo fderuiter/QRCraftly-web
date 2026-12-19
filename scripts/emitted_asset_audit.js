@@ -82,7 +82,9 @@ export const REVIEWED_HOSTS = {
   'me-qr.com': 'Source cited in the no-subscription guide',
   'doi.org': 'Source cited in the error-correction guide (Reed-Solomon paper DOI)',
   'developer.apple.com': 'Source cited in the export and wallet guide (Apple Wallet documentation)',
-  'support.google.com': 'Source cited in the export and wallet guide (Google Wallet documentation)',
+  'support.google.com': 'Links to Google Wallet and Contacts instructions in the user guides',
+  'support.apple.com': 'Apple Contacts import instructions linked from the contact file guide',
+  'support.microsoft.com': 'Excel text-formatting instructions linked from the contact file guide',
   'html.spec.whatwg.org': 'Source cited in the developer integration guide (WHATWG HTML Living Standard)',
   'www.rfc-editor.org': 'Source cited in the developer integration guide (RFC specification link)',
 };

@@ -362,6 +362,30 @@ export const BULK_CONTACT_FIELDS: readonly BulkContactFieldDescriptor[] = [
   },
 ];
 
+export type ContactSpreadsheetField = keyof BulkContactMapping | 'state';
+
+export type ContactSpreadsheetMapping = Partial<Record<ContactSpreadsheetField, string>>;
+
+export const CONTACT_SPREADSHEET_FIELDS: readonly (Omit<BulkContactFieldDescriptor, 'key'> & { key: ContactSpreadsheetField })[] = [
+  ...BULK_CONTACT_FIELDS,
+  {
+    key: 'state', label: 'State or Province', header: 'state', group: 'postal', controlId: 'contact-state',
+    aliases: ['province', 'region', 'state or province', 'state province'],
+  },
+];
+
+/** Reads the selected cells into structured contact fields for QR or contact-file export. */
+export function readMappedContactFields(row: CsvRow, mapping: ContactSpreadsheetMapping, trim = false): Partial<Record<ContactSpreadsheetField, string>> {
+  const values: Partial<Record<ContactSpreadsheetField, string>> = {};
+  for (const { key } of CONTACT_SPREADSHEET_FIELDS) {
+    const column = mapping[key];
+    if (column === undefined) continue;
+    const value = row[column] ?? '';
+    values[key] = trim ? value.trim() : value;
+  }
+  return values;
+}
+
 const WEBSITE_BARE_TLDS = new Set([
   'com',
   'org',
@@ -602,10 +626,7 @@ export function synthesizeVCardPayload(
     country: '',
   };
 
-  for (const { key } of BULK_CONTACT_FIELDS) {
-    const col = mapping[key];
-    values[key] = col ? (row[col] ?? '').trim() : '';
-  }
+  Object.assign(values, readMappedContactFields(row, mapping, true));
 
   const hasAnyData = BULK_CONTACT_FIELDS.some(({ key }) => Boolean(values[key]));
   const hasIdentity = Boolean(values.firstName || values.lastName || values.organization);

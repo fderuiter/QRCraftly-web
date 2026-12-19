@@ -18,3 +18,4 @@
 
 export { VCardContract, cardFieldsFor, vCardFieldError } from './lib/generators/vcard';
 export { VCARD_SOCIAL_FIELDS, VCARD_SOCIAL_NETWORKS } from './lib/vcardSocial';
+export { contactFileStem, prepareContactFile, type ContactFileFormat, type PreparedContactFile } from './lib/contactFileExport';

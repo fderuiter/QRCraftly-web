@@ -420,8 +420,8 @@ async function handleRequest(request, url) {
   }
   const cached = await matchPrecache(url.pathname);
   if (cached) return cached;
-  if (url.pathname.startsWith('/assets/') || isRuntimeCachedIcon(url.pathname)) {
-    // Chunks, workers, WebAssembly modules, and non-precached icons are kept the first time
+  if (url.pathname.startsWith('/assets/') || isRuntimeCachedIcon(url.pathname) || url.pathname === '/templates/contact-import.xlsx') {
+    // Chunks, workers, WebAssembly modules, templates and non-precached icons are kept the first time
     // they load.
     const response = await fetch(request);
     await remember(url.pathname, response);
