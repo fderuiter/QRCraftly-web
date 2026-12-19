@@ -269,6 +269,7 @@ function QRCanvas({
           borderLogoImg: currentBorderLogoImg,
           mazeData: computedMazeDataRef.current,
           onRendered: currentOnRendered,
+          sourceCanvas: dims.useTemplate ? null : canvas,
         });
       } else {
         currentOnRendered({ moduleCount: modules.size });
@@ -464,6 +465,7 @@ function QRCanvas({
 
     if (!activeIsAnimating && lastModulesRef.current && onRenderedRef.current) {
       cancelVirtualRender();
+      const dims = calculateCanvasDimensions(configRef.current, sizeRef.current);
       virtualRenderTimerRef.current = scheduleVirtualRender({
         modules: lastModulesRef.current,
         config: configRef.current,
@@ -471,6 +473,7 @@ function QRCanvas({
         borderLogoImg: borderLogoImgRef.current,
         mazeData: computedMazeDataRef.current,
         onRendered: onRenderedRef.current,
+        sourceCanvas: dims.useTemplate ? null : localCanvasRef.current,
       });
     }
   }, [captureScanCopy, activeIsAnimating, cancelVirtualRender, computedMazeDataRef]);

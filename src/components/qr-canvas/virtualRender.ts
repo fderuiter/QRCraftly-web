@@ -35,6 +35,8 @@ export interface VirtualRenderInput {
   borderLogoImg: HTMLImageElement | null;
   mazeData: MazeData | null;
   onRendered: (info: RenderedInfo) => void;
+  /** Visible flat preview canvas to capture directly when no template chrome is drawn. */
+  sourceCanvas?: HTMLCanvasElement | null;
 }
 
 /** A scheduled render. Cancelling it stops it before it runs or, once it runs, before it reports. */
@@ -42,64 +44,198 @@ export interface ScheduledRender {
   cancel: () => void;
 }
 
-/**
- * Draws the code without its template into an off-screen square canvas and hands it to
- * `onRendered` as an `ImageBitmap` (or `ImageData` where bitmaps are unavailable). Any failure
- * still reports the module count, so the caller always hears back.
- *
- * `isCancelled` is asked again once the bitmap is ready (#1708): a copy whose design was replaced
- * while it was captured reports nothing and its bitmap is closed, so old pixels never reach the
- * scan check as the new design's.
- * @param input - What to draw and where to report it.
- * @param isCancelled - Whether the caller has moved on to another design.
- */
-export function renderVirtualCopy(
-  { modules, config, logoImg, borderLogoImg, mazeData, onRendered }: VirtualRenderInput,
-  isCancelled: () => boolean = () => false
-): void {
-  try {
-    const virtualSize = Math.max(512, Math.min(1024, (modules.size + 8) * 10));
-    let vCanvas: HTMLCanvasElement | OffscreenCanvas;
-    let vCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+type VirtualCanvas = HTMLCanvasElement | OffscreenCanvas;
+type VirtualContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-    if (typeof OffscreenCanvas !== 'undefined') {
-      const offscreen = new OffscreenCanvas(virtualSize, virtualSize);
-      vCanvas = offscreen;
-      vCtx = offscreen.getContext('2d', { willReadFrequently: true });
+let pooledCanvas: VirtualCanvas | null = null;
+
+function computeVirtualSize(moduleCount: number): number {
+  return Math.max(512, Math.min(1024, (moduleCount + 8) * 10));
+}
+
+function resizeIfNeeded(canvas: VirtualCanvas, virtualSize: number): void {
+  if (canvas.width !== virtualSize || canvas.height !== virtualSize) {
+    canvas.width = virtualSize;
+    canvas.height = virtualSize;
+  }
+}
+
+function isUsableContext(ctx: VirtualContext | null): ctx is VirtualContext {
+  return ctx !== null && typeof ctx.fillRect === 'function' && typeof ctx.clearRect === 'function';
+}
+
+function getPooledCanvas(virtualSize: number): { canvas: VirtualCanvas; ctx: VirtualContext } | null {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    if (!(pooledCanvas instanceof OffscreenCanvas)) {
+      pooledCanvas = new OffscreenCanvas(virtualSize, virtualSize);
     } else {
-      const canvas = document.createElement('canvas');
-      canvas.width = virtualSize;
-      canvas.height = virtualSize;
-      vCanvas = canvas;
-      vCtx = canvas.getContext('2d', { willReadFrequently: true });
+      resizeIfNeeded(pooledCanvas, virtualSize);
     }
-    if (!vCtx || typeof vCtx.fillRect !== 'function' || typeof vCtx.clearRect !== 'function') {
-      onRendered({ moduleCount: modules.size });
-      return;
-    }
+    const ctx = pooledCanvas.getContext('2d', { willReadFrequently: true });
+    return isUsableContext(ctx) ? { canvas: pooledCanvas, ctx } : null;
+  }
 
-    vCtx.clearRect(0, 0, virtualSize, virtualSize);
-    drawQRInternal(vCtx, modules, config, logoImg, borderLogoImg, virtualSize, modules.size, true, mazeData);
+  if (!(pooledCanvas instanceof HTMLCanvasElement)) {
+    const el = document.createElement('canvas');
+    el.width = virtualSize;
+    el.height = virtualSize;
+    pooledCanvas = el;
+  } else {
+    resizeIfNeeded(pooledCanvas, virtualSize);
+  }
+  const ctx = pooledCanvas.getContext('2d', { willReadFrequently: true });
+  return isUsableContext(ctx) ? { canvas: pooledCanvas, ctx } : null;
+}
 
-    if (typeof globalThis.createImageBitmap === 'function') {
+function reportImageData(
+  ctx: VirtualContext,
+  virtualSize: number,
+  moduleCount: number,
+  onRendered: (info: RenderedInfo) => void,
+  isCancelled: () => boolean
+): void {
+  if (isCancelled()) return;
+  try {
+    const imageData = ctx.getImageData(0, 0, virtualSize, virtualSize);
+    if (isCancelled()) return;
+    onRendered({ moduleCount, virtualImageData: imageData });
+  } catch (err) {
+    if (isCancelled()) return;
+    console.error("Virtual rendering failed:", err);
+    onRendered({ moduleCount });
+  }
+}
+
+function captureFromPooledCanvas(
+  vCanvas: VirtualCanvas,
+  vCtx: VirtualContext,
+  virtualSize: number,
+  moduleCount: number,
+  onRendered: (info: RenderedInfo) => void,
+  isCancelled: () => boolean,
+  allowBitmap: boolean
+): void {
+  if (allowBitmap && typeof globalThis.createImageBitmap === 'function') {
+    try {
       createImageBitmap(vCanvas).then((imageBitmap) => {
         if (isCancelled()) {
           imageBitmap.close();
           return;
         }
-        onRendered({ moduleCount: modules.size, virtualImageBitmap: imageBitmap });
+        onRendered({ moduleCount, virtualImageBitmap: imageBitmap });
       }, (err: unknown) => {
         if (isCancelled()) return;
         console.error("createImageBitmap failed in virtual render:", err);
-        const imageData = vCtx.getImageData(0, 0, virtualSize, virtualSize);
-        onRendered({ moduleCount: modules.size, virtualImageData: imageData });
+        reportImageData(vCtx, virtualSize, moduleCount, onRendered, isCancelled);
       });
-    } else {
-      const imageData = vCtx.getImageData(0, 0, virtualSize, virtualSize);
-      onRendered({ moduleCount: modules.size, virtualImageData: imageData });
-      vCanvas.width = 0;
-      vCanvas.height = 0;
+      return;
+    } catch (err) {
+      if (isCancelled()) return;
+      console.error("createImageBitmap failed in virtual render:", err);
     }
+  }
+  reportImageData(vCtx, virtualSize, moduleCount, onRendered, isCancelled);
+}
+
+function downscaleIntoPooledCanvas(
+  sourceCanvas: HTMLCanvasElement,
+  virtualSize: number,
+  moduleCount: number,
+  onRendered: (info: RenderedInfo) => void,
+  isCancelled: () => boolean,
+  allowBitmap: boolean
+): void {
+  if (isCancelled()) return;
+  try {
+    const pooled = getPooledCanvas(virtualSize);
+    if (!pooled || typeof pooled.ctx.drawImage !== 'function') {
+      onRendered({ moduleCount });
+      return;
+    }
+    pooled.ctx.clearRect(0, 0, virtualSize, virtualSize);
+    pooled.ctx.drawImage(sourceCanvas, 0, 0, virtualSize, virtualSize);
+    captureFromPooledCanvas(pooled.canvas, pooled.ctx, virtualSize, moduleCount, onRendered, isCancelled, allowBitmap);
+  } catch (err) {
+    if (isCancelled()) return;
+    console.error("Virtual rendering failed:", err);
+    onRendered({ moduleCount });
+  }
+}
+
+function captureFlatCanvas(
+  sourceCanvas: HTMLCanvasElement,
+  virtualSize: number,
+  moduleCount: number,
+  onRendered: (info: RenderedInfo) => void,
+  isCancelled: () => boolean
+): void {
+  if (sourceCanvas.width <= 0 || sourceCanvas.height <= 0) {
+    if (!isCancelled()) {
+      onRendered({ moduleCount });
+    }
+    return;
+  }
+
+  if (typeof globalThis.createImageBitmap === 'function') {
+    try {
+      createImageBitmap(sourceCanvas, {
+        resizeWidth: virtualSize,
+        resizeHeight: virtualSize,
+      }).then((imageBitmap) => {
+        if (isCancelled()) {
+          imageBitmap.close();
+          return;
+        }
+        onRendered({ moduleCount, virtualImageBitmap: imageBitmap });
+      }, () => {
+        if (isCancelled()) return;
+        downscaleIntoPooledCanvas(sourceCanvas, virtualSize, moduleCount, onRendered, isCancelled, true);
+      });
+      return;
+    } catch {
+      if (isCancelled()) return;
+      downscaleIntoPooledCanvas(sourceCanvas, virtualSize, moduleCount, onRendered, isCancelled, true);
+      return;
+    }
+  }
+
+  downscaleIntoPooledCanvas(sourceCanvas, virtualSize, moduleCount, onRendered, isCancelled, false);
+}
+
+/**
+ * Captures a square scan copy for `onRendered` as an `ImageBitmap` (or `ImageData` where bitmaps
+ * are unavailable). When `sourceCanvas` is provided (flat preview mode), captures and downscales
+ * directly from the visible canvas without redrawing; otherwise draws the code without its
+ * template into a pooled off-screen square canvas. Any failure still reports the module count,
+ * so the caller always hears back.
+ *
+ * `isCancelled` is asked again once the bitmap is ready (#1708): a copy whose design was replaced
+ * while it was captured reports nothing and its bitmap is closed, so old pixels never reach the
+ * scan check as the new design's.
+ * @param input - What to draw or capture and where to report it.
+ * @param isCancelled - Whether the caller has moved on to another design.
+ */
+export function renderVirtualCopy(
+  { modules, config, logoImg, borderLogoImg, mazeData, onRendered, sourceCanvas }: VirtualRenderInput,
+  isCancelled: () => boolean = () => false
+): void {
+  try {
+    const virtualSize = computeVirtualSize(modules.size);
+
+    if (sourceCanvas) {
+      captureFlatCanvas(sourceCanvas, virtualSize, modules.size, onRendered, isCancelled);
+      return;
+    }
+
+    const pooled = getPooledCanvas(virtualSize);
+    if (!pooled) {
+      onRendered({ moduleCount: modules.size });
+      return;
+    }
+
+    pooled.ctx.clearRect(0, 0, virtualSize, virtualSize);
+    drawQRInternal(pooled.ctx, modules, config, logoImg, borderLogoImg, virtualSize, modules.size, true, mazeData);
+    captureFromPooledCanvas(pooled.canvas, pooled.ctx, virtualSize, modules.size, onRendered, isCancelled, true);
   } catch (err) {
     console.error("Virtual rendering failed:", err);
     onRendered({ moduleCount: modules.size });

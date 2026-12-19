@@ -2347,3 +2347,165 @@ describe('QRCanvas captureScanCopy gating', () => {
     expect(QRCode.create).not.toHaveBeenCalled();
   });
 });
+
+describe('QRCanvas flat-mode direct capture and template pooling', () => {
+  useCanvasEncoder(QRCode);
+
+  let requestIdle: unknown;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    const mockContext = createMockContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+      this: HTMLCanvasElement,
+      contextId: string
+    ) {
+      if (contextId === '2d') {
+        mockContext.canvas = this;
+        return mockContext as unknown as CanvasRenderingContext2D;
+      }
+      return null;
+    });
+    const mockModules = {
+      size: 21,
+      get: vi.fn((r: number, c: number) => r === 0 && c === 0),
+    };
+    (QRCode.create as unknown as Mock).mockReturnValue({ modules: mockModules });
+    requestIdle = Reflect.get(window, 'requestIdleCallback');
+    Reflect.deleteProperty(window, 'requestIdleCallback');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    if (requestIdle !== undefined) Reflect.set(window, 'requestIdleCallback', requestIdle);
+    vi.restoreAllMocks();
+  });
+
+  it('draws flat preview once and captures visible canvas downscaled to virtualSize under HiDPI', async () => {
+    const originalRatio = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true, writable: true });
+    onTestFinished(() => {
+      Object.defineProperty(window, 'devicePixelRatio', { value: originalRatio, configurable: true, writable: true });
+    });
+
+    const qrMatrix = await import('@/packages/qr-matrix');
+    const drawQrSpy = vi.spyOn(qrMatrix, 'drawQR');
+    const drawInternalSpy = vi.spyOn(qrMatrix, 'drawQRInternal');
+    const bitmap = { close: vi.fn() };
+    const createImageBitmap = vi.fn(() => Promise.resolve(bitmap));
+    vi.stubGlobal('createImageBitmap', createImageBitmap);
+    const onRendered = vi.fn();
+
+    render(<QRCanvas config={DEFAULT_CONFIG} size={1024} onRendered={onRendered} />);
+
+    const canvas = screen.getByRole('img');
+    expect(canvas).toBeInstanceOf(HTMLCanvasElement);
+    expect((canvas as HTMLCanvasElement).width).toBe(2048);
+    expect((canvas as HTMLCanvasElement).height).toBe(2048);
+
+    await act(async () => {
+      vi.advanceTimersByTime(50);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(drawQrSpy).toHaveBeenCalledTimes(1);
+    expect(drawInternalSpy).not.toHaveBeenCalled();
+    expect(createImageBitmap).toHaveBeenCalledTimes(1);
+    expect(createImageBitmap).toHaveBeenCalledWith(canvas, {
+      resizeWidth: 512,
+      resizeHeight: 512,
+    });
+    expect(onRendered).toHaveBeenCalledWith({ moduleCount: 21, virtualImageBitmap: bitmap });
+  });
+
+  it('renders a clean square virtual copy in template mode and reuses the pooled OffscreenCanvas across edits', async () => {
+    const offscreenInstances: Array<{ width: number; height: number }> = [];
+    const fakeCtx = createMockContext();
+    class TrackedOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+        offscreenInstances.push(this);
+      }
+      getContext() {
+        return fakeCtx;
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', TrackedOffscreenCanvas);
+
+    const bitmap = { close: vi.fn() };
+    const createImageBitmap = vi.fn(() => Promise.resolve(bitmap));
+    vi.stubGlobal('createImageBitmap', createImageBitmap);
+    const drawTemplateSpy = vi.spyOn(qrExport, 'drawWithTemplate');
+    const qrMatrix = await import('@/packages/qr-matrix');
+    const drawInternalSpy = vi.spyOn(qrMatrix, 'drawQRInternal');
+    const onRendered = vi.fn();
+
+    const templateConfig: QRConfig = {
+      ...DEFAULT_CONFIG,
+      templateStyle: TemplateStyle.MINIMALIST,
+      socialFormat: SocialFormat.PORTRAIT_4_5,
+    };
+
+    const { rerender } = render(<QRCanvas config={templateConfig} size={512} onRendered={onRendered} />);
+    await act(async () => {
+      vi.advanceTimersByTime(50);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    rerender(<QRCanvas config={{ ...templateConfig, fgColor: '#123456' }} size={512} onRendered={onRendered} />);
+    await act(async () => {
+      vi.advanceTimersByTime(50);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const virtualDrawCalls = drawInternalSpy.mock.calls.filter((call) => call[7] === true);
+    expect(drawTemplateSpy).toHaveBeenCalledTimes(2);
+    expect(virtualDrawCalls).toHaveLength(2);
+    expect(virtualDrawCalls[0][5]).toBe(512);
+    expect(offscreenInstances).toHaveLength(1);
+    expect(createImageBitmap).toHaveBeenCalledTimes(2);
+    expect(createImageBitmap.mock.calls[0]).toEqual([offscreenInstances[0]]);
+  });
+
+  it('preserves flat vs template capture path parity when captureScanCopy toggles from false to true', () => {
+    const cancel = vi.fn();
+    const scheduleSpy = vi.spyOn(virtualRender, 'scheduleVirtualRender').mockReturnValue({ cancel });
+    const onRendered = vi.fn();
+
+    const { rerender, unmount } = render(
+      <QRCanvas config={DEFAULT_CONFIG} onRendered={onRendered} captureScanCopy={false} />
+    );
+    const flatCanvas = screen.getByRole('img');
+    expect(scheduleSpy).not.toHaveBeenCalled();
+
+    rerender(<QRCanvas config={DEFAULT_CONFIG} onRendered={onRendered} captureScanCopy={true} />);
+    expect(scheduleSpy).toHaveBeenCalledTimes(1);
+    expect(scheduleSpy.mock.calls[0][0].sourceCanvas).toBe(flatCanvas);
+    unmount();
+
+    scheduleSpy.mockClear();
+    const templateConfig: QRConfig = {
+      ...DEFAULT_CONFIG,
+      templateStyle: TemplateStyle.MINIMALIST,
+    };
+    const templateView = render(
+      <QRCanvas config={templateConfig} onRendered={onRendered} captureScanCopy={false} />
+    );
+    expect(scheduleSpy).not.toHaveBeenCalled();
+
+    templateView.rerender(
+      <QRCanvas config={templateConfig} onRendered={onRendered} captureScanCopy={true} />
+    );
+    expect(scheduleSpy).toHaveBeenCalledTimes(1);
+    expect(scheduleSpy.mock.calls[0][0].sourceCanvas).toBeNull();
+  });
+});
