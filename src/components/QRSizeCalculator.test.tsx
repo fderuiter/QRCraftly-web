@@ -16,8 +16,9 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { QRErrorCorrectionLevel } from '@/packages/core/types';
 import { axe } from '../../tests/utils/axe';
 import { QRSizeCalculator, COMMON_WIDTHS_CM } from './QRSizeCalculator';
 
@@ -86,5 +87,58 @@ describe('QRSizeCalculator', () => {
     region.focus();
     expect(region).toHaveFocus();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('switches to reverse sizing mode and computes maximum scan distance or warns when too small', async () => {
+    const { container } = render(<QRSizeCalculator />);
+    await recommendedWidth();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'From available width' }));
+    const maxDistance = await screen.findByTestId('max-scan-distance');
+    expect(maxDistance).toHaveTextContent(/\d+ cm \(\d+\.\d ft\)|\d+\.\d m \(\d+\.\d ft\)/);
+
+    // Synchronized exact numeric width input updates slider and output.
+    const exactWidth = screen.getByTestId('exact-width-input');
+    fireEvent.change(exactWidth, { target: { value: '20' } });
+    expect(screen.getByLabelText('Available width')).toHaveValue('20');
+    expect(screen.getByTestId('max-scan-distance')).toHaveTextContent(/m \(\d+\.\d ft\)/);
+
+    // Very small width triggers the too-small warning for dense content.
+    fireEvent.change(screen.getByLabelText('What the code will hold'), {
+      target: { value: `https://example.com/${'segment/'.repeat(25)}` },
+    });
+    fireEvent.change(exactWidth, { target: { value: '1' } });
+    expect(screen.getByTestId('max-scan-distance')).toHaveTextContent('Too small to print reliably');
+    expect(screen.getByTestId('reverse-too-small')).toHaveTextContent(/Increase the width to at least/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('synchronizes the exact numeric distance input with the slider and switches between metric and imperial units', async () => {
+    render(<QRSizeCalculator />);
+    await recommendedWidth();
+
+    const exactDistance = screen.getByTestId('exact-distance-input');
+    fireEvent.change(exactDistance, { target: { value: '250' } });
+    expect(screen.getByLabelText('Scan distance')).toHaveValue('250');
+
+    // Toggle to imperial units: recommended width leads with inches and distance input switches to feet.
+    fireEvent.click(screen.getByRole('radio', { name: 'Imperial (in / ft)' }));
+    expect(screen.getByTestId('recommended-width')).toHaveTextContent(/^\d+(\.\d)? in \(\d+(\.\d)? cm\)$/);
+    expect(screen.getByLabelText('Exact distance (ft)')).toBeInTheDocument();
+  });
+
+  it('passes content and error correction level to onOpenInGenerator without touching storage or URL', async () => {
+    const onOpenInGenerator = vi.fn();
+    render(<QRSizeCalculator onOpenInGenerator={onOpenInGenerator} />);
+    await recommendedWidth();
+
+    fireEvent.change(screen.getByLabelText('What the code will hold'), {
+      target: { value: 'https://qrcraftly.com/sized-handoff' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'High (H)' }));
+    fireEvent.click(screen.getByRole('button', { name: /Open in generator/i }));
+
+    expect(onOpenInGenerator).toHaveBeenCalledTimes(1);
+    expect(onOpenInGenerator).toHaveBeenCalledWith('https://qrcraftly.com/sized-handoff', QRErrorCorrectionLevel.H);
   });
 });

@@ -27,6 +27,10 @@ interface QrSlot {
   x: number;
   y: number;
   size: number;
+  /** Smallest scaled QR side in viewbox units, so the code stays legible. */
+  minSlotSize?: number;
+  /** Largest scaled QR side in viewbox units, so the code stays inside the printed object without overlapping chrome. */
+  maxSlotSize?: number;
   /** SVG transform applied to the QR image, for scenes where the print is turned or tipped. */
   transform?: string;
 }
@@ -89,7 +93,7 @@ const POSTER: MockupScene = {
   id: 'poster',
   label: 'Poster',
   description: 'A framed poster on a plain wall with your QR code in the middle.',
-  slot: { x: 150, y: 112, size: 100 },
+  slot: { x: 150, y: 112, size: 100, minSlotSize: 36, maxSlotSize: 124 },
   defaultCm: 20,
   minCm: 5,
   maxCm: 60,
@@ -116,7 +120,7 @@ const CARD: MockupScene = {
   id: 'card',
   label: 'Business card',
   description: 'A business card lying on a wooden desk with your QR code on the right.',
-  slot: { x: 238, y: 100, size: 62, transform: 'rotate(-7 200 150)' },
+  slot: { x: 238, y: 100, size: 62, minSlotSize: 36, maxSlotSize: 90, transform: 'rotate(-7 200 150)' },
   defaultCm: 2.5,
   minCm: 1.5,
   maxCm: 6,
@@ -147,7 +151,7 @@ const TABLE_TENT: MockupScene = {
   id: 'table-tent',
   label: 'Table tent',
   description: 'A folded table tent standing on a café table, with your QR code on the front panel.',
-  slot: { x: 150, y: 96, size: 100, transform: 'skewY(-2) translate(0 4)' },
+  slot: { x: 150, y: 96, size: 100, minSlotSize: 44, maxSlotSize: 112, transform: 'skewY(-2) translate(0 4)' },
   defaultCm: 8,
   minCm: 3,
   maxCm: 20,
@@ -202,7 +206,7 @@ const STICKER: MockupScene = {
   id: 'sticker',
   label: 'Sticker',
   description: 'A round-cornered sticker on a laptop lid with your QR code in the middle.',
-  slot: { x: 160, y: 108, size: 80, transform: 'rotate(5 200 150)' },
+  slot: { x: 160, y: 108, size: 80, minSlotSize: 40, maxSlotSize: 96, transform: 'rotate(5 200 150)' },
   defaultCm: 5,
   minCm: 2,
   maxCm: 12,
@@ -224,6 +228,29 @@ const STICKER: MockupScene = {
     </>
   ),
 };
+
+/**
+ * Scales a printed scene's QR slot proportionally around its anchor center as `widthCm` changes,
+ * clamping cleanly within `[minSlotSize, maxSlotSize]` so the code never overflows the printed object.
+ * @param scene - The active mockup scene.
+ * @param widthCm - Current printed width in centimetres.
+ * @returns The centered x, y, and square size in viewbox units.
+ */
+export function computeScaledSlot(scene: MockupScene, widthCm: number): { x: number; y: number; size: number } {
+  const { slot } = scene;
+  if (!scene.printed || slot.minSlotSize === undefined || slot.maxSlotSize === undefined || scene.defaultCm <= 0) {
+    return { x: slot.x, y: slot.y, size: slot.size };
+  }
+  const rawSize = slot.size * (widthCm / scene.defaultCm);
+  const size = Math.max(slot.minSlotSize, Math.min(slot.maxSlotSize, rawSize));
+  const centerX = slot.x + slot.size / 2;
+  const centerY = slot.y + slot.size / 2;
+  return {
+    x: centerX - size / 2,
+    y: centerY - size / 2,
+    size,
+  };
+}
 
 /** The scenes, in the order the segmented control lists them. */
 export const MOCKUP_SCENES: readonly MockupScene[] = [POSTER, CARD, TABLE_TENT, SCREEN, STICKER];

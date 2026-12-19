@@ -22,7 +22,7 @@ import { axe } from '../../../tests/utils/axe';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRErrorCorrectionLevel } from '@/packages/core/types';
 import MockupView from './MockupView';
-import { MOCKUP_SCENES } from './scenes';
+import { computeScaledSlot, MOCKUP_SCENES } from './scenes';
 import { PREVIEW_VIEWS } from './previewViews';
 
 const testViewingConditions = vi.hoisted(() => vi.fn());
@@ -85,12 +85,12 @@ describe('MockupView', () => {
     expect(svg.querySelector('image, foreignObject, style, script')?.tagName).not.toMatch(/foreignObject|style|script/i);
   });
 
-  it('shows the module size and the scan distance for the printed width, and updates them with the slider', () => {
+  it('shows the module size and the scan distance in dual units for the printed width, and updates them with the slider', () => {
     renderView('poster', 33);
     const guidance = screen.getByTestId('mockup-guidance');
-    expect(guidance).toHaveTextContent('2.0 m');
+    expect(guidance).toHaveTextContent('2.0 m (6.6 ft)');
     fireEvent.change(screen.getByLabelText('Printed width'), { target: { value: '10' } });
-    expect(guidance).toHaveTextContent('1.0 m');
+    expect(guidance).toHaveTextContent('1.0 m (3.3 ft)');
   });
 
   it('warns when the printed size is too small for the content and says how big it must be', () => {
@@ -98,9 +98,40 @@ describe('MockupView', () => {
     fireEvent.change(screen.getByLabelText('Printed width'), { target: { value: '1.5' } });
     const warning = screen.getByRole('alert');
     expect(warning).toHaveTextContent('Too small for this content');
-    expect(warning).toHaveTextContent(/at least \d+\.\d cm wide/);
+    expect(warning).toHaveTextContent(/at least \d+(\.\d)? cm \(\d+(\.\d)? in\) wide/);
     fireEvent.change(screen.getByLabelText('Printed width'), { target: { value: '6' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('scales the QR image proportionally around its slot center and clamps cleanly within each printed scene bounds', async () => {
+    renderView('poster', 33);
+    const qr = await screen.findByTestId('mockup-qr');
+    const initialSize = Number(qr.getAttribute('width'));
+    const initialCenterX = Number(qr.getAttribute('x')) + initialSize / 2;
+    const initialCenterY = Number(qr.getAttribute('y')) + initialSize / 2;
+    expect(initialSize).toBe(100);
+
+    // Shrink printed width: QR shrinks proportionally while staying centered at the same anchor.
+    fireEvent.change(screen.getByLabelText('Printed width'), { target: { value: '10' } });
+    const smallerSize = Number(qr.getAttribute('width'));
+    expect(smallerSize).toBe(50);
+    expect(Number(qr.getAttribute('x')) + smallerSize / 2).toBeCloseTo(initialCenterX, 4);
+    expect(Number(qr.getAttribute('y')) + smallerSize / 2).toBeCloseTo(initialCenterY, 4);
+
+    // Grow printed width to max: clamps cleanly at poster's maxSlotSize (124).
+    fireEvent.change(screen.getByLabelText('Printed width'), { target: { value: '60' } });
+    const clampedSize = Number(qr.getAttribute('width'));
+    expect(clampedSize).toBe(124);
+    expect(Number(qr.getAttribute('x')) + clampedSize / 2).toBeCloseTo(initialCenterX, 4);
+    expect(Number(qr.getAttribute('y')) + clampedSize / 2).toBeCloseTo(initialCenterY, 4);
+
+    // Verify all printed scenes clamp within [minSlotSize, maxSlotSize].
+    for (const scene of MOCKUP_SCENES.filter((s) => s.printed)) {
+      const tiny = computeScaledSlot(scene, 0.1);
+      const huge = computeScaledSlot(scene, 500);
+      expect(tiny.size).toBe(scene.slot.minSlotSize);
+      expect(huge.size).toBe(scene.slot.maxSlotSize);
+    }
   });
 
   it('puts a screen scene in terms of the screen, with no printed size', () => {
@@ -140,6 +171,38 @@ describe('MockupView', () => {
   it('leaves the export disabled until the code has been copied into the scene', async () => {
     renderView('poster');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Download mockup PNG' })).toBeEnabled());
+  });
+
+  it('preserves the scaled QR dimensions in the exported PNG SVG markup', async () => {
+    renderView('poster', 33);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Download mockup PNG' })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Printed width'), { target: { value: '10' } });
+
+    let capturedSrc = '';
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(value: string) {
+        capturedSrc = value;
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(null));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Download mockup PNG' }));
+    });
+
+    const decodedSvg = decodeURIComponent(capturedSrc.replace('data:image/svg+xml;charset=utf-8,', ''));
+    // At 10 cm on Poster (half of default 20 cm), slot scales from 100 to 50 centered at (200, 162) -> x=175, y=137.
+    expect(decodedSvg).toContain('width="50"');
+    expect(decodedSvg).toContain('height="50"');
+    expect(decodedSvg).toContain('x="175"');
+    expect(decodedSvg).toContain('y="137"');
   });
 
   it('moves with the pointer on desktop, and not at all under reduced motion', async () => {
