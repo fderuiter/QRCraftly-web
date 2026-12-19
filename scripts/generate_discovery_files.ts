@@ -33,9 +33,9 @@ try {
 const resolvedDomain = (env.VITE_DOMAIN || process.env.VITE_DOMAIN || 'https://qrcraftly.com').replace(/\/+$/, '');
 process.env.VITE_DOMAIN = resolvedDomain;
 
-const { contentRegistry, SchemaType } = await import('../src/data/contentRegistry');
+const { auxiliaryRegistry, contentRegistry, SchemaType } = await import('../src/data/contentRegistry');
 const { guides } = await import('../src/data/guides');
-const { REPOSITORY_URL } = await import('../src/data/repository');
+const { REPOSITORY_URL, getRepositoryBlobUrl, getRepositoryDiscussionsUrl } = await import('../src/data/repository');
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 // Tests point DISCOVERY_DIST_DIR at a temp folder so they never touch a real build.
@@ -48,6 +48,53 @@ const SECURITY_POLICY_URL = `${REPOSITORY_URL}/blob/main/docs/SECURITY.md`;
 const AGPL_LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
 const SECURITY_EXPIRY_DAYS = 180;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+interface DeveloperDocEntry {
+  readonly title: string;
+  readonly subpath: string;
+  readonly description: string;
+}
+
+const AUXILIARY_TOOL_IDS = new Set(['file-transfer/receive']);
+
+/**
+ * Curated manifest of public repository documentation linked in `/llms.txt`.
+ */
+export const DEVELOPER_DOCS: readonly DeveloperDocEntry[] = [
+  {
+    title: 'Self-Hosting Guide',
+    subpath: 'docs/public/SELF_HOSTING.md',
+    description:
+      'Deploy QRCraftly from a verified GitHub Release or from source on Nginx, Caddy, Cloudflare, or air-gapped intranets.',
+  },
+  {
+    title: 'Rust & WebAssembly Architecture',
+    subpath: 'docs/RUST.md',
+    description:
+      'How QRCraftly compiles its in-house Rust compute kernels to WebAssembly and verifies committed .wasm artifacts.',
+  },
+  {
+    title: 'Rust Workspace Overview',
+    subpath: 'crates/README.md',
+    description: 'Layout and verification workflow for the in-house Rust crates compiled to wasm32-unknown-unknown.',
+  },
+  {
+    title: 'Developer Integration & Architecture Manual',
+    subpath: 'docs/public/INTEGRATION.md',
+    description:
+      'Deep module boundaries, TypeScript integration recipes, Web Worker contracts, exports, and optical transfer packages.',
+  },
+  {
+    title: 'Optical Transfer Design',
+    subpath: 'docs/optical-transfer/README.md',
+    description: 'Architecture, protocol, and evidence rules for air-gapped screen-to-camera file transfer.',
+  },
+  {
+    title: 'Contributing Guide',
+    subpath: 'CONTRIBUTING.md',
+    description: 'Local setup, branching, testing, and pull request workflow for contributing to QRCraftly.',
+  },
+];
 
 interface PackageMetadata {
   name?: string;
@@ -110,7 +157,7 @@ export function buildSecurityTxt({
 }
 
 /**
- * Builds the `/llms.txt` discovery document from `contentRegistry`, `guides`, `repository`, and `package.json`.
+ * Builds the `/llms.txt` discovery document from `contentRegistry`, `auxiliaryRegistry`, `guides`, `repository`, and `package.json`.
  * @param options - Optional canonical domain override.
  * @returns Structured Markdown plain-text content with LF line endings.
  */
@@ -123,18 +170,28 @@ export function buildLlmsTxt({ domain = resolvedDomain }: { domain?: string } = 
     'Privacy-first, offline-capable React web app powered by Rust and WebAssembly for QR code generation, QR scanning, and optical file transfer.';
   const licenseId = pkg.license || 'AGPL-3.0-or-later';
   const issuesUrl = pkg.bugs?.url || `${REPOSITORY_URL}/issues`;
+  const discussionsUrl = getRepositoryDiscussionsUrl();
+  const releasesUrl = `${REPOSITORY_URL}/releases`;
 
   const allEntries = Object.values(contentRegistry);
-  const toolEntries = allEntries
-    .filter((entry) => entry.schemaType !== SchemaType.AboutPage)
-    .sort((a, b) => {
-      if (a.id === 'index') return -1;
-      if (b.id === 'index') return 1;
-      return a.id.localeCompare(b.id);
-    });
-  const projectEntries = allEntries
-    .filter((entry) => entry.schemaType === SchemaType.AboutPage)
-    .sort((a, b) => a.id.localeCompare(b.id));
+  const liveAuxiliaryEntries = Object.values(auxiliaryRegistry).filter(
+    (entry) => !entry.id.startsWith('_') && entry.id !== 'guides' && !entry.id.startsWith('guides/'),
+  );
+  const auxiliaryToolEntries = liveAuxiliaryEntries.filter((entry) => AUXILIARY_TOOL_IDS.has(entry.id));
+  const auxiliaryProjectEntries = liveAuxiliaryEntries.filter((entry) => !AUXILIARY_TOOL_IDS.has(entry.id));
+
+  const toolEntries = [
+    ...allEntries.filter((entry) => entry.schemaType !== SchemaType.AboutPage),
+    ...auxiliaryToolEntries,
+  ].sort((a, b) => {
+    if (a.id === 'index') return -1;
+    if (b.id === 'index') return 1;
+    return a.id.localeCompare(b.id);
+  });
+  const projectEntries = [
+    ...allEntries.filter((entry) => entry.schemaType === SchemaType.AboutPage),
+    ...auxiliaryProjectEntries,
+  ].sort((a, b) => a.id.localeCompare(b.id));
 
   const lines: string[] = [
     '# QRCraftly',
@@ -145,6 +202,8 @@ export function buildLlmsTxt({ domain = resolvedDomain }: { domain?: string } = 
     `- Version: ${version}`,
     `- License: GNU Affero General Public License v3.0 (${licenseId}) — ${AGPL_LICENSE_URL}`,
     `- Source Code: ${REPOSITORY_URL}`,
+    `- Discussions: ${discussionsUrl}`,
+    `- Releases: ${releasesUrl}`,
     `- Issue Tracker: ${issuesUrl}`,
     `- Security Policy: ${SECURITY_POLICY_URL}`,
     `- Security Metadata: ${baseDomain}/.well-known/security.txt`,
@@ -167,6 +226,10 @@ export function buildLlmsTxt({ domain = resolvedDomain }: { domain?: string } = 
     '',
     `- [QR Code Guides](${baseDomain}/guides): Plain-language guides on QR code reliability, printing, security, and developer integration.`,
     ...guides.map((guide) => `- [${guide.title}](${baseDomain}/guides/${guide.slug}): ${guide.description}`),
+    '',
+    '## Developer & Architecture Docs',
+    '',
+    ...DEVELOPER_DOCS.map((doc) => `- [${doc.title}](${getRepositoryBlobUrl(doc.subpath)}): ${doc.description}`),
     '',
   ];
 
