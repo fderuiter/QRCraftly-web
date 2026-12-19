@@ -38,6 +38,9 @@
   Cache-Control: public, max-age=86400
 /screenshots/*
   Cache-Control: public, max-age=86400
+/templates/contact-import.xlsx
+  Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  Content-Disposition: attachment; filename="contact-import.xlsx"
 /manifest.json
   Cache-Control: public, max-age=86400
 

@@ -32,6 +32,8 @@ interface VCardFileImportProps {
    * file is still being read wins over that file). Defaults to one of this component's own.
    */
   selection?: LatestSelection;
+  /** Reports the pending state to actions consuming the current form. */
+  onPendingChange?: (pending: boolean) => void;
 }
 
 /**
@@ -40,9 +42,10 @@ interface VCardFileImportProps {
  * @param root0 - Component properties.
  * @param root0.onImport - Called with the fields of the file's first contact card.
  * @param root0.selection - Owner of the file being read; only the newest file is applied (#1705).
+ * @param root0.onPendingChange - Reports whether a file is still being read.
  * @returns The drop zone, its file picker and the result message.
  */
-export function VCardFileImport({ onImport, selection }: VCardFileImportProps) {
+export function VCardFileImport({ onImport, selection, onPendingChange }: VCardFileImportProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,37 +58,43 @@ export function VCardFileImport({ onImport, selection }: VCardFileImportProps) {
   // reading later, or one still reading when the form unmounts, changes nothing (#1705).
   const readFile = async (file: File) => {
     const isCurrent = latest.begin();
-    setImportedName(null);
-    // The reader loads on the first file, so no page carries it in its first load.
-    let reader: typeof import('@/packages/qr-payload/vcardFile');
-    try {
-      reader = await import('@/packages/qr-payload/vcardFile');
-    } catch {
-      if (isCurrent()) setError("The contact file reader didn't load. Check your connection and try again.");
-      return;
-    }
-    if (!isCurrent()) return;
-    const { MAX_VCARD_FILE_BYTES, VCARD_FILE_ERROR_MESSAGES, readVCardFile } = reader;
-    if (file.size > MAX_VCARD_FILE_BYTES) {
-      setError(VCARD_FILE_ERROR_MESSAGES['too-large']);
-      return;
-    }
-    let text: string;
-    try {
-      text = await file.text();
-    } catch {
-      if (isCurrent()) setError(VCARD_FILE_ERROR_MESSAGES['not-a-vcard']);
-      return;
-    }
-    if (!isCurrent()) return;
-    const result = readVCardFile(text);
-    if (!result.ok) {
-      setError(VCARD_FILE_ERROR_MESSAGES[result.error]);
-      return;
-    }
+    onPendingChange?.(true);
     setError(null);
-    setImportedName(file.name);
-    onImport(result.fields);
+    try {
+      setImportedName(null);
+      // The reader loads on the first file, so no page carries it in its first load.
+      let reader: typeof import('@/packages/qr-payload/vcardFile');
+      try {
+        reader = await import('@/packages/qr-payload/vcardFile');
+      } catch {
+        if (isCurrent()) setError("The contact file reader didn't load. Check your connection and try again.");
+        return;
+      }
+      if (!isCurrent()) return;
+      const { MAX_VCARD_FILE_BYTES, VCARD_FILE_ERROR_MESSAGES, readVCardFile } = reader;
+      if (file.size > MAX_VCARD_FILE_BYTES) {
+        setError(VCARD_FILE_ERROR_MESSAGES['too-large']);
+        return;
+      }
+      let text: string;
+      try {
+        text = await file.text();
+      } catch {
+        if (isCurrent()) setError(VCARD_FILE_ERROR_MESSAGES['not-a-vcard']);
+        return;
+      }
+      if (!isCurrent()) return;
+      const result = readVCardFile(text);
+      if (!result.ok) {
+        setError(VCARD_FILE_ERROR_MESSAGES[result.error]);
+        return;
+      }
+      setError(null);
+      setImportedName(file.name);
+      onImport(result.fields);
+    } finally {
+      if (isCurrent()) onPendingChange?.(false);
+    }
   };
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {

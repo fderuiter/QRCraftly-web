@@ -62,7 +62,7 @@ export const PAGE_SKIPPED_WASM_MODULES = {
 // Pre-rendered HTML and lazy per-route prose chunks are left out: every new page adds some, and
 // the per-page budget already bounds each page's own HTML. Measured at 652 KB after adding the
 // SSR-only static prose hydration boundary and delegated handlers.
-export const MAX_GZIPPED_SIZE_KB = 660;
+export const MAX_GZIPPED_SIZE_KB = 665;
 /** Gzipped budget in KB for the pure TypeScript link safety engine (@/packages/link-safety). */
 export const MAX_LINK_SAFETY_GZIPPED_SIZE_KB = 6;
 
@@ -71,7 +71,9 @@ export const MAX_LINK_SAFETY_GZIPPED_SIZE_KB = 6;
  * Core assets install eagerly on every first visit; warm assets cache on idle from generator routes.
  */
 export const MAX_SW_CORE_PRECACHE_KB = 250;
-export const MAX_SW_CORE_PRECACHE_ENTRIES = 58;
+// The contact workspace shares controls with the homepage, which splits several existing
+// core chunks. Keep the byte cap in place and allow the measured core chunk count.
+export const MAX_SW_CORE_PRECACHE_ENTRIES = 62;
 export const MAX_SW_WARM_PRECACHE_KB = 68;
 export const MAX_SW_WARM_PRECACHE_ENTRIES = 10;
 

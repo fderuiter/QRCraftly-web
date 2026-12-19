@@ -33,6 +33,10 @@ export {
 } from './lib/bulkCsv/cell';
 export {
   BULK_CONTACT_FIELDS,
+  CONTACT_SPREADSHEET_FIELDS,
+  readMappedContactFields,
+  type ContactSpreadsheetField,
+  type ContactSpreadsheetMapping,
   autoDetectContactMapping,
   isContactContentType,
   synthesizeVCardPayload,

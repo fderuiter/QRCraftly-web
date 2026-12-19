@@ -336,6 +336,21 @@ export const contentRegistry: Record<string, ToolContent> = {
     "personas": [TargetPersona.SecurityConsciousEnterprise],
     "valueProposition": StrategicValueCategory.ZeroTransitPrivacySovereignty,
   },
+  "spreadsheet-to-vcf": {
+    id: "spreadsheet-to-vcf",
+    name: "Spreadsheet to contact files",
+    seoTitle: "Excel or CSV to VCF Converter | QRCraftly",
+    url: getPublicDomain() + "/spreadsheet-to-vcf",
+    description: "Convert Excel or CSV contacts to a vCard file or ZIP. Match columns and review contacts before downloading, right in your browser.",
+    sourceAttribution: { label: "View contact spreadsheet converter source on GitHub", subpath: "src/packages/bulk-csv" },
+    image: "/og/spreadsheet-to-vcf.png",
+    imageAlt: "QRCraftly spreadsheet to contact files tool",
+    features: ["Excel and CSV templates", "Column matching and row preview", "Combined or individual contact files"],
+    schemaType: [SchemaType.SoftwareApplication, SchemaType.WebApplication],
+    schemaCategory: SchemaCategory.UtilitiesApplication,
+    personas: [TargetPersona.SecurityConsciousEnterprise],
+    valueProposition: StrategicValueCategory.ZeroTransitPrivacySovereignty,
+  },
   "bulk-csv-qr-code": {
     "id": "bulk-csv-qr-code",
     "name": "Bulk CSV Batch QR Code Generator",
@@ -707,6 +722,16 @@ export const auxiliaryRegistry: Record<string, AuxiliaryContent> = {
     "imageAlt": "QR code customization guide",
     "personas": [TargetPersona.SecurityConsciousEnterprise],
     "valueProposition": StrategicValueCategory.ZeroTransitPrivacySovereignty
+  },
+  "guides/create-contact-files": {
+    id: "guides/create-contact-files",
+    name: "Create contact files",
+    seoTitle: "Create VCF Contact Files from Excel or a Form | QRCraftly",
+    description: "Make a vCard from contact details or an Excel or CSV spreadsheet. Learn the column headers, fix invalid rows, and import into a contacts app.",
+    image: "/og/guides-create-contact-files.png",
+    imageAlt: "Create contact files guide",
+    personas: [TargetPersona.SecurityConsciousEnterprise],
+    valueProposition: StrategicValueCategory.ZeroTransitPrivacySovereignty,
   },
   "guides/qr-code-export-and-wallet-options": {
     "id": "guides/qr-code-export-and-wallet-options",

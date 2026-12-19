@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'node:crypto';
-import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, measureSwPrecache, runCheck, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
+import { ON_DEMAND_WASM_PAGES, OPTICAL_PROBE_MARKER, PAGE_SKIPPED_WASM_MODULES, WASM_MODULE_BUDGETS_KB, checkVendorChunk, readStartupWasm, wasmModuleName, MAX_LINK_SAFETY_GZIPPED_SIZE_KB, MAX_SW_CORE_PRECACHE_ENTRIES, checkWasmModuleBudgets, getFiles, isOwnWasmModule, measurePageLoads, measureSwPrecache, runCheck, verifyBundleSize, verifyLinkSafetyBundleSize } from '../scripts/check-bundle-size.js';
 import { buildSwContent } from '../scripts/generate_sw.js';
 import { isModemRequired } from '../scripts/utils/rustWorkspace.js';
 
@@ -328,7 +328,7 @@ describe('Bundle Size Verification Script Tests', () => {
       fs.writeFileSync(path.join(assets, 'entries', 'entry-client-routing.Ab12Cd34.js'), 'import"../chunks/vendor.Ef56Gh78.js";');
       fs.writeFileSync(path.join(assets, 'chunks', 'vendor.Ef56Gh78.js'), 'function hydrateRoot(){}');
 
-      const coreManifest = Array.from({ length: 60 }, (_, i) => {
+      const coreManifest = Array.from({ length: MAX_SW_CORE_PRECACHE_ENTRIES + 1 }, (_, i) => {
         const rel = `assets/chunks/c-${i}.js`;
         fs.writeFileSync(path.join(TEMP_TEST_DIR, rel), `export const x${i}=${i};`);
         return { url: `/${rel}`, revision: `rev${i}` };

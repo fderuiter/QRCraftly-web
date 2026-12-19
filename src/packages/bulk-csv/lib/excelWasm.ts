@@ -27,6 +27,8 @@ import {
 } from '@/packages/wasm-runtime';
 import { CsvParseError, MAX_BULK_CSV_CHARS } from '@/packages/qr-payload/bulkCsv';
 
+const MULTIPLE_SHEETS = 5;
+
 const EXCEL_PARSE_WASM_URL = new URL('../../../wasm/excel-parse.wasm', import.meta.url);
 
 let loadedInstance: Promise<WasmInstance> | null = null;
@@ -59,7 +61,7 @@ function getExcelParserPromise(): Promise<WasmInstance> {
  * and returns normalized CSV text.
  * @throws {CsvParseError} when the spreadsheet exceeds the parser's cell or output-size budget.
  */
-export async function parseExcelToCsv(fileBytes: Uint8Array): Promise<string> {
+export async function parseExcelToCsv(fileBytes: Uint8Array, singleSheet = false): Promise<string> {
   const instancePromise = getExcelParserPromise();
   const instance = await instancePromise;
 
@@ -67,14 +69,22 @@ export async function parseExcelToCsv(fileBytes: Uint8Array): Promise<string> {
     return instance.withBytes(fileBytes, (inPtr, inLen) => {
       const lenPtr = instance.alloc(4);
       try {
-        let status = instance.fn('excel_parse_to_csv')(inPtr, inLen, 0, 0, lenPtr);
+        const entryPoint = singleSheet ? 'excel_parse_single_sheet' : 'excel_parse_to_csv';
+        const parse = instance.fn(entryPoint);
+        let status = parse(inPtr, inLen, 0, 0, lenPtr);
+        if (singleSheet && status === MULTIPLE_SHEETS) {
+          throw new CsvParseError('Use one worksheet. Copy the contact sheet to a new workbook and try again.');
+        }
+        if (singleSheet && status === WASM_STATUS.BAD_INPUT) {
+          throw new CsvParseError('Could not read this workbook. Save it as an Excel Workbook (.xlsx) and try again.');
+        }
         if (status === WASM_STATUS.DATA_TOO_LONG) {
           throw new CsvParseError(
             `The spreadsheet is too large (limit ${MAX_BULK_CSV_CHARS} characters or 500,000 cells).`,
           );
         }
         if (status !== WASM_STATUS.OK && status !== WASM_STATUS.BUFFER_TOO_SMALL) {
-          checkStatus(status, 'excel_parse_to_csv');
+          checkStatus(status, entryPoint);
         }
         const neededLen = new Uint32Array(instance.memory.buffer, lenPtr, 1)[0] ?? 0;
 
@@ -84,8 +94,8 @@ export async function parseExcelToCsv(fileBytes: Uint8Array): Promise<string> {
 
         const outPtr = instance.alloc(neededLen);
         try {
-          status = instance.fn('excel_parse_to_csv')(inPtr, inLen, outPtr, neededLen, lenPtr);
-          checkStatus(status, 'excel_parse_to_csv');
+          status = parse(inPtr, inLen, outPtr, neededLen, lenPtr);
+          checkStatus(status, entryPoint);
           const csvBytes = instance.read(outPtr, neededLen);
           return new TextDecoder('utf-8').decode(csvBytes);
         } finally {

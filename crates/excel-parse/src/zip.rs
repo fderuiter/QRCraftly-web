@@ -163,7 +163,7 @@ pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
     }
 
     // 1. Try Central Directory parsing first
-    if let Some(cd_entries) = parse_zip_central_dir(data) {
+    if let Some((cd_entries, _)) = parse_zip_central_dir(data, false) {
         if !cd_entries.is_empty() {
             return Some(cd_entries);
         }
@@ -255,7 +255,18 @@ pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
     }
 }
 
-fn parse_zip_central_dir(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
+/// Strict Excel imports use the central directory to check the sheet count before accepting
+/// a worksheet. The permissive Bulk CSV path can still read old files without a directory.
+pub fn parse_xlsx_zip(data: &[u8]) -> Option<(Vec<ZipFileEntry>, usize)> {
+    parse_zip_central_dir(data, true)
+}
+
+fn is_xlsx_sheet_part(name: &str, folder: &str) -> bool {
+    name.strip_prefix(folder)
+        .is_some_and(|part| !part.contains('/') && part.ends_with(".xml"))
+}
+
+fn parse_zip_central_dir(data: &[u8], strict: bool) -> Option<(Vec<ZipFileEntry>, usize)> {
     if data.len() < 22 {
         return None;
     }
@@ -288,6 +299,9 @@ fn parse_zip_central_dir(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
 
     let mut collector = ZipEntryCollector::with_capacity(cd_count.min(1024));
     let mut cd_pos = cd_offset;
+    let mut sheet_count = 0;
+    let mut has_workbook = false;
+    let cd_end = cd_offset.checked_add(cd_size)?;
 
     for _ in 0..cd_count {
         let cd_sig_end = match cd_pos.checked_add(4) {
@@ -295,6 +309,9 @@ fn parse_zip_central_dir(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
             None => break,
         };
         if data.get(cd_pos..cd_sig_end) != Some(b"PK\x01\x02") {
+            if strict {
+                return None;
+            }
             break;
         }
 
@@ -315,6 +332,20 @@ fn parse_zip_central_dir(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
             .checked_add(extra_len)?
             .checked_add(comment_len)?;
         cd_pos = cd_pos.checked_add(advance)?;
+
+        if strict {
+            if cd_pos > cd_end {
+                return None;
+            }
+            has_workbook |= name == "xl/workbook.xml";
+            let worksheet = is_xlsx_sheet_part(&name, "xl/worksheets/");
+            if worksheet || is_xlsx_sheet_part(&name, "xl/chartsheets/") {
+                sheet_count += 1;
+            }
+            if !worksheet && name != "xl/sharedStrings.xml" {
+                continue;
+            }
+        }
 
         let Some(kind) = collector.classify(&name) else {
             continue;
@@ -339,12 +370,15 @@ fn parse_zip_central_dir(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
         let comp_end = data_start.checked_add(comp_size)?;
         let comp_data = data.get(data_start..comp_end)?;
 
-        if collector.collect(name, kind, method, comp_data).is_break() {
+        if collector.collect(name, kind, method, comp_data).is_break() && !strict {
             break;
         }
     }
 
-    Some(collector.into_entries())
+    if strict && (!has_workbook || cd_pos != cd_end) {
+        return None;
+    }
+    Some((collector.into_entries(), sheet_count))
 }
 
 #[cfg(test)]

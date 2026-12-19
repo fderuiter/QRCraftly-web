@@ -20,7 +20,7 @@
  * Parses Excel files (.xlsx) to normalized CSV text. The WebAssembly loader lives in its own
  * chunk so the Excel kernel never counts toward a page's first load; it loads on the first file.
  */
-export async function parseExcelToCsv(fileBytes: Uint8Array): Promise<string> {
+export async function parseExcelToCsv(fileBytes: Uint8Array, singleSheet = false): Promise<string> {
   const { parseExcelToCsv: parse } = await import('./excelWasm');
-  return parse(fileBytes);
+  return parse(fileBytes, singleSheet);
 }

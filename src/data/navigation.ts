@@ -73,6 +73,7 @@ export const TOOLS_MENU_LINKS: readonly (readonly [label: string, href: string])
   ['Checker', '/qr-code-checker'],
   ['Size Calculator', '/qr-code-size-calculator'],
   ['Bulk CSV', QR_TYPE_ROUTES.BULK_CSV],
+  ['Spreadsheet to contact files', '/spreadsheet-to-vcf'],
   ['Arcade', '/arcade'],
 ];
 
@@ -114,6 +115,7 @@ export const TOOL_LINKS: readonly (readonly [label: string, href: string])[] = [
   ['QR Arcade', '/arcade'],
   ['QR Code Checker', '/qr-code-checker'],
   ['QR Code Size Calculator', '/qr-code-size-calculator'],
+  ['Spreadsheet to contact files', '/spreadsheet-to-vcf'],
 ];
 
 /** Help pages, listed in the mobile site menu and in the footer's Company column. */

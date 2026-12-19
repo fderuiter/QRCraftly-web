@@ -6,6 +6,7 @@ import { LinkHints, hintsId } from "./FieldHints";
 import { VCardContract, cardFieldsFor, vCardFieldError, VCARD_SOCIAL_FIELDS, VCARD_SOCIAL_NETWORKS } from "@/packages/qr-payload/vcard";
 import type { InputRuntime } from "./inputRuntimes";
 import { FormBlock } from "../ui/FormBlock";
+import { ContactFileDownload } from './ContactFileDownload';
 import { VCardFileImport } from "./VCardFileImport";
 import { useLatestSelection } from "@/hooks/useLatestSelection";
 import {
@@ -57,8 +58,10 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
   const isMeCard = data.version === "mecard";
   // A field typed while a contact file is still being read wins: that file is dropped (#1705).
   const fileImport = useLatestSelection();
+  const [importPending, setImportPending] = useState(false);
   const edit = (updates: Partial<VCardData>) => {
     fileImport.retire();
+    setImportPending(false);
     onChange(updates);
   };
 
@@ -77,11 +80,12 @@ export const VCardInput: React.FC<VCardInputProps> = ({ data, onChange }) => {
 
   return (
     <FormBlock legend="Contact Details (vCard)">
-      <VCardFileImport onImport={importFields} selection={fileImport} />
+      <VCardFileImport onImport={importFields} selection={fileImport} onPendingChange={setImportPending} />
+      <ContactFileDownload contact={data} importPending={importPending} />
 
       <SelectField
         id="vcard-version"
-        label="Contact Format"
+        label="QR contact format"
         value={data.version || "3.0"}
         onChange={(e) => {
           const versions: readonly NonNullable<VCardData["version"]>[] = ["3.0", "4.0", "2.1", "mecard"];
