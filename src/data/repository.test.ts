@@ -43,10 +43,18 @@ describe('repository URL helpers', () => {
     expect(getRepositoryBlobUrl('/docs/public/SELF_HOSTING.md/')).toBe(`${REPOSITORY_URL}/blob/main/docs/public/SELF_HOSTING.md`);
   });
 
+  it('supports custom refs for blob URLs and falls back to main when ref is blank', () => {
+    expect(getRepositoryBlobUrl('docs/RUST.md', 'v0.17.0')).toBe(`${REPOSITORY_URL}/blob/v0.17.0/docs/RUST.md`);
+    expect(getRepositoryBlobUrl('/CONTRIBUTING.md/', ' /abc1234/ ')).toBe(`${REPOSITORY_URL}/blob/abc1234/CONTRIBUTING.md`);
+    expect(getRepositoryBlobUrl('docs/RUST.md', '')).toBe(`${REPOSITORY_URL}/blob/main/docs/RUST.md`);
+    expect(getRepositoryBlobUrl('docs/RUST.md', '  /  ')).toBe(`${REPOSITORY_URL}/blob/main/docs/RUST.md`);
+  });
+
   it('falls back to REPOSITORY_URL when blob subpath is omitted or blank', () => {
     expect(getRepositoryBlobUrl()).toBe(REPOSITORY_URL);
     expect(getRepositoryBlobUrl('')).toBe(REPOSITORY_URL);
     expect(getRepositoryBlobUrl('  /  ')).toBe(REPOSITORY_URL);
+    expect(getRepositoryBlobUrl('', 'v0.17.0')).toBe(REPOSITORY_URL);
   });
 
   it('routes getRepositorySourceUrl to tree or blob based on kind', () => {

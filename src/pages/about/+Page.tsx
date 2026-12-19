@@ -21,7 +21,7 @@ import { ArrowUpRight, Download, Keyboard, QrCode } from 'lucide-react';
 import { PLEDGE_COMMITMENT, PLEDGE_HEADLINE } from '@/data/pledge';
 import { CONTACT_ADDRESS } from '@/data/contact';
 import { GENERATOR_FOOTER_LINKS, TOOL_LINKS } from '@/data/navigation';
-import { REPOSITORY_URL } from '@/data/repository';
+import { getRepositoryBlobUrl, getRepositoryDiscussionsUrl, REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/url';
 import { ButtonLink } from '@/components/ui/Button';
 import { editorialLinkClasses } from '@/components/ui/styles';
@@ -46,6 +46,10 @@ const STEPS = [
 
 const INLINE_LINK_CLASSES = editorialLinkClasses('inline');
 const STANDALONE_LINK_CLASSES = editorialLinkClasses('standalone');
+const SELF_HOSTING_URL = getRepositoryBlobUrl('docs/public/SELF_HOSTING.md');
+const RUST_DOCS_URL = getRepositoryBlobUrl('docs/RUST.md');
+const CONTRIBUTING_URL = getRepositoryBlobUrl('CONTRIBUTING.md');
+const DISCUSSIONS_URL = getRepositoryDiscussionsUrl();
 
 /**
  * About page: why QRCraftly exists, how it works, the no-ads pledge, every tool and the
@@ -141,8 +145,19 @@ export default function Page() {
         <section id="how-its-built" aria-labelledby="how-its-built-title" className="mb-10 scroll-mt-6 space-y-3 text-fg-soft">
           <ArticleHeading id="how-its-built"><span id="how-its-built-title">How it is built</span></ArticleHeading>
           <p>
-            QRCraftly is a set of static files. The QR encoder and scanner are my own code, written in Rust and run in
-            your browser as WebAssembly. There is no server code, no database and no account system.
+            QRCraftly is a set of static files you can host anywhere (see the{' '}
+            {!isDangerousUrl(SELF_HOSTING_URL) && (
+              <a href={SELF_HOSTING_URL} target="_blank" rel="noopener noreferrer" className={INLINE_LINK_CLASSES}>
+                self-hosting guide
+              </a>
+            )}
+            ). The QR encoder and scanner are my own code, written in{' '}
+            {!isDangerousUrl(RUST_DOCS_URL) && (
+              <a href={RUST_DOCS_URL} target="_blank" rel="noopener noreferrer" className={INLINE_LINK_CLASSES}>
+                Rust and WebAssembly
+              </a>
+            )}
+            . There is no server code, no database and no account system.
           </p>
           <p>
             QRCraftly is open source under the GNU AGPL v3.0. You can read the source code in the{' '}
@@ -159,7 +174,19 @@ export default function Page() {
             <a href="/acknowledgements" className={INLINE_LINK_CLASSES}>See every package it ships and its license</a>
           </p>
           <p>
-            Questions or ideas? <a href="mailto:fpderuiter+qrcraftly@gmail.com" className={INLINE_LINK_CLASSES}>Email {CONTACT_ADDRESS}</a>
+            Questions, ideas, or pull requests? Start a thread in{' '}
+            {!isDangerousUrl(DISCUSSIONS_URL) && (
+              <a href={DISCUSSIONS_URL} target="_blank" rel="noopener noreferrer" className={INLINE_LINK_CLASSES}>
+                GitHub Discussions
+              </a>
+            )}
+            , read the{' '}
+            {!isDangerousUrl(CONTRIBUTING_URL) && (
+              <a href={CONTRIBUTING_URL} target="_blank" rel="noopener noreferrer" className={INLINE_LINK_CLASSES}>
+                contributing guide
+              </a>
+            )}
+            , or <a href="mailto:fpderuiter+qrcraftly@gmail.com" className={INLINE_LINK_CLASSES}>email {CONTACT_ADDRESS}</a>.
           </p>
         </section>
 

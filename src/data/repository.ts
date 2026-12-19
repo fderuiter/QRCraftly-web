@@ -48,14 +48,16 @@ export function getRepositoryTreeUrl(subpath?: string): string {
 }
 
 /**
- * Builds a canonical GitHub blob URL on the `main` branch for a repository file path,
+ * Builds a canonical GitHub blob URL on a branch, tag, or commit ref for a repository file path,
  * or returns {@link REPOSITORY_URL} when no subpath is given.
  * @param subpath - Optional repository-relative file path (for example `'docs/PLEDGE.md'`).
+ * @param ref - Git ref (branch, tag, or commit SHA). Defaults to `'main'`.
  * @returns Canonical GitHub URL.
  */
-export function getRepositoryBlobUrl(subpath?: string): string {
+export function getRepositoryBlobUrl(subpath?: string, ref = 'main'): string {
   const clean = cleanSubpath(subpath);
-  return clean ? `${REPOSITORY_URL}/blob/main/${clean}` : REPOSITORY_URL;
+  const cleanRef = cleanSubpath(ref) || 'main';
+  return clean ? `${REPOSITORY_URL}/blob/${cleanRef}/${clean}` : REPOSITORY_URL;
 }
 
 /**

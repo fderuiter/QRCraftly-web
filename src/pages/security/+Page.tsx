@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { CloudCog, CloudUpload, Cookie, ExternalLink, MonitorSmartphone, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, CloudCog, CloudUpload, Cookie, ExternalLink, MonitorSmartphone, ShieldCheck } from 'lucide-react';
 import { isDangerousUrl } from '@/packages/core/url';
 import { SanitizedHtml } from '@/components/ui/SanitizedHtml';
 import { PrivacyPromiseGrid } from '@/components/ui/PrivacyPromiseGrid';
@@ -13,7 +13,7 @@ import { ArticleHeading, ArticleLayout, type ArticleSection } from '@/components
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
 import { copy } from '@/data/copy/security';
 import { CONTACT_ADDRESS } from '@/data/contact';
-import { REPOSITORY_URL } from '@/data/repository';
+import { getRepositoryBlobUrl, getRepositoryDiscussionsUrl, REPOSITORY_URL } from '@/data/repository';
 import { SidebarContent } from '@/components/SidebarContent';
 
 /**
@@ -322,7 +322,7 @@ function BuildProvenanceSection() {
             </thead>
             <tbody className="divide-y divide-line">
               {AUTOMATED_PRIVACY_CHECKS.map((check) => {
-                const sourceHref = `${REPOSITORY_URL}/blob/${sourceRef}/${check.path}`;
+                const sourceHref = getRepositoryBlobUrl(check.path, sourceRef);
                 return (
                   <tr key={check.path} className="hover:bg-surface-hover/60">
                     <td className="px-4 py-3 text-sm text-fg">{check.label}</td>
@@ -345,9 +345,57 @@ function BuildProvenanceSection() {
   );
 }
 
+const DEVELOPER_DOC_LINKS = [
+  {
+    label: 'Self-hosting guide',
+    description: '(Nginx, Caddy, air-gapped hosts, and Cloudflare)',
+    href: getRepositoryBlobUrl('docs/public/SELF_HOSTING.md'),
+  },
+  {
+    label: 'Rust and WebAssembly architecture',
+    description: '(in-house browser codecs and crates)',
+    href: getRepositoryBlobUrl('docs/RUST.md'),
+  },
+  {
+    label: 'Contributing guide',
+    description: '(local setup, checks, and pull requests)',
+    href: getRepositoryBlobUrl('CONTRIBUTING.md'),
+  },
+  {
+    label: 'GitHub Discussions',
+    description: '(questions, ideas, and community help)',
+    href: getRepositoryDiscussionsUrl(),
+  },
+] as const;
+
+function SelfHostingSection() {
+  return (
+    <section id="self-hosting" aria-labelledby="self-hosting-title" className="mb-10 min-w-0 scroll-mt-6">
+      <ArticleHeading id="self-hosting">
+        <span id="self-hosting-title">Self-hosting and developer docs</span>
+      </ArticleHeading>
+      <p className="mb-4 text-fg-soft">
+        Run QRCraftly on your own infrastructure, inspect the Rust encoder, or join the community on GitHub.
+      </p>
+      <ul className="list-disc space-y-2 pl-5 text-fg-soft">
+        {DEVELOPER_DOC_LINKS.map((item) => (
+          <li key={item.href}>
+            <SafeExternalLink href={item.href} className={editorialLinkClasses('standalone', 'gap-1')}>
+              <span>{item.label}</span>
+              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+            </SafeExternalLink>{' '}
+            <span className="text-sm text-fg-muted">{item.description}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const SECTIONS: readonly ArticleSection[] = [
   { id: 'summary', label: 'What happens to your data' },
   { id: 'verify-build', label: 'Verify this build' },
+  { id: 'self-hosting', label: 'Self-hosting and developer docs' },
   ...DOC_SECTIONS,
   { id: 'report', label: 'Report a vulnerability' },
   { id: 'content-section', label: 'Questions' },
@@ -377,6 +425,8 @@ export default function Page() {
         </section>
 
         <BuildProvenanceSection />
+
+        <SelfHostingSection />
 
         {DOC_SECTIONS.map((doc) => (
           <DocSection key={doc.id} {...doc} />

@@ -19,7 +19,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
-import { REPOSITORY_URL } from '@/data/repository';
+import { getRepositoryBlobUrl, getRepositoryDiscussionsUrl, REPOSITORY_URL } from '@/data/repository';
 import Page from './+Page';
 
 describe('About Page', () => {
@@ -68,6 +68,22 @@ describe('About Page', () => {
     expect(repoLink).toHaveAttribute('target', '_blank');
     expect(repoLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(repoLink).toHaveClass('underline');
+
+    const howItsBuilt = container.querySelector('section#how-its-built') as HTMLElement;
+    expect(howItsBuilt).not.toBeNull();
+    const expectedDeveloperLinks = [
+      { name: /self-hosting guide/i, href: getRepositoryBlobUrl('docs/public/SELF_HOSTING.md') },
+      { name: /Rust and WebAssembly/i, href: getRepositoryBlobUrl('docs/RUST.md') },
+      { name: /contributing guide/i, href: getRepositoryBlobUrl('CONTRIBUTING.md') },
+      { name: /GitHub Discussions/i, href: getRepositoryDiscussionsUrl() },
+    ];
+    for (const { name, href } of expectedDeveloperLinks) {
+      const link = within(howItsBuilt).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveClass('underline');
+    }
     const tools = container.querySelector('section#tools') as HTMLElement;
     const toolLinks = within(tools).getAllByRole('link').filter((link) => !link.getAttribute('href')?.startsWith('#'));
     expect(toolLinks.length).toBeGreaterThanOrEqual(19);
