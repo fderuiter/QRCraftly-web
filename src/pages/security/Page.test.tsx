@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
 import docsManifest from 'virtual:docs-manifest';
-import { REPOSITORY_URL } from '@/data/repository';
+import { getRepositoryBlobUrl, getRepositoryDiscussionsUrl, REPOSITORY_URL } from '@/data/repository';
 import Page from './+Page';
 
 const SAMPLE_COMMIT = 'a4c9f1209876543210abcdef1234567890abcdef';
@@ -127,11 +127,40 @@ describe('Security Page', () => {
     expect(within(toc).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
       '#summary',
       '#verify-build',
+      '#self-hosting',
       '#security',
       '#compliance',
       '#report',
       '#content-section',
     ]);
+  });
+
+  it('renders a visible #self-hosting section with developer links outside collapsed accordions', () => {
+    const { container } = render(<Page />);
+    const selfHosting = container.querySelector('section#self-hosting') as HTMLElement;
+    expect(selfHosting).not.toBeNull();
+    expect(selfHosting.closest('[hidden]')).toBeNull();
+    expect(within(selfHosting).getByRole('heading', { level: 2, name: /Self-hosting and developer docs/i })).toBeInTheDocument();
+
+    const expectedLinks = [
+      { name: /Self-hosting guide/i, href: getRepositoryBlobUrl('docs/public/SELF_HOSTING.md') },
+      { name: /Rust and WebAssembly architecture/i, href: getRepositoryBlobUrl('docs/RUST.md') },
+      { name: /Contributing guide/i, href: getRepositoryBlobUrl('CONTRIBUTING.md') },
+      { name: /GitHub Discussions/i, href: getRepositoryDiscussionsUrl() },
+    ];
+    for (const { name, href } of expectedLinks) {
+      const link = within(selfHosting).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveClass('inline-flex', 'min-h-6');
+    }
+
+    // Verify heading levels never skip (h1 -> h2 -> h3...)
+    const levels = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6')).map((h) => Number(h.tagName[1]));
+    for (let i = 1; i < levels.length; i++) {
+      expect(levels[i] - levels[i - 1]).toBeLessThanOrEqual(1);
+    }
   });
 
   it('fetches /version.json via same-origin GET and renders live commit, release, and auditor links', async () => {
