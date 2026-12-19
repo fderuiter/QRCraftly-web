@@ -13,7 +13,8 @@ export const SUB_CONTAINER_SPACING_CLASSES = "space-y-4";
 
 export const TEXT_FIELD_CLASSES = `${BASE_INPUT_CLASSES} px-3 py-2`;
 export const TEXT_AREA_CLASSES = `${BASE_INPUT_CLASSES} font-sans px-4 py-2`;
-export const SELECT_CLASSES = `${BASE_INPUT_CLASSES} font-mono px-3 py-2`;
+// WebKit caps native selects at 22px with min-height alone. Match the bulk picker height.
+export const SELECT_CLASSES = `${BASE_INPUT_CLASSES} h-10 px-3 py-2 font-mono`;
 export const ERROR_INPUT_CLASSES = "border-danger";
 
 type EditorialLinkVariant = 'inline' | 'standalone';
