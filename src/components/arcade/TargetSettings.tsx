@@ -27,6 +27,8 @@ import { RangeInput } from '@/components/ui/RangeInput';
 import { getStyleAdaptiveMazePathWidth } from '@/packages/qr-matrix/maze';
 import { ECC_LEVELS, ECC_RECOVERY, type EccLevel, FALLBACK_PAYLOAD } from '@/packages/arcade';
 import type { ArcadeTarget } from '@/packages/arcade/handoff';
+import { QRStyle } from '@/packages/core/types';
+import { PATTERNS } from '@/constants';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
 const PRESETS: readonly { label: string; value: string }[] = [
@@ -57,6 +59,9 @@ interface TargetSettingsProps {
  * @returns The panel.
  */
 export function TargetSettings({ target, onChange, onResetToGenerator, hasGeneratorDesign, usedFallback }: TargetSettingsProps) {
+  const activeStyle = target.style ?? QRStyle.STANDARD;
+  const activeStyleLabel = PATTERNS.find((pattern) => pattern.id === activeStyle)?.label ?? 'Standard Industrial';
+
   return (
     <Card variant="control" className="space-y-4">
       <h2 className="text-sm font-bold text-fg">Target QR</h2>
@@ -116,15 +121,27 @@ export function TargetSettings({ target, onChange, onResetToGenerator, hasGenera
           ))}
         </div>
       </div>
-      <Button variant="secondary" fullWidth onClick={onResetToGenerator}>
-        <RefreshCw className="size-4" aria-hidden="true" />
-        Use my generator design
-      </Button>
-      <p className="text-xs text-fg-muted">
-        {hasGeneratorDesign
-          ? 'Uses the design, colors and content from your generator session.'
-          : "No design yet? You'll get a plain black-and-white code."}
-      </p>
+      <div className="space-y-1.5">
+        <Button variant="secondary" fullWidth onClick={onResetToGenerator}>
+          <RefreshCw className="size-4" aria-hidden="true" />
+          Use my generator design
+        </Button>
+        <div
+          className="flex items-center justify-between rounded-lg border border-line bg-surface-sunken px-3 py-1.5 text-xs"
+          data-testid="arcade-active-style"
+        >
+          <span className="text-fg-muted">Active style</span>
+          <span className="font-semibold text-fg">{activeStyleLabel}</span>
+        </div>
+        <p className="text-xs text-fg-muted">
+          {hasGeneratorDesign
+            ? 'Uses the style, colors, and content from your generator session.'
+            : "No design yet? You'll get a plain black-and-white code."}
+        </p>
+        <p className="text-xs text-fg-muted">
+          Logos, gradients, and outer frames are excluded from arcade durability testing.
+        </p>
+      </div>
 
       {/* Maze Overlay Controls */}
       <div className="border-t border-line pt-4">

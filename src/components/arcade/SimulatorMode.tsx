@@ -23,11 +23,13 @@ import { Card } from '@/components/ui/Card';
 import {
   analyzeDamage,
   applyBlast,
+  ArcadeTargetLayerCache,
   BARRAGE_STRIKES,
-  finderAt,
+  buildArcadeBoardKey,
   isDarkModule,
-  paintScanFrame,
+  paintStyledScanFrame,
   planBarrage,
+  renderPristineArcadeTarget,
   SCAN_FRAME_SIZE,
   SIMULATOR_WEAPONS,
   type SimulatorWeaponId,
@@ -35,6 +37,7 @@ import {
 } from '@/packages/arcade';
 import { useEmpiricalScan, useLatestRef, useReducedMotion } from '@/packages/arcade/client';
 import type { ArcadeTarget } from '@/packages/arcade/handoff';
+import type { MazeData } from '@/packages/qr-matrix/maze';
 import { ArcadeCockpit } from './ArcadeCockpit';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { DefeatModal } from './DefeatModal';
@@ -63,6 +66,10 @@ export interface ModeProps {
   matrix: TargetMatrix;
   /** Whether the QR encoder has finished loading. */
   isEncoderReady: boolean;
+  /** Precomputed playable maze overlay data, or null when disabled/pending. */
+  mazeData?: MazeData | null;
+  /** Revision counter incremented when active maze data changes. */
+  mazeRevision?: number;
   /** Target settings panel. */
   settings: React.ReactNode;
   /** Screen-reader announcements. */
@@ -74,6 +81,8 @@ function drawBoard(
   matrix: TargetMatrix,
   damage: ReadonlySet<number>,
   target: ArcadeTarget,
+  mazeData: MazeData | null,
+  layerCache: ArcadeTargetLayerCache,
   palette: ArenaPalette,
   rings: readonly Ring[],
   cursor: { row: number; col: number } | null
@@ -82,22 +91,29 @@ function drawBoard(
   const cell = BOARD / size;
   ctx.fillStyle = target.bgColor;
   ctx.fillRect(0, 0, BOARD, BOARD);
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const index = r * size + c;
-      const dark = isDarkModule(matrix, r, c);
-      if (damage.has(index)) {
-        // A damaged module reads as the wrong color: dark modules scorch light, light ones char.
-        ctx.fillStyle = palette.damage;
-        ctx.fillRect(c * cell, r * cell, cell, cell);
-        if (!dark) {
-          ctx.fillStyle = palette.char;
-          ctx.fillRect(c * cell + cell * 0.15, r * cell + cell * 0.15, cell * 0.7, cell * 0.7);
-        }
-      } else if (dark) {
-        ctx.fillStyle = finderAt(r, c, size) ? target.eyeColor : target.fgColor;
-        ctx.fillRect(c * cell, r * cell, cell + 0.5, cell + 0.5);
-      }
+
+  const dpr = typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1;
+  const layer = layerCache.getOrRender(matrix, target, Math.round(BOARD * dpr), mazeData);
+  if (layer) {
+    ctx.drawImage(layer, 0, 0, BOARD, BOARD);
+  } else {
+    renderPristineArcadeTarget(ctx, matrix, target, 0, 0, BOARD, mazeData);
+  }
+
+  for (const index of damage) {
+    const r = Math.floor(index / size);
+    const c = index % size;
+    const dark = isDarkModule(matrix, r, c);
+    // A damaged module reads as the wrong color: dark modules scorch light, light ones char.
+    if (dark) {
+      ctx.fillStyle = target.bgColor;
+      ctx.fillRect(c * cell, r * cell, cell + 0.5, cell + 0.5);
+    }
+    ctx.fillStyle = palette.damage;
+    ctx.fillRect(c * cell, r * cell, cell, cell);
+    if (!dark) {
+      ctx.fillStyle = palette.char;
+      ctx.fillRect(c * cell + cell * 0.15, r * cell + cell * 0.15, cell * 0.7, cell * 0.7);
     }
   }
   for (const ring of rings) {
@@ -122,7 +138,13 @@ function drawBoard(
  * @param props - Mode properties.
  * @returns The simulator.
  */
-export function SimulatorMode({ target, matrix, isEncoderReady, settings, announce }: ModeProps) {
+export function SimulatorMode({ target, matrix, isEncoderReady, mazeData = null, mazeRevision = 0, settings, announce }: ModeProps) {
+  const layerCacheRef = useRef<ArcadeTargetLayerCache | null>(null);
+  const getLayerCache = useCallback(() => {
+    if (!layerCacheRef.current) layerCacheRef.current = new ArcadeTargetLayerCache();
+    return layerCacheRef.current;
+  }, []);
+  useEffect(() => () => layerCacheRef.current?.clear(), []);
   const [damage, setDamage] = useState<ReadonlySet<number>>(() => new Set());
   const [weaponId, setWeaponId] = useState<SimulatorWeaponId>('pinpoint');
   const [latency, setLatency] = useState(0);
@@ -145,35 +167,48 @@ export function SimulatorMode({ target, matrix, isEncoderReady, settings, announ
   const instructionsId = useId();
   const analysis = useMemo(() => analyzeDamage(damage, matrix.size, matrix.ecc), [damage, matrix]);
 
-  const capture = useScanFrameCapture((ctx) =>
-    paintScanFrame(ctx, SCAN_FRAME_SIZE, matrix.size, 4, (r, c) => isDarkModule(matrix, r, c) !== damageRef.current.has(r * matrix.size + c), {
-      fg: target.fgColor,
-      bg: target.bgColor,
-    })
-  );
+  const capture = useScanFrameCapture((ctx) => {
+    const pristineLayer = getLayerCache().getOrRender(matrix, target, SCAN_FRAME_SIZE, mazeData);
+    paintStyledScanFrame(ctx, SCAN_FRAME_SIZE, {
+      matrix,
+      target,
+      mazeData,
+      pristineLayer,
+      paintDamage: (frameCtx, offset, qrPx) => {
+        const cell = qrPx / matrix.size;
+        for (const index of damageRef.current) {
+          const r = Math.floor(index / matrix.size);
+          const c = index % matrix.size;
+          frameCtx.fillStyle = isDarkModule(matrix, r, c) ? target.bgColor : target.fgColor;
+          frameCtx.fillRect(offset + c * cell, offset + r * cell, cell + 0.5, cell + 0.5);
+        }
+      },
+    });
+  });
+  const boardId = buildArcadeBoardKey(matrix, target, rebuilds, isEncoderReady, mazeRevision);
   const scan = useEmpiricalScan({
     captureFrame: capture,
     expectedPayload: () => matrix.payload,
     isInputActive: () => drawingRef.current,
-    boardKey: `${matrix.payload}|${matrix.ecc}|${target.fgColor}|${target.bgColor}|${rebuilds}|${isEncoderReady ? 'ready' : 'blank'}`,
+    boardKey: boardId,
   });
   const { defeatOpen, closeDefeat } = useArcadeStatus(analysis, scan.state, announce);
   const requestScan = scan.request;
 
-  const scene = useLatestRef({ matrix, target, palette, cursor });
+  const scene = useLatestRef({ matrix, target, mazeData, palette, cursor });
   const redraw = useCallback(() => {
     const s = scene.current;
-    drawRef.current((ctx) => drawBoard(ctx, s.matrix, damageRef.current, s.target, s.palette, ringsRef.current, s.cursor));
+    drawRef.current((ctx) => drawBoard(ctx, s.matrix, damageRef.current, s.target, s.mazeData, getLayerCache(), s.palette, ringsRef.current, s.cursor));
     // `scene` and `drawRef` are stable refs; `drawRef` is declared below because useArenaCanvas
     // needs `redraw` first, so listing it here would read it before initialisation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [getLayerCache]);
   const { canvasRef, draw, toArena } = useArenaCanvas(BOARD, BOARD, redraw);
   const drawRef = useLatestRef(draw);
 
   useEffect(() => {
     redraw();
-  }, [damage, matrix, target, palette, cursor, redraw]);
+  }, [damage, matrix, target, mazeData, palette, cursor, redraw]);
 
   useEffect(() => () => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);

@@ -156,3 +156,89 @@ test.describe('QR Arcade arena across the 1024px layout switch', () => {
     });
   }
 });
+
+test.describe('QR Arcade generator styles and maze overlay', () => {
+  /** Computes a fast FNV-1a pixel fingerprint and checks for any transparent hole in the QR area. */
+  const snapshotCanvas = (page: Page, testId: string) =>
+    page.getByTestId(testId).evaluate((node) => {
+      const canvas = node as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return { hash: '', hasTransparentPixel: false };
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let hash = 2166136261;
+      let hasTransparentPixel = false;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 255) hasTransparentPixel = true;
+        hash ^= data[i];
+        hash = Math.imul(hash, 16777619);
+        hash ^= data[i + 1];
+        hash = Math.imul(hash, 16777619);
+        hash ^= data[i + 2];
+        hash = Math.imul(hash, 16777619);
+      }
+      return { hash: (hash >>> 0).toString(16), hasTransparentPixel };
+    });
+
+  for (const [mode, testId] of [
+    ['blaster', 'arcade-blaster-canvas'],
+    ['simulator', 'arcade-simulator-canvas'],
+  ] as const) {
+    test(`renders distinct pixels for every maze overlay control in ${mode} without punching transparent holes`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`/arcade?mode=${mode}`);
+      await page.waitForSelector('main[data-hydrated="true"]');
+      await expect(page.getByTestId('arcade-active-style')).toContainText('Standard Industrial');
+
+      const baseline = await snapshotCanvas(page, testId);
+      expect(baseline.hasTransparentPixel).toBe(false);
+
+      // 1. Enable Playable Maze Overlay
+      await page.locator('label', { hasText: 'Playable Maze Overlay' }).click();
+      await expect.poll(async () => (await snapshotCanvas(page, testId)).hash).not.toBe(baseline.hash);
+      const mazeOn = await snapshotCanvas(page, testId);
+      expect(mazeOn.hasTransparentPixel).toBe(false);
+
+      // 2. Toggle Finder Pattern Bridges
+      await page.locator('label', { hasText: 'Finder Pattern Bridges' }).click();
+      await expect.poll(async () => (await snapshotCanvas(page, testId)).hash).not.toBe(mazeOn.hash);
+      const bridgesOff = await snapshotCanvas(page, testId);
+      expect(bridgesOff.hasTransparentPixel).toBe(false);
+
+      // 3. Change Maze Path Width
+      await page.locator('#arcade-maze-path-width').fill('0.45');
+      await expect.poll(async () => (await snapshotCanvas(page, testId)).hash).not.toBe(bridgesOff.hash);
+      const wideMaze = await snapshotCanvas(page, testId);
+      expect(wideMaze.hasTransparentPixel).toBe(false);
+
+      // 4. Change Maze Path Color
+      await page.locator('#arcade-maze-color').fill('#10b981');
+      await expect.poll(async () => (await snapshotCanvas(page, testId)).hash).not.toBe(wideMaze.hash);
+      const greenMaze = await snapshotCanvas(page, testId);
+      expect(greenMaze.hasTransparentPixel).toBe(false);
+
+      // 5. Toggle Show Maze Solution
+      await page.locator('label', { hasText: 'Show Maze Solution' }).click();
+      await expect.poll(async () => (await snapshotCanvas(page, testId)).hash).not.toBe(greenMaze.hash);
+      const solutionOn = await snapshotCanvas(page, testId);
+      expect(solutionOn.hasTransparentPixel).toBe(false);
+    });
+  }
+
+  test('carries generator module style to /arcade and renders distinct styled modules in both modes', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/arcade?mode=simulator');
+    await page.waitForSelector('main[data-hydrated="true"]');
+    const standardSnap = await snapshotCanvas(page, 'arcade-simulator-canvas');
+
+    // Stage a Modern Soft design from the generator
+    await page.goto('/');
+    await page.waitForSelector('main[data-hydrated="true"]');
+    await page.getByRole('radio', { name: /Select Modern Soft pattern/ }).click();
+    await page.getByRole('button', { name: 'Stress Test in Arcade' }).click();
+    await expect(page).toHaveURL(arcadeUrl());
+    await expect(page.getByTestId('arcade-active-style')).toContainText('Modern Soft');
+
+    await page.getByRole('tab', { name: 'Damage Simulator' }).click();
+    await expect.poll(async () => (await snapshotCanvas(page, 'arcade-simulator-canvas')).hash).not.toBe(standardSnap.hash);
+  });
+});

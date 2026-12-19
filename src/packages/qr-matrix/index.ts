@@ -26,6 +26,8 @@ export {
   type LogoMetrics,
   type LayoutMetrics,
 } from './lib/utils';
-export type { ModuleRenderOptions } from './lib/modules';
+export { renderModules, type ModuleRenderOptions } from './lib/modules';
+export { renderEyes } from './lib/eyes';
+export type { RenderSurface } from './lib/surface';
 export { isFinderPattern, type Contour } from './lib/fluid';
 export type { MazeData } from './lib/maze';
