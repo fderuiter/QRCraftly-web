@@ -24,7 +24,7 @@ import { TextField } from '@/components/ui/TextField';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { ColorInput } from '@/components/ui/ColorInput';
 import { RangeInput } from '@/components/ui/RangeInput';
-import { getStyleAdaptiveMazePathWidth } from '@/packages/qr-matrix/maze';
+import { getStyleAdaptiveMazePathWidth } from '@/packages/qr-matrix/maze-sizing';
 import { ECC_LEVELS, ECC_RECOVERY, type EccLevel, FALLBACK_PAYLOAD } from '@/packages/arcade';
 import type { ArcadeTarget } from '@/packages/arcade/handoff';
 import { QRStyle } from '@/packages/core/types';

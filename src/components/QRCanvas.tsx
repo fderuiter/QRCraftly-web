@@ -17,22 +17,21 @@
 */
 
 import React, { useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo } from 'react';
-import { type QRConfig, SocialFormat, type QRModules } from '@/packages/core/types';
+import { type QRConfig, SocialFormat, TemplateStyle, type QRModules } from '@/packages/core/types';
 import { createSupervisedWorker, type SupervisedWorker } from '@/packages/core/worker';
-import { drawWithTemplate } from '@/packages/qr-export';
 import { useImage } from '../hooks/useImage';
 import { describeViolation, getQrTypeLabel } from '@/packages/qr-payload/core';
 import { validateConfigWithRegistry, loadGeneratorContract } from '@/packages/qr-payload/contracts';
 import { Alert } from './ui/Alert';
 import { useOptionalQRStoreSelector } from '../context/QRContext';
-import { loadMosaicSource } from '@/packages/qr-matrix/mosaic';
-import { buildMatrix, drawQR, QrEncodeError, type QrEncoder } from '@/packages/qr-matrix';
+import { buildMatrix, drawQR, ensureRenderEngines, hasRequiredRenderEngines, QrEncodeError, type QrEncoder } from '@/packages/qr-matrix';
 import { getQrCanvasRuntime } from '../utils/qrCanvasRuntime';
 import { tooLongMessage, type PreviewFailure } from '../utils/previewFailure';
 import { calculateCanvasDimensions } from './qr-canvas/canvasDimensions';
 import { crossfadeFrom } from './qr-canvas/crossfade';
 import { scheduleVirtualRender, type RenderedInfo, type ScheduledRender } from './qr-canvas/virtualRender';
 import { hasPaintConfigChanged } from './qr-canvas/paintDependencies';
+import { getTemplateRenderer, loadTemplateRenderer } from './qr-canvas/templateLoader';
 import { useMazeData } from './qr-canvas/useMazeData';
 import { useQrAnimation } from './qr-canvas/useQrAnimation';
 
@@ -141,13 +140,81 @@ function QRCanvas({
     const url = activeConfig.mosaicImageUrl;
     if (!url) return;
     let isCurrent = true;
-    loadMosaicSource(url).then((source) => {
-      if (isCurrent && source) setMosaicSourceVersion((v) => v + 1);
-    });
+    Promise.all([
+      import('@/packages/qr-matrix/mosaic').then(({ loadMosaicSource }) => loadMosaicSource(url)),
+      ensureRenderEngines({ mosaicImageUrl: url }),
+    ])
+      .then(([source]) => {
+        if (isCurrent && source) setMosaicSourceVersion((v) => v + 1);
+      })
+      .catch((err) => {
+        if (isCurrent) console.warn('Mosaic engine failed to load:', err);
+      });
     return () => {
       isCurrent = false;
     };
   }, [activeConfig.mosaicImageUrl]);
+
+  // Load optional style engines and template renderer on demand, repainting once ready
+  // and discarding stale loads if config changes before the dynamic import resolves.
+  const [engineVersion, setEngineVersion] = useState(0);
+  const {
+    style: activeStyle,
+    isBorderEnabled: activeIsBorderEnabled,
+    borderSize: activeBorderSize,
+    frameStyle: activeFrameStyle,
+    isMazeEnabled: activeIsMazeEnabled,
+    mosaicImageUrl: activeMosaicImageUrl,
+    templateStyle: activeTemplateStyle,
+    socialFormat: activeSocialFormat,
+  } = activeConfig;
+  const needsTemplate =
+    activeTemplateStyle !== TemplateStyle.NONE ||
+    activeSocialFormat !== SocialFormat.SQUARE_1_1;
+  useEffect(() => {
+    const engineConfig = {
+      style: activeStyle,
+      isBorderEnabled: activeIsBorderEnabled,
+      borderSize: activeBorderSize,
+      frameStyle: activeFrameStyle,
+      isMazeEnabled: activeIsMazeEnabled,
+      mosaicImageUrl: activeMosaicImageUrl,
+    };
+    const missingEngines = !hasRequiredRenderEngines(engineConfig);
+    const missingTemplate = needsTemplate && !getTemplateRenderer();
+    if (!missingEngines && !missingTemplate) return;
+
+    let isCurrent = true;
+    const tasks: Promise<unknown>[] = [];
+    if (missingEngines) {
+      tasks.push(ensureRenderEngines(engineConfig));
+    }
+    if (missingTemplate) {
+      tasks.push(loadTemplateRenderer());
+    }
+    Promise.all(tasks)
+      .then(() => {
+        if (isCurrent) {
+          setEngineVersion((v) => v + 1);
+        }
+      })
+      .catch((err) => {
+        if (isCurrent) {
+          console.warn('Optional QR style engine failed to load:', err);
+        }
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [
+    activeStyle,
+    activeIsBorderEnabled,
+    activeBorderSize,
+    activeFrameStyle,
+    activeIsMazeEnabled,
+    activeMosaicImageUrl,
+    needsTemplate,
+  ]);
 
   // The latest config and images, read by stable paint callbacks without rebuilding them.
   const configRef = useRef(activeConfig);
@@ -248,12 +315,15 @@ function QRCanvas({
     canvas.height = dims.pixelHeight;
 
     if (dims.useTemplate) {
-      ctx.save();
-      ctx.scale(dims.pixelRatio, dims.pixelRatio);
+      const templateRenderer = getTemplateRenderer();
+      if (templateRenderer) {
+        ctx.save();
+        ctx.scale(dims.pixelRatio, dims.pixelRatio);
 
-      drawWithTemplate(ctx, modules, currentConfig, { logoImg: currentLogoImg, borderLogoImg: currentBorderLogoImg, width: dims.displayWidth, height: dims.displayHeight, moduleCount: modules.size, mazeData: computedMazeDataRef.current });
+        templateRenderer.drawWithTemplate(ctx, modules, currentConfig, { logoImg: currentLogoImg, borderLogoImg: currentBorderLogoImg, width: dims.displayWidth, height: dims.displayHeight, moduleCount: modules.size, mazeData: computedMazeDataRef.current });
 
-      ctx.restore();
+        ctx.restore();
+      }
     } else {
       drawQR(ctx, modules, currentConfig, currentLogoImg, currentBorderLogoImg, currentSize, computedMazeDataRef.current);
     }
@@ -495,6 +565,7 @@ function QRCanvas({
   const prevPaintInputsRef = useRef<{
     config: QRConfig;
     mosaicSourceVersion: number;
+    engineVersion: number;
     logoImg: HTMLImageElement | null;
     borderLogoImg: HTMLImageElement | null;
     size: number;
@@ -508,6 +579,7 @@ function QRCanvas({
     prevPaintInputsRef.current = {
       config: activeConfig,
       mosaicSourceVersion,
+      engineVersion,
       logoImg,
       borderLogoImg,
       size,
@@ -526,15 +598,19 @@ function QRCanvas({
 
     if (didPaintInputsChange) {
       paintMatrix(lastModulesRef.current);
+    } else if (prev.engineVersion !== engineVersion) {
+      repaintCanvasOnly(lastModulesRef.current);
     }
   }, [
     activeConfig,
     mosaicSourceVersion,
+    engineVersion,
     logoImg,
     borderLogoImg,
     size,
     activeIsAnimating,
     paintMatrix,
+    repaintCanvasOnly,
   ]);
 
   const typeLabel = getQrTypeLabel(config.type);

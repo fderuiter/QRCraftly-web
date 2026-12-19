@@ -68,9 +68,9 @@ class FakeMazeWorker extends EventTarget implements Worker {
 const modules: QRModules = { size: 21, get: (row, col) => (row + col) % 2 === 0 };
 const mazeOn: QRConfig = { ...DEFAULT_CONFIG, isMazeEnabled: true };
 
-function setup(createMazeWorker: () => Worker | null) {
+function setup(createMazeWorker: () => Worker | null, isMazeEnabled: boolean = true) {
   const restore = setQrCanvasRuntime({ createMazeWorker });
-  const configRef: RefObject<QRConfig> = { current: mazeOn };
+  const configRef: RefObject<QRConfig> = { current: isMazeEnabled ? mazeOn : { ...DEFAULT_CONFIG, isMazeEnabled: false } };
   const view = renderHook(() => useMazeData(configRef));
   return { ...view, configRef, restore };
 }
@@ -100,11 +100,33 @@ describe('useMazeData worker recovery (#1709)', () => {
     vi.restoreAllMocks();
   });
 
-  it('replays the interrupted calculation on a replacement worker after one crash', () => {
+  it('defers maze worker creation until isMazeEnabled becomes true', async () => {
+    const { workers, create } = workerFactory();
+    const hook = setup(create, false);
+    restore = hook.restore;
+    expect(create).not.toHaveBeenCalled();
+    act(() => hook.result.current.requestMaze(modules));
+    expect(create).not.toHaveBeenCalled();
+    expect(workers).toHaveLength(0);
+
+    hook.configRef.current = { ...DEFAULT_CONFIG, isMazeEnabled: true };
+    await act(async () => {
+      hook.result.current.requestMaze(modules);
+      await Promise.resolve();
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(workers).toHaveLength(1);
+    expect(workers[0].posted).toHaveLength(1);
+  });
+
+  it('replays the interrupted calculation on a replacement worker after one crash', async () => {
     const { workers, create } = workerFactory();
     const hook = setup(create);
     restore = hook.restore;
-    act(() => hook.result.current.requestMaze(modules));
+    await act(async () => {
+      hook.result.current.requestMaze(modules);
+      await Promise.resolve();
+    });
     expect(workers[0].posted).toHaveLength(1);
 
     act(() => workers[0].crash());

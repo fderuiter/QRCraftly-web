@@ -18,8 +18,8 @@
 
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { type QRConfig, type QRModules, QRStyle, QRType } from '@/packages/core/types';
-import { getLogoMetrics, renderEyes, renderModules, type RenderSurface } from '@/packages/qr-matrix';
-import { getStyleAdaptiveMazePathWidth, renderMaze, type MazeData } from '@/packages/qr-matrix/maze';
+import { getLogoMetrics, renderEyes, renderModules, renderRegisteredMaze, type MazeData, type RenderSurface } from '@/packages/qr-matrix';
+import { getStyleAdaptiveMazePathWidth } from '@/packages/qr-matrix/maze-sizing';
 import type { ArcadeTarget } from '../handoff';
 import type { TargetMatrix } from './matrix';
 
@@ -204,7 +204,7 @@ export function renderPristineArcadeTarget(
 
   renderModules(ctx, modules, config, drawX, drawY, cellSize, matrix.size, logoMetrics, false);
   if (config.isMazeEnabled && mazeData !== null) {
-    renderMaze(ctx, modules, config, drawX, drawY, cellSize, matrix.size, mazeData);
+    renderRegisteredMaze(ctx, modules, config, drawX, drawY, cellSize, matrix.size, mazeData);
   }
   renderEyes(ctx, config, drawX, drawY, cellSize, matrix.size);
 }

@@ -19,7 +19,8 @@
 import { type QRConfig, type QRModules, TemplateStyle, SocialFormat } from '@/packages/core/types';
 import { SvgContext, type SvgImageRef } from './svgContext';
 import type { SvgScene } from './sceneTypes';
-import { drawWithTemplate, SOCIAL_DIMENSIONS } from './templateRenderer';
+import { drawWithTemplate } from './templateRenderer';
+import { SOCIAL_DIMENSIONS } from './socialDimensions';
 import { getQrTypeLabel } from '@/packages/qr-payload/core';
 
 import { SafeUrlPipeline, normalizeUrl } from '@/packages/core/url';
@@ -35,8 +36,7 @@ import {
 
 import { getCachedAsset, setCachedAsset } from './assetCache';
 import { validateConfigAsync, getQrTypeDescriptionAsync } from '@/packages/qr-payload/contracts';
-import { buildMatrix, loadQrEncoder, type ModuleRenderOptions } from '@/packages/qr-matrix';
-import { loadMosaicSource } from '@/packages/qr-matrix/mosaic';
+import { buildMatrix, ensureRenderEngines, loadQrEncoder, type ModuleRenderOptions } from '@/packages/qr-matrix';
 import { isCanvasScannable } from '@/packages/scannability/scan';
 
 /**
@@ -445,10 +445,14 @@ async function renderQRContext(
   const hasLogo = Boolean(config.logoUrl);
   const hasBorderLogo = Boolean(config.isBorderEnabled && config.borderLogoUrl);
 
+  const mosaicUrl = config.mosaicImageUrl;
   const [logoDataUrl, borderLogoDataUrl] = await Promise.all([
     toDataUrl(config.logoUrl),
     toDataUrl(config.isBorderEnabled ? config.borderLogoUrl : null),
-    config.mosaicImageUrl ? loadMosaicSource(config.mosaicImageUrl).catch(() => null) : null,
+    ensureRenderEngines(config),
+    mosaicUrl
+      ? import('@/packages/qr-matrix/mosaic').then(({ loadMosaicSource }) => loadMosaicSource(mosaicUrl).catch(() => null))
+      : null,
   ]);
   const [logoImg, borderLogoImg] = await Promise.all([
     makeImgProxy(logoDataUrl),

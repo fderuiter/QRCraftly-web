@@ -23,15 +23,24 @@
  * own decoder, and the frame or badge must still be visible on top of the background.
  */
 
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { qrEncoder as QRCode } from '../../../../tests/fixtures/qrEncoder';
 import { qrReader } from '../../../../tests/fixtures/qrReader';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { EyeShape, type QRConfig, QRStyle, QRErrorCorrectionLevel } from '@/packages/core/types';
-import { drawQRInternal } from '../index';
+import { drawQRInternal, ensureRenderEngines } from '../index';
 import { calculateLayout } from '../lib/utils';
 import { clearFluidCache } from '../lib/fluid';
 import { RasterContext, toContext } from '../../../../tests/fixtures/rasterContext';
+
+beforeAll(async () => {
+  await ensureRenderEngines({
+    style: QRStyle.FLUID,
+    isBorderEnabled: true,
+    borderSize: 0.1,
+    frameStyle: 'banner',
+  });
+});
 
 const VALUE = 'https://example.com';
 const SIZE = 480;

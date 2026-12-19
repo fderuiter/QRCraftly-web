@@ -472,31 +472,8 @@ export function generateMaze(modules: QRModules, config: QRConfig, size: number)
   return result;
 }
 
-/**
- * Calculates the style-adaptive default maze path width clearance limit.
- * Standard range: 0.10 to 0.50 (10% to 50% of cell size).
- */
-export function getStyleAdaptiveMazePathWidth(style?: QRStyle, configPathWidth?: number): number {
-  if (typeof configPathWidth === 'number' && !isNaN(configPathWidth)) {
-    return Math.max(0.10, Math.min(0.50, configPathWidth));
-  }
-  switch (style) {
-    case QRStyle.STARBURST:
-      return 0.12;
-    case QRStyle.HIVE:
-      return 0.15;
-    case QRStyle.FLUID:
-    case QRStyle.CIRCUIT:
-      return 0.18;
-    case QRStyle.SWISS:
-      return 0.20;
-    case QRStyle.STANDARD:
-    case QRStyle.MODERN:
-    case QRStyle.GRUNGE:
-    default:
-      return 0.25;
-  }
-}
+import { getStyleAdaptiveMazePathWidth } from './mazeSizing';
+export { getStyleAdaptiveMazePathWidth };
 
 /**
  * Draws the clearance halo shape for a specific module cell.

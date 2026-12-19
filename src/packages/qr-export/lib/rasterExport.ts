@@ -18,11 +18,11 @@
 
 import { type QRConfig, SocialFormat, TemplateStyle } from '@/packages/core/types';
 import { validateConfigAsync } from '@/packages/qr-payload/contracts';
-import { buildMatrix, drawQRInternal, loadQrEncoder, type QrEncoder } from '@/packages/qr-matrix';
-import { generateMaze, getCachedMaze, getMazeCacheKey, storeMaze, type MazeData } from '@/packages/qr-matrix/maze';
-import { getMosaicSource, loadMosaicSource } from '@/packages/qr-matrix/mosaic';
+import { buildMatrix, drawQRInternal, ensureRenderEngines, loadQrEncoder, type QrEncoder } from '@/packages/qr-matrix';
+import type { MazeData } from '@/packages/qr-matrix/maze';
 import { getCachedAsset } from './assetCache';
-import { drawWithTemplate, SOCIAL_DIMENSIONS } from './templateRenderer';
+import { drawWithTemplate } from './templateRenderer';
+import { SOCIAL_DIMENSIONS } from './socialDimensions';
 import { PayloadRejectedError } from './svgExport';
 
 /** How long an export waits for a logo image before drawing without it. */
@@ -78,11 +78,15 @@ function loadImage(url: string | null | undefined): Promise<HTMLImageElement | n
  * @param config - Shared styling configuration for the batch.
  */
 export async function preloadRasterAssets(config: QRConfig): Promise<PreloadedRasterAssets> {
+  const mosaicUrl = config.mosaicImageUrl;
   const [encoder, logoImg, borderLogoImg] = await Promise.all([
     loadQrEncoder(),
     loadImage(config.logoUrl),
     loadImage(config.isBorderEnabled ? config.borderLogoUrl : null),
-    config.mosaicImageUrl ? loadMosaicSource(config.mosaicImageUrl) : null,
+    ensureRenderEngines(config),
+    mosaicUrl
+      ? import('@/packages/qr-matrix/mosaic').then(({ loadMosaicSource }) => loadMosaicSource(mosaicUrl))
+      : null,
   ]);
   return { encoder, logoImg, borderLogoImg };
 }
@@ -112,23 +116,27 @@ export async function renderQRRaster(
 
   const needsLogo = options?.logoImg === undefined && Boolean(config.logoUrl);
   const needsBorderLogo = options?.borderLogoImg === undefined && Boolean(config.isBorderEnabled && config.borderLogoUrl);
-  const needsMosaic = Boolean(config.mosaicImageUrl && !getMosaicSource(config.mosaicImageUrl));
+  const mosaicUrl = config.mosaicImageUrl;
 
   let logoImg: HTMLImageElement | null = options?.logoImg ?? null;
   let borderLogoImg: HTMLImageElement | null = options?.borderLogoImg ?? null;
 
-  if (needsLogo || needsBorderLogo || needsMosaic) {
-    const [loadedLogo, loadedBorderLogo] = await Promise.all([
-      needsLogo ? loadImage(config.logoUrl) : logoImg,
-      needsBorderLogo ? loadImage(config.borderLogoUrl) : borderLogoImg,
-      needsMosaic && config.mosaicImageUrl ? loadMosaicSource(config.mosaicImageUrl) : null,
-    ]);
-    logoImg = loadedLogo;
-    borderLogoImg = loadedBorderLogo;
-  }
+  const [loadedLogo, loadedBorderLogo] = await Promise.all([
+    needsLogo ? loadImage(config.logoUrl) : logoImg,
+    needsBorderLogo ? loadImage(config.borderLogoUrl) : borderLogoImg,
+    ensureRenderEngines(config),
+    mosaicUrl
+      ? import('@/packages/qr-matrix/mosaic').then(({ getMosaicSource, loadMosaicSource }) =>
+          getMosaicSource(mosaicUrl) ? null : loadMosaicSource(mosaicUrl)
+        )
+      : null,
+  ]);
+  logoImg = loadedLogo;
+  borderLogoImg = loadedBorderLogo;
 
   let mazeData: MazeData | null = null;
   if (config.isMazeEnabled) {
+    const { generateMaze, getCachedMaze, getMazeCacheKey, storeMaze } = await import('@/packages/qr-matrix/maze');
     const key = getMazeCacheKey(config, moduleCount, modules);
     mazeData = getCachedMaze(key) ?? null;
     if (!mazeData) {

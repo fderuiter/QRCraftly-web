@@ -25,7 +25,10 @@ export { generateQREps, convertSvgToEps, renderSceneToEps } from './lib/epsExpor
 export { generateQRPdf, convertSvgToPdf, renderSceneToPdf } from './lib/pdfExport';
 export type { SvgScene } from './lib/sceneTypes';
 export { MissingImageError, type ImageDecoder, type VectorExportOptions } from './lib/vectorImages';
-export { drawWithTemplate, SOCIAL_DIMENSIONS } from './lib/templateRenderer';
+/** @publicApi */
+export { drawWithTemplate } from './lib/templateRenderer';
+/** @publicApi */
+export { SOCIAL_DIMENSIONS } from './lib/socialDimensions';
 export {
   renderQRRaster,
   preloadRasterAssets,
@@ -36,4 +39,5 @@ export type { PathCommandVisitor } from './lib/pathParser';
 export { renderWalletCard, walletRefusalReason, WALLET_CARD_SIZE, WALLET_CARD_TEXT_LIMITS, type MeasureText, type WalletCardContext, type WalletCardLine, type WalletCardPlan, type WalletCardText } from './lib/walletCard';
 
 // In-memory cache of logo images as data URLs, shared by the preview and SVG export
+/** @publicApi */
 export { setCachedAsset, convertImageToBase64 } from './lib/assetCache';

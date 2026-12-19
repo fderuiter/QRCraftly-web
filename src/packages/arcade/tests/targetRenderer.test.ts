@@ -16,9 +16,9 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { QRStyle } from '@/packages/core/types';
-import { loadQrEncoder, type RenderSurface } from '@/packages/qr-matrix';
+import { ensureRenderEngines, loadQrEncoder, type RenderSurface } from '@/packages/qr-matrix';
 import { generateMaze, type MazeData } from '@/packages/qr-matrix/maze';
 import type { ArcadeTarget } from '../handoff';
 import {
@@ -32,6 +32,10 @@ import {
   targetMatrixToQrModules,
 } from '../index';
 import { buildTargetLayerKey } from '../lib/targetRenderer';
+
+beforeAll(async () => {
+  await ensureRenderEngines({ style: QRStyle.FLUID, isMazeEnabled: true });
+});
 
 interface RecordedCall {
   op: string;

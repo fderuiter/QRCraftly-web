@@ -18,14 +18,11 @@
 
 import type { QRConfig, QRModules } from '@/packages/core/types';
 import { calculateLayout, getLogoMetrics, getIsCoveredByLogo } from './utils';
-import { renderBorder, renderBorderDecoration } from './border';
 import { createModuleGradient, renderModules, type ModuleRenderOptions } from './modules';
 import { renderEyes } from './eyes';
 import { renderLogo } from './logo';
-import { renderMaze, type MazeData } from './maze';
-import { getCachedMosaicPlan, renderMosaic, DEFAULT_MOSAIC_OPTIONS } from './mosaic';
-import { getMosaicSource } from './mosaicSource';
-import { renderFrame } from './frame';
+import type { MazeData } from './maze';
+import { getBorderEngine, getFrameEngine, getMazeEngine, getMosaicEngine } from './engineStore';
 import type { RenderImage, RenderSurface } from './surface';
 
 /**
@@ -132,18 +129,23 @@ export const drawQRInternal = (
     ctx.fillRect(0, 0, displaySize, displaySize);
   }
 
-  renderFrame(ctx, config, displaySize, layout);
+  if (config.frameStyle && config.frameStyle !== 'none') {
+    getFrameEngine()?.renderFrame(ctx, config, displaySize, layout);
+  }
 
   // The border surrounds the QR box only, which is the whole canvas when there is no frame.
   const hasBorder = config.isBorderEnabled && config.borderSize > 0;
+  const borderEngine = hasBorder ? getBorderEngine() : null;
   const boxX = drawX - quietPx - borderPx;
   const boxY = drawY - quietPx - borderPx;
   const boxSize = drawSize + (quietPx + borderPx) * 2;
   if (hasBorder) {
-    ctx.save();
-    ctx.translate(boxX, boxY);
-    renderBorder(ctx, config, boxSize, borderPx);
-    ctx.restore();
+    if (borderEngine) {
+      ctx.save();
+      ctx.translate(boxX, boxY);
+      borderEngine.renderBorder(ctx, config, boxSize, borderPx);
+      ctx.restore();
+    }
     // Fill the background over the quiet zone and the modules, inside the border band
     if (isBackgroundFilled) {
       ctx.fillStyle = config.bgColor;
@@ -152,14 +154,15 @@ export const drawQRInternal = (
   }
 
   // 4. Render Modules (or the Mosaic QR tiles, which include the finder patterns)
-  const mosaicSource = getMosaicSource(config.mosaicImageUrl);
+  const mosaicEngine = config.mosaicImageUrl ? getMosaicEngine() : null;
+  const mosaicSource = mosaicEngine ? mosaicEngine.getMosaicSource(config.mosaicImageUrl) : undefined;
   let sharedRenderOptions: ModuleRenderOptions | undefined = options;
-  if (mosaicSource) {
-    const plan = getCachedMosaicPlan(modules, mosaicSource, {
-      mode: config.mosaicMode ?? DEFAULT_MOSAIC_OPTIONS.mode,
-      contrast: config.mosaicContrast ?? DEFAULT_MOSAIC_OPTIONS.contrast,
+  if (mosaicEngine && mosaicSource) {
+    const plan = mosaicEngine.getCachedMosaicPlan(modules, mosaicSource, {
+      mode: config.mosaicMode ?? mosaicEngine.DEFAULT_MOSAIC_OPTIONS.mode,
+      contrast: config.mosaicContrast ?? mosaicEngine.DEFAULT_MOSAIC_OPTIONS.contrast,
     });
-    renderMosaic(ctx, plan, drawX, drawY, cellSize, getIsCoveredByLogo(config, moduleCount, logoMetrics));
+    mosaicEngine.renderMosaic(ctx, plan, drawX, drawY, cellSize, getIsCoveredByLogo(config, moduleCount, logoMetrics));
   } else {
     const moduleGradient = (!options?.fgColorDark && !config.fgColorDark && config.gradientType && config.gradientType !== 'none')
       ? (options?.moduleGradient !== undefined ? options.moduleGradient : createModuleGradient(ctx, config, drawX, drawY, drawSize))
@@ -169,7 +172,9 @@ export const drawQRInternal = (
   }
 
   // 4b. Render Maze (if enabled)
-  renderMaze(ctx, modules, config, drawX, drawY, cellSize, moduleCount, mazeData);
+  if (config.isMazeEnabled) {
+    getMazeEngine()?.renderMaze(ctx, modules, config, drawX, drawY, cellSize, moduleCount, mazeData);
+  }
 
   // 5. Render Eyes
   if (!mosaicSource) {
@@ -180,10 +185,10 @@ export const drawQRInternal = (
   renderLogo(ctx, config, logoImg, layout, logoMetrics);
 
   // 7. Render Border Decorations
-  if (hasBorder) {
+  if (hasBorder && borderEngine) {
     ctx.save();
     ctx.translate(boxX, boxY);
-    renderBorderDecoration(ctx, config, boxSize, borderPx, borderLogoImg);
+    borderEngine.renderBorderDecoration(ctx, config, boxSize, borderPx, borderLogoImg);
     ctx.restore();
   }
 };

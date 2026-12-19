@@ -20,11 +20,11 @@
  * Mosaic QR engine tests (issues #1014, #1017, #1018; ADR 0019).
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { planMosaic, rasterizeMosaic, DEFAULT_MOSAIC_OPTIONS, getMosaicSource, loadMosaicSource, type MosaicPlan, type MosaicMode, type MosaicSource } from '../mosaic';
 import { getCachedMosaicPlan, renderMosaic, sampleMosaicGrid, resolveMosaicThresholds, isMosaicFunctionModule } from '../lib/mosaic';
 import { storeMosaicSource, clearMosaicSourceCache } from '../lib/mosaicSource';
-import { drawQRInternal } from '../index';
+import { drawQRInternal, ensureRenderEngines } from '../index';
 import { getLuminanceFromLinearRgb, SRGB_TO_LINEAR_LUT } from '@/packages/core/encoding';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import type { RenderSurface } from '../canvas';
@@ -551,6 +551,10 @@ describe('drawQRInternal with a mosaic', () => {
   const url = 'data:image/png;base64,mosaic-test';
   const config: QRConfig = { ...(DEFAULT_CONFIG as QRConfig), mosaicImageUrl: url, mosaicMode: 'tiles', mosaicContrast: 1 };
   const modules = encode('https://qrcraftly.com/', 'H');
+
+  beforeAll(async () => {
+    await ensureRenderEngines({ mosaicImageUrl: url });
+  });
 
   beforeEach(() => clearMosaicSourceCache());
 
