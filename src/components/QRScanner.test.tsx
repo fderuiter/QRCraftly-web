@@ -1424,4 +1424,162 @@ describe('QRScanner Component', () => {
       expect(screen.getByRole('radio', { name: 'Image' })).toHaveFocus();
     });
   });
+
+  describe('Continuous scan mode, multi-image queue, 500-item history, and structured actions', () => {
+    it('keeps the camera running in continuous mode, logs multiple codes, and pauses when Review is clicked', async () => {
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      await settle();
+
+      const toggle = screen.getByRole('button', { name: 'Continuous scan' });
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+      await act(async () => {
+        fireEvent.click(toggle);
+      });
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(window.localStorage.length).toBe(0);
+
+      await decode('https://example.com/item-1');
+      await decode('https://example.org/item-2');
+
+      expect(liveTracks()).toBe(1);
+      expect(screen.queryByRole('heading', { name: 'QR code found' })).not.toBeInTheDocument();
+      const statusBar = screen.getByTestId('continuous-scan-bar');
+      expect(statusBar).toHaveTextContent('2 scanned');
+      expect(statusBar).toHaveTextContent('URL, example.org');
+      expect(screen.getByText('Recent scans in this tab (2)')).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+      });
+      expect(screen.getByRole('heading', { name: 'QR code found' })).toBeInTheDocument();
+      expect(screen.getByTestId('scan-result-host')).toHaveTextContent('example.org');
+      expect(liveTracks()).toBe(0);
+    });
+
+    it('retains up to 500 unique items in volatile history and clears them with Clear history', async () => {
+      const { rememberScan, HISTORY_LIMIT } = await import('./scanner/scanHistory');
+      expect(HISTORY_LIMIT).toBe(500);
+      for (let i = 1; i <= 505; i++) {
+        rememberScan(describeScan(`https://example.com/code-${i}`));
+      }
+
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      await settle();
+
+      expect(screen.getByText('Recent scans in this tab (500)')).toBeInTheDocument();
+      expect(screen.getByTestId('scan-history-list')).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+
+      const clearBtn = screen.getByRole('button', { name: 'Clear history' });
+      await act(async () => {
+        fireEvent.click(clearBtn);
+      });
+      expect(screen.queryByText(/Recent scans in this tab/)).not.toBeInTheDocument();
+    });
+
+    it('decodes multiple dropped images sequentially without opening ScanResultSheet and reports failed files', async () => {
+      let callCount = 0;
+      globalThis.mockWorkerControl.setInterceptor((msg, worker) => {
+        callCount += 1;
+        const current = callCount;
+        setTimeout(() => {
+          if (current === 2) {
+            worker.dispatchMessage({
+              status: 'fail',
+              sequenceId: msg.sequenceId,
+              error: 'No QR code found',
+              buffer: msg.buffer || new ArrayBuffer(0),
+            });
+          } else {
+            worker.dispatchMessage({
+              status: 'pass',
+              sequenceId: msg.sequenceId,
+              decodedData: `https://example.com/batch-${current}`,
+              buffer: msg.buffer || new ArrayBuffer(0),
+            });
+          }
+        }, 0);
+      });
+
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+
+      const input = screen.getByLabelText('Upload QR code image file');
+      expect(input).toHaveAttribute('multiple');
+
+      const files = [
+        new File(['png'], 'first.png', { type: 'image/png' }),
+        new File(['png'], 'unreadable.png', { type: 'image/png' }),
+        new File(['png'], 'third.png', { type: 'image/png' }),
+      ];
+
+      await act(async () => {
+        fireEvent.drop(screen.getByTestId('qr-scanner'), { dataTransfer: { files } });
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('image-batch-summary')).toHaveTextContent('Decoded 2 of 3 images');
+      });
+      expect(screen.queryByRole('heading', { name: 'QR code found' })).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('unreadable.png');
+      expect(screen.getByText('Recent scans in this tab (2)')).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('renders structured actions in ScanResultSheet for vCard, Calendar, Wi-Fi, Phone, SMS, and Email', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      await settle();
+
+      // 1. MECard contact -> Download .vcf + Call + Send Email
+      await decode('MECARD:N:Lovelace,Ada;TEL:+15551234567;EMAIL:ada@example.com;;');
+      const vcfBtn = await screen.findByRole('button', { name: 'Download .vcf' });
+      expect(screen.getByRole('link', { name: 'Call' })).toHaveAttribute('href', 'tel:+15551234567');
+      expect(screen.getByRole('link', { name: 'Send Email' })).toHaveAttribute('href', 'mailto:ada@example.com');
+      fireEvent.click(vcfBtn);
+      const vcfCall = vi.mocked(downloadManager.triggerFileDownload).mock.calls.at(-1);
+      expect(vcfCall?.[1]).toBe('Ada-Lovelace.vcf');
+      expect(vcfCall?.[2]).toBe('text/vcard;charset=utf-8');
+      expect(new TextDecoder('utf-8').decode(vcfCall?.[0])).toContain('BEGIN:VCARD');
+      expect(await axe(container)).toHaveNoViolations();
+
+      // 2. Calendar event -> Download .ics
+      fireEvent.click(screen.getByRole('button', { name: 'Scan another' }));
+      await settle();
+      await decode('BEGIN:VEVENT\nSUMMARY:Launch Party\nDTSTART:20261003T100000Z\nEND:VEVENT');
+      fireEvent.click(await screen.findByRole('button', { name: 'Download .ics' }));
+      const icsCall = vi.mocked(downloadManager.triggerFileDownload).mock.calls.at(-1);
+      expect(icsCall?.[1]).toBe('Launch-Party.ics');
+      expect(icsCall?.[2]).toBe('text/calendar;charset=utf-8');
+      expect(new TextDecoder('utf-8').decode(icsCall?.[0])).toContain('BEGIN:VCALENDAR');
+
+      // 3. Wi-Fi -> Copy password & Copy network name
+      fireEvent.click(screen.getByRole('button', { name: 'Scan another' }));
+      await settle();
+      await decode('WIFI:T:WPA;S:GuestNet;P:topsecret;;');
+      const copyPasswordBtn = await screen.findByRole('button', { name: 'Copy password' });
+      await act(async () => {
+        fireEvent.click(copyPasswordBtn);
+      });
+      expect(writeText).toHaveBeenLastCalledWith('topsecret');
+      expect(screen.getByRole('button', { name: 'Password copied' })).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy network name' }));
+      });
+      expect(writeText).toHaveBeenLastCalledWith('GuestNet');
+      expect(screen.getByRole('button', { name: 'Network name copied' })).toBeInTheDocument();
+
+      // 4. SMS -> Send SMS
+      fireEvent.click(screen.getByRole('button', { name: 'Scan another' }));
+      await settle();
+      await decode('SMSTO:+15559990000:Hello');
+      expect(await screen.findByRole('link', { name: 'Send SMS' })).toHaveAttribute('href', 'sms:+15559990000?body=Hello');
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
 });

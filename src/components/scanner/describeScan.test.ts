@@ -62,4 +62,44 @@ describe('describeScan', () => {
     expect(scan.link).toBeNull();
     expect(scanHeadline(scan)).toBe('Text');
   });
+
+  it('builds safe structured actions for vCard, MECard, Calendar, Wi-Fi, Phone, SMS, and Email', () => {
+    const vcard = describeScan(
+      'BEGIN:VCARD\nVERSION:3.0\nN:Lovelace;Ada\nFN:Ada Lovelace\nTEL:+1 555-0100\nEMAIL:ada@example.com\nEND:VCARD'
+    );
+    expect(vcard.actions?.downloadVcf?.fileName).toBe('Ada-Lovelace.vcf');
+    expect(vcard.actions?.downloadVcf?.content).toContain('BEGIN:VCARD');
+    expect(vcard.actions?.telHref).toBe('tel:+1555-0100');
+    expect(vcard.actions?.mailtoHref).toBe('mailto:ada@example.com');
+
+    const mecard = describeScan('MECARD:N:Turing,Alan;TEL:+441234567890;EMAIL:alan@example.org;;');
+    expect(mecard.actions?.downloadVcf?.fileName).toBe('Alan-Turing.vcf');
+    expect(mecard.actions?.downloadVcf?.content).toContain('BEGIN:VCARD');
+    expect(mecard.actions?.downloadVcf?.content).toContain('VERSION:3.0');
+    expect(mecard.actions?.telHref).toBe('tel:+441234567890');
+    expect(mecard.actions?.mailtoHref).toBe('mailto:alan@example.org');
+
+    const vevent = describeScan('BEGIN:VEVENT\nSUMMARY:Team Sync\nDTSTART:20261003T100000Z\nEND:VEVENT');
+    expect(vevent.actions?.downloadIcs?.fileName).toBe('Team-Sync.ics');
+    expect(vevent.actions?.downloadIcs?.content).toContain('BEGIN:VCALENDAR');
+    expect(vevent.actions?.downloadIcs?.content).toContain('BEGIN:VEVENT');
+
+    const wifi = describeScan('WIFI:T:WPA;S:OfficeNet;P:s3cr3t;;');
+    expect(wifi.actions?.wifiPassphrase).toBe('s3cr3t');
+    expect(wifi.actions?.wifiSsid).toBe('OfficeNet');
+
+    expect(describeScan('tel:+15551234567').actions?.telHref).toBe('tel:+15551234567');
+    // USSD dialer codes must not get a one-click call action.
+    expect(describeScan('tel:*#06#').actions?.telHref).toBeUndefined();
+
+    expect(describeScan('SMSTO:+15551234567:Hello there').actions?.smsHref).toBe('sms:+15551234567?body=Hello%20there');
+    expect(describeScan('MATMSG:TO:team@example.com;SUB:Hi;BODY:Test;;').actions?.mailtoHref).toBe(
+      'mailto:team@example.com?subject=Hi&body=Test'
+    );
+  });
+
+  it('produces no structured actions for blocked dangerous schemes', () => {
+    expect(describeScan('javascript:alert(1)').actions).toEqual({});
+    expect(describeScan('data:text/html,<script>alert(1)</script>').actions).toEqual({});
+  });
 });

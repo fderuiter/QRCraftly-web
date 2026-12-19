@@ -189,3 +189,106 @@ describe('useImageScan clipboard acquisition (#1704)', () => {
     expect(onFound).not.toHaveBeenCalled();
   });
 });
+
+describe('useImageScan multi-image queue', () => {
+  it('decodes multiple files sequentially, collects per-file failures without aborting, and reports completion', async () => {
+    const order: string[] = [];
+    const scanFile = vi.fn(async (file: File): Promise<ScanResult> => {
+      order.push(file.name);
+      if (file.name === 'bad.png') {
+        return { status: 'fail', data: null, error: 'No QR code found', durationMs: 1 };
+      }
+      return pass(`DATA:${file.name}`);
+    });
+    const onFound = vi.fn();
+    const onBatchFound = vi.fn();
+    const onBatchComplete = vi.fn();
+    const onReading = vi.fn();
+
+    const { result } = renderHook(() =>
+      useImageScan({
+        scanFile,
+        onFound,
+        onBatchFound,
+        onBatchComplete,
+        onStart: vi.fn(),
+        onShowImageMode: vi.fn(),
+        onReading,
+      })
+    );
+
+    const files = [
+      imageFile('one.png'),
+      imageFile('bad.png'),
+      new File(['text'], 'notes.txt', { type: 'text/plain' }),
+      imageFile('two.png'),
+    ];
+
+    await act(async () => {
+      await result.current.processFiles(files);
+    });
+
+    expect(order).toEqual(['one.png', 'bad.png', 'two.png']);
+    expect(onFound).not.toHaveBeenCalled();
+    expect(onBatchFound).toHaveBeenCalledTimes(2);
+    expect(onBatchFound).toHaveBeenNthCalledWith(1, 'DATA:one.png');
+    expect(onBatchFound).toHaveBeenNthCalledWith(2, 'DATA:two.png');
+    expect(onReading).toHaveBeenCalledWith(1, 4);
+    expect(onReading).toHaveBeenCalledWith(4, 4);
+    expect(result.current.fileProcessing).toBe(false);
+    expect(result.current.queueProgress).toBeNull();
+    expect(result.current.batchSummary).toEqual({
+      total: 4,
+      succeeded: 2,
+      failed: [
+        { fileName: 'bad.png', reason: 'No QR code found' },
+        { fileName: 'notes.txt', reason: 'Not an image file.' },
+      ],
+    });
+    expect(result.current.fileError).toContain('bad.png');
+    expect(result.current.fileError).toContain('notes.txt');
+    expect(onBatchComplete).toHaveBeenCalledWith(result.current.batchSummary);
+  });
+
+  it('aborts an active multi-image batch cleanly when reset or replaced by a new batch', async () => {
+    const first = deferred<ScanResult>();
+    const signals: Array<AbortSignal | undefined> = [];
+    const scanFile = vi.fn((file: File, options?: { signal?: AbortSignal }) => {
+      signals.push(options?.signal);
+      if (file.name === 'first.png') return first.promise;
+      return Promise.resolve(pass(`OK:${file.name}`));
+    });
+    const onBatchFound = vi.fn();
+    const onBatchComplete = vi.fn();
+
+    const { result } = renderHook(() =>
+      useImageScan({
+        scanFile,
+        onFound: vi.fn(),
+        onBatchFound,
+        onBatchComplete,
+        onStart: vi.fn(),
+        onShowImageMode: vi.fn(),
+        onReading: vi.fn(),
+      })
+    );
+
+    act(() => void result.current.processFiles([imageFile('first.png'), imageFile('second.png')]));
+    expect(result.current.fileProcessing).toBe(true);
+    expect(result.current.queueProgress).toEqual({ current: 1, total: 2 });
+
+    await act(async () => {
+      await result.current.processFiles([imageFile('new-a.png'), imageFile('new-b.png')]);
+    });
+
+    expect(signals[0]?.aborted).toBe(true);
+    first.resolve(pass('STALE'));
+    await flush();
+
+    expect(onBatchFound).toHaveBeenCalledTimes(2);
+    expect(onBatchFound).toHaveBeenNthCalledWith(1, 'OK:new-a.png');
+    expect(onBatchFound).toHaveBeenNthCalledWith(2, 'OK:new-b.png');
+    expect(onBatchComplete).toHaveBeenCalledTimes(1);
+    expect(result.current.batchSummary?.succeeded).toBe(2);
+  });
+});
