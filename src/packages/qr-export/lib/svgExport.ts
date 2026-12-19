@@ -17,10 +17,13 @@
 */
 
 import { type QRConfig, type QRModules, TemplateStyle, SocialFormat } from '@/packages/core/types';
+import type { RenderSurface } from '@/packages/qr-matrix/canvas';
+import { SceneBackend } from './sceneBackend';
 import { SvgContext, type SvgImageRef } from './svgContext';
 import type { SvgScene } from './sceneTypes';
 import { drawWithTemplate } from './templateRenderer';
 import { SOCIAL_DIMENSIONS } from './socialDimensions';
+import { VectorContext } from './vectorContext';
 import { getQrTypeLabel } from '@/packages/qr-payload/core';
 
 import { SafeUrlPipeline, normalizeUrl } from '@/packages/core/url';
@@ -424,11 +427,17 @@ export interface GenerateQROptions {
   modules?: QRModules;
 }
 
-async function renderQRContext(
+async function renderQRContext<T>(
   config: QRConfig,
   options: GenerateQROptions | undefined,
-  mode: 'svg' | 'scene'
-): Promise<SvgContext> {
+  includeDescription: boolean,
+  createTarget: (
+    width: number,
+    height: number,
+    title: string,
+    description: string | undefined
+  ) => { ctx: RenderSurface; finish: () => T }
+): Promise<T> {
   // Defence in depth: no caller can render an unvalidated payload unless it opts out explicitly.
   if (!options?.skipPayloadValidation) {
     const violations = await validateConfigAsync(config);
@@ -469,9 +478,9 @@ async function renderQRContext(
 
   // Resolve metadata for accessibility
   const title = `${getQrTypeLabel(config.type)} QR Code`;
-  const description = mode === 'svg' ? await getQrTypeDescriptionAsync(config.type, config.value) : undefined;
+  const description = includeDescription ? await getQrTypeDescriptionAsync(config.type, config.value) : undefined;
 
-  const ctx = new SvgContext(svgWidth, svgHeight, title, description, mode);
+  const { ctx, finish } = createTarget(svgWidth, svgHeight, title, description);
 
   try {
     drawWithTemplate(ctx, modules, config, { logoImg, borderLogoImg, width: svgWidth, height: svgHeight, moduleCount, isVirtual: true, mazeData: null, renderOptions: options?.renderOptions });
@@ -480,7 +489,7 @@ async function renderQRContext(
     throw err;
   }
 
-  return ctx;
+  return finish();
 }
 
 /**
@@ -488,8 +497,10 @@ async function renderQRContext(
  * serialization and DOM parsing while still sanitizing any user-supplied SVG logos.
  */
 export async function generateQRScene(config: QRConfig, options?: GenerateQROptions): Promise<SvgScene> {
-  const ctx = await renderQRContext(config, options, 'scene');
-  return ctx.toScene();
+  return renderQRContext(config, options, false, (width, height, title) => {
+    const backend = new SceneBackend(width, height, title);
+    return { ctx: new VectorContext(width, height, backend), finish: () => backend.toScene() };
+  });
 }
 
 /**
@@ -514,11 +525,14 @@ export async function generateQRSvg(
   config: QRConfig,
   options?: GenerateQROptions
 ): Promise<string> {
-  const ctx = await renderQRContext(config, options, 'svg');
+  const svg = await renderQRContext(config, options, true, (width, height, title, description) => {
+    const ctx = new SvgContext(width, height, title, description);
+    return { ctx, finish: () => ctx.serialize() };
+  });
 
   // The export root wraps already-sanitized SVG logos by one level; allow +1 depth so logos
   // keep the same nested SVG depth budget as upload/preview while still sanitizing the export.
-  return sanitizeSvg(ctx.serialize(), { maxDepth: MAX_SVG_DATA_URI_DEPTH + 1 });
+  return sanitizeSvg(svg, { maxDepth: MAX_SVG_DATA_URI_DEPTH + 1 });
 }
 
 /** Upper bound for an SVG blob image to load before rasterization is abandoned. */

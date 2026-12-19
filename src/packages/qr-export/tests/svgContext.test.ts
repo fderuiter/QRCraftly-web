@@ -17,7 +17,10 @@
 */
 
 import { describe, it, expect, vi } from 'vitest';
+import { SceneBackend } from '../lib/sceneBackend';
 import { SvgContext } from '../lib/svgContext';
+import { SvgXmlBackend } from '../lib/svgXmlBackend';
+import { VectorContext } from '../lib/vectorContext';
 import { drawRoundRect } from '@/packages/qr-matrix/canvas';
 
 /** Draws a rounded rect the way production does: the shared helper, on the SVG context. */
@@ -696,6 +699,200 @@ describe('SvgContext', () => {
       // Verify negative scale produces identical clockwise structure in coordinate output
       // Since it's scaled by -2, coordinates are multiplied by -2, and any -0 or 0 is normalized appropriately
       expect(svgNeg).toContain('d="M -20 0 L -80 0 Q -100 0 -100 -20 L -100 -30 Q -100 -50 -80 -50 L -20 -50 Q 0 -50 0 -30 L 0 -20 Q 0 0 -20 0 Z"');
+    });
+  });
+
+  describe('SVG and SceneBackend parity', () => {
+    const createPair = (width = 200, height = 200, title?: string) => {
+      const svgBackend = new SvgXmlBackend(width, height, title);
+      const sceneBackend = new SceneBackend(width, height, title);
+      return {
+        svgBackend,
+        sceneBackend,
+        svgCtx: new VectorContext(width, height, svgBackend),
+        sceneCtx: new VectorContext(width, height, sceneBackend),
+      };
+    };
+
+    it('isolates backend output APIs so SvgXmlBackend only serializes and SceneBackend only builds scenes', () => {
+      const svgBackend = new SvgXmlBackend(100, 100);
+      const sceneBackend = new SceneBackend(100, 100);
+      const svgCompat = new SvgContext(100, 100);
+
+      expect('serialize' in svgBackend).toBe(true);
+      expect('toScene' in svgBackend).toBe(false);
+      expect('toScene' in sceneBackend).toBe(true);
+      expect('serialize' in sceneBackend).toBe(false);
+      expect('serialize' in svgCompat).toBe(true);
+      expect('toScene' in svgCompat).toBe(false);
+    });
+
+    it.each(['transparent', 'none', '', 'rgba(0, 0, 0, 0)'])(
+      'skips transparent strokeStyle %j in both stroke() and strokeRect() across SVG and scene',
+      (strokeStyle) => {
+        const { svgCtx, sceneCtx, svgBackend, sceneBackend } = createPair();
+
+        for (const ctx of [svgCtx, sceneCtx]) {
+          ctx.strokeStyle = strokeStyle;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.rect(10, 10, 40, 40);
+          ctx.stroke();
+          ctx.strokeRect(60, 60, 30, 30);
+        }
+
+        expect(svgBackend.serialize()).not.toContain('<path');
+        expect(sceneBackend.toScene().elements).toHaveLength(0);
+      }
+    );
+
+    it('handles gradient strokes in both SVG and scene without falling back to BLACK', () => {
+      const { svgCtx, sceneCtx, svgBackend, sceneBackend } = createPair();
+
+      for (const ctx of [svgCtx, sceneCtx]) {
+        const grad = ctx.createLinearGradient(0, 0, 100, 0);
+        grad.addColorStop(0, '#ff0000');
+        grad.addColorStop(1, '#0000ff');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(10, 10);
+        ctx.lineTo(90, 10);
+        ctx.stroke();
+        ctx.strokeRect(10, 20, 40, 30);
+      }
+
+      const svg = svgBackend.serialize();
+      expect(svg).toContain('<linearGradient id="linear-grad-1"');
+      expect(svg).toContain('stroke="url(#linear-grad-1)"');
+
+      const scene = sceneBackend.toScene();
+      expect(scene.elements).toHaveLength(2);
+      for (const el of scene.elements) {
+        expect(el.kind).toBe('path');
+        if (el.kind === 'path') {
+          expect(el.stroke).not.toBeNull();
+          expect(el.stroke?.color).toEqual({ r: 1, g: 0, b: 0 });
+          expect(el.stroke?.width).toBe(4);
+        }
+      }
+    });
+
+    it('filters non-finite values from setLineDash consistently in SVG and scene', () => {
+      const { svgCtx, sceneCtx, svgBackend, sceneBackend } = createPair();
+
+      for (const ctx of [svgCtx, sceneCtx]) {
+        ctx.strokeStyle = '#112233';
+        ctx.setLineDash([6, Number.NaN, 3, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]);
+        ctx.strokeRect(5, 5, 50, 50);
+
+        ctx.setLineDash([Number.NaN, Number.POSITIVE_INFINITY]);
+        ctx.strokeRect(60, 5, 50, 50);
+      }
+
+      const svg = svgBackend.serialize();
+      expect(svg).toContain('stroke-dasharray="6 3"');
+      expect(svg).not.toContain('NaN');
+      expect(svg).not.toContain('Infinity');
+
+      const scene = sceneBackend.toScene();
+      expect(scene.elements).toHaveLength(2);
+      const [first, second] = scene.elements;
+      expect(first.kind === 'path' ? first.stroke?.dash : null).toEqual([6, 3]);
+      expect(second.kind === 'path' ? second.stroke?.dash : null).toEqual([]);
+    });
+
+    it('applies consistent fillText guards for empty text, non-positive font sizes, and transparent fills', () => {
+      const { svgCtx, sceneCtx, svgBackend, sceneBackend } = createPair();
+
+      for (const ctx of [svgCtx, sceneCtx]) {
+        // Empty text -> skipped
+        ctx.fillStyle = '#000000';
+        ctx.font = '14px sans-serif';
+        ctx.fillText('', 10, 20);
+
+        // Transparent fills -> skipped
+        ctx.fillStyle = 'transparent';
+        ctx.fillText('Hidden', 10, 30);
+        ctx.fillStyle = 'none';
+        ctx.fillText('Hidden2', 10, 40);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0)';
+        ctx.fillText('Hidden3', 10, 50);
+
+        // Tiny font size that rounds to 0 at 3 decimals -> normalized to 16 in both backends
+        ctx.fillStyle = '#224466';
+        ctx.font = '0.0001px sans-serif';
+        ctx.fillText('Visible', 15, 60);
+      }
+
+      const svg = svgBackend.serialize();
+      expect(svg).not.toContain('Hidden');
+      expect((svg.match(/<text /g) || []).length).toBe(1);
+      expect(svg).toContain('font-size="16"');
+      expect(svg).toContain('>Visible</text>');
+
+      const scene = sceneBackend.toScene();
+      expect(scene.elements).toHaveLength(1);
+      const [textEl] = scene.elements;
+      expect(textEl.kind).toBe('text');
+      if (textEl.kind === 'text') {
+        expect(textEl.fontSize).toBe(16);
+        expect(textEl.color).toEqual({ r: 0x22 / 255, g: 0x44 / 255, b: 0x66 / 255 });
+      }
+    });
+
+    it('enforces positive image dimension guards consistently in drawImage for SVG and scene', () => {
+      const { svgCtx, sceneCtx, svgBackend, sceneBackend } = createPair();
+      const img = { src: 'data:image/png;base64,abc123', width: 100, height: 100 };
+      const zeroNaturalImg = { src: 'data:image/png;base64,abc123', width: 0, height: 0 };
+
+      for (const ctx of [svgCtx, sceneCtx]) {
+        // Zero and negative 5-param dimensions -> skipped
+        ctx.drawImage(img, 0, 0, 0, 50);
+        ctx.drawImage(img, 0, 0, 50, 0);
+        ctx.drawImage(img, 0, 0, -10, 50);
+        // Zero 3-param intrinsic dimensions -> skipped
+        ctx.drawImage(zeroNaturalImg, 10, 10);
+        // Zero 9-param destination or source/image dimensions -> skipped
+        ctx.drawImage(img, 0, 0, 20, 20, 10, 10, 0, 40);
+        ctx.drawImage(zeroNaturalImg, 0, 0, 0, 20, 10, 10, 40, 40);
+        // Valid 5-param draw -> emitted
+        ctx.drawImage(img, 12, 14, 48, 32);
+      }
+
+      const svg = svgBackend.serialize();
+      expect((svg.match(/<image /g) || []).length).toBe(1);
+      expect(svg).toContain('x="12" y="14" width="48" height="32"');
+
+      const scene = sceneBackend.toScene();
+      expect(scene.elements).toHaveLength(1);
+      expect(scene.elements[0]).toMatchObject({
+        kind: 'image',
+        href: img.src,
+        x: 12,
+        y: 14,
+        width: 48,
+        height: 32,
+      });
+    });
+
+    it('preserves SceneGradient object reference identity across paths sharing a gradient', () => {
+      const sceneBackend = new SceneBackend(200, 200);
+      const ctx = new VectorContext(200, 200, sceneBackend);
+      const grad = ctx.createLinearGradient(0, 0, 200, 200);
+      grad.addColorStop(0, '#ff0000');
+      grad.addColorStop(1, '#0000ff');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 50, 50);
+      ctx.fillRect(60, 60, 50, 50);
+
+      const { elements } = sceneBackend.toScene();
+      expect(elements).toHaveLength(2);
+      const [p1, p2] = elements;
+      expect(p1.kind === 'path' && p2.kind === 'path').toBe(true);
+      if (p1.kind === 'path' && p2.kind === 'path' && p1.fill && 'gradient' in p1.fill && p2.fill && 'gradient' in p2.fill) {
+        expect(p1.fill.gradient).toBe(p2.fill.gradient);
+      }
     });
   });
 });
