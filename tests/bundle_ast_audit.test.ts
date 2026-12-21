@@ -89,6 +89,91 @@ describe('bundle_ast_audit call-site authorization', () => {
     expect(swViolations.map(v => v.apiName).sort()).toEqual(['EventSource', 'RTCPeerConnection', 'WebTransport']);
   });
 
+  it('rejects webkitRTCPeerConnection, mozRTCPeerConnection, WebSocketStream, and fetchLater via direct calls, property access, element access, string constants, and inside sw.js', () => {
+    const directViolations = audit(
+      'client/assets/new-apis-direct.js',
+      'function w(){new webkitRTCPeerConnection();new mozRTCPeerConnection();new WebSocketStream("wss://x");fetchLater("/beacon");throw new Error("qr-export: same-origin logo FileReader failed")}'
+    );
+    expect(directViolations.map(v => v.apiName).sort()).toEqual([
+      'WebSocketStream',
+      'fetchLater',
+      'mozRTCPeerConnection',
+      'webkitRTCPeerConnection',
+    ]);
+
+    const propViolations = audit(
+      'client/assets/new-apis-prop.js',
+      'const a = window.webkitRTCPeerConnection; const b = globalThis.mozRTCPeerConnection; const c = globalThis.WebSocketStream; const d = window.fetchLater;'
+    );
+    expect(propViolations.map(v => v.apiName).sort()).toEqual([
+      'WebSocketStream',
+      'fetchLater',
+      'mozRTCPeerConnection',
+      'webkitRTCPeerConnection',
+    ]);
+
+    const elemViolations = audit(
+      'client/assets/new-apis-elem.js',
+      'const a = window["webkit"+"RTCPeerConnection"]; const b = window["moz"+"RTCPeerConnection"]; const c = window["WebSocket"+"Stream"]; const d = window["fetch"+"Later"];'
+    );
+    expect(elemViolations.map(v => v.apiName)).toContain('webkitRTCPeerConnection');
+    expect(elemViolations.map(v => v.apiName)).toContain('mozRTCPeerConnection');
+    expect(elemViolations.map(v => v.apiName)).toContain('WebSocketStream');
+    expect(elemViolations.map(v => v.apiName)).toContain('fetchLater');
+
+    const strViolations = audit(
+      'client/assets/new-apis-str.js',
+      'const a = "webkitRTCPeerConnection"; const b = "mozRTCPeerConnection"; const c = "WebSocketStream"; const d = "fetchLater";'
+    );
+    expect(strViolations.map(v => v.apiName).sort()).toEqual([
+      'WebSocketStream',
+      'fetchLater',
+      'mozRTCPeerConnection',
+      'webkitRTCPeerConnection',
+    ]);
+
+    const swViolations = audit(
+      'client/sw.js',
+      'new webkitRTCPeerConnection(); new mozRTCPeerConnection(); new WebSocketStream("wss://x"); fetchLater("/x");'
+    );
+    expect(swViolations.map(v => v.apiName).sort()).toEqual([
+      'WebSocketStream',
+      'fetchLater',
+      'mozRTCPeerConnection',
+      'webkitRTCPeerConnection',
+    ]);
+  });
+
+  it('does not leak fetch authorization across nested function declarations, arrow callbacks, class methods, or class static blocks', () => {
+    const nestedFnDecl =
+      'async function outer(u){function inner(){throw new Error("qr-export: same-origin logo FileReader failed")}return fetch(u)}';
+    expect(audit('client/assets/nested-fn-decl.js', nestedFnDecl).map(v => v.apiName)).toEqual(['fetch']);
+
+    const nestedArrow =
+      'async function outer(u){const r=await fetch(u);return new Promise((_,reject)=>{reject(new Error("qr-export: same-origin logo FileReader failed"))})}';
+    expect(audit('client/assets/nested-arrow.js', nestedArrow).map(v => v.apiName)).toEqual(['fetch']);
+
+    const nestedClassMethod =
+      'async function outer(u){class Inner{fail(){throw new Error("qr-export: same-origin logo FileReader failed")}}return fetch(u)}';
+    expect(audit('client/assets/nested-class-method.js', nestedClassMethod).map(v => v.apiName)).toEqual(['fetch']);
+
+    const nestedStaticBlock =
+      'async function outer(u){class Inner{static{throw new Error("qr-export: same-origin logo FileReader failed")}}return fetch(u)}';
+    expect(audit('client/assets/nested-static-block.js', nestedStaticBlock).map(v => v.apiName)).toEqual(['fetch']);
+
+    const innerFetchInNestedDecl =
+      'function outer(u){const tag="qr-export: same-origin logo FileReader failed";function inner(){return fetch(u)}return inner()+tag}';
+    expect(audit('client/assets/inner-fetch-decl.js', innerFetchInNestedDecl).map(v => v.apiName)).toEqual(['fetch']);
+
+    const innerFetchInArrow =
+      'function outer(u){const tag="qr-export: same-origin logo FileReader failed";const cb=()=>fetch(u);return cb()+tag}';
+    expect(audit('client/assets/inner-fetch-arrow.js', innerFetchInArrow).map(v => v.apiName)).toEqual(['fetch']);
+
+    const innerFetchInClassMethod =
+      'function outer(u){const tag="qr-export: same-origin logo FileReader failed";class Inner{load(){return fetch(u)}}return new Inner().load()+tag}';
+    expect(audit('client/assets/inner-fetch-class.js', innerFetchInClassMethod).map(v => v.apiName)).toEqual(['fetch']);
+  });
+
   it('allows fetch in the generated service worker by its fixed path only', () => {
     const sw = 'self.addEventListener("fetch",e=>{e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)))});';
     expect(audit('client/sw.js', sw)).toEqual([]);
@@ -221,6 +306,39 @@ describe('runBundleComplianceAudit fail-closed guardrails', () => {
     expect(stderr).toContain('EventSource');
     expect(stderr).toContain('RTCPeerConnection');
     expect(stderr).toContain('WebTransport');
+    expect(logSpy.mock.calls.flat().join('\n')).not.toContain('passed successfully');
+  });
+
+  it('fails closed with exit status 1 when a bundle contains webkitRTCPeerConnection, mozRTCPeerConnection, WebSocketStream, or fetchLater violations', () => {
+    const assetsDir = path.join(dist, 'client', 'assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(assetsDir, 'leak-new.js'),
+      'new webkitRTCPeerConnection(); new mozRTCPeerConnection(); new WebSocketStream("wss://x"); fetchLater("/x");'
+    );
+
+    const exitCodes: number[] = [];
+    const stderrLines: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'time').mockImplementation(() => {});
+    vi.spyOn(console, 'timeEnd').mockImplementation(() => {});
+
+    const code = runBundleComplianceAudit({
+      distDir: dist,
+      exit: (c?: number) => {
+        exitCodes.push(c ?? 0);
+      },
+      writeError: (line: string) => stderrLines.push(line),
+    });
+
+    expect(code).toBe(1);
+    expect(exitCodes).toEqual([1]);
+    const stderr = stderrLines.join('\n');
+    expect(stderr).toContain('BUNDLE COMPLIANCE AST AUDIT FAILURE');
+    expect(stderr).toContain('webkitRTCPeerConnection');
+    expect(stderr).toContain('mozRTCPeerConnection');
+    expect(stderr).toContain('WebSocketStream');
+    expect(stderr).toContain('fetchLater');
     expect(logSpy.mock.calls.flat().join('\n')).not.toContain('passed successfully');
   });
 

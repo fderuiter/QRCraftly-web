@@ -15,18 +15,23 @@ const DEFAULT_DIST_DIR = path.join(repoRoot, 'dist');
 const BANNED_APIS = new Set([
   'fetch',
   'WebSocket',
+  'WebSocketStream',
   'XMLHttpRequest',
   'sendBeacon',
   'EventSource',
   'RTCPeerConnection',
+  'webkitRTCPeerConnection',
+  'mozRTCPeerConnection',
   'WebTransport',
+  'fetchLater',
 ]);
 
 // `fetch` is allowed only at call sites that are individually authorized. A chunk
 // is never authorized as a whole, and only real string literals in the compiled
 // AST count as evidence, so a comment or an unrelated string elsewhere in the
-// chunk cannot unlock network access. WebSocket, XMLHttpRequest, sendBeacon,
-// EventSource, RTCPeerConnection and WebTransport have no exemption anywhere.
+// chunk cannot unlock network access. WebSocket, WebSocketStream, XMLHttpRequest,
+// sendBeacon, EventSource, RTCPeerConnection, webkitRTCPeerConnection,
+// mozRTCPeerConnection, WebTransport, and fetchLater have no exemption anywhere.
 
 // A fetch call is authorized when the nearest enclosing
 // function contains one of these exact string literals, which identify the
@@ -88,11 +93,15 @@ const isFunctionLike = node =>
   ts.isConstructorDeclaration(node);
 
 /**
- * Collects the text of every string/template literal inside a node.
+ * Collects the text of every string/template literal directly inside a node,
+ * stopping at nested function and class static block boundaries.
  */
 function collectStringLiterals(root) {
   const literals = [];
   (function walk(node) {
+    if (node !== root && (isFunctionLike(node) || ts.isClassStaticBlockDeclaration(node))) {
+      return;
+    }
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       literals.push(node.text);
     } else if (ts.isTemplateExpression(node)) {
@@ -274,7 +283,7 @@ export function runBundleComplianceAudit({
 
     writeError('💡 How to resolve:');
     writeError(
-      '   1. Ensure no Web Workers or client bundles perform any network/fetch/WebSocket/XMLHttpRequest/sendBeacon/EventSource/RTCPeerConnection/WebTransport calls.'
+      '   1. Ensure no Web Workers or client bundles perform any network/fetch/WebSocket/WebSocketStream/XMLHttpRequest/sendBeacon/EventSource/RTCPeerConnection/webkitRTCPeerConnection/mozRTCPeerConnection/WebTransport/fetchLater calls.'
     );
     writeError('   2. Do not introduce unauthorized third-party libraries that make network requests.');
     writeError('   3. Keep client-side data privacy boundaries intact.\n');
