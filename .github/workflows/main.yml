@@ -10,7 +10,7 @@ name: CI/CD Pipeline
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
   merge_group:
     types: [checks_requested]
   schedule:
@@ -36,6 +36,7 @@ jobs:
   # scheduled run has anything new to test.
   plan:
     name: Plan
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -534,7 +535,7 @@ jobs:
   ci:
     name: CI
     needs: [plan, static-validation, dependency-review, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
