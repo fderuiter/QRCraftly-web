@@ -123,9 +123,17 @@ export interface CrossTalkNumbers {
 
 type Fn = (...args: number[]) => number;
 
+function shouldResetKernels(error: unknown): boolean {
+  if (error instanceof WebAssembly.RuntimeError) {
+    return true;
+  }
+  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
+}
+
 /** Typed access to the module's exports and the receiver it keeps. */
 export class ModemKernels {
   private readonly wasm: WasmInstance;
+  private readonly onFatalError?: () => void;
   private readonly rx: number;
   private readonly ioPtr: number;
   private readonly headerPtr: number;
@@ -152,8 +160,9 @@ export class ModemKernels {
   private readonly crosstalkRescaleFn: Fn;
   private readonly crosstalkSplitFn: Fn;
 
-  constructor(wasm: WasmInstance) {
+  constructor(wasm: WasmInstance, onFatalError?: () => void) {
     this.wasm = wasm;
+    this.onFatalError = onFatalError;
     this.rx = wasm.fn('modem_rx_new')();
     if (this.rx === 0) throw new WasmModuleError('memory', 'The modem module could not make its receiver.');
     this.ioPtr = wasm.fn('modem_rx_io')(this.rx);
@@ -182,6 +191,17 @@ export class ModemKernels {
     this.crosstalkSplitFn = wasm.fn('modem_crosstalk_split');
   }
 
+  private guard<T>(run: () => T): T {
+    try {
+      return run();
+    } catch (error: unknown) {
+      if (this.onFatalError && shouldResetKernels(error)) {
+        this.onFatalError();
+      }
+      throw error;
+    }
+  }
+
   /** The `io` block. A fresh view each time, since memory may have grown. */
   private io(): Float64Array {
     return new Float64Array(this.wasm.memory.buffer, this.ioPtr, IO_LENGTH);
@@ -206,10 +226,12 @@ export class ModemKernels {
    * @param image - RGBA pixels.
    */
   public setImage(image: RgbaImage): void {
-    const length = image.width * image.height * 4;
-    const ptr = this.rxImage(this.rx, image.width, image.height);
-    if (ptr === 0) throw new WasmModuleError('status', `The modem module cannot take a ${image.width} x ${image.height} frame.`);
-    this.bytes(ptr, length).set(new Uint8Array(image.data.buffer, image.data.byteOffset, length));
+    this.guard(() => {
+      const length = image.width * image.height * 4;
+      const ptr = this.rxImage(this.rx, image.width, image.height);
+      if (ptr === 0) throw new WasmModuleError('status', `The modem module cannot take a ${image.width} x ${image.height} frame.`);
+      this.bytes(ptr, length).set(new Uint8Array(image.data.buffer, image.data.byteOffset, length));
+    });
   }
 
   /**
@@ -220,8 +242,10 @@ export class ModemKernels {
    * @returns 0 when a frame was found, or the 1-based index of its failure in {@link ACQUIRE_FAILURES}.
    */
   public acquire(geometries: readonly GridGeometry[], strict = true): number {
-    this.setGeometries(geometries);
-    return this.checked(this.rxAcquire(this.rx, geometries.length, strict ? 0 : 1));
+    return this.guard(() => {
+      this.setGeometries(geometries);
+      return this.checked(this.rxAcquire(this.rx, geometries.length, strict ? 0 : 1));
+    });
   }
 
   /**
@@ -233,15 +257,17 @@ export class ModemKernels {
    * @returns As {@link acquire}; on a failure the caller searches the whole image.
    */
   public track(geometries: readonly GridGeometry[], previous: FiducialSearch, radius: number): number {
-    this.setGeometries(geometries);
-    if (previous.points.length !== 4 || previous.coreAreas.length !== 4) throw new Error('Give the four fiducials');
-    const io = this.io();
-    previous.points.forEach((p, i) => {
-      io[IO_FIDUCIALS + 2 * i] = p.x;
-      io[IO_FIDUCIALS + 2 * i + 1] = p.y;
-      io[IO_CORES + i] = previous.coreAreas[i];
+    return this.guard(() => {
+      this.setGeometries(geometries);
+      if (previous.points.length !== 4 || previous.coreAreas.length !== 4) throw new Error('Give the four fiducials');
+      const io = this.io();
+      previous.points.forEach((p, i) => {
+        io[IO_FIDUCIALS + 2 * i] = p.x;
+        io[IO_FIDUCIALS + 2 * i + 1] = p.y;
+        io[IO_CORES + i] = previous.coreAreas[i];
+      });
+      return this.checked(this.rxTrack(this.rx, geometries.length, radius));
     });
-    return this.checked(this.rxTrack(this.rx, geometries.length, radius));
   }
 
   private setGeometries(geometries: readonly GridGeometry[]): void {
@@ -260,17 +286,19 @@ export class ModemKernels {
 
   /** The fiducials the last acquisition found, or null. */
   public fiducials(): FiducialSearch | null {
-    const io = this.io();
-    if (io[IO_CORES] < 0) return null;
-    return {
-      points: [0, 1, 2, 3].map((i) => ({ x: io[IO_FIDUCIALS + 2 * i], y: io[IO_FIDUCIALS + 2 * i + 1] })),
-      coreAreas: [0, 1, 2, 3].map((i) => io[IO_CORES + i]),
-    };
+    return this.guard(() => {
+      const io = this.io();
+      if (io[IO_CORES] < 0) return null;
+      return {
+        points: [0, 1, 2, 3].map((i) => ({ x: io[IO_FIDUCIALS + 2 * i], y: io[IO_FIDUCIALS + 2 * i + 1] })),
+        coreAreas: [0, 1, 2, 3].map((i) => io[IO_CORES + i]),
+      };
+    });
   }
 
   /** The header message of the frame last acquired, 18 bytes. */
   public headerMessage(): Uint8Array {
-    return this.bytes(this.headerPtr, HEADER_MESSAGE_BYTES).slice();
+    return this.guard(() => this.bytes(this.headerPtr, HEADER_MESSAGE_BYTES).slice());
   }
 
   /**
@@ -279,19 +307,21 @@ export class ModemKernels {
    * numbers mean a screen refresh tore the capture between them.
    */
   public strips(): [number | null, number | null] {
-    const io = this.io();
-    const seq = (v: number): number | null => (v < 0 ? null : v);
-    return [seq(io[IO_STRIPS]), seq(io[IO_STRIPS + 1])];
+    return this.guard(() => {
+      const io = this.io();
+      const seq = (v: number): number | null => (v < 0 ? null : v);
+      return [seq(io[IO_STRIPS]), seq(io[IO_STRIPS + 1])];
+    });
   }
 
   /** The homography of the frame last acquired, as nine 32-bit floats. */
   public homography(): Float32Array {
-    return Float32Array.from(this.io().subarray(IO_HOMOGRAPHY, IO_HOMOGRAPHY + 9));
+    return this.guard(() => Float32Array.from(this.io().subarray(IO_HOMOGRAPHY, IO_HOMOGRAPHY + 9)));
   }
 
   /** The palette of the frame last acquired, three integers per symbol. */
   public palette(symbols: number): Int32Array {
-    return Int32Array.from(this.io().subarray(IO_PALETTE, IO_PALETTE + symbols * 3));
+    return this.guard(() => Int32Array.from(this.io().subarray(IO_PALETTE, IO_PALETTE + symbols * 3)));
   }
 
   /**
@@ -300,9 +330,11 @@ export class ModemKernels {
    * @param palette - Three integers per symbol, at most 16 symbols.
    */
   public setUniforms(homography: Float32Array, palette: Int32Array): void {
-    const io = this.io();
-    io.set(homography.subarray(0, 9), IO_HOMOGRAPHY);
-    io.set(palette, IO_PALETTE);
+    this.guard(() => {
+      const io = this.io();
+      io.set(homography.subarray(0, 9), IO_HOMOGRAPHY);
+      io.set(palette, IO_PALETTE);
+    });
   }
 
   /**
@@ -313,7 +345,9 @@ export class ModemKernels {
    * @param symbols - Symbols in the palette.
    */
   public sample(cols: number, dataRows: number, rowOffset: number, symbols: number): void {
-    checkStatus(this.rxSample(this.rx, cols, dataRows, rowOffset, symbols), 'modem_rx_sample');
+    this.guard(() => {
+      checkStatus(this.rxSample(this.rx, cols, dataRows, rowOffset, symbols), 'modem_rx_sample');
+    });
   }
 
   /**
@@ -323,7 +357,7 @@ export class ModemKernels {
    * @returns The view.
    */
   public grid(cells: number): Uint8Array {
-    return this.bytes(this.rxGrid(this.rx, cells), cells * 5);
+    return this.guard(() => this.bytes(this.rxGrid(this.rx, cells), cells * 5));
   }
 
   /**
@@ -342,11 +376,13 @@ export class ModemKernels {
     seq: number,
     threshold: number | null
   ): BlockDecode {
-    checkStatus(this.rxDecode(this.rx, bits, shape.cols, shape.rows, shape.packetBytes, shape.parity, session, seq, threshold ?? -1), 'modem_rx_decode');
-    const io = this.io();
-    const blocks = blockCount(bits, shape);
-    const out = this.output(blocks + blocks * shape.packetBytes);
-    return { ok: out.subarray(0, blocks), data: out.subarray(blocks), blocksOk: io[IO_OUT], erasures: io[IO_OUT + 1], corrected: io[IO_OUT + 2], refused: io[IO_OUT + 3] };
+    return this.guard(() => {
+      checkStatus(this.rxDecode(this.rx, bits, shape.cols, shape.rows, shape.packetBytes, shape.parity, session, seq, threshold ?? -1), 'modem_rx_decode');
+      const io = this.io();
+      const blocks = blockCount(bits, shape);
+      const out = this.output(blocks + blocks * shape.packetBytes);
+      return { ok: out.subarray(0, blocks), data: out.subarray(blocks), blocksOk: io[IO_OUT], erasures: io[IO_OUT + 1], corrected: io[IO_OUT + 2], refused: io[IO_OUT + 3] };
+    });
   }
 
   /**
@@ -373,54 +409,56 @@ export class ModemKernels {
     known: readonly [Uint8Array | null, Uint8Array | null],
     carry: CarriedCells | null
   ): [TornSide, TornSide] {
-    const blocks = blockCount(bits, shape);
-    const cells = shape.cols * (shape.rows - 18);
-    const input = this.input(2 * blocks + (carry ? 2 * cells : 0));
-    input.fill(0);
-    // An external grid sampler may have left another homography in the module since the acquisition.
-    this.io().set(homography.subarray(0, 9), IO_HOMOGRAPHY);
-    known.forEach((flags, side) => {
-      if (flags) input.set(flags.subarray(0, blocks), side * blocks);
-    });
-    if (carry) {
-      input.set(carry.symbols.subarray(0, cells), 2 * blocks);
-      input.set(carry.confidence.subarray(0, cells), 2 * blocks + cells);
-      this.io().set(carry.homography.subarray(0, 9), IO_IN);
-    }
-    checkStatus(
-      this.rxDecodeTorn(
-        this.rx,
-        bits,
-        shape.cols,
-        shape.rows,
-        shape.packetBytes,
-        shape.parity,
-        session >>> 0,
-        seqs[0] >>> 0,
-        seqs[1] >>> 0,
-        threshold ?? -1,
-        carry ? carry.seq >>> 0 : 0,
-        carry ? carry.side : -1
-      ),
-      'modem_rx_decode_torn'
-    );
-    const io = this.io();
-    const sideBytes = blocks + blocks * shape.packetBytes;
-    const out = this.output(2 * sideBytes);
-    const side = (s: number): TornSide => {
-      const at = IO_OUT + 5 * s;
-      return {
-        ok: out.subarray(s * sideBytes, s * sideBytes + blocks),
-        data: out.subarray(s * sideBytes + blocks, (s + 1) * sideBytes),
-        blocksOk: io[at],
-        erasures: io[at + 1],
-        corrected: io[at + 2],
-        refused: io[at + 3],
-        cut: Number.isNaN(io[at + 4]) ? null : io[at + 4],
-        slant: io[IO_OUT + 10 + s],
+    return this.guard(() => {
+      const blocks = blockCount(bits, shape);
+      const cells = shape.cols * (shape.rows - 18);
+      const input = this.input(2 * blocks + (carry ? 2 * cells : 0));
+      input.fill(0);
+      // An external grid sampler may have left another homography in the module since the acquisition.
+      this.io().set(homography.subarray(0, 9), IO_HOMOGRAPHY);
+      known.forEach((flags, side) => {
+        if (flags) input.set(flags.subarray(0, blocks), side * blocks);
+      });
+      if (carry) {
+        input.set(carry.symbols.subarray(0, cells), 2 * blocks);
+        input.set(carry.confidence.subarray(0, cells), 2 * blocks + cells);
+        this.io().set(carry.homography.subarray(0, 9), IO_IN);
+      }
+      checkStatus(
+        this.rxDecodeTorn(
+          this.rx,
+          bits,
+          shape.cols,
+          shape.rows,
+          shape.packetBytes,
+          shape.parity,
+          session >>> 0,
+          seqs[0] >>> 0,
+          seqs[1] >>> 0,
+          threshold ?? -1,
+          carry ? carry.seq >>> 0 : 0,
+          carry ? carry.side : -1
+        ),
+        'modem_rx_decode_torn'
+      );
+      const io = this.io();
+      const sideBytes = blocks + blocks * shape.packetBytes;
+      const out = this.output(2 * sideBytes);
+      const side = (s: number): TornSide => {
+        const at = IO_OUT + 5 * s;
+        return {
+          ok: out.subarray(s * sideBytes, s * sideBytes + blocks),
+          data: out.subarray(s * sideBytes + blocks, (s + 1) * sideBytes),
+          blocksOk: io[at],
+          erasures: io[at + 1],
+          corrected: io[at + 2],
+          refused: io[at + 3],
+          cut: Number.isNaN(io[at + 4]) ? null : io[at + 4],
+          slant: io[IO_OUT + 10 + s],
+        };
       };
-    };
-    return [side(0), side(1)];
+      return [side(0), side(1)];
+    });
   }
 
   /**
@@ -428,9 +466,11 @@ export class ModemKernels {
    * @returns One symbol per data cell (a copy).
    */
   public encodeFrame(bits: number, shape: { cols: number; rows: number; packetBytes: number; parity: number }, payload: Uint8Array, session: number, seq: number): Uint8Array {
-    this.input(payload.length).set(payload);
-    checkStatus(this.frameEncode(this.rx, bits, shape.cols, shape.rows, shape.packetBytes, shape.parity, session >>> 0, seq >>> 0), 'modem_frame_encode');
-    return this.output(shape.cols * (shape.rows - 18)).slice();
+    return this.guard(() => {
+      this.input(payload.length).set(payload);
+      checkStatus(this.frameEncode(this.rx, bits, shape.cols, shape.rows, shape.packetBytes, shape.parity, session >>> 0, seq >>> 0), 'modem_frame_encode');
+      return this.output(shape.cols * (shape.rows - 18)).slice();
+    });
   }
 
   /**
@@ -438,9 +478,11 @@ export class ModemKernels {
    * @returns The codeword (a copy).
    */
   public rsEncode(message: Uint8Array, parity: number): Uint8Array {
-    this.input(message.length).set(message);
-    checkStatus(this.rsEncodeFn(this.rx, parity), 'modem_rs_encode');
-    return this.output(message.length + parity).slice();
+    return this.guard(() => {
+      this.input(message.length).set(message);
+      checkStatus(this.rsEncodeFn(this.rx, parity), 'modem_rs_encode');
+      return this.output(message.length + parity).slice();
+    });
   }
 
   /**
@@ -449,12 +491,14 @@ export class ModemKernels {
    * @returns The colours, or null when the id names none.
    */
   public constellation(id: number): { symbols: [number, number, number][]; minDistance: number } | null {
-    const size = this.constellationFn(this.rx, id);
-    if (size === 0) return null;
-    const io = this.io();
-    const symbols: [number, number, number][] = [];
-    for (let s = 0; s < size; s++) symbols.push([io[IO_OUT + 3 * s], io[IO_OUT + 3 * s + 1], io[IO_OUT + 3 * s + 2]]);
-    return { symbols, minDistance: io[IO_OUT + 48] };
+    return this.guard(() => {
+      const size = this.constellationFn(this.rx, id);
+      if (size === 0) return null;
+      const io = this.io();
+      const symbols: [number, number, number][] = [];
+      for (let s = 0; s < size; s++) symbols.push([io[IO_OUT + 3 * s], io[IO_OUT + 3 * s + 1], io[IO_OUT + 3 * s + 2]]);
+      return { symbols, minDistance: io[IO_OUT + 48] };
+    });
   }
 
   /**
@@ -462,15 +506,17 @@ export class ModemKernels {
    * @returns Nine numbers (the last is 1), or null when the points are degenerate.
    */
   public solveHomography(source: readonly (readonly [number, number])[], target: readonly Point[]): Float64Array | null {
-    const io = this.io();
-    for (let i = 0; i < 4; i++) {
-      io[IO_IN + 2 * i] = source[i][0];
-      io[IO_IN + 2 * i + 1] = source[i][1];
-      io[IO_IN + 8 + 2 * i] = target[i].x;
-      io[IO_IN + 8 + 2 * i + 1] = target[i].y;
-    }
-    if (this.homographyFn(this.rx) === 0) return null;
-    return Float64Array.from(this.io().subarray(IO_OUT, IO_OUT + 9));
+    return this.guard(() => {
+      const io = this.io();
+      for (let i = 0; i < 4; i++) {
+        io[IO_IN + 2 * i] = source[i][0];
+        io[IO_IN + 2 * i + 1] = source[i][1];
+        io[IO_IN + 8 + 2 * i] = target[i].x;
+        io[IO_IN + 8 + 2 * i + 1] = target[i].y;
+      }
+      if (this.homographyFn(this.rx) === 0) return null;
+      return Float64Array.from(this.io().subarray(IO_OUT, IO_OUT + 9));
+    });
   }
 
   /**
@@ -482,35 +528,41 @@ export class ModemKernels {
    * @returns The verdict (0 clean, 1 torn, 2 blended) and a clean frame's mean confidence.
    */
   public probeGrid(own: Uint8Array, other: Uint8Array, state: Float64Array, cols: number, dataRows: number, size: number): { status: number; confidence: number } {
-    const cells = cols * dataRows;
-    const input = this.input(cells * 2);
-    input.set(own);
-    input.set(other, cells);
-    const statePtr = this.rxState(this.rx, state.length);
-    new Float64Array(this.wasm.memory.buffer, statePtr, state.length).set(state);
-    const status = this.probeGridFn(this.rx, cols, dataRows, size);
-    if (status < 0) throw new WasmModuleError('status', 'modem_probe_grid refused its input.');
-    state.set(new Float64Array(this.wasm.memory.buffer, statePtr, state.length));
-    return { status, confidence: this.io()[IO_OUT] };
+    return this.guard(() => {
+      const cells = cols * dataRows;
+      const input = this.input(cells * 2);
+      input.set(own);
+      input.set(other, cells);
+      const statePtr = this.rxState(this.rx, state.length);
+      new Float64Array(this.wasm.memory.buffer, statePtr, state.length).set(state);
+      const status = this.probeGridFn(this.rx, cols, dataRows, size);
+      if (status < 0) throw new WasmModuleError('status', 'modem_probe_grid refused its input.');
+      state.set(new Float64Array(this.wasm.memory.buffer, statePtr, state.length));
+      return { status, confidence: this.io()[IO_OUT] };
+    });
   }
 
   /** The mean colour of the grid last sampled, in OKLab. */
   public probeFlicker(cells: number): [number, number, number] {
-    checkStatus(this.probeFlickerFn(this.rx, cells), 'modem_probe_flicker');
-    const io = this.io();
-    return [io[IO_OUT], io[IO_OUT + 1], io[IO_OUT + 2]];
+    return this.guard(() => {
+      checkStatus(this.probeFlickerFn(this.rx, cells), 'modem_probe_flicker');
+      const io = this.io();
+      return [io[IO_OUT], io[IO_OUT + 1], io[IO_OUT + 2]];
+    });
   }
 
   /** The slanted edge's line spread and MTF50 in the image last set, through the homography in place. */
   public probeEdge(cols: number, rows: number): { sigmaCells: number; mtf50CyclesPerCell: number } | null {
-    if (this.probeEdgeFn(this.rx, cols, rows) === 0) return null;
-    const io = this.io();
-    return { sigmaCells: io[IO_OUT], mtf50CyclesPerCell: io[IO_OUT + 1] };
+    return this.guard(() => {
+      if (this.probeEdgeFn(this.rx, cols, rows) === 0) return null;
+      const io = this.io();
+      return { sigmaCells: io[IO_OUT], mtf50CyclesPerCell: io[IO_OUT + 1] };
+    });
   }
 
   /** Size of a cell in camera pixels around the middle of the frame, from the homography in place. */
   public probeCellSize(cols: number, rows: number): number {
-    return this.probeCellSizeFn(this.rx, cols, rows);
+    return this.guard(() => this.probeCellSizeFn(this.rx, cols, rows));
   }
 
   /**
@@ -520,9 +572,11 @@ export class ModemKernels {
    * @returns Bits per cell.
    */
   public mutualInformation(state: Float64Array, size: number): number {
-    const statePtr = this.rxState(this.rx, state.length);
-    new Float64Array(this.wasm.memory.buffer, statePtr, state.length).set(state);
-    return this.probeMutualInformationFn(this.rx, size);
+    return this.guard(() => {
+      const statePtr = this.rxState(this.rx, state.length);
+      new Float64Array(this.wasm.memory.buffer, statePtr, state.length).set(state);
+      return this.probeMutualInformationFn(this.rx, size);
+    });
   }
 
   private model(): CrossTalkNumbers {
@@ -537,8 +591,10 @@ export class ModemKernels {
    * @returns The model, or null when the patch cannot be trusted.
    */
   public crossTalkFit(observed: readonly number[]): CrossTalkNumbers | null {
-    this.io().set(observed, IO_IN);
-    return this.crosstalkFitFn(this.rx) === 0 ? null : this.model();
+    return this.guard(() => {
+      this.io().set(observed, IO_IN);
+      return this.crosstalkFitFn(this.rx) === 0 ? null : this.model();
+    });
   }
 
   /**
@@ -546,13 +602,15 @@ export class ModemKernels {
    * @returns The new model, or null when the new white cannot be used.
    */
   public crossTalkRescale(model: CrossTalkNumbers, white: readonly number[]): CrossTalkNumbers | null {
-    const io = this.io();
-    io.set(model.matrix, IO_IN);
-    io.set(model.offset, IO_IN + 9);
-    io.set(model.white, IO_IN + 12);
-    io[IO_IN + 15] = model.residual;
-    io.set(white, IO_IN + 16);
-    return this.crosstalkRescaleFn(this.rx) === 0 ? null : this.model();
+    return this.guard(() => {
+      const io = this.io();
+      io.set(model.matrix, IO_IN);
+      io.set(model.offset, IO_IN + 9);
+      io.set(model.white, IO_IN + 12);
+      io[IO_IN + 15] = model.residual;
+      io.set(white, IO_IN + 16);
+      return this.crosstalkRescaleFn(this.rx) === 0 ? null : this.model();
+    });
   }
 
   /**
@@ -565,13 +623,15 @@ export class ModemKernels {
    * @returns The three planes one after another, a view into the module.
    */
   public crossTalkSplit(count: number, fill: (input: Uint8Array) => void, inverse: readonly number[], offset: readonly number[], scale: number): Uint8Array {
-    fill(this.input(count * 4));
-    const io = this.io();
-    io.set(inverse, IO_IN);
-    io.set(offset, IO_IN + 9);
-    io[IO_IN + 12] = scale;
-    checkStatus(this.crosstalkSplitFn(this.rx, count), 'modem_crosstalk_split');
-    return this.output(count * 3);
+    return this.guard(() => {
+      fill(this.input(count * 4));
+      const io = this.io();
+      io.set(inverse, IO_IN);
+      io.set(offset, IO_IN + 9);
+      io[IO_IN + 12] = scale;
+      checkStatus(this.crosstalkSplitFn(this.rx, count), 'modem_crosstalk_split');
+      return this.output(count * 3);
+    });
   }
 }
 
@@ -583,22 +643,37 @@ let loading: Promise<void> | null = null;
 
 /**
  * Loads the modem module once per page or worker. Everything that decodes, encodes or analyses a
- * frame needs it; call this first and await it. A failed load can be retried.
+ * frame needs it; call this first and await it. A failed load can be retried, and a runtime or
+ * memory trap clears the cached kernels so a later load creates a fresh WebAssembly instance.
  * @param bytes - The module's bytes, for a page that cannot fetch it from its own origin (a test
  * harness); by default it is fetched from the site.
  * @returns Resolves when the kernels are ready.
  */
 export function loadModemKernels(bytes?: BufferSource): Promise<void> {
   if (kernels) return Promise.resolve();
-  loading ??= (bytes ? compileWasmBytes(bytes) : compileWasmUrl(wasmModuleUrl(MODEM_WASM_URL, 'modem.wasm')))
-    .then(instantiateWasm)
-    .then((instance) => {
-      kernels = new ModemKernels(instance);
-    })
-    .catch((error: unknown) => {
-      loading = null;
-      throw error;
-    });
+  if (!loading) {
+    const pending: Promise<void> = (bytes ? compileWasmBytes(bytes) : compileWasmUrl(wasmModuleUrl(MODEM_WASM_URL, 'modem.wasm')))
+      .then(instantiateWasm)
+      .then((instance) => {
+        const loaded = new ModemKernels(instance, () => {
+          if (loading === pending) {
+            kernels = null;
+            loading = null;
+          }
+        });
+        if (loading === pending) {
+          kernels = loaded;
+        }
+      })
+      .catch((error: unknown) => {
+        if (loading === pending) {
+          kernels = null;
+          loading = null;
+        }
+        throw error;
+      });
+    loading = pending;
+  }
   return loading;
 }
 

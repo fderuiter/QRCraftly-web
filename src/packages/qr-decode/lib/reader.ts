@@ -118,6 +118,8 @@ const TILE_RECORD = 4 + 8 * 4;
 const ANY_LEVEL = 255;
 const CODE_HEADER = 8 + 16 * 4 + 8;
 const SEGMENT_RECORD = 16;
+/** Frames up to this many pixels a side (8K). Must match `MAX_SIDE` in `crates/qr-decode/src/lib.rs`. */
+const MAX_SIDE = 8192;
 const MAX_CODES = 8;
 /** Request scratch buffers above this size are released after the call so one-off huge frames do not stick in memory. */
 const MAX_CACHED_REQUEST_BYTES = 16 * 1024 * 1024;
@@ -198,8 +200,14 @@ function parseResult(out: Uint8Array): Array<QrRead | null> {
 
 /** Checks the frame and returns its channels per pixel. */
 function channelsOf(pixels: Uint8ClampedArray | Uint8Array, width: number, height: number): number {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
+    throw new WasmModuleError('status', `Expected ${width} x ${height} grey or RGBA pixels, got ${pixels.length} bytes.`);
+  }
+  if (width > MAX_SIDE || height > MAX_SIDE) {
+    throw new WasmModuleError('status', `Frame dimensions ${width} x ${height} exceed maximum side ${MAX_SIDE}.`);
+  }
   const channels = pixels.length === width * height ? 1 : 4;
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || pixels.length !== width * height * channels) {
+  if (pixels.length !== width * height * channels) {
     throw new WasmModuleError('status', `Expected ${width} x ${height} grey or RGBA pixels, got ${pixels.length} bytes.`);
   }
   return channels;
@@ -335,21 +343,56 @@ export function createQrReader(instance: WasmInstance): QrReader {
   };
 }
 
+function shouldResetReader(error: unknown): boolean {
+  if (error instanceof WebAssembly.RuntimeError) {
+    return true;
+  }
+  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
+}
+
 let loading: Promise<QrReader> | null = null;
 
 /**
- * Loads the reader once per page or worker. A failed load is not kept, so a later
- * call retries.
+ * Loads the reader once per page or worker. A failed load is not kept, and a
+ * runtime or memory trap clears the cached reader so a later call reloads a
+ * fresh WebAssembly instance.
  */
 export function loadQrReader(): Promise<QrReader> {
   if (!loading) {
-    loading = compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'))
+    const pending: Promise<QrReader> = compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'))
       .then(instantiateWasm)
-      .then(createQrReader)
+      .then((instance): QrReader => {
+        const reader = createQrReader(instance);
+        const resetOnFatal = (error: unknown): never => {
+          if (shouldResetReader(error) && loading === pending) {
+            loading = null;
+          }
+          throw error;
+        };
+        return {
+          read(pixels, width, height, options) {
+            try {
+              return reader.read(pixels, width, height, options);
+            } catch (error: unknown) {
+              return resetOnFatal(error);
+            }
+          },
+          readTracked(pixels, width, height, tiles) {
+            try {
+              return reader.readTracked(pixels, width, height, tiles);
+            } catch (error: unknown) {
+              return resetOnFatal(error);
+            }
+          },
+        };
+      })
       .catch((error: unknown) => {
-        loading = null;
+        if (loading === pending) {
+          loading = null;
+        }
         throw error instanceof WasmModuleError ? error : new WasmModuleError('compile', 'The QR reader did not load.', { cause: error });
       });
+    loading = pending;
   }
   return loading;
 }
