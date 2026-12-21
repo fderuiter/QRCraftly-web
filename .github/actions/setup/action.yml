@@ -67,19 +67,48 @@ runs:
       run: timeout 600 pnpm install --frozen-lockfile
       shell: bash
 
-    - name: Install the pinned Rust toolchain
+    - name: Cache WebAssembly modem binary
       if: ${{ inputs.ensure-wasm == 'true' }}
+      uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4
+      with:
+        path: src/wasm/modem.wasm
+        key: wasm-modem-${{ hashFiles('src/wasm/modem.wasm.sha256') }}
+
+    - name: Verify cached WebAssembly modem binary
+      id: verify-wasm
+      if: ${{ inputs.ensure-wasm == 'true' }}
+      run: |
+        set -euo pipefail
+        node --input-type=module <<'EOF'
+        import fs from 'node:fs';
+        import { isModuleUpToDate } from './scripts/build_wasm.js';
+
+        const verified = isModuleUpToDate('modem');
+        if (verified) {
+          console.log('Verified cached src/wasm/modem.wasm against src/wasm/modem.wasm.sha256.');
+        } else {
+          if (fs.existsSync('src/wasm/modem.wasm')) {
+            console.warn('Cached src/wasm/modem.wasm failed SHA-256 verification; removing it to rebuild from source.');
+          }
+          fs.rmSync('src/wasm/modem.wasm', { force: true });
+        }
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, `verified=${verified ? 'true' : 'false'}\n`, 'utf8');
+        EOF
+      shell: bash
+
+    - name: Install the pinned Rust toolchain
+      if: ${{ inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true' }}
       working-directory: crates
       run: rustup toolchain install
       shell: bash
 
     - name: Cache Cargo dependencies and build outputs
-      if: ${{ inputs.ensure-wasm == 'true' }}
+      if: ${{ inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true' }}
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: crates
 
     - name: Build uncommitted WebAssembly modules
-      if: ${{ inputs.ensure-wasm == 'true' }}
+      if: ${{ inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true' }}
       run: pnpm run wasm:ensure
       shell: bash

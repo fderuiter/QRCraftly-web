@@ -270,6 +270,48 @@ describe('setup composite action', () => {
     expect(validateStep).toContain('::error::');
     expect(validateStep).toContain('exit 1');
   });
+
+  it('caches src/wasm/modem.wasm under an exact sidecar hash key and verifies its SHA-256 before skipping Rust', () => {
+    const wasmCacheIdx = action.indexOf('- name: Cache WebAssembly modem binary');
+    const verifyIdx = action.indexOf('- name: Verify cached WebAssembly modem binary');
+    const rustInstallIdx = action.indexOf('- name: Install the pinned Rust toolchain');
+    const rustCacheIdx = action.indexOf('- name: Cache Cargo dependencies and build outputs');
+    const wasmEnsureIdx = action.indexOf('- name: Build uncommitted WebAssembly modules');
+
+    expect(wasmCacheIdx).toBeGreaterThan(-1);
+    expect(verifyIdx).toBeGreaterThan(wasmCacheIdx);
+    expect(rustInstallIdx).toBeGreaterThan(verifyIdx);
+    expect(rustCacheIdx).toBeGreaterThan(rustInstallIdx);
+    expect(wasmEnsureIdx).toBeGreaterThan(rustCacheIdx);
+
+    const wasmCacheStep = action.slice(wasmCacheIdx, verifyIdx);
+    expect(wasmCacheStep).toContain("if: ${{ inputs.ensure-wasm == 'true' }}");
+    expect(wasmCacheStep).toMatch(/uses: actions\/cache@[0-9a-f]{40}/);
+    expect(wasmCacheStep).toContain('path: src/wasm/modem.wasm');
+    expect(wasmCacheStep).toContain("hashFiles('src/wasm/modem.wasm.sha256')");
+    expect(wasmCacheStep).not.toContain('restore-keys');
+
+    const verifyStep = action.slice(verifyIdx, rustInstallIdx);
+    expect(verifyStep).toContain('id: verify-wasm');
+    expect(verifyStep).toContain("if: ${{ inputs.ensure-wasm == 'true' }}");
+    expect(verifyStep).toContain('./scripts/build_wasm.js');
+    expect(verifyStep).toContain("isModuleUpToDate('modem')");
+    expect(verifyStep).toContain("rmSync('src/wasm/modem.wasm'");
+    expect(verifyStep).toContain('GITHUB_OUTPUT');
+    expect(verifyStep).toContain('verified=');
+
+    const rustGate = "if: ${{ inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true' }}";
+    const rustInstallStep = action.slice(rustInstallIdx, rustCacheIdx);
+    const rustCacheStep = action.slice(rustCacheIdx, wasmEnsureIdx);
+    const wasmEnsureStep = action.slice(wasmEnsureIdx);
+
+    expect(rustInstallStep).toContain(rustGate);
+    expect(rustInstallStep).toContain('rustup toolchain install');
+    expect(rustCacheStep).toContain(rustGate);
+    expect(rustCacheStep).toMatch(/uses: Swatinem\/rust-cache@[0-9a-f]{40}/);
+    expect(wasmEnsureStep).toContain(rustGate);
+    expect(wasmEnsureStep).toContain('run: pnpm run wasm:ensure');
+  });
 });
 
 /** Extracts `with:` blocks for every step that sets `cache-playwright` in a workflow file. */
