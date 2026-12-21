@@ -57,7 +57,7 @@ export function printHint(size: number): string {
   return `Prints ${cm.toFixed(1)} cm (${inches.toFixed(1)} in) wide at 300 dpi and scans from about ${(cm / 10).toFixed(1)} m.`;
 }
 
-interface ExportOptionsProps {
+export interface ExportOptionsProps {
   /** Id of the panel (the options button's `aria-controls`). */
   id: string;
   /** `popover` (default) renders as a bounded upward desktop popover; `sheet` renders inside a bottom-sheet Modal. */

@@ -105,6 +105,7 @@ describe('ExportBar', () => {
     renderBar();
     const toggle = screen.getByRole('button', { name: 'Download options' });
     await userEvent.click(toggle);
+    expect(await screen.findByRole('group', { name: 'Download options' })).toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -116,6 +117,7 @@ describe('ExportBar', () => {
     const toggle = screen.getByRole('button', { name: 'Download options' });
     await user.hover(toggle);
     await user.click(toggle);
+    expect(await screen.findByRole('group', { name: 'Download options' })).toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
@@ -128,6 +130,7 @@ describe('ExportBar', () => {
     const { container } = renderBar();
     const toggle = screen.getByRole('button', { name: 'Download options' });
     await userEvent.click(toggle);
+    expect(await screen.findByRole('group', { name: 'Download options' })).toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     expect(await axe(container)).toHaveNoViolations();
@@ -155,8 +158,8 @@ describe('ExportBar', () => {
       const toggle = screen.getByRole('button', { name: 'Download options' });
       await user.click(toggle);
 
+      const dialog = await screen.findByRole('dialog', { name: 'Download options' });
       expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      const dialog = screen.getByRole('dialog', { name: 'Download options' });
       expect(dialog).toBeInTheDocument();
       expect(document.body.style.overflow).toBe('hidden');
       expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
