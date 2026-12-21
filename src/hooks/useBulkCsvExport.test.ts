@@ -414,4 +414,73 @@ describe('useBulkCsvExport', () => {
     expect(downloadManager.triggerFileDownload).not.toHaveBeenCalled();
     expect(addToast).not.toHaveBeenCalled();
   });
+
+  it('preloads vector assets once per SVG, EPS, and PDF batch and passes skipPayloadValidation', async () => {
+    const mockPreload = vi.spyOn(qrExport, 'preloadVectorAssets');
+    const spySvg = vi.spyOn(qrExport, 'generateQRSvg').mockResolvedValue('<svg />');
+    const spyEps = vi.spyOn(qrExport, 'generateQREps').mockResolvedValue('%!PS-Adobe-3.0 EPSF-3.0');
+    const spyPdf = vi.spyOn(qrExport, 'generateQRPdf').mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46]));
+
+    for (const exportFormat of ['svg', 'eps', 'pdf'] as const) {
+      mockPreload.mockClear();
+      const { options } = buildOptions('URL,Name\nhttps://example.com/1,A\nhttps://example.com/2,B', { exportFormat });
+      const { result } = renderHook(() => useBulkCsvExport(options));
+
+      await act(async () => {
+        await result.current.startBatchGeneration();
+      });
+
+      expect(mockPreload).toHaveBeenCalledTimes(1);
+      expect(mockPreload).toHaveBeenCalledWith(options.currentConfig, {
+        decodeImages: exportFormat === 'eps' || exportFormat === 'pdf',
+        format: exportFormat,
+      });
+    }
+
+    expect(spySvg).toHaveBeenCalledTimes(2);
+    expect(spySvg.mock.calls[0][1]).toMatchObject({ skipPayloadValidation: true, skipFinalSvgSanitize: true });
+    expect(spyEps).toHaveBeenCalledTimes(2);
+    expect(spyEps.mock.calls[0][1]).toMatchObject({ skipPayloadValidation: true });
+    expect(spyPdf).toHaveBeenCalledTimes(2);
+    expect(spyPdf.mock.calls[0][1]).toMatchObject({ skipPayloadValidation: true });
+  });
+
+  it('aborts cleanly if canceled while preloadVectorAssets is pending', async () => {
+    let resolvePreload: (val: qrExport.PreloadedVectorAssets) => void = () => {};
+    vi.spyOn(qrExport, 'preloadVectorAssets').mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePreload = resolve; })
+    );
+    const spySvg = vi.spyOn(qrExport, 'generateQRSvg');
+
+    const { options, addToast } = buildOptions('URL,Name\nhttps://example.com/1,A', { exportFormat: 'svg' });
+    const { result } = renderHook(() => useBulkCsvExport(options));
+
+    let runPromise!: Promise<void>;
+    act(() => {
+      runPromise = result.current.startBatchGeneration();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    act(() => {
+      result.current.cancelBatch();
+    });
+    await act(async () => {
+      resolvePreload({
+        encoder: { create: () => ({ modules: { size: 21, get: () => false } }) },
+        logoImg: null,
+        borderLogoImg: null,
+        logoOmitted: false,
+      });
+      await runPromise;
+    });
+
+    expect(spySvg).not.toHaveBeenCalled();
+    expect(downloadManager.triggerFileDownload).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'info', message: 'Batch canceled. No ZIP was made.' })
+    );
+  });
 });

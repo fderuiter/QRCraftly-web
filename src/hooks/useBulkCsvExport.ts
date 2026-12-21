@@ -221,6 +221,7 @@ export function useBulkCsvExport({
         generateQRPdf,
         renderQRRaster,
         preloadRasterAssets,
+        preloadVectorAssets,
         preflightLogoCheck,
         SOCIAL_DIMENSIONS,
         MissingImageError,
@@ -244,11 +245,18 @@ export function useBulkCsvExport({
       const png = batchPngSize(exportResolution || 1000, SOCIAL_DIMENSIONS[currentConfig.socialFormat] ?? { width: 1, height: 1 });
       let pngCanvas: HTMLCanvasElement | undefined;
       let rasterAssets: Awaited<ReturnType<typeof preloadRasterAssets>> | undefined;
+      let vectorAssets: Awaited<ReturnType<typeof preloadVectorAssets>> | undefined;
       if (exportFormat === 'png') {
         pngCanvas = document.createElement('canvas');
         pngCanvas.width = png.width;
         pngCanvas.height = png.height;
         rasterAssets = await preloadRasterAssets(currentConfig);
+        if (abortIfCancelled()) return;
+      } else {
+        vectorAssets = await preloadVectorAssets(currentConfig, {
+          decodeImages: exportFormat === 'eps' || exportFormat === 'pdf',
+          format: exportFormat,
+        });
         if (abortIfCancelled()) return;
       }
 
@@ -266,9 +274,14 @@ export function useBulkCsvExport({
         const onLogoOmitted = () => {
           remoteLogoOmitted = true;
         };
-        if (exportFormat === 'eps') return generateQREps(rowConfig, { onLogoOmitted });
-        if (exportFormat === 'pdf') return generateQRPdf(rowConfig, { onLogoOmitted });
-        return generateQRSvg(rowConfig, { onLogoOmitted });
+        const vectorOptions = {
+          ...vectorAssets,
+          onLogoOmitted,
+          skipPayloadValidation: true,
+        };
+        if (exportFormat === 'eps') return generateQREps(rowConfig, vectorOptions);
+        if (exportFormat === 'pdf') return generateQRPdf(rowConfig, vectorOptions);
+        return generateQRSvg(rowConfig, { ...vectorOptions, skipFinalSvgSanitize: true });
       };
 
       let reportedDrawSkipped = 0;

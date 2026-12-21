@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { type QRConfig, type QRModules, TemplateStyle, SocialFormat } from '@/packages/core/types';
+import { type QRConfig, type QRModules, QRType, TemplateStyle, SocialFormat } from '@/packages/core/types';
 import type { RenderSurface } from '@/packages/qr-matrix/canvas';
 import { SceneBackend } from './sceneBackend';
 import { SvgContext, type SvgImageRef } from './svgContext';
@@ -39,8 +39,9 @@ import {
 
 import { getCachedAsset, setCachedAsset } from './assetCache';
 import { validateConfigAsync, getQrTypeDescriptionAsync } from '@/packages/qr-payload/contracts';
-import { buildMatrix, ensureRenderEngines, loadQrEncoder, type ModuleRenderOptions } from '@/packages/qr-matrix';
+import { buildMatrix, ensureRenderEngines, loadQrEncoder, type ModuleRenderOptions, type QrEncoder } from '@/packages/qr-matrix';
 import { isCanvasScannable } from '@/packages/scannability/scan';
+import { decodeSceneImages, predeflateRasterImage, type ImageDecoder, type RasterImage } from './vectorImages';
 
 /**
  * Converts an image URL to a base64 data-URL so it can be embedded inline in
@@ -78,7 +79,10 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
             if (!sanitized || sanitized === FALLBACK_SVG) {
               return null;
             }
-            return `data:image/svg+xml;base64,${utf8ToBase64(sanitized)}`;
+            const result = `data:image/svg+xml;base64,${utf8ToBase64(sanitized)}`;
+            if (signal?.aborted) return null;
+            setCachedAsset(url, result);
+            return result;
           } catch {
             return null; // Omit if malformed
           }
@@ -425,6 +429,106 @@ export interface GenerateQROptions {
   renderOptions?: ModuleRenderOptions;
   skipPayloadValidation?: boolean;
   modules?: QRModules;
+  /** Pre-loaded QR encoder; avoids awaiting `loadQrEncoder()` on every call. */
+  encoder?: QrEncoder;
+  /** Pre-resolved center logo image reference; when defined (including `null`), skips `toDataUrl` and `makeImgProxy`. */
+  logoImg?: SvgImageRef | null;
+  /** Pre-resolved border logo image reference; when defined (including `null`), skips `toDataUrl` and `makeImgProxy`. */
+  borderLogoImg?: SvgImageRef | null;
+  /** Pre-computed logo omission flag paired with preloaded `logoImg` / `borderLogoImg`. */
+  logoOmitted?: boolean;
+  /**
+   * Skips the final full-document `sanitizeSvg` DOMParser/XMLSerializer round-trip in `generateQRSvg`.
+   * Only for trusted batch callers whose logos were already sanitized via `preloadVectorAssets`.
+   */
+  skipFinalSvgSanitize?: boolean;
+}
+
+/** Options controlling optional image decoding and compression during {@link preloadVectorAssets}. */
+export interface PreloadVectorAssetsOptions {
+  /** When true, pre-decodes and pre-deflates logo `RasterImage` payloads for EPS/PDF batches. */
+  decodeImages?: boolean;
+  /** Optional custom image decoder override (defaults to the browser decoder). */
+  decodeImage?: ImageDecoder;
+  /** Target vector format for pre-deflating alpha vs. 1-bit mask streams. */
+  format?: 'svg' | 'pdf' | 'eps';
+  /** Target color space for pre-deflated image streams. Defaults to `'rgb'`. */
+  colorSpace?: 'rgb' | 'cmyk';
+}
+
+/** Batch-preloaded encoder, sanitized logo references, and optional decoded raster images for SVG/PDF/EPS exports. */
+export interface PreloadedVectorAssets {
+  encoder: QrEncoder;
+  logoImg: SvgImageRef | null;
+  borderLogoImg: SvgImageRef | null;
+  logoOmitted: boolean;
+  predecodedImages?: ReadonlyMap<string, RasterImage>;
+}
+
+/**
+ * Preloads the QR encoder, render engines, Mosaic source image, sanitized center and border logo
+ * data URLs with intrinsic dimensions, and (optionally) decoded and deflated `RasterImage`
+ * payloads once per batch for SVG, PDF, and EPS exports.
+ *
+ * @param config - Shared styling configuration for the batch.
+ * @param options - Optional image decoding / pre-deflation settings for EPS and PDF batches.
+ */
+export async function preloadVectorAssets(
+  config: QRConfig,
+  options?: PreloadVectorAssetsOptions
+): Promise<PreloadedVectorAssets> {
+  const hasLogo = Boolean(config.logoUrl);
+  const hasBorderLogo = Boolean(config.isBorderEnabled && config.borderLogoUrl);
+  const mosaicUrl = config.mosaicImageUrl;
+
+  const [encoder, logoDataUrl, borderLogoDataUrl] = await Promise.all([
+    loadQrEncoder(),
+    toDataUrl(config.logoUrl),
+    toDataUrl(config.isBorderEnabled ? config.borderLogoUrl : null),
+    ensureRenderEngines(config),
+    mosaicUrl
+      ? import('@/packages/qr-matrix/mosaic').then(({ loadMosaicSource }) => loadMosaicSource(mosaicUrl).catch(() => null))
+      : null,
+  ]);
+
+  const [logoImg, borderLogoImg] = await Promise.all([
+    makeImgProxy(logoDataUrl),
+    makeImgProxy(borderLogoDataUrl),
+  ]);
+
+  const logoOmitted = (hasLogo && !logoDataUrl) || (hasBorderLogo && !borderLogoDataUrl);
+
+  const shouldDecode = Boolean(options?.decodeImages || options?.format === 'pdf' || options?.format === 'eps');
+  if (!shouldDecode) {
+    return { encoder, logoImg, borderLogoImg, logoOmitted };
+  }
+
+  if (!logoImg && !borderLogoImg) {
+    return { encoder, logoImg, borderLogoImg, logoOmitted, predecodedImages: new Map() };
+  }
+
+  // Render a lightweight probe scene using the shared layout to determine exact logo placement sizes.
+  const probeConfig: QRConfig = { ...config, value: 'QRCraftly', type: QRType.TEXT };
+  const probeScene = await generateQRScene(probeConfig, {
+    skipPayloadValidation: true,
+    encoder,
+    logoImg,
+    borderLogoImg,
+    logoOmitted,
+  });
+  const decoded = await decodeSceneImages(probeScene, options?.decodeImage);
+  const predecodedImages = new Map<string, RasterImage>();
+  const deflateFormat = options?.format === 'pdf' || options?.format === 'eps' ? options.format : undefined;
+  await Promise.all(
+    Array.from(decoded, async ([href, img]) => {
+      predecodedImages.set(
+        href,
+        await predeflateRasterImage(img, { format: deflateFormat, colorSpace: options?.colorSpace })
+      );
+    })
+  );
+
+  return { encoder, logoImg, borderLogoImg, logoOmitted, predecodedImages };
 }
 
 async function renderQRContext<T>(
@@ -447,28 +551,44 @@ async function renderQRContext<T>(
   }
 
   // The encoder is loaded lazily so `qrcode` stays out of the main bundle unless modules are precomputed.
-  const modules = options?.modules ?? buildMatrix(config, await loadQrEncoder());
+  const modules = options?.modules ?? buildMatrix(config, options?.encoder ?? (await loadQrEncoder()));
   const moduleCount = modules.size;
 
   // Pre-resolve logo images to inline data-URLs (untrusted SVG logos are sanitized in toDataUrl)
-  const hasLogo = Boolean(config.logoUrl);
-  const hasBorderLogo = Boolean(config.isBorderEnabled && config.borderLogoUrl);
-
+  const hasPreloadedLogos =
+    options?.logoImg !== undefined || options?.borderLogoImg !== undefined || options?.logoOmitted !== undefined;
+  const needsLogo = options?.logoImg === undefined && Boolean(config.logoUrl);
+  const needsBorderLogo = options?.borderLogoImg === undefined && Boolean(config.isBorderEnabled && config.borderLogoUrl);
   const mosaicUrl = config.mosaicImageUrl;
-  const [logoDataUrl, borderLogoDataUrl] = await Promise.all([
-    toDataUrl(config.logoUrl),
-    toDataUrl(config.isBorderEnabled ? config.borderLogoUrl : null),
-    ensureRenderEngines(config),
-    mosaicUrl
-      ? import('@/packages/qr-matrix/mosaic').then(({ loadMosaicSource }) => loadMosaicSource(mosaicUrl).catch(() => null))
-      : null,
-  ]);
-  const [logoImg, borderLogoImg] = await Promise.all([
-    makeImgProxy(logoDataUrl),
-    makeImgProxy(borderLogoDataUrl),
-  ]);
 
-  const logoOmitted = (hasLogo && !logoDataUrl) || (hasBorderLogo && !borderLogoDataUrl);
+  let logoImg: SvgImageRef | null = options?.logoImg ?? null;
+  let borderLogoImg: SvgImageRef | null = options?.borderLogoImg ?? null;
+  let logoOmitted = options?.logoOmitted ?? false;
+
+  if (needsLogo || needsBorderLogo || !hasPreloadedLogos || mosaicUrl) {
+    const [logoDataUrl, borderLogoDataUrl] = await Promise.all([
+      needsLogo ? toDataUrl(config.logoUrl) : null,
+      needsBorderLogo ? toDataUrl(config.isBorderEnabled ? config.borderLogoUrl : null) : null,
+      hasPreloadedLogos && options?.encoder ? null : ensureRenderEngines(config),
+      mosaicUrl
+        ? import('@/packages/qr-matrix/mosaic').then(({ getMosaicSource, loadMosaicSource }) =>
+            getMosaicSource(mosaicUrl) ? null : loadMosaicSource(mosaicUrl).catch(() => null)
+          )
+        : null,
+    ]);
+    if (needsLogo || needsBorderLogo) {
+      const [resolvedLogo, resolvedBorderLogo] = await Promise.all([
+        needsLogo ? makeImgProxy(logoDataUrl) : logoImg,
+        needsBorderLogo ? makeImgProxy(borderLogoDataUrl) : borderLogoImg,
+      ]);
+      logoImg = resolvedLogo;
+      borderLogoImg = resolvedBorderLogo;
+      if (options?.logoOmitted === undefined) {
+        logoOmitted = (needsLogo && !logoDataUrl) || (needsBorderLogo && !borderLogoDataUrl);
+      }
+    }
+  }
+
   if (logoOmitted && options?.onLogoOmitted) {
     options.onLogoOmitted();
   }
@@ -529,6 +649,10 @@ export async function generateQRSvg(
     const ctx = new SvgContext(width, height, title, description);
     return { ctx, finish: () => ctx.serialize() };
   });
+
+  if (options?.skipFinalSvgSanitize) {
+    return svg;
+  }
 
   // The export root wraps already-sanitized SVG logos by one level; allow +1 depth so logos
   // keep the same nested SVG depth budget as upload/preview while still sanitizing the export.

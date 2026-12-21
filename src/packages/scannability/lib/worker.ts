@@ -68,7 +68,7 @@ function extractPixels(imageBitmap: ImageBitmap, width: number, height: number):
   }
   if (!cachedCanvas || cachedCanvas.width !== width || cachedCanvas.height !== height) {
     cachedCanvas = new OffscreenCanvas(width, height);
-    cachedCtx = cachedCanvas.getContext('2d');
+    cachedCtx = cachedCanvas.getContext('2d', { willReadFrequently: true });
   }
   if (!cachedCtx) {
     throw new Error('Failed to get 2d context on OffscreenCanvas');

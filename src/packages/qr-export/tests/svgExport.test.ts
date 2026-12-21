@@ -75,9 +75,10 @@ if (typeof globalThis.DOMParser === 'undefined') {
 const { isCanvasScannable } = vi.hoisted(() => ({ isCanvasScannable: vi.fn<(canvas: HTMLCanvasElement) => Promise<boolean>>() }));
 vi.mock('@/packages/scannability/scan', () => ({ isCanvasScannable }));
 
-import { generateQRSvg, PayloadRejectedError, validateSvgScannability, preflightLogoCheck } from '../index';
+import { generateQRSvg, generateQREps, generateQRPdf, preloadVectorAssets, PayloadRejectedError, validateSvgScannability, preflightLogoCheck } from '../index';
 import { rasterizeSvgToCanvas } from '../lib/svgExport';
-import { clearAssetCache } from '../lib/assetCache';
+import { clearAssetCache, getCachedAsset } from '../lib/assetCache';
+import * as security from '@/packages/core/security';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { base64ToUtf8, utf8ToBase64 } from '@/packages/core/encoding';
 import { EyeShape, QRStyle, type QRConfig, SocialFormat, TemplateStyle, QRType } from '@/packages/core/types';
@@ -1336,4 +1337,97 @@ describe('SVG logo aspect ratio and data-URI edge cases (#1999, #2000)', () => {
       expect(svg).toContain('fill="#000000"');
     }
   );
+});
+
+describe('preloadVectorAssets and SVG logo cache', () => {
+  const inlineSvgLogo =
+    'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2224%22%20fill%3D%22%232563eb%22%2F%3E%3C%2Fsvg%3E';
+
+  it('caches sanitized data:image/svg+xml logos in assetCache and skips repeated sanitizeSvg calls', async () => {
+    clearAssetCache();
+    const sanitizeSpy = vi.spyOn(security, 'sanitizeSvg');
+    try {
+      const config: QRConfig = { ...DEFAULT_CONFIG, logoUrl: inlineSvgLogo };
+      await generateQRSvg(config, { skipFinalSvgSanitize: true });
+      const cached = getCachedAsset(inlineSvgLogo);
+      expect(cached).toMatch(/^data:image\/svg\+xml;base64,/);
+      expect(sanitizeSpy).toHaveBeenCalledTimes(1);
+
+      await generateQRSvg(config, { skipFinalSvgSanitize: true });
+      expect(sanitizeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      sanitizeSpy.mockRestore();
+      clearAssetCache();
+    }
+  });
+
+  it('preloads encoder, sanitized logos, and predecoded/predeflated images once across SVG, PDF, and EPS batches', async () => {
+    clearAssetCache();
+    const decodeImage = vi.fn(async (_href: string, width: number, height: number) => {
+      const data = new Uint8ClampedArray(width * height * 4).fill(255);
+      data[3] = 128;
+      return { width, height, data };
+    });
+    const config: QRConfig = { ...DEFAULT_CONFIG, logoUrl: inlineSvgLogo };
+
+    const svgAssets = await preloadVectorAssets(config, { format: 'svg' });
+    expect(svgAssets.logoImg?.src).toMatch(/^data:image\/svg\+xml;base64,/);
+    expect(svgAssets.logoOmitted).toBe(false);
+    expect(svgAssets.predecodedImages).toBeUndefined();
+
+    const fastSvg = await generateQRSvg(config, {
+      ...svgAssets,
+      skipPayloadValidation: true,
+      skipFinalSvgSanitize: true,
+    });
+    const fullSvg = await generateQRSvg(config);
+    parseAndAssertValidSvg(fastSvg);
+    expect(fastSvg).toContain(svgAssets.logoImg?.src ?? '');
+    expect(fullSvg).toContain(svgAssets.logoImg?.src ?? '');
+
+    const pdfAssets = await preloadVectorAssets(config, {
+      decodeImages: true,
+      decodeImage,
+      format: 'pdf',
+    });
+    expect(decodeImage).toHaveBeenCalledTimes(1);
+    const pdfImg = pdfAssets.predecodedImages?.get(pdfAssets.logoImg?.src ?? '');
+    expect(pdfImg?.deflatedRgb).toBeInstanceOf(Uint8Array);
+    expect(pdfImg?.deflatedAlpha).toBeInstanceOf(Uint8Array);
+
+    const pdf1 = await generateQRPdf({ ...config, value: 'https://example.com/1' }, { ...pdfAssets, decodeImage, skipPayloadValidation: true });
+    const pdf2 = await generateQRPdf({ ...config, value: 'https://example.com/2' }, { ...pdfAssets, decodeImage, skipPayloadValidation: true });
+    expect(pdf1.length).toBeGreaterThan(0);
+    expect(pdf2.length).toBeGreaterThan(0);
+    expect(decodeImage).toHaveBeenCalledTimes(1);
+
+    decodeImage.mockClear();
+    const epsAssets = await preloadVectorAssets(config, {
+      decodeImages: true,
+      decodeImage,
+      format: 'eps',
+    });
+    expect(decodeImage).toHaveBeenCalledTimes(1);
+    const epsImg = epsAssets.predecodedImages?.get(epsAssets.logoImg?.src ?? '');
+    expect(epsImg?.deflatedRgb).toBeInstanceOf(Uint8Array);
+    expect(epsImg?.deflatedMask).toBeInstanceOf(Uint8Array);
+
+    const eps1 = await generateQREps({ ...config, value: 'https://example.com/1' }, { ...epsAssets, decodeImage, skipPayloadValidation: true });
+    const eps2 = await generateQREps({ ...config, value: 'https://example.com/2' }, { ...epsAssets, decodeImage, skipPayloadValidation: true });
+    expect(eps1).toContain('%!PS-Adobe-3.0 EPSF-3.0');
+    expect(eps2).toContain('%!PS-Adobe-3.0 EPSF-3.0');
+    expect(decodeImage).toHaveBeenCalledTimes(1);
+    clearAssetCache();
+  });
+
+  it('propagates logoOmitted to onLogoOmitted when using preloaded assets with an invalid logo URL', async () => {
+    const config: QRConfig = { ...DEFAULT_CONFIG, logoUrl: 'javascript:alert(1)' };
+    const assets = await preloadVectorAssets(config, { format: 'svg' });
+    expect(assets.logoImg).toBeNull();
+    expect(assets.logoOmitted).toBe(true);
+
+    const onLogoOmitted = vi.fn();
+    await generateQRSvg(config, { ...assets, onLogoOmitted, skipPayloadValidation: true, skipFinalSvgSanitize: true });
+    expect(onLogoOmitted).toHaveBeenCalledTimes(1);
+  });
 });

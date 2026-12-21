@@ -1,6 +1,7 @@
 import { beforeAll, describe, it, expect, vi } from 'vitest';
-import { renderModules } from '../lib/modules';
+import { renderModules, sampleCellLuminances } from '../lib/modules';
 import { ensureRenderEngines } from '../index';
+import { getLuminance, getLuminanceFromLinearRgb, SRGB_TO_LINEAR_LUT } from '@/packages/core/encoding';
 import { QRStyle } from '@/packages/core/types';
 
 describe('renderModules', () => {
@@ -242,6 +243,33 @@ describe('renderModules', () => {
 
     expect(ctx.createLinearGradient).not.toHaveBeenCalled();
     expect(ctx.fillStyle).toBe(sharedGradient);
+  });
+});
+
+describe('sampleCellLuminances', () => {
+  it('matches WCAG relative luminance via SRGB_TO_LINEAR_LUT for opaque and semi-transparent pixels', () => {
+    // 2x1 cells, 1px per cell:
+    // Cell (0,0): opaque #2563eb (37, 99, 235, 255)
+    // Cell (0,1): 50% alpha black (0, 0, 0, 128) composited over white -> ~127
+    const data = new Uint8ClampedArray([
+      37, 99, 235, 255,
+      0, 0, 0, 128,
+      0, 0, 0, 255,
+      255, 255, 255, 255,
+    ]);
+    const luminances = sampleCellLuminances({ data, width: 2, height: 2 }, 2, 0, 0, 1);
+
+    expect(luminances[0]).toBeCloseTo(getLuminance('#2563eb'), 10);
+    const alpha = 128 / 255;
+    const blended = Math.round(255 * (1 - alpha));
+    const expectedBlendedLum = getLuminanceFromLinearRgb(
+      SRGB_TO_LINEAR_LUT[blended],
+      SRGB_TO_LINEAR_LUT[blended],
+      SRGB_TO_LINEAR_LUT[blended]
+    );
+    expect(luminances[1]).toBeCloseTo(expectedBlendedLum, 10);
+    expect(luminances[2]).toBe(0);
+    expect(luminances[3]).toBe(1);
   });
 });
 

@@ -21,7 +21,7 @@ import { drawRoundRect, drawRoughRect, drawPoly, drawStar } from './canvasHelper
 import { drawCircularModule, drawCircuitModule, drawStandardModule } from './modulePainters';
 import { SHAPE_SIZES } from './shapeSizes';
 import { getIsCoveredByLogo, type LogoMetrics, iterateMatrix } from './utils';
-import { getLuminance } from '@/packages/core/encoding';
+import { getLuminance, getLuminanceFromLinearRgb, SRGB_TO_LINEAR_LUT } from '@/packages/core/encoding';
 import { isFinderPattern } from './finderPattern';
 import { getFluidEngine } from './engineStore';
 import type { RenderSurface } from './surface';
@@ -44,13 +44,18 @@ export interface ModuleRenderOptions {
 type DrawModuleFn = (r: number, c: number, x: number, y: number, cx: number, cy: number) => void;
 
 /**
- * Calculates WCAG relative luminance for normalized sRGB components (0..1).
+ * Calculates WCAG relative luminance for 8-bit sRGB components (0..255) using the
+ * precomputed {@link SRGB_TO_LINEAR_LUT} lookup table.
  */
 function calculateComponentLuminance(r: number, g: number, b: number): number {
-  const rLin = r <= 0.03928 ? r / 12.92 : Math.pow((r + 0.055) / 1.055, 2.4);
-  const gLin = g <= 0.03928 ? g / 12.92 : Math.pow((g + 0.055) / 1.055, 2.4);
-  const bLin = b <= 0.03928 ? b / 12.92 : Math.pow((b + 0.055) / 1.055, 2.4);
-  return 0.2126 * rLin + 0.7152 * gLin + 0.0722 * bLin;
+  const rIdx = Math.min(255, Math.max(0, Math.round(r)));
+  const gIdx = Math.min(255, Math.max(0, Math.round(g)));
+  const bIdx = Math.min(255, Math.max(0, Math.round(b)));
+  return getLuminanceFromLinearRgb(
+    SRGB_TO_LINEAR_LUT[rIdx],
+    SRGB_TO_LINEAR_LUT[gIdx],
+    SRGB_TO_LINEAR_LUT[bIdx]
+  );
 }
 
 /**
@@ -84,13 +89,22 @@ export function sampleCellLuminances(
       for (let y = y0; y < y1; y += stepY) {
         for (let x = x0; x < x1; x += stepX) {
           const idx = (y * width + x) * 4;
-          const alpha = data[idx + 3] / 255;
-
-          const rNorm = (data[idx] * alpha + 255 * (1 - alpha)) / 255;
-          const gNorm = (data[idx + 1] * alpha + 255 * (1 - alpha)) / 255;
-          const bNorm = (data[idx + 2] * alpha + 255 * (1 - alpha)) / 255;
-
-          totalLum += calculateComponentLuminance(rNorm, gNorm, bNorm);
+          const a = data[idx + 3];
+          if (a === 255) {
+            totalLum += getLuminanceFromLinearRgb(
+              SRGB_TO_LINEAR_LUT[data[idx]],
+              SRGB_TO_LINEAR_LUT[data[idx + 1]],
+              SRGB_TO_LINEAR_LUT[data[idx + 2]]
+            );
+          } else {
+            const alpha = a / 255;
+            const invAlpha = 255 * (1 - alpha);
+            totalLum += calculateComponentLuminance(
+              data[idx] * alpha + invAlpha,
+              data[idx + 1] * alpha + invAlpha,
+              data[idx + 2] * alpha + invAlpha
+            );
+          }
           count++;
         }
       }

@@ -162,15 +162,27 @@ async function imageObjects(pdf: PdfWriter, image: RasterImage, colorSpace: 'rgb
   let smask = '';
   if (image.alpha) {
     const alphaId = pdf.reserve();
-    const packed = await deflate(image.alpha);
+    const packed = image.deflatedAlpha !== undefined ? image.deflatedAlpha : await deflate(image.alpha);
     pdf.object(alphaId, `<< ${base} /ColorSpace /DeviceGray${packed ? ' /Filter /FlateDecode' : ''} >>`, packed ?? image.alpha);
     smask = ` /SMask ${alphaId} 0 R`;
   }
   const id = pdf.reserve();
-  const bytes = colorSpace === 'cmyk' ? rgbToCmykBytes(image.rgb) : image.rgb;
-  const packed = await deflate(bytes);
+  let packed: Uint8Array | null;
+  let fallbackBytes: Uint8Array | null = null;
+  if (colorSpace === 'cmyk') {
+    if (image.deflatedCmyk !== undefined) {
+      packed = image.deflatedCmyk;
+      if (!packed) fallbackBytes = rgbToCmykBytes(image.rgb);
+    } else {
+      fallbackBytes = rgbToCmykBytes(image.rgb);
+      packed = await deflate(fallbackBytes);
+    }
+  } else {
+    packed = image.deflatedRgb !== undefined ? image.deflatedRgb : await deflate(image.rgb);
+    if (!packed) fallbackBytes = image.rgb;
+  }
   const cs = colorSpace === 'cmyk' ? '/DeviceCMYK' : '/DeviceRGB';
-  pdf.object(id, `<< ${base} /ColorSpace ${cs}${smask}${packed ? ' /Filter /FlateDecode' : ''} >>`, packed ?? bytes);
+  pdf.object(id, `<< ${base} /ColorSpace ${cs}${smask}${packed ? ' /Filter /FlateDecode' : ''} >>`, packed ?? fallbackBytes ?? image.rgb);
   return id;
 }
 
@@ -185,7 +197,7 @@ async function imageObjects(pdf: PdfWriter, image: RasterImage, colorSpace: 'rgb
  * @publicApi
  */
 export async function renderSceneToPdf(scene: SvgScene, options: VectorExportOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const images = await decodeSceneImages(scene, options.decodeImage);
+  const images = options.predecodedImages ?? (await decodeSceneImages(scene, options.decodeImage));
   const colorSpace = options.colorSpace ?? 'rgb';
 
   const res = new Resources();
