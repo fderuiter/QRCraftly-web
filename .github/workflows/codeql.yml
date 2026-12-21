@@ -1,14 +1,17 @@
 name: CodeQL
 
-# Interprocedural static security analysis for TypeScript/JavaScript and GitHub Actions
-# workflows (ADR 0057). Runs in parallel with main.yml on pull requests, pushes to main,
-# a weekly schedule, and manual dispatch. Custom Semgrep domain rules remain in main.yml.
+# Interprocedural static security analysis for TypeScript/JavaScript, GitHub Actions
+# workflows, and Rust WebAssembly crates (ADR 0057, ADR 0058). Runs in parallel with
+# main.yml on pull requests, pushes to main, merge-queue groups, a weekly schedule,
+# and manual dispatch. Custom Semgrep domain rules remain in main.yml.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, closed]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '17 5 * * 1' # Weekly (Monday) at 05:17 UTC
   workflow_dispatch: {}
@@ -37,6 +40,8 @@ jobs:
           - language: javascript-typescript
             build-mode: none
           - language: actions
+            build-mode: none
+          - language: rust
             build-mode: none
     steps:
       - name: Checkout repository
