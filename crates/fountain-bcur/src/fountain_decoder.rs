@@ -343,7 +343,7 @@ impl FountainDecoder {
             })
             .collect();
 
-        let sol = solve_gf2(&gf2_equations, &unknowns, self.block_size);
+        let sol = solve_gf2(gf2_equations, &unknowns, self.block_size);
 
         for eq in sol.residual {
             self.add_pending_equation(eq.columns, eq.data, true);
@@ -372,12 +372,12 @@ impl FountainDecoder {
             return None;
         }
 
-        let result = full[..self.message_length].to_vec();
-        if crc32::checksum(&result) != self.checksum {
+        full.truncate(self.message_length);
+        if crc32::checksum(&full) != self.checksum {
             return None;
         }
 
-        Some(result)
+        Some(full)
     }
 
     pub fn reset(&mut self) {
@@ -480,5 +480,43 @@ mod tests {
         assert!(set.is_empty());
         assert!(!set.contains(1));
         assert!(!set.contains(1_000_000));
+    }
+
+    #[test]
+    fn finalize_truncates_in_place_and_validates_checksum() {
+        let k = 3;
+        let block_size = 8;
+        let message = b"hello truncated payload"; // 23 bytes < 24 (k * block_size)
+        let checksum = crc32::checksum(message);
+        let mut decoder = FountainDecoder::new(k, message.len(), checksum, block_size);
+
+        for i in 0..k {
+            let start = i * block_size;
+            let end = (start + block_size).min(message.len());
+            let mut block = alloc::vec![0u8; block_size];
+            block[..end - start].copy_from_slice(&message[start..end]);
+            decoder.ingest_droplet(i + 1, &block);
+        }
+
+        assert!(decoder.is_complete());
+        assert_eq!(decoder.finalize().as_deref(), Some(message.as_slice()));
+
+        // Mismatched checksum must return None.
+        let mut bad_crc = FountainDecoder::new(k, message.len(), checksum ^ 1, block_size);
+        for i in 0..k {
+            let start = i * block_size;
+            let end = (start + block_size).min(message.len());
+            let mut block = alloc::vec![0u8; block_size];
+            block[..end - start].copy_from_slice(&message[start..end]);
+            bad_crc.ingest_droplet(i + 1, &block);
+        }
+        assert!(bad_crc.finalize().is_none());
+
+        // message_length exceeding k * block_size must return None.
+        let mut oversized = FountainDecoder::new(k, k * block_size + 1, checksum, block_size);
+        for i in 0..k {
+            oversized.ingest_droplet(i + 1, &[0u8; 8]);
+        }
+        assert!(oversized.finalize().is_none());
     }
 }

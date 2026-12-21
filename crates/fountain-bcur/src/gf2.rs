@@ -99,7 +99,11 @@ pub(crate) fn xor_slice(dst: &mut [u8], src: &[u8]) {
     }
 }
 
-pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usize) -> GF2Solution {
+pub fn solve_gf2(
+    equations: Vec<GF2Equation>,
+    unknowns: &[usize],
+    block_size: usize,
+) -> GF2Solution {
     let width = unknowns.len();
     if width == 0 || equations.is_empty() {
         return GF2Solution {
@@ -112,31 +116,32 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
     let words = width.div_ceil(64);
     let position = ColumnMap::new(unknowns);
 
-    let mut rows: Vec<Vec<u64>> = Vec::with_capacity(equations.len());
+    let mut rows: Vec<u64> = Vec::with_capacity(equations.len().saturating_mul(words));
     let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(equations.len());
 
-    for eq in equations {
-        let mut bits = alloc::vec![0u64; words];
+    for mut eq in equations {
+        let row_start = rows.len();
+        rows.resize(row_start + words, 0u64);
         let mut non_zero = false;
         for &col in &eq.columns {
             if let Some(p) = position.get(col) {
-                bits[p / 64] ^= 1u64 << (p % 64);
+                rows[row_start + p / 64] ^= 1u64 << (p % 64);
                 non_zero = true;
             }
         }
         if !non_zero {
+            rows.truncate(row_start);
             continue;
         }
-        rows.push(bits);
-        let mut payload = alloc::vec![0u8; block_size];
-        let len = eq.data.len().min(block_size);
-        payload[..len].copy_from_slice(&eq.data[..len]);
-        payloads.push(payload);
+        if eq.data.len() != block_size {
+            eq.data.resize(block_size, 0u8);
+        }
+        payloads.push(eq.data);
     }
 
     let mut pivot_columns = Vec::new();
     let mut rank = 0;
-    let num_rows = rows.len();
+    let num_rows = payloads.len();
 
     for c in 0..width {
         if rank >= num_rows {
@@ -146,8 +151,8 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
         let mask = 1u64 << (c % 64);
         let mut pivot = None;
 
-        for (r, row) in rows.iter().enumerate().take(num_rows).skip(rank) {
-            if (row[word] & mask) != 0 {
+        for r in rank..num_rows {
+            if (rows[r * words + word] & mask) != 0 {
                 pivot = Some(r);
                 break;
             }
@@ -159,16 +164,20 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
         };
 
         if pivot_idx != rank {
-            rows.swap(pivot_idx, rank);
+            let (head, tail) = rows.split_at_mut(pivot_idx * words);
+            head[rank * words..(rank + 1) * words].swap_with_slice(&mut tail[..words]);
             payloads.swap(pivot_idx, rank);
         }
 
-        let (upper_rows, lower_rows) = rows.split_at_mut(rank + 1);
-        let pivot_row = &upper_rows[rank];
+        let (upper_rows, lower_rows) = rows.split_at_mut((rank + 1) * words);
+        let pivot_row = &upper_rows[rank * words..(rank + 1) * words];
         let (upper_payloads, lower_payloads) = payloads.split_at_mut(rank + 1);
         let pivot_data = &upper_payloads[rank];
 
-        for (row, data) in lower_rows.iter_mut().zip(lower_payloads.iter_mut()) {
+        for (row, data) in lower_rows
+            .chunks_exact_mut(words)
+            .zip(lower_payloads.iter_mut())
+        {
             if (row[word] & mask) == 0 {
                 continue;
             }
@@ -187,12 +196,15 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
         let c = pivot_columns[r];
         let word = c / 64;
         let mask = 1u64 << (c % 64);
-        let (upper_rows, pivot_and_below_rows) = rows.split_at_mut(r);
-        let pivot_row = &pivot_and_below_rows[0];
+        let (upper_rows, pivot_and_below_rows) = rows.split_at_mut(r * words);
+        let pivot_row = &pivot_and_below_rows[..words];
         let (upper_payloads, pivot_and_below_payloads) = payloads.split_at_mut(r);
         let pivot_data = &pivot_and_below_payloads[0];
 
-        for (row, data) in upper_rows.iter_mut().zip(upper_payloads.iter_mut()) {
+        for (row, data) in upper_rows
+            .chunks_exact_mut(words)
+            .zip(upper_payloads.iter_mut())
+        {
             if (row[word] & mask) == 0 {
                 continue;
             }
@@ -210,7 +222,7 @@ pub fn solve_gf2(equations: &[GF2Equation], unknowns: &[usize], block_size: usiz
     let mut solved: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut residual = Vec::new();
 
-    for (r, row) in rows.iter().enumerate().take(rank) {
+    for (r, row) in rows.chunks_exact(words).enumerate().take(rank) {
         let mut columns = Vec::new();
         for (w, &word_val) in row.iter().enumerate() {
             let mut bits = word_val;
@@ -274,7 +286,7 @@ mod tests {
         };
 
         let unknowns = alloc::vec![0, 1];
-        let sol = solve_gf2(&[eq1, eq2], &unknowns, 1);
+        let sol = solve_gf2(alloc::vec![eq1, eq2], &unknowns, 1);
 
         assert_eq!(sol.rank, 2);
         assert_eq!(find_solved(&sol.solved, 1).unwrap(), &[0x01]);
@@ -292,7 +304,7 @@ mod tests {
             data: alloc::vec![0x02],
         };
 
-        let sol_sorted = solve_gf2(&[eq1, eq2], &[500_000, 1_000_000], 1);
+        let sol_sorted = solve_gf2(alloc::vec![eq1, eq2], &[500_000, 1_000_000], 1);
         assert_eq!(sol_sorted.rank, 2);
         assert_eq!(
             sol_sorted.solved,
@@ -307,7 +319,7 @@ mod tests {
             columns: alloc::vec![1_000_000],
             data: alloc::vec![0x02],
         };
-        let sol_unsorted = solve_gf2(&[eq3, eq4], &[1_000_000, 500_000], 1);
+        let sol_unsorted = solve_gf2(alloc::vec![eq3, eq4], &[1_000_000, 500_000], 1);
         assert_eq!(sol_unsorted.rank, 2);
         assert_eq!(
             sol_unsorted.solved,
@@ -346,7 +358,7 @@ mod tests {
             });
 
             let unknowns: Vec<usize> = (0..n).collect();
-            let sol = solve_gf2(&equations, &unknowns, block_size);
+            let sol = solve_gf2(equations, &unknowns, block_size);
             assert_eq!(sol.rank, n);
             assert!(sol.residual.is_empty());
             for (i, expected) in blocks.iter().enumerate() {
@@ -357,7 +369,7 @@ mod tests {
 
     #[test]
     fn test_solve_gf2_empty_rank_deficient_and_duplicates() {
-        let empty = solve_gf2(&[], &[], 8);
+        let empty = solve_gf2(Vec::new(), &[], 8);
         assert_eq!(empty.rank, 0);
         assert!(empty.solved.is_empty());
         assert!(empty.residual.is_empty());
@@ -372,12 +384,43 @@ mod tests {
                 data: alloc::vec![0xaa, 0xbb, 0xcc],
             },
         ];
-        let sol = solve_gf2(&eqs, &[0, 1, 2], 3);
+        let sol = solve_gf2(eqs, &[0, 1, 2], 3);
         assert_eq!(sol.rank, 1);
         assert!(sol.solved.is_empty());
         assert_eq!(sol.residual.len(), 1);
         assert_eq!(sol.residual[0].columns, alloc::vec![0, 1]);
         assert_eq!(sol.residual[0].data, alloc::vec![0xaa, 0xbb, 0xcc]);
+    }
+
+    #[test]
+    fn test_solve_gf2_resizes_short_and_long_payloads_and_skips_unmapped_rows() {
+        let eqs = alloc::vec![
+            // Unmapped row must be dropped without misaligning the flat bit matrix.
+            GF2Equation {
+                columns: alloc::vec![99],
+                data: alloc::vec![0xff; 4],
+            },
+            // Short payload (2 bytes) gets zero-padded to block_size = 4.
+            GF2Equation {
+                columns: alloc::vec![0, 1],
+                data: alloc::vec![0x03, 0x05],
+            },
+            // Oversized payload (6 bytes) gets truncated to block_size = 4.
+            GF2Equation {
+                columns: alloc::vec![1],
+                data: alloc::vec![0x01, 0x04, 0xaa, 0xbb, 0xcc, 0xdd],
+            },
+        ];
+        let sol = solve_gf2(eqs, &[0, 1], 4);
+        assert_eq!(sol.rank, 2);
+        assert_eq!(
+            find_solved(&sol.solved, 0).unwrap(),
+            &[0x02, 0x01, 0xaa, 0xbb]
+        );
+        assert_eq!(
+            find_solved(&sol.solved, 1).unwrap(),
+            &[0x01, 0x04, 0xaa, 0xbb]
+        );
     }
 
     #[test]

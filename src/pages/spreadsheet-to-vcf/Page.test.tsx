@@ -129,4 +129,30 @@ describe('Spreadsheet contact review', () => {
     fireEvent.click(button(/Download 1 valid contact/));
     expect(screen.getByText('Contact file download started.')).toBeVisible();
   });
+
+  it('formats only the visible preview cards until export downloads all valid contacts', async () => {
+    const formatSpy = vi.spyOn(contacts, 'formatReviewedContact');
+    try {
+      const rows = Array.from({ length: 12 }, (_, i) => `Contact${i + 1},+1555000${String(i + 1).padStart(4, '0')}`);
+      pick(['first_name,phone', ...rows].join('\n'));
+      expect(await screen.findByText('12 valid · 0 excluded')).toBeVisible();
+      expect(formatSpy).toHaveBeenCalledTimes(5);
+
+      formatSpy.mockClear();
+      fireEvent.click(button('Next contacts'));
+      expect(screen.getByRole('heading', { name: 'Contact6' })).toBeVisible();
+      expect(formatSpy).toHaveBeenCalledTimes(5);
+
+      formatSpy.mockClear();
+      fireEvent.click(button(/Download 12 valid contacts/));
+      expect(formatSpy).toHaveBeenCalledTimes(12);
+      const [bytes, name] = download.mock.calls[0];
+      expect(name).toBe('contacts.vcf');
+      const content = new TextDecoder().decode(bytes);
+      expect(content.match(/BEGIN:VCARD/g)).toHaveLength(12);
+      expect(content).toContain('FN:Contact12');
+    } finally {
+      formatSpy.mockRestore();
+    }
+  });
 });

@@ -24,6 +24,8 @@ import { cborDecode } from './cbor';
 
 const FOUNTAIN_BCUR_WASM_URL = new URL('../../../../wasm/fountain-bcur.wasm', import.meta.url);
 const MODULE_URL = wasmModuleUrl(FOUNTAIN_BCUR_WASM_URL, 'fountain-bcur.wasm');
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder();
 
 /**
  * The compiled module, once loaded: the one handle the fountain and bc-ur decoders read
@@ -68,12 +70,37 @@ export function solveGF2Wasm(
 
   const solver = solverNew(blockSize) >>> 0;
   try {
-    for (const eq of equations) {
-      const u32Cols = new Uint32Array(eq.columns);
-      const colsByteView = new Uint8Array(u32Cols.buffer, u32Cols.byteOffset, u32Cols.byteLength);
-      instance.withBytes(colsByteView, (colsPtr) => {
-        instance.withBytes(eq.data, (dataPtr, dataLen) => {
-          addEq(solver, colsPtr, eq.columns.length, dataPtr, dataLen);
+    if (equations.length > 0) {
+      let totalCols = 0;
+      let totalDataBytes = 0;
+      for (const eq of equations) {
+        totalCols += eq.columns.length;
+        totalDataBytes += eq.data.length;
+      }
+
+      const flatCols = new Uint32Array(totalCols);
+      const flatData = new Uint8Array(totalDataBytes);
+      let colWriteOffset = 0;
+      let dataWriteOffset = 0;
+      for (const eq of equations) {
+        flatCols.set(eq.columns, colWriteOffset);
+        colWriteOffset += eq.columns.length;
+        flatData.set(eq.data, dataWriteOffset);
+        dataWriteOffset += eq.data.length;
+      }
+
+      const colsByteView = new Uint8Array(flatCols.buffer, flatCols.byteOffset, flatCols.byteLength);
+      instance.withBytes(colsByteView, (colsBasePtr) => {
+        instance.withBytes(flatData, (dataBasePtr) => {
+          let colOffset = 0;
+          let dataOffset = 0;
+          for (const eq of equations) {
+            const colsLen = eq.columns.length;
+            const dataLen = eq.data.length;
+            addEq(solver, colsBasePtr + colOffset * 4, colsLen, dataBasePtr + dataOffset, dataLen);
+            colOffset += colsLen;
+            dataOffset += dataLen;
+          }
         });
       });
     }
@@ -267,7 +294,7 @@ export class WasmBcUrDecoder {
   }
 
   public ingest(text: string): BcUrIngest {
-    const textBytes = new TextEncoder().encode(text);
+    const textBytes = TEXT_ENCODER.encode(text);
     const code = this.instance.withBytes(textBytes, (ptr, len) => {
       return this.ingestFn(this.handle, ptr, len);
     });
@@ -276,7 +303,7 @@ export class WasmBcUrDecoder {
     if (code === 1) {
       const typePtr = this.typePtrFn(this.handle) >>> 0;
       const typeLen = this.typeLenFn(this.handle) >>> 0;
-      const type = new TextDecoder().decode(this.instance.read(typePtr, typeLen));
+      const type = TEXT_DECODER.decode(this.instance.read(typePtr, typeLen));
       return {
         status: 'progress',
         type,
@@ -287,7 +314,7 @@ export class WasmBcUrDecoder {
     if (code === 2) {
       const typePtr = this.typePtrFn(this.handle) >>> 0;
       const typeLen = this.typeLenFn(this.handle) >>> 0;
-      const type = new TextDecoder().decode(this.instance.read(typePtr, typeLen));
+      const type = TEXT_DECODER.decode(this.instance.read(typePtr, typeLen));
 
       const resPtr = this.resPtrFn(this.handle) >>> 0;
       const resLen = this.resLenFn(this.handle) >>> 0;
@@ -316,7 +343,7 @@ export class WasmBcUrDecoder {
     }
     const resPtr = this.resPtrFn(this.handle) >>> 0;
     const resLen = this.resLenFn(this.handle) >>> 0;
-    const reason = resLen > 0 ? new TextDecoder().decode(this.instance.read(resPtr, resLen)) : 'checksum mismatch';
+    const reason = resLen > 0 ? TEXT_DECODER.decode(this.instance.read(resPtr, resLen)) : 'checksum mismatch';
     if (reason === 'too-large') {
       return { status: 'rejected', reason: 'too-large' };
     }

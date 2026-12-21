@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { instantiateWasmSync, type WasmInstance } from '@/packages/wasm-runtime';
-import { BcUrEncoder } from '../bcur';
+import { BcUrDecoder, BcUrEncoder } from '../bcur';
 
 function instantiate(): WasmInstance {
   const bytes = readFileSync(new URL('../../../wasm/fountain-bcur.wasm', import.meta.url));
@@ -32,5 +32,52 @@ describe('WebAssembly BC-UR decoder memory (#1611)', () => {
 
     expect(after10k).toBeLessThanOrEqual(after100 * 2);
     wasm.fn('bcur_decoder_free')(handle);
+  });
+
+  it('reuses module-level TextEncoder and TextDecoder instances across BC-UR frames', () => {
+    const payload = new Uint8Array(600).map((_, i) => (i * 13) & 0xff);
+    const encoder = BcUrEncoder.forBytes(payload, 100);
+    const parts = Array.from({ length: 10 }, () => encoder.nextPart());
+    const decoder = new BcUrDecoder();
+
+    const OriginalEncoder = globalThis.TextEncoder;
+    const OriginalDecoder = globalThis.TextDecoder;
+    let encoderConstructions = 0;
+    let decoderConstructions = 0;
+
+    class CountingTextEncoder extends OriginalEncoder {
+      constructor() {
+        super();
+        encoderConstructions += 1;
+      }
+    }
+    class CountingTextDecoder extends OriginalDecoder {
+      constructor(...args: ConstructorParameters<typeof OriginalDecoder>) {
+        super(...args);
+        decoderConstructions += 1;
+      }
+    }
+
+    globalThis.TextEncoder = CountingTextEncoder;
+    globalThis.TextDecoder = CountingTextDecoder;
+    try {
+      let sawProgress = false;
+      let lastResult: ReturnType<BcUrDecoder['ingest']> | undefined;
+      for (const part of parts) {
+        lastResult = decoder.ingest(part);
+        if (lastResult.status === 'progress') sawProgress = true;
+        if (lastResult.status === 'complete') break;
+      }
+      expect(sawProgress).toBe(true);
+      expect(lastResult?.status).toBe('complete');
+      if (lastResult?.status === 'complete' && lastResult.result.content.kind === 'file') {
+        expect(lastResult.result.content.bytes).toEqual(payload);
+      }
+      expect(encoderConstructions).toBe(0);
+      expect(decoderConstructions).toBe(0);
+    } finally {
+      globalThis.TextEncoder = OriginalEncoder;
+      globalThis.TextDecoder = OriginalDecoder;
+    }
   });
 });

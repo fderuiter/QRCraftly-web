@@ -21,12 +21,26 @@ import {
   MAX_BULK_CSV_ROWS, parseCsv, readMappedContactFields,
   type ContactSpreadsheetMapping, type CsvTable,
 } from '@/packages/qr-payload/bulkCsv';
-import { contactFileStem, prepareContactFile, type ContactFileFormat, type PreparedContactFile } from '@/packages/qr-payload/vcard';
+import {
+  contactFileStem, formatContactFile, validateContactFile,
+  type ContactFileFormat, type PreparedContactFile, type ValidatedContact,
+} from '@/packages/qr-payload/vcard';
 import { parseExcelToCsv } from './lib/excel';
 
 export { CONTACT_SPREADSHEET_FIELDS, type ContactSpreadsheetMapping, type CsvTable };
 export const CONTACT_SPREADSHEET_MAX_ROWS = MAX_BULK_CSV_ROWS;
 const CONTACT_SPREADSHEET_MAX_COLUMNS = 256;
+
+type ValidatedContactRow = {
+  number: number;
+  values: ReturnType<typeof readMappedContactFields>;
+  validated: ValidatedContact;
+};
+
+type ValidatedContactReview = {
+  valid: ValidatedContactRow[];
+  invalid: { number: number; problems: string[] }[];
+};
 
 type ReviewedContact = {
   number: number;
@@ -95,24 +109,42 @@ export function analyzeContactColumns(table: CsvTable) {
   return { mapping, ambiguous };
 }
 
-/** Returns the rows used by both the preview and downloads, in original order. */
-export function reviewContactRows(table: CsvTable, mapping: ContactSpreadsheetMapping, format: ContactFileFormat = '3.0'): ContactReview {
-  const valid: ReviewedContact[] = [];
-  const invalid: ContactReview['invalid'] = [];
+/** Validates spreadsheet rows without formatting contact file payloads yet. */
+export function validateContactRows(
+  table: CsvTable,
+  mapping: ContactSpreadsheetMapping,
+  format: ContactFileFormat = '3.0',
+): ValidatedContactReview {
+  const valid: ValidatedContactRow[] = [];
+  const invalid: ValidatedContactReview['invalid'] = [];
   for (const [index, row] of table.rows.entries()) {
     const number = table.rowNumbers[index];
     const values = readMappedContactFields(row, mapping);
-    const file = prepareContactFile(values, format);
-    if (file.ok) valid.push({ number, values, file });
+    const result = validateContactFile(values, format);
+    if (result.ok) valid.push({ number, values, validated: result });
     else invalid.push({
       number,
-      problems: file.problems.map(({ field, message }) => {
+      problems: result.problems.map(({ field, message }) => {
         const label = CONTACT_SPREADSHEET_FIELDS.find(({ key }) => key === field)?.label;
         return label ? label + ': ' + message : message;
       }),
     });
   }
   return { valid, invalid };
+}
+
+/** Formats a previously validated contact row into a downloadable file payload. */
+export function formatReviewedContact(row: ValidatedContactRow): ReviewedContact {
+  return { number: row.number, values: row.values, file: formatContactFile(row.validated) };
+}
+
+/**
+ * Returns the rows used by both the preview and downloads, in original order.
+ * @publicApi
+ */
+export function reviewContactRows(table: CsvTable, mapping: ContactSpreadsheetMapping, format: ContactFileFormat = '3.0'): ContactReview {
+  const { valid, invalid } = validateContactRows(table, mapping, format);
+  return { valid: valid.map(formatReviewedContact), invalid };
 }
 
 /** Creates one safe and distinct archive entry per reviewed contact. */
@@ -122,12 +154,14 @@ export async function createContactFilesZip(rows: readonly ReviewedContact[]): P
   const entries = rows.map(({ file }) => {
     const stem = contactFileStem(file.name);
     let name = stem + file.extension;
+    let normalizedKey = name.normalize('NFC').toLowerCase();
     let suffix = 2;
-    while (used.has(name.normalize('NFC').toLowerCase())) {
+    while (used.has(normalizedKey)) {
       name = stem + '-' + suffix + file.extension;
+      normalizedKey = name.normalize('NFC').toLowerCase();
       suffix += 1;
     }
-    used.add(name.normalize('NFC').toLowerCase());
+    used.add(normalizedKey);
     return { name, data: file.content };
   });
   return createZip(entries);

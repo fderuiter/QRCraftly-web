@@ -19,11 +19,14 @@
 //! Plain Rust XML & Excel cell parser for XLSX sharedStrings, sheet XML, SpreadsheetML & HTML tables.
 
 extern crate alloc;
-use alloc::borrow::ToOwned;
+use alloc::borrow::{Cow, ToOwned};
 use alloc::string::String;
 use alloc::vec::Vec;
 
-pub fn unescape_xml(input: &str) -> String {
+pub fn unescape_xml(input: &str) -> Cow<'_, str> {
+    if !input.as_bytes().contains(&b'&') {
+        return Cow::Borrowed(input);
+    }
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
 
@@ -78,7 +81,7 @@ pub fn unescape_xml(input: &str) -> String {
             out.push(c);
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 pub fn parse_shared_strings(xml: &str) -> Vec<String> {
@@ -177,19 +180,46 @@ fn row_number_to_index(digits: &str) -> usize {
 }
 
 pub fn parse_cell_ref(r_attr: &str) -> (usize, usize) {
-    let letters: String = r_attr.chars().filter(|c| c.is_ascii_alphabetic()).collect();
-    let digits: String = r_attr.chars().filter(|c| c.is_ascii_digit()).collect();
+    let mut col_val = 0usize;
+    let mut col_overflow = false;
+    let mut row_val = 0usize;
+    let mut digit_count = 0usize;
 
-    let col_idx = if !letters.is_empty() {
-        col_letters_to_index(&letters)
+    for b in r_attr.bytes() {
+        if b.is_ascii_uppercase() {
+            if !col_overflow {
+                col_val = col_val * 26 + (b - b'A') as usize + 1;
+                if col_val > MAX_COLUMNS {
+                    col_overflow = true;
+                }
+            }
+        } else if b.is_ascii_lowercase() {
+            if !col_overflow {
+                col_val = col_val * 26 + (b - b'a') as usize + 1;
+                if col_val > MAX_COLUMNS {
+                    col_overflow = true;
+                }
+            }
+        } else if b.is_ascii_digit() {
+            digit_count += 1;
+            if digit_count <= 7 {
+                row_val = row_val * 10 + (b - b'0') as usize;
+            }
+        }
+    }
+
+    let col_idx = if col_overflow {
+        MAX_COLUMNS
     } else {
-        0
+        col_val.saturating_sub(1)
     };
 
-    let row_idx = if !digits.is_empty() {
-        row_number_to_index(&digits)
-    } else {
+    let row_idx = if digit_count == 0 {
         0
+    } else if digit_count > 7 {
+        MAX_ROWS
+    } else {
+        row_val.saturating_sub(1).min(MAX_ROWS)
     };
 
     (col_idx, row_idx)
@@ -220,21 +250,40 @@ fn get_attribute<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
     None
 }
 
-fn csv_cell_byte_len(cell: &str) -> usize {
-    if cell.contains([',', '"', '\n', '\r']) {
-        2 + cell.len() + cell.bytes().filter(|&b| b == b'"').count()
+fn inspect_csv_cell(cell: &str) -> (bool, usize) {
+    let mut needs_quotes = false;
+    let mut quote_count = 0usize;
+    for &b in cell.as_bytes() {
+        match b {
+            b'"' => {
+                needs_quotes = true;
+                quote_count += 1;
+            }
+            b',' | b'\n' | b'\r' => {
+                needs_quotes = true;
+            }
+            _ => {}
+        }
+    }
+    let byte_len = if needs_quotes {
+        2 + cell.len() + quote_count
     } else {
         cell.len()
-    }
+    };
+    (needs_quotes, byte_len)
+}
+
+fn csv_cell_byte_len(cell: &str) -> usize {
+    inspect_csv_cell(cell).1
 }
 
 fn append_csv_cell(csv: &mut String, cell: &str, max_bytes: usize) -> bool {
-    let needed = csv_cell_byte_len(cell);
+    let (needs_quotes, needed) = inspect_csv_cell(cell);
     if csv.len().saturating_add(needed) > max_bytes {
         return false;
     }
 
-    if cell.contains([',', '"', '\n', '\r']) {
+    if needs_quotes {
         csv.push('"');
         for ch in cell.chars() {
             if ch == '"' {
@@ -343,7 +392,7 @@ fn parse_sheet_sparse_rows(
                         if let Some(tag_close) = cell_inner[t_start..].find('>') {
                             let val_start = t_start + tag_close + 1;
                             if let Some(t_end) = cell_inner[val_start..].find("</t>") {
-                                unescape_xml(&cell_inner[val_start..val_start + t_end])
+                                unescape_xml(&cell_inner[val_start..val_start + t_end]).into_owned()
                             } else {
                                 String::new()
                             }
@@ -353,7 +402,7 @@ fn parse_sheet_sparse_rows(
                     } else if let Some(v_start) = cell_inner.find("<v>") {
                         let val_start = v_start + 3;
                         if let Some(v_end) = cell_inner[val_start..].find("</v>") {
-                            unescape_xml(&cell_inner[val_start..val_start + v_end])
+                            unescape_xml(&cell_inner[val_start..val_start + v_end]).into_owned()
                         } else {
                             String::new()
                         }
@@ -382,6 +431,7 @@ fn parse_sheet_sparse_rows(
                         let val_start = v_start + 3;
                         if let Some(v_end) = cell_inner[val_start..].find("</v>") {
                             unescape_xml(cell_inner[val_start..val_start + v_end].trim())
+                                .into_owned()
                         } else {
                             String::new()
                         }
@@ -640,7 +690,7 @@ pub fn try_parse_spreadsheetml_or_html(text: &str) -> Result<Vec<Vec<String>>, S
                 }
             }
 
-            let cell_text = unescape_xml(val.trim());
+            let cell_text = unescape_xml(val.trim()).into_owned();
             total_cells = total_cells.saturating_add(1);
             let sep_bytes = if row_cells.is_empty() {
                 usize::from(!matrix.is_empty())
@@ -968,5 +1018,34 @@ mod tests {
             parse_spreadsheetml_or_html(spreadsheetml),
             vec![vec![String::from("İSTANBUL"), String::from("300K")]]
         );
+    }
+
+    #[test]
+    fn unescape_xml_borrows_when_no_ampersand_present() {
+        assert!(matches!(
+            unescape_xml("Plain cell text 123"),
+            Cow::Borrowed("Plain cell text 123")
+        ));
+        assert!(matches!(unescape_xml(""), Cow::Borrowed("")));
+        assert!(matches!(unescape_xml("A &amp; B"), Cow::Owned(ref s) if s == "A & B"));
+    }
+
+    #[test]
+    fn parse_cell_ref_handles_bounds_case_and_malformed_inputs() {
+        assert_eq!(parse_cell_ref(""), (0, 0));
+        assert_eq!(parse_cell_ref("A1"), (0, 0));
+        assert_eq!(parse_cell_ref("a1"), (0, 0));
+        assert_eq!(parse_cell_ref("$AA$10"), (26, 9));
+        assert_eq!(
+            parse_cell_ref("XFD1048576"),
+            (MAX_COLUMNS - 1, MAX_ROWS - 1)
+        );
+        assert_eq!(parse_cell_ref("XFE1048577"), (MAX_COLUMNS, MAX_ROWS));
+        assert_eq!(parse_cell_ref("ZZZZZZZZ1"), (MAX_COLUMNS, 0));
+        assert_eq!(parse_cell_ref("A0"), (0, 0));
+        assert_eq!(parse_cell_ref("A00000001"), (0, MAX_ROWS));
+        assert_eq!(parse_cell_ref("A99999999999999999999999"), (0, MAX_ROWS));
+        assert_eq!(parse_cell_ref("123"), (0, 122));
+        assert_eq!(parse_cell_ref("BC"), (54, 0));
     }
 }

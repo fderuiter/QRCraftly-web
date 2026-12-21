@@ -17,7 +17,10 @@
 */
 
 import { describe, expect, it } from 'vitest';
-import { loadContactSpreadsheet, reviewContactRows, analyzeContactColumns } from '../contactFiles';
+import {
+  analyzeContactColumns, createContactFilesZip, formatReviewedContact,
+  loadContactSpreadsheet, reviewContactRows, validateContactRows,
+} from '../contactFiles';
 
 const loadCsv = (text: string) => loadContactSpreadsheet(new TextEncoder().encode(text), 'contacts.csv');
 
@@ -28,6 +31,25 @@ describe('spreadsheet contact files', () => {
     expect(review.valid.map(({ number }) => number)).toEqual([1]);
     expect(review.invalid.map(({ number }) => number)).toEqual([3]);
     expect(review.valid[0]?.file.content).toContain('TEL;TYPE=CELL:+0123\r\nADR:;;;;IL;00123;\r\nNOTE:Line 1\\nLine 2');
+  });
+
+  it('validates rows lazily and formats identically to reviewContactRows', async () => {
+    const table = await loadCsv('first_name,email\nAda,ada@example.com\n,bad-row\nBea,bea@example.com');
+    const mapping = analyzeContactColumns(table).mapping;
+    const validated = validateContactRows(table, mapping, '4.0');
+    const reviewed = reviewContactRows(table, mapping, '4.0');
+    expect(validated.invalid).toEqual(reviewed.invalid);
+    expect(validated.valid.map(formatReviewedContact)).toEqual(reviewed.valid);
+  });
+
+  it('deduplicates NFC and case-colliding contact filenames in ZIP archives', async () => {
+    const table = await loadCsv('first_name\nZo\u00eb\nZoe\u0308\nZO\u00cb');
+    const reviewed = reviewContactRows(table, analyzeContactColumns(table).mapping);
+    const zipBytes = await createContactFilesZip(reviewed.valid);
+    const decoded = new TextDecoder().decode(zipBytes);
+    expect(decoded).toContain('Zo\u00eb.vcf');
+    expect(decoded).toContain('Zoe\u0308-2.vcf');
+    expect(decoded).toContain('ZO\u00cb-3.vcf');
   });
 
   it('leaves duplicate labels unmapped while allowing selection by position', async () => {
