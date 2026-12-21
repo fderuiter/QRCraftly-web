@@ -17,7 +17,7 @@
 */
 
 import { describe, it, expect } from 'vitest';
-import { foldString, unfoldString, splitCompoundField, formatEventDateTime, parseEventDateTime, escapeVCardEvent, unescapeVCardEvent } from '../lib/rfcHelper';
+import { foldString, unfoldString, splitCompoundField, formatEventDateTime, parseEventDateTime, escapeVCardEvent, unescapeVCardEvent, sanitizeTimeZone } from '../lib/rfcHelper';
 
 describe('RFC Helper utilities', () => {
   describe('Line folding and unfolding', () => {
@@ -181,6 +181,84 @@ describe('RFC Helper utilities', () => {
       expect(unescapeVCardEvent(undefined)).toBe('');
       expect(unescapeVCardEvent('')).toBe('');
       expect(unescapeVCardEvent('hello\\;world\\,testing\\\\backslashes\\nand\\nnewlines')).toBe('hello;world,testing\\backslashes\nand\nnewlines');
+    });
+
+    it('sanitizes valid IANA timezones and rejects CR, LF, control chars, malformed, and unknown zones', () => {
+      // Valid IANA identifiers (including multi-segment, signed Etc/GMT, and trimmed spaces)
+      expect(sanitizeTimeZone('UTC')).toBe('UTC');
+      expect(sanitizeTimeZone('America/New_York')).toBe('America/New_York');
+      expect(sanitizeTimeZone('Asia/Tokyo')).toBe('Asia/Tokyo');
+      expect(sanitizeTimeZone('Etc/GMT+5')).toBe('Etc/GMT+5');
+      expect(sanitizeTimeZone('Etc/GMT-3')).toBe('Etc/GMT-3');
+      expect(sanitizeTimeZone('America/Argentina/Buenos_Aires')).toBe('America/Argentina/Buenos_Aires');
+      expect(sanitizeTimeZone('  Europe/Amsterdam  ')).toBe('Europe/Amsterdam');
+
+      // Empty / blank inputs
+      expect(sanitizeTimeZone(undefined)).toBeUndefined();
+      expect(sanitizeTimeZone('')).toBeUndefined();
+      expect(sanitizeTimeZone('   ')).toBeUndefined();
+
+      // CR, LF, CRLF, and other ASCII control characters
+      expect(sanitizeTimeZone('America/New_York\r\nATTENDEE:mailto:evil@example.com')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York\nSUMMARY:Injected')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York\rSUMMARY:Injected')).toBeUndefined();
+      expect(sanitizeTimeZone('UTC\r\n')).toBeUndefined();
+      expect(sanitizeTimeZone('\nUTC')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York\0')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York\t')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York\x1f')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York\x7f')).toBeUndefined();
+
+      // Syntax and 64-character length limits
+      expect(sanitizeTimeZone('America/New York')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York;VALUE=TEXT')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York:extra')).toBeUndefined();
+      expect(sanitizeTimeZone('/America/New_York')).toBeUndefined();
+      expect(sanitizeTimeZone('America//New_York')).toBeUndefined();
+      expect(sanitizeTimeZone('America/New_York/')).toBeUndefined();
+      expect(sanitizeTimeZone('A'.repeat(65))).toBeUndefined();
+
+      // Unknown IANA identifiers rejected by Intl.DateTimeFormat
+      expect(sanitizeTimeZone('Mars/Olympus_Mons')).toBeUndefined();
+      expect(sanitizeTimeZone('Invalid/Timezone')).toBeUndefined();
+    });
+
+    it('drops invalid, unknown, and control-character timezones in formatEventDateTime', () => {
+      // Valid timezones are preserved
+      expect(formatEventDateTime('2025-01-01T12:30', 'America/Argentina/Buenos_Aires')).toEqual({
+        value: '20250101T123000',
+        tzid: 'America/Argentina/Buenos_Aires',
+      });
+      expect(formatEventDateTime('2025-01-01T12:30', 'Etc/GMT+5')).toEqual({
+        value: '20250101T123000',
+        tzid: 'Etc/GMT+5',
+      });
+      expect(formatEventDateTime('2025-01-01T12:30', 'UTC')).toEqual({
+        value: '20250101T123000Z',
+      });
+
+      // Invalid / CRLF-injected timezone parameter is dropped
+      expect(formatEventDateTime('2025-01-01T12:30', 'America/New_York\r\nATTENDEE:mailto:evil@example.com')).toEqual({
+        value: '20250101T123000',
+        tzid: undefined,
+      });
+      expect(formatEventDateTime('2025-01-01T12:30', 'America/New_York\x00')).toEqual({
+        value: '20250101T123000',
+        tzid: undefined,
+      });
+      expect(formatEventDateTime('2025-01-01T12:30', 'Mars/Olympus_Mons')).toEqual({
+        value: '20250101T123000',
+        tzid: undefined,
+      });
+
+      // Invalid inline TZID is dropped; newline-injected TZID rejects the malformed date
+      expect(formatEventDateTime('2025-01-01T12:30;TZID=Mars/Olympus_Mons')).toEqual({
+        value: '20250101T123000',
+        tzid: undefined,
+      });
+      expect(formatEventDateTime('2025-01-01T12:30;TZID=America/New_York\r\nATTENDEE:mailto:evil@example.com')).toEqual({
+        value: '',
+      });
     });
   });
 });

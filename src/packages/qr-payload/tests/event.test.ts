@@ -19,6 +19,8 @@
 import { describe, it, expect } from 'vitest';
 import { identifyProtocol } from '../index';
 import { constructEventString, hydrateEventData, EventContract, parseRecurrenceRule, hasChronologicalViolation, buildGoogleCalendarUrl, buildOutlookCalendarUrl, buildYahooCalendarUrl } from '../lib/generators/event';
+import { encodeBulkCell } from '../lib/bulkCsv/cell';
+import { parseCsv } from '../lib/bulkCsv/csv';
 import { CalendarProvider } from '../lib/types';
 import { QRType } from '@/packages/core/types';
 
@@ -411,6 +413,126 @@ describe('Event generator', () => {
       // Same timezone yields identical UID
       const strNyRepeat = constructEventString({ ...baseData, timezone: 'America/New_York' }, { now: new Date('2025-01-01T00:00:00Z') });
       expect(extractUid(strNyRepeat)).toBe(uidNy);
+    });
+
+    it('preserves valid IANA zones including Etc/GMT offsets and multi-segment zones', () => {
+      for (const timezone of ['Asia/Tokyo', 'Etc/GMT+5', 'America/Argentina/Buenos_Aires']) {
+        const data = {
+          title: 'Global Sync',
+          startDate: '2025-06-15T09:00',
+          endDate: '2025-06-15T10:00',
+          timezone,
+          location: 'Online',
+          description: 'Timezone regression check',
+        };
+        const payload = constructEventString(data);
+        expect(payload).toContain(`X-WR-TIMEZONE:${timezone}`);
+        expect(hydrateEventData(payload)).toEqual(data);
+      }
+    });
+
+    it('blocks CRLF property injection in constructEventString across UTC/wall-clock and URL providers', () => {
+      const injectedZone = 'America/New_York\r\nATTENDEE:mailto:attacker@example.com\r\nBEGIN:VALARM';
+
+      // Start is UTC and end is wall-clock with CRLF-injected timezone
+      const mixedPayload = constructEventString({
+        title: 'Security Review',
+        startDate: '2025-06-15T09:00Z',
+        endDate: '2025-06-15T10:00',
+        timezone: injectedZone,
+        location: 'Room 1',
+        description: 'Check headers',
+      });
+      expect(mixedPayload).not.toContain('X-WR-TIMEZONE:');
+      expect(mixedPayload).not.toContain('ATTENDEE:');
+      expect(mixedPayload).not.toContain('BEGIN:VALARM');
+      expect(mixedPayload).toContain('DTSTART:20250615T090000Z');
+      expect(mixedPayload).toContain('DTEND:20250615T100000');
+
+      // Both timestamps wall-clock with CRLF-injected or unknown timezone
+      const wallPayload = constructEventString({
+        title: 'Security Review',
+        startDate: '2025-06-15T09:00',
+        endDate: '2025-06-15T10:00',
+        timezone: injectedZone,
+        location: '',
+        description: '',
+      });
+      expect(wallPayload).not.toContain('X-WR-TIMEZONE:');
+      expect(wallPayload).not.toContain('ATTENDEE:');
+      expect(wallPayload).toContain('DTSTART:20250615T090000');
+      expect(wallPayload).toContain('DTEND:20250615T100000');
+
+      // Google and Outlook URLs drop invalid ctz values
+      const googleUrl = constructEventString({
+        provider: CalendarProvider.GOOGLE,
+        title: 'Security Review',
+        startDate: '2025-06-15T09:00',
+        endDate: '2025-06-15T10:00',
+        timezone: injectedZone,
+        location: '',
+        description: '',
+      });
+      expect(googleUrl).not.toContain('ctz=');
+      expect(googleUrl).not.toContain('ATTENDEE');
+
+      const outlookUrl = constructEventString({
+        provider: CalendarProvider.OUTLOOK,
+        title: 'Security Review',
+        startDate: '2025-06-15T09:00',
+        endDate: '2025-06-15T10:00',
+        timezone: injectedZone,
+        location: '',
+        description: '',
+      });
+      expect(outlookUrl).not.toContain('ctz=');
+      expect(outlookUrl).not.toContain('ATTENDEE');
+    });
+
+    it('drops percent-encoded CRLF ctz parameters when hydrating Google and Outlook URLs', () => {
+      const encodedInjectedCtz = encodeURIComponent('America/New_York\r\nATTENDEE:mailto:attacker@example.com');
+
+      const googleUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=Standup&dates=20250615T090000Z/20250615T100000&ctz=${encodedInjectedCtz}`;
+      const hydratedGoogle = hydrateEventData(googleUrl);
+      expect(hydratedGoogle.timezone).toBeUndefined();
+      const reencodedGoogleIcal = constructEventString({ ...hydratedGoogle, provider: CalendarProvider.ICAL });
+      expect(reencodedGoogleIcal).not.toContain('X-WR-TIMEZONE:');
+      expect(reencodedGoogleIcal).not.toContain('ATTENDEE:');
+
+      const outlookUrl = `https://outlook.live.com/calendar/0/deeplink/compose?path=/calendar/action/compose&rru=addevent&subject=Standup&startdt=2025-06-15T09:00:00Z&enddt=2025-06-15T10:00:00&ctz=${encodedInjectedCtz}`;
+      const hydratedOutlook = hydrateEventData(outlookUrl);
+      expect(hydratedOutlook.timezone).toBeUndefined();
+      const reencodedOutlookIcal = constructEventString({ ...hydratedOutlook, provider: CalendarProvider.ICAL });
+      expect(reencodedOutlookIcal).not.toContain('X-WR-TIMEZONE:');
+      expect(reencodedOutlookIcal).not.toContain('ATTENDEE:');
+
+      // Raw iCalendar with invalid TZID leaves timezone unset
+      const rawInvalidTzid = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Test\r\nDTSTART;TZID=Mars/Olympus_Mons:20250615T090000\r\nEND:VEVENT\r\nEND:VCALENDAR';
+      expect(hydrateEventData(rawInvalidTzid).timezone).toBeUndefined();
+    });
+
+    it('blocks CRLF timezone injection arriving through bulk CSV cells parsed with parseCsv and encodeBulkCell', () => {
+      const encodedInjectedCtz = encodeURIComponent('America/New_York\r\nATTENDEE:mailto:attacker@example.com');
+      const googleCell = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=Bulk+Event&dates=20250615T090000Z/20250615T100000&ctz=${encodedInjectedCtz}`;
+      const outlookCell = `https://outlook.office.com/calendar/0/deeplink/compose?path=/calendar/action/compose&rru=addevent&subject=Bulk+Office&startdt=2025-06-15T09:00:00Z&enddt=2025-06-15T10:00:00&ctz=${encodedInjectedCtz}`;
+      const csv = `name,payload\nRow1,"${googleCell}"\nRow2,"${outlookCell}"`;
+
+      const table = parseCsv(csv);
+      expect(table.rows).toHaveLength(2);
+
+      for (const row of table.rows) {
+        const encodedUrl = encodeBulkCell(row.payload, 'link');
+        const hydrated = hydrateEventData(encodedUrl);
+        expect(hydrated.timezone).toBeUndefined();
+
+        const ical = constructEventString({ ...hydrated, provider: CalendarProvider.ICAL });
+        expect(ical).not.toContain('X-WR-TIMEZONE:');
+        expect(ical).not.toContain('ATTENDEE:');
+
+        const reconstructedUrl = constructEventString(hydrated);
+        expect(reconstructedUrl).not.toContain('ctz=');
+        expect(reconstructedUrl).not.toContain('ATTENDEE');
+      }
     });
   });
 

@@ -162,6 +162,38 @@ const formatUtcDateTime = (date: Date): string =>
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const WALL_CLOCK = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+const MAX_TIMEZONE_LENGTH = 64;
+const IANA_TIMEZONE_PATTERN = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
+
+/**
+ * Validates an IANA timezone identifier with a fail-closed allowlist.
+ * Rejects empty values, CR/LF or other ASCII control characters, overly long or malformed strings,
+ * and identifiers rejected by `Intl.DateTimeFormat`.
+ * @param timezone - The candidate timezone identifier.
+ * @returns The trimmed valid IANA timezone identifier, or `undefined` when invalid.
+ */
+export const sanitizeTimeZone = (timezone: string | undefined): string | undefined => {
+  if (!timezone) return undefined;
+
+  for (let i = 0; i < timezone.length; i++) {
+    const code = timezone.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return undefined;
+    }
+  }
+
+  const trimmed = timezone.trim();
+  if (!trimmed || trimmed.length > MAX_TIMEZONE_LENGTH || !IANA_TIMEZONE_PATTERN.test(trimmed)) {
+    return undefined;
+  }
+
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: trimmed });
+    return trimmed;
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * Formats an ISO datetime string (from datetime-local) into iCalendar local datetime.
@@ -180,12 +212,12 @@ export const formatEventDateTime = (
   if (!dateString) return { value: '' };
 
   let cleanDateString = dateString.trim();
-  let tzid: string | undefined = timezone;
+  let tzid: string | undefined = sanitizeTimeZone(timezone);
 
   // Extract TZID parameter if present (e.g. "2025-01-01T12:30;TZID=America/New_York")
   const tzidMatch = cleanDateString.match(/;TZID=([^;:\s\n]+)/i);
   if (tzidMatch) {
-    if (!tzid) tzid = tzidMatch[1];
+    if (!tzid) tzid = sanitizeTimeZone(tzidMatch[1]);
     cleanDateString = cleanDateString.replace(/;TZID=[^;:\s\n]+/i, '');
   }
 
