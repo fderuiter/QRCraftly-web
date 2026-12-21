@@ -30,6 +30,7 @@ import {
   formatEventDateTime,
   parseEventDateTime,
   parseRFCProperties,
+  sanitizeTimeZone,
   shiftDate,
   utcToWallClock,
   wallClockToUtc,
@@ -48,7 +49,7 @@ const hydrateOutlookDates = (params: Map<string, string>): Pick<EventData, 'star
   if (params.get('allday') === 'true' && /^\d{4}-\d{2}-\d{2}$/.test(start)) {
     return { allDay: true, startDate: start, endDate: end ? shiftDate(end, -1) : '' };
   }
-  const zone = params.get('ctz') || '';
+  const zone = sanitizeTimeZone(params.get('ctz'));
   const read = (value: string): string => {
     const compact = value.replace(/[-:]/g, '');
     if (/Z$/i.test(compact) && zone && zone !== 'UTC') {
@@ -157,7 +158,7 @@ export const hydrateEventData = (raw: string): EventData => {
           result.endDate = parseEventDateTime(parts[1] || '').replace(/Z$/i, '');
         }
       }
-      const ctz = parsed.params.get('ctz');
+      const ctz = sanitizeTimeZone(parsed.params.get('ctz') ?? undefined);
       if (ctz) {
         result.timezone = ctz;
       }
@@ -174,7 +175,7 @@ export const hydrateEventData = (raw: string): EventData => {
       result.provider = calendar;
       result.title = parsed.params.get('subject') || '';
       Object.assign(result, hydrateOutlookDates(parsed.params));
-      const ctz = parsed.params.get('ctz');
+      const ctz = sanitizeTimeZone(parsed.params.get('ctz') ?? undefined);
       if (ctz) {
         result.timezone = ctz;
       }
@@ -221,7 +222,7 @@ export const hydrateEventData = (raw: string): EventData => {
         end = { value, params };
         break;
       case 'X-WR-TIMEZONE':
-        calendarZone = value.trim();
+        calendarZone = sanitizeTimeZone(value) ?? '';
         break;
       case 'LOCATION':
         result.location = unescapeVCardEvent(value);
@@ -236,7 +237,8 @@ export const hydrateEventData = (raw: string): EventData => {
     }
   });
 
-  const tzidOf = (params: string): string => params.match(/;?TZID=([^;:\s\n]+)/i)?.[1] ?? '';
+  const tzidOf = (params: string): string | undefined =>
+    sanitizeTimeZone(params.match(/;?TZID=([^;:\s\n]+)/i)?.[1]);
 
   if (start && (/VALUE=DATE(?!-)/i.test(start.params) || /^\d{8}$/.test(start.value))) {
     // An all-day event: DTEND is the day after the last day (RFC 5545 §3.6.1).
@@ -263,8 +265,11 @@ export const hydrateEventData = (raw: string): EventData => {
     if (!prop || result.timezone) continue;
     if (/Z$/i.test(prop.value)) {
       result.timezone = calendarZone && utcToWallClock(prop.value, calendarZone) ? calendarZone : 'UTC';
-    } else if (tzidOf(prop.params)) {
-      result.timezone = tzidOf(prop.params);
+    } else {
+      const tzid = tzidOf(prop.params);
+      if (tzid) {
+        result.timezone = tzid;
+      }
     }
   }
 
@@ -396,7 +401,8 @@ export const buildGoogleCalendarUrl = (data: EventData, dates?: GoogleDateConfig
   if (dates?.dates) params.set('dates', dates.dates);
   const rrule = buildRRule(data.recurrenceFreq, data.recurrenceCount);
   if (rrule.length > 0) params.set('recur', rrule[0]);
-  if (dates?.ctz) params.set('ctz', dates.ctz);
+  const ctz = sanitizeTimeZone(dates?.ctz);
+  if (ctz) params.set('ctz', ctz);
   if (data.location) params.set('location', data.location);
   if (data.description) params.set('details', data.description);
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
@@ -418,7 +424,8 @@ export const buildOutlookCalendarUrl = (
   if (dates?.startdt) params.set('startdt', dates.startdt);
   if (dates?.enddt) params.set('enddt', dates.enddt);
   if (dates?.allDay) params.set('allday', 'true');
-  if (dates?.ctz) params.set('ctz', dates.ctz);
+  const ctz = sanitizeTimeZone(dates?.ctz);
+  if (ctz) params.set('ctz', ctz);
   if (data.location) params.set('location', data.location);
   if (data.description) params.set('body', data.description);
   return `https://${host}/calendar/0/deeplink/compose?${params.toString()}`;
@@ -454,8 +461,9 @@ export const constructEventString = (
   const provider = (data.provider || CalendarProvider.ICAL).toLowerCase();
   if (data.allDay) return constructAllDayEvent(data, provider, options);
 
-  const startFormatted = formatEventDateTime(data.startDate, data.timezone);
-  const endFormatted = formatEventDateTime(data.endDate, data.timezone);
+  const sanitizedTimezone = sanitizeTimeZone(data.timezone);
+  const startFormatted = formatEventDateTime(data.startDate, sanitizedTimezone);
+  const endFormatted = formatEventDateTime(data.endDate, sanitizedTimezone);
 
   if (provider === CalendarProvider.GOOGLE) {
     // Google Calendar's `dates` parameter requires a `start/end` pair. When end time is blank,
@@ -463,7 +471,7 @@ export const constructEventString = (
     const googleEnd = endFormatted.value || (startFormatted.value ? addOneHour(startFormatted.value) : '');
     return buildGoogleCalendarUrl(data, {
       dates: startFormatted.value ? `${startFormatted.value}/${googleEnd}` : undefined,
-      ctz: data.timezone,
+      ctz: sanitizedTimezone,
     });
   }
 
@@ -475,7 +483,7 @@ export const constructEventString = (
     return buildOutlookCalendarUrl(data, provider, {
       startdt: startIso || undefined,
       enddt: endIso || undefined,
-      ctz: data.timezone,
+      ctz: sanitizedTimezone,
     });
   }
 
@@ -492,10 +500,12 @@ export const constructEventString = (
   // Standard iCalendar VEVENT block for 'ical' or fallback for unrecognized provider. A TZID
   // needs a VTIMEZONE block (RFC 5545 §3.2.19), so zoned times are written in UTC instead and the
   // zone is kept in X-WR-TIMEZONE for display and for editing the scanned code later.
-  const zone = startFormatted.tzid || endFormatted.tzid;
+  const zone = sanitizeTimeZone(startFormatted.tzid || endFormatted.tzid);
   const startValue = toUtcValue(startFormatted);
   const endValue = toUtcValue(endFormatted);
-  const zoneHeader = zone && startValue.endsWith('Z') ? [`X-WR-TIMEZONE:${zone}`] : [];
+  const startConvertedToUtc = Boolean(startFormatted.tzid && startValue.endsWith('Z'));
+  const endConvertedToUtc = Boolean(endFormatted.tzid && endValue.endsWith('Z'));
+  const zoneHeader = zone && (startConvertedToUtc || endConvertedToUtc) ? [`X-WR-TIMEZONE:${zone}`] : [];
 
   return buildCalendar(data, options, zoneHeader, [
     ...optional('DTSTART', startValue),
