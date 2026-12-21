@@ -39,6 +39,9 @@ export const MAX_INDEX_BYTES = 1024 * 1024;
 /** Source block count above which a new stream must repeat 8 times before decoder tables are built. */
 export const LARGE_BLOCK_COUNT = 1 << 16;
 
+/** Source block count above which a claimed BC-UR stream is refused (bounds alias-table and mixing work). */
+export const MAX_BCUR_FRAGMENTS = 1 << 16;
+
 /**
  * Most source symbols in one block of the outer code (#1176). Matches `MAX_SOURCE_SYMBOLS` in
  * `crates/prism-fec/src/code.rs`. A block's decoder holds about L x L bits (L = K plus 3% and 8),
