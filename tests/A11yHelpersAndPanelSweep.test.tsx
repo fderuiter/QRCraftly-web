@@ -84,7 +84,7 @@ describe('Modular Accessibility Test Helpers & Full Panel Sweep', () => {
     fireEvent.click(downloadBtn);
 
     // Verify warning dialog is open
-    expect(screen.getByText('This Code May Not Scan')).toBeInTheDocument();
+    expect(await screen.findByText('This Code May Not Scan')).toBeInTheDocument();
 
     // The dialog offers the matching fix first; close it without changing anything
     expect(screen.getByRole('button', { name: 'Use black on white' })).toBeInTheDocument();

@@ -22,19 +22,14 @@ import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { TextField } from './ui/TextField';
-
-/** Download formats offered by the generator. */
-export type DownloadFormat = 'png' | 'svg' | 'eps' | 'pdf' | 'jpeg' | 'webp';
-
-/** Button and announcement label of each format. */
-export const FORMAT_LABELS: Record<DownloadFormat, string> = {
-  png: 'PNG',
-  svg: 'SVG',
-  eps: 'EPS',
-  pdf: 'PDF',
-  jpeg: 'JPEG',
-  webp: 'WebP',
-};
+import {
+  clampSize,
+  FORMAT_LABELS,
+  MAX_SIZE,
+  MIN_SIZE,
+  SIZE_PRESETS,
+  type DownloadFormat,
+} from './exportFormats';
 
 const FORMAT_HINTS: Record<DownloadFormat, string> = {
   png: 'Sharp image that works everywhere.',
@@ -45,26 +40,10 @@ const FORMAT_HINTS: Record<DownloadFormat, string> = {
   webp: 'Small and sharp, for websites.',
 };
 
-
-/** Raster size presets in pixels. */
-const SIZE_PRESETS = { screen: 512, print: 2048, poster: 4096 } as const;
 type SizePreset = keyof typeof SIZE_PRESETS | 'custom';
 
 const DOWNLOAD_FORMATS: readonly DownloadFormat[] = ['png', 'svg', 'eps', 'pdf', 'jpeg', 'webp'];
 const SIZE_PRESET_KEYS: readonly (keyof typeof SIZE_PRESETS)[] = ['screen', 'print', 'poster'];
-
-/** Smallest and largest custom width in pixels. */
-const MIN_SIZE = 128;
-const MAX_SIZE = 8192;
-
-/**
- * Keeps a requested width within the supported range.
- * @param size - Requested width in pixels.
- * @returns A whole number of pixels between 128 and 8192.
- */
-export function clampSize(size: number): number {
-  return Number.isFinite(size) ? Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(size))) : SIZE_PRESETS.print;
-}
 
 /**
  * Describes the printed size of a raster export at 300 dpi and how far away it scans

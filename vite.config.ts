@@ -65,6 +65,10 @@ const contactTemplateHeaders: Connect.NextHandleFunction = (req, res, next) => {
 /** Modules that go in the long-cached vendor chunk; see `manualChunks` below. */
 const VENDOR_MODULE = /[\\/]node_modules[\\/](react|react-dom|scheduler|vike-react)[\\/]/;
 
+/** Lazy-loaded generator interaction controls grouped into one deferred chunk to avoid per-chunk gzip overhead. */
+const LAZY_GENERATOR_INTERACTION_MODULE =
+  /[\\/]src[\\/]components[\\/](ExportOptions|MiniPreview|generator[\\/]SafetyGateModal|style-controls[\\/]AdvancedControls)\.tsx$/;
+
 /**
  * Names the client vendor chunk `assets/chunks/vendor.<hash>.js`, so the bundle report and the
  * size check can find it. Vike names every other chunk `chunk-<hash>.js` and is left alone.
@@ -175,6 +179,7 @@ export default defineConfig(({ command }) => {
             // and putting the entry module in a manual chunk turns that chunk into the entry.
             manualChunks(id: string) {
               if (VENDOR_MODULE.test(id)) return 'vendor';
+              if (LAZY_GENERATOR_INTERACTION_MODULE.test(id)) return 'generator-interactions';
               return undefined;
             },
           },

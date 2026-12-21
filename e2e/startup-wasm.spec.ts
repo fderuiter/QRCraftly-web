@@ -97,4 +97,20 @@ test.describe('WebAssembly fetched on open', () => {
     await expect.poll(() => [...fetched].sort(), { timeout: 15_000 }).toEqual(['optical-sim', 'qr-decode', 'qr-encode']);
     await expect(page.getByTestId('preview-status')).toContainText('Scans reliably', { timeout: 15_000 });
   });
+
+  test('/qr-code-size-calculator/ fetches zero WebAssembly on open and loads qr-encode on content edit', async ({ page, context }) => {
+    const fetched = new Set<string>();
+    context.on('request', (request) => {
+      const name = wasmModuleName(new URL(request.url()).pathname);
+      if (name) fetched.add(name);
+    });
+
+    await page.goto('/qr-code-size-calculator/', { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('recommended-width')).toBeVisible();
+    await expect.poll(() => [...fetched].sort(), { timeout: 15_000 }).toEqual([]);
+
+    await page.getByLabel('What the code will hold').fill('https://qrcraftly.com/custom-size-test');
+    await expect.poll(() => [...fetched].sort(), { timeout: 15_000 }).toEqual(['qr-encode']);
+    await expect(page.getByTestId('recommended-width')).toBeVisible();
+  });
 });

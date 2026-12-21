@@ -200,7 +200,7 @@ describe('QRTool Component', () => {
   it('opens the phone wallet dialog from the Download options, and not while there is no content (ADR 0048)', async () => {
     const { unmount } = render(<ToastProvider><QRTool initialConfig={{ value: 'https://www.example.com/path' }} /></ToastProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Download options' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add to phone wallet' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to phone wallet' }));
     expect(await screen.findByRole('dialog', { name: 'Add to a phone wallet' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Download options' })).not.toBeInTheDocument();
     unmount();
@@ -208,7 +208,7 @@ describe('QRTool Component', () => {
 
     render(<ToastProvider><QRTool initialConfig={{ value: '' }} /></ToastProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Download options' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add to phone wallet' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to phone wallet' }));
     expect(screen.queryByRole('dialog', { name: 'Add to a phone wallet' })).not.toBeInTheDocument();
   });
 
@@ -220,7 +220,7 @@ describe('QRTool Component', () => {
     fireEvent.click(options);
     expect(options).toHaveAttribute('aria-expanded', 'true');
 
-    const panel = screen.getByRole('group', { name: 'Download options' });
+    const panel = await screen.findByRole('group', { name: 'Download options' });
     expect(within(panel).getAllByRole('radio').map((r) => r.textContent)).toEqual(['PNG', 'SVG', 'EPS', 'PDF', 'JPEG', 'WebP', 'Screen', 'Print', 'Poster', 'Custom']);
     fireEvent.click(within(panel).getByRole('radio', { name: 'PNG' }));
     fireEvent.click(within(panel).getByRole('radio', { name: 'Print' }));
@@ -258,7 +258,7 @@ describe('QRTool Component', () => {
     const appendSpy = vi.spyOn(document.body, 'appendChild');
     render(<ToastProvider><QRTool initialConfig={{ value: 'https://example.com' }} /></ToastProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Download options' }));
-    const options = within(screen.getByRole('group', { name: 'Download options' }));
+    const options = within(await screen.findByRole('group', { name: 'Download options' }));
     fireEvent.click(options.getByRole('radio', { name: 'PNG' }));
     // "Poster" is also a preview view, so pick the size preset from inside the options.
     fireEvent.click(options.getByRole('radio', { name: 'Poster' }));

@@ -22,7 +22,7 @@ import { getScanAdvice, type ScanAdvice, type ScannabilityStatus } from '@/packa
 import { parseWifiSummary } from '@/packages/qr-payload/core';
 import { QRType } from '@/packages/core/types';
 import { exportBlockReason, exportDecision, type ExportAction, type ExportBlockReason } from '@/components/generator/decisions';
-import { FORMAT_LABELS, clampSize, type DownloadFormat } from '@/components/ExportOptions';
+import { FORMAT_LABELS, clampSize, type DownloadFormat } from '@/components/exportFormats';
 import { useToast } from '@/components/ui/Toast';
 import { previewFailureMessage, type PreviewFailure } from '@/utils/previewFailure';
 import { useQRDownload, BLOCKED_EXPORT_MESSAGE, type AssetOptions, type ExportFormat } from './useQRDownload';

@@ -273,7 +273,7 @@ describe('StyleControls Component', () => {
       const advancedBtn = screen.getByText('Advanced Mode');
       await user.click(advancedBtn);
 
-      expect(screen.getByText('Error Correction Level')).toBeInTheDocument();
+      expect(await screen.findByText('Error Correction Level')).toBeInTheDocument();
 
       const lowLevelBtn = screen.getByText('Low (~7%)');
       await user.click(lowLevelBtn);
@@ -452,7 +452,7 @@ describe('StyleControls Contrast Check', () => {
 describe('StyleControls Accessibility', () => {
   const mockOnChange = vi.fn();
 
-  it('Advanced Mode toggle should have correct aria attributes', () => {
+  it('Advanced Mode toggle should have correct aria attributes', async () => {
     render(<StyleControls config={DEFAULT_CONFIG} onChange={mockOnChange} />);
 
     // Find the Advanced Mode toggle button
@@ -473,8 +473,9 @@ describe('StyleControls Accessibility', () => {
     expect(panel).toBeInTheDocument();
 
     // Verify content is inside the panel (e.g. Error Correction Level)
-    expect(screen.getByText('Error Correction Level')).toBeInTheDocument();
-    expect(panel).toContainElement(screen.getByText('Error Correction Level').closest('div')?.parentElement || null);
+    const eccLabel = await screen.findByText('Error Correction Level');
+    expect(eccLabel).toBeInTheDocument();
+    expect(panel).toContainElement(eccLabel.closest('div')?.parentElement || null);
   });
 
   it('logo upload trigger is a drop zone with aria-describedby, and handles accessibility correctly', async () => {
