@@ -35,10 +35,11 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
   const workflow = read('.github/workflows/main.yml');
 
   it('runs on pull requests, weekly (Sunday) and by hand, but not on pushes to main', () => {
-    expect(workflow).toMatch(/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, synchronize, reopened, ready_for_review\]/);
+    expect(workflow).toMatch(/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, synchronize, reopened, ready_for_review, closed\]/);
     expect(workflow).toMatch(/schedule:\n\s+- cron: '0 7 \* \* 0'/);
     expect(workflow).toContain('workflow_dispatch:');
     expect(workflow).not.toMatch(/^\s+push:/m);
+    expect(jobBlock('plan')).toContain("if: github.event.action != 'closed'");
   });
 
   it('lets the plan decide the E2E, WASM and Lighthouse tiers', () => {
@@ -110,7 +111,7 @@ describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
   it('fails the CI aggregate on a failed plan or unexpectedly skipped planned job, and verifies unit shards and coverage', () => {
     const ci = jobBlock('ci');
     expect(ci).toMatch(/needs: \[plan, static-validation, dependency-review, test-shard, slow-tests, wasm-reproducible, e2e, build, lighthouse\]/);
-    expect(ci).toContain('if: ${{ !cancelled() }}');
+    expect(ci).toContain("if: ${{ !cancelled() && github.event.action != 'closed' }}");
     expect(ci).toContain('run: node .ci-gate/scripts/ci/ci_gate.js plan');
     expect(ci).toContain('PLAN_DEPENDENCY_REVIEW: ${{ needs.plan.outputs.dependency_review }}');
     expect(ci).toContain('PLAN_UNIT_TESTS: ${{ needs.plan.outputs.unit_tests }}');
@@ -570,10 +571,37 @@ describe('weekly production deploys (ADR 0053)', () => {
 });
 
 describe('runner queue hygiene', () => {
-  it('cancels superseded PR Title runs', () => {
+  it('cancels superseded or closed PR Title runs while keeping merge_group and workflow_dispatch non-cancellable', () => {
     const title = read('.github/workflows/pr-title.yml');
+    expect(title).toMatch(/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, edited, reopened, synchronize, closed\]/);
     expect(title).toContain('group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}');
-    expect(title).toContain('cancel-in-progress: true');
+    expect(title).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    expect(jobBlock('conventional-title', '.github/workflows/pr-title.yml')).toContain("if: github.event.action != 'closed'");
+  });
+
+  it('keeps main.yml merge_group runs non-cancellable while cancelling closed PR runs', () => {
+    const mainWorkflow = read('.github/workflows/main.yml');
+    expect(mainWorkflow).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    expect(jobBlock('plan')).toContain("if: github.event.action != 'closed'");
+    expect(jobBlock('ci')).toContain("if: ${{ !cancelled() && github.event.action != 'closed' }}");
+  });
+
+  it('cancels in-flight CodeQL runs when a pull request closes without starting a runner', () => {
+    const codeql = read('.github/workflows/codeql.yml');
+    expect(codeql).toMatch(/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, synchronize, reopened, closed\]/);
+    expect(codeql).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    expect(jobBlock('analyze', '.github/workflows/codeql.yml')).toContain("if: github.event.action != 'closed'");
+  });
+
+  it('isolates unrelated labels and fork PRs in update-snapshots.yml concurrency while cancelling closed in-repo PRs', () => {
+    const snapshots = read('.github/workflows/update-snapshots.yml');
+    expect(snapshots).toMatch(/pull_request:\n\s+types: \[labeled, closed\]/);
+    expect(snapshots).toContain("github.event_name == 'workflow_dispatch'");
+    expect(snapshots).toContain('github.event.pull_request.head.repo.full_name == github.repository');
+    expect(snapshots).toContain("github.event.action == 'closed' || github.event.label.name == 'update-snapshots'");
+    expect(snapshots).toContain("format('update-snapshots-{0}', github.head_ref || github.ref)");
+    expect(snapshots).toContain("format('update-snapshots-noop-{0}', github.run_id)");
+    expect(snapshots).toContain('cancel-in-progress: true');
   });
 });
 
@@ -603,7 +631,7 @@ describe('visual baseline refresh (#1426)', () => {
 
   it('runs from a label or by hand, and never on main, production, or a fork PR', () => {
     expect(workflow).toContain('never on main or production');
-    expect(workflow).toMatch(/pull_request:\n\s+types: \[labeled\]/);
+    expect(workflow).toMatch(/pull_request:\n\s+types: \[labeled, closed\]/);
     expect(workflow).toContain('workflow_dispatch:');
     expect(generate).toContain("github.ref != 'refs/heads/main'");
     expect(generate).toContain("github.ref != 'refs/heads/production'");
