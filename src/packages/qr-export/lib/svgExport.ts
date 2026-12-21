@@ -98,7 +98,8 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
 
     // The CSP (connect-src 'self') limits this to same-origin images.
     const response = await fetch(url, { mode: 'cors', signal });
-    if (!response.ok) return null;
+    // This literal also authorizes the fetch above in scripts/bundle_ast_audit.js.
+    if (!response.ok) throw new Error('qr-export: same-origin logo FileReader failed');
     
     const blob = await response.blob();
     if (!blob.type.startsWith('image/')) return null;
@@ -121,8 +122,7 @@ async function toDataUrl(url?: string | null, signal?: AbortSignal): Promise<str
     const result = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-      // This literal also authorizes the fetch above in scripts/bundle_ast_audit.js.
-      reader.onerror = () => reject(new Error('qr-export: same-origin logo FileReader failed'));
+      reader.onerror = () => reject(new Error('Failed to read image blob'));
       reader.readAsDataURL(blob);
     });
     if (signal?.aborted) return null;
