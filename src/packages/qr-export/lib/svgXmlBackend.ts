@@ -37,7 +37,7 @@ const escapeText = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const formatPaintAttr = (paint: VectorPaint): string =>
-  paint instanceof VectorGradient ? `url(#${paint.id})` : paint;
+  paint instanceof VectorGradient ? `url(#${paint.id})` : escapeAttr(paint);
 
 const formatQuadPath = (q: RectQuad): string =>
   `M ${q[0]} ${q[1]} L ${q[2]} ${q[3]} L ${q[4]} ${q[5]} L ${q[6]} ${q[7]} Z`;

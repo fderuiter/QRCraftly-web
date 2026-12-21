@@ -19,6 +19,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { SceneBackend } from '../lib/sceneBackend';
 import { SvgContext } from '../lib/svgContext';
+import { BLACK, parseColor } from '../lib/svgValues';
 import { SvgXmlBackend } from '../lib/svgXmlBackend';
 import { VectorContext } from '../lib/vectorContext';
 import { drawRoundRect } from '@/packages/qr-matrix/canvas';
@@ -893,6 +894,141 @@ describe('SvgContext', () => {
       if (p1.kind === 'path' && p2.kind === 'path' && p1.fill && 'gradient' in p1.fill && p2.fill && 'gradient' in p2.fill) {
         expect(p1.fill.gradient).toBe(p2.fill.gradient);
       }
+    });
+  });
+
+  describe('SVG paint attribute escaping and color validation', () => {
+    const craftedPayloads = [
+      ['attribute breakout', '#123456" onload="alert(1)'],
+      ['element breakout', '#123456"/><script>alert(1)</script><path d="'],
+      ['unclosed quote', '#123456" data-x="'],
+      ['rgba attribute breakout', 'rgba(1, 2, 3, 1)" onload="alert(1)'],
+    ] as const;
+
+    it.each(craftedPayloads)(
+      'escapes %s paint strings across all SvgXmlBackend draw methods when called directly',
+      (_label, payload) => {
+        const backend = new SvgXmlBackend(200, 200);
+        const escaped = payload
+          .replace(/&/g, '&amp;')
+          .replace(/"/g, '&quot;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+
+        backend.beginPath();
+        backend.rect([0, 0, 20, 0, 20, 20, 0, 20]);
+        backend.fill(payload);
+        backend.stroke(payload, 2, []);
+        backend.fillRect([30, 0, 50, 0, 50, 20, 30, 20], payload);
+        backend.strokeRect([60, 0, 80, 0, 80, 20, 60, 20], payload, 2, []);
+        backend.fillText({
+          text: 'Hello',
+          x: 10,
+          y: 50,
+          paint: payload,
+          fontFamily: 'sans-serif',
+          fontSize: 16,
+          fontWeight: 'normal',
+          fontStyle: 'normal',
+          anchor: 'start',
+          baseline: 'auto',
+          textLength: null,
+        });
+
+        const svg = backend.serialize();
+        expect(svg).toContain(`fill="${escaped}"`);
+        expect(svg).toContain(`stroke="${escaped}"`);
+        expect(svg).not.toContain(' onload="');
+        expect(svg).not.toContain('<script>');
+        expect(svg).not.toContain(' data-x="');
+      }
+    );
+
+    it.each(craftedPayloads)(
+      'normalizes %s paint strings in SvgContext.serialize() to #000000 matching SceneBackend',
+      (_label, payload) => {
+        const svgCtx = new SvgContext(200, 200);
+        const sceneBackend = new SceneBackend(200, 200);
+        const sceneCtx = new VectorContext(200, 200, sceneBackend);
+
+        for (const ctx of [svgCtx, sceneCtx]) {
+          ctx.fillStyle = payload;
+          ctx.strokeStyle = payload;
+          ctx.fillRect(0, 0, 20, 20);
+          ctx.strokeRect(30, 0, 20, 20);
+          ctx.beginPath();
+          ctx.rect(60, 0, 20, 20);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillText('Hi', 10, 50);
+        }
+
+        const svg = svgCtx.serialize();
+        expect(svg).toContain('fill="#000000"');
+        expect(svg).toContain('stroke="#000000"');
+        expect(svg).not.toContain('onload');
+        expect(svg).not.toContain('script');
+        expect(svg).not.toContain('data-x');
+
+        const scene = sceneBackend.toScene();
+        expect(scene.elements).toHaveLength(5);
+        for (const el of scene.elements) {
+          if (el.kind === 'path') {
+            if (el.fill && 'color' in el.fill) {
+              expect(el.fill.color).toEqual(BLACK);
+            }
+            if (el.stroke) {
+              expect(el.stroke.color).toEqual(BLACK);
+            }
+          } else if (el.kind === 'text') {
+            expect(el.color).toEqual(BLACK);
+          }
+        }
+      }
+    );
+
+    it.each([
+      ['  #f00  ', '#f00'],
+      ['#123456', '#123456'],
+      ['#00ff0080', '#00ff0080'],
+      ['rgb(10, 20, 30)', 'rgb(10, 20, 30)'],
+      ['rgba(16, 185, 129, 0.3)', 'rgba(16, 185, 129, 0.3)'],
+      ['  white  ', 'white'],
+      ['rebeccapurple', 'rebeccapurple'],
+    ])('preserves trimmed valid CSS color %j as %j in SvgContext', (input, expected) => {
+      const ctx = new SvgContext(100, 100);
+      ctx.fillStyle = input;
+      ctx.fillRect(0, 0, 10, 10);
+      expect(ctx.serialize()).toContain(`fill="${expected}"`);
+    });
+
+    it.each(['', '   ', 'none', '  NONE  ', 'transparent', 'rgba(0, 0, 0, 0)'])(
+      'skips drawing for empty or transparent paint %j',
+      (input) => {
+        const ctx = new SvgContext(100, 100);
+        ctx.fillStyle = input;
+        ctx.fillRect(0, 0, 10, 10);
+        expect(ctx.serialize()).not.toContain('<path');
+      }
+    );
+
+    it('tightens parseColor so crafted #-prefixed and rgba() strings fall back to BLACK while keeping valid formats', () => {
+      expect(parseColor('#f00')).toEqual({ r: 1, g: 0, b: 0 });
+      expect(parseColor('#123456')).toEqual({ r: 0x12 / 255, g: 0x34 / 255, b: 0x56 / 255 });
+      expect(parseColor('#00ff0080')).toEqual({ r: 0, g: 1, b: 0 });
+      expect(parseColor('rgb(0, 0, 255)')).toEqual({ r: 0, g: 0, b: 1 });
+      expect(parseColor('rgba(0, 255, 0, 0.5)')).toEqual({ r: 0, g: 1, b: 0 });
+      expect(parseColor('white')).toEqual({ r: 1, g: 1, b: 1 });
+      expect(parseColor('none')).toBeNull();
+      expect(parseColor('transparent')).toBeNull();
+      expect(parseColor('rgba(0, 0, 0, 0)')).toBeNull();
+
+      expect(parseColor('#123456" onload="alert(1)')).toEqual(BLACK);
+      expect(parseColor('#123456"/><script>alert(1)</script>')).toEqual(BLACK);
+      expect(parseColor('#123456" data-x="')).toEqual(BLACK);
+      expect(parseColor('#1234567')).toEqual(BLACK);
+      expect(parseColor('#123456789')).toEqual(BLACK);
+      expect(parseColor('rgba(1, 2, 3, 1)" onload="alert(1)')).toEqual(BLACK);
     });
   });
 });

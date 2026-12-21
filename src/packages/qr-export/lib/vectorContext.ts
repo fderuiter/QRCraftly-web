@@ -45,10 +45,24 @@ interface ContextState {
   dashArray: number[];
 }
 
+const VALID_HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const VALID_RGB_COLOR_RE = /^rgb\(\s*\d+(?:\.\d+)?%?\s*,\s*\d+(?:\.\d+)?%?\s*,\s*\d+(?:\.\d+)?%?\s*\)$/i;
+const VALID_RGBA_COLOR_RE =
+  /^rgba\(\s*\d+(?:\.\d+)?%?\s*,\s*\d+(?:\.\d+)?%?\s*,\s*\d+(?:\.\d+)?%?\s*,\s*(?:\d+(?:\.\d+)?|\.\d+)%?\s*\)$/i;
+const VALID_KEYWORD_COLOR_RE = /^[a-z]+$/i;
+
+const isValidCssColor = (color: string): boolean =>
+  VALID_HEX_COLOR_RE.test(color) ||
+  VALID_RGB_COLOR_RE.test(color) ||
+  VALID_RGBA_COLOR_RE.test(color) ||
+  VALID_KEYWORD_COLOR_RE.test(color);
+
 const normalizePaint = (style: SurfacePaint): VectorPaint | null => {
   if (style instanceof VectorGradient) return style;
   if (typeof style !== 'string') return null;
-  return parseColor(style) !== null ? style : null;
+  const trimmed = style.trim();
+  if (parseColor(trimmed) === null) return null;
+  return isValidCssColor(trimmed) ? trimmed : '#000000';
 };
 
 const svgTextAnchor = (align: CanvasTextAlign): 'start' | 'middle' | 'end' => {
