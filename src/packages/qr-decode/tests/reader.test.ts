@@ -16,8 +16,8 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, expect, it, vi } from 'vitest';
-import { compileWasmUrl, instantiateWasm, wasmModuleUrl } from '@/packages/wasm-runtime';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WasmInstance, WasmModuleError, compileWasmUrl, instantiateWasm, wasmModuleUrl } from '@/packages/wasm-runtime';
 import { qrEncoder } from '../../../../tests/fixtures/qrEncoder';
 import { createQrReader, loadQrReader, type QrPoint, type QrReader } from '../index';
 import type { QrSegmentInput, QrEncodeOptions } from '@/packages/qr-matrix';
@@ -53,6 +53,10 @@ function readOne(reader: QrReader, value: string | QrSegmentInput[], options: Qr
 }
 
 describe('qr-decode reader (#1178)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('loads once and reads text, bytes and the symbol', async () => {
     const reader = await loadQrReader();
     expect(await loadQrReader()).toBe(reader);
@@ -369,5 +373,105 @@ describe('qr-decode reader (#1178)', () => {
     const fromGrey = reader.readTracked(expectedGrey, width, height, tiles);
     expect(fromRgba.map((r) => r?.text)).toEqual(['tracked-luma-1', 'tracked-luma-2']);
     expect(fromRgba).toEqual(fromGrey);
+  });
+
+  it('accepts MAX_SIDE (8192) frames and rejects larger dimensions before WASM allocation', async () => {
+    const mod = await compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'));
+    const instance = await instantiateWasm(mod);
+    const allocSpy = vi.spyOn(instance, 'alloc');
+    const reader = createQrReader(instance);
+
+    const tile: { corners: [QrPoint, QrPoint, QrPoint, QrPoint]; version: number } = {
+      corners: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 10, y: 10 },
+        { x: 0, y: 10 },
+      ],
+      version: 1,
+    };
+
+    const expectOversizedStatus = (run: () => unknown): void => {
+      try {
+        run();
+      } catch (error: unknown) {
+        expect(error).toBeInstanceOf(WasmModuleError);
+        if (error instanceof WasmModuleError) {
+          expect(error.kind).toBe('status');
+          expect(error.message).toMatch(/8192/);
+        }
+        return;
+      }
+      throw new Error('expected WasmModuleError');
+    };
+
+    const overGrey = new Uint8Array(8193);
+    const overRgba = new Uint8ClampedArray(8193 * 4);
+    expectOversizedStatus(() => reader.read(overGrey, 8193, 1));
+    expectOversizedStatus(() => reader.read(overGrey, 1, 8193));
+    expectOversizedStatus(() => reader.read(overRgba, 8193, 1));
+    expectOversizedStatus(() => reader.readTracked(overGrey, 8193, 1, [tile]));
+    expectOversizedStatus(() => reader.readTracked(overGrey, 1, 8193, [tile]));
+    expect(allocSpy).not.toHaveBeenCalled();
+
+    const maxSideGrey = new Uint8Array(8192).fill(255);
+    expect(reader.read(maxSideGrey, 8192, 1)).toEqual([]);
+    expect(reader.read(maxSideGrey, 1, 8192)).toEqual([]);
+    expect(allocSpy).toHaveBeenCalled();
+  });
+
+  it('resets the cached singleton after a WASM trap or memory error without clearing a newer load', async () => {
+    const first = await loadQrReader();
+
+    // Non-fatal status errors do not clear the cached singleton.
+    expect(() => first.read(new Uint8Array(8193), 8193, 1)).toThrow(WasmModuleError);
+    expect(() => first.read(new Uint8ClampedArray(10), 4, 4)).toThrow(WasmModuleError);
+    expect(await loadQrReader()).toBe(first);
+
+    // Use a frame larger than any earlier test's cached request buffer so alloc is invoked.
+    const probeGrey = new Uint8Array(1000 * 1000).fill(255);
+    const trackedTile: { corners: [QrPoint, QrPoint, QrPoint, QrPoint]; version: number } = {
+      corners: [
+        { x: 0, y: 0 },
+        { x: 20, y: 0 },
+        { x: 20, y: 20 },
+        { x: 0, y: 20 },
+      ],
+      version: 1,
+    };
+
+    // WasmModuleError('memory') clears the singleton so the next load creates a fresh reader.
+    vi.spyOn(WasmInstance.prototype, 'alloc').mockImplementationOnce(() => {
+      throw new WasmModuleError('memory', 'Simulated OOM');
+    });
+    expect(() => first.read(probeGrey, 1000, 1000)).toThrow(WasmModuleError);
+    const second = await loadQrReader();
+    expect(second).not.toBe(first);
+    expect(readOne(second, 'recovered-after-memory')[0]?.text).toBe('recovered-after-memory');
+
+    // A stale trap on the previously discarded reader must not clear the newer singleton.
+    vi.spyOn(WasmInstance.prototype, 'alloc').mockImplementationOnce(() => {
+      throw new WasmModuleError('trap', 'Stale instance trap');
+    });
+    expect(() => first.read(probeGrey, 1000, 1000)).toThrow(WasmModuleError);
+    expect(await loadQrReader()).toBe(second);
+
+    // WasmModuleError('trap') on the active singleton resets it.
+    vi.spyOn(WasmInstance.prototype, 'alloc').mockImplementationOnce(() => {
+      throw new WasmModuleError('trap', 'Active instance trap');
+    });
+    expect(() => second.read(probeGrey, 1000, 1000)).toThrow(WasmModuleError);
+    const third = await loadQrReader();
+    expect(third).not.toBe(second);
+    expect(readOne(third, 'recovered-after-trap')[0]?.text).toBe('recovered-after-trap');
+
+    // WebAssembly.RuntimeError on readTracked of the active singleton resets it.
+    vi.spyOn(WasmInstance.prototype, 'alloc').mockImplementationOnce(() => {
+      throw new WebAssembly.RuntimeError('unreachable');
+    });
+    expect(() => third.readTracked(probeGrey, 1000, 1000, [trackedTile])).toThrow(WebAssembly.RuntimeError);
+    const fourth = await loadQrReader();
+    expect(fourth).not.toBe(third);
+    expect(readOne(fourth, 'recovered-after-runtime-error')[0]?.text).toBe('recovered-after-runtime-error');
   });
 });
