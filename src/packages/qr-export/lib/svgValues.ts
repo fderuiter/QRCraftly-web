@@ -60,15 +60,19 @@ export function normalizeStops(stops: GradientStop[]): GradientStop[] {
 export function parseColor(value: string | null | undefined): RgbColor | null {
   const color = (value || '').trim().toLowerCase();
   if (!color || color === 'none' || color === 'transparent') return null;
-  const hex = normalizeHex(color.length > 7 && color.startsWith('#') ? color.slice(0, 7) : color);
+  const hex = normalizeHex(/^#[0-9a-f]{8}$/.test(color) ? color.slice(0, 7) : color);
   if (hex) {
     const n = parseInt(hex.slice(1), 16);
     return { r: ((n >> 16) & 0xff) / 255, g: ((n >> 8) & 0xff) / 255, b: (n & 0xff) / 255 };
   }
   if (/^rgba?\(/.test(color) && color.endsWith(')')) {
-    const [r, g, b, alpha] = color.slice(color.indexOf('(') + 1, -1).split(',').map((part) => Number(part.trim()));
-    if (alpha === 0) return null;
-    if ([r, g, b].every(Number.isFinite)) return { r: r / 255, g: g / 255, b: b / 255 };
+    const rawParts = color.slice(color.indexOf('(') + 1, -1).split(',');
+    const parts = rawParts.map((part) => (part.trim() === '' ? Number.NaN : Number(part.trim())));
+    if ((parts.length === 3 || parts.length === 4) && parts.every(Number.isFinite)) {
+      const [r, g, b, alpha] = parts;
+      if (alpha === 0) return null;
+      return { r: r / 255, g: g / 255, b: b / 255 };
+    }
   }
   if (color === 'white') return { r: 1, g: 1, b: 1 };
   return BLACK;

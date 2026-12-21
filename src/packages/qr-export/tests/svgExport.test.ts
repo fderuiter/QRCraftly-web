@@ -1304,4 +1304,36 @@ describe('SVG logo aspect ratio and data-URI edge cases (#1999, #2000)', () => {
     parseAndAssertValidSvg(out);
     expect(onOmittedEnabled).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['attribute breakout', '#123456" onload="alert(1)'],
+    ['element breakout', '#123456"/><script>alert(1)</script><path d="'],
+    ['unclosed quote', '#123456" data-x="'],
+  ])(
+    'keeps generateQRSvg output well-formed and free of injected markup for %s color values',
+    async (_label, craftedColor) => {
+      const config: QRConfig = {
+        ...DEFAULT_CONFIG,
+        fgColor: craftedColor,
+        bgColor: craftedColor,
+        isBorderEnabled: true,
+        borderSize: 0.05,
+        borderColor: craftedColor,
+        borderText: 'Scan Me',
+        templateStyle: TemplateStyle.MINIMALIST,
+        templateBgColor: craftedColor,
+        templateTextColor: craftedColor,
+        templateHeadline: 'Safe Export',
+      };
+
+      const svg = await generateQRSvg(config);
+      const doc = parseAndAssertValidSvg(svg);
+
+      expect(doc.getElementsByTagName('script')).toHaveLength(0);
+      expect(svg).not.toContain('onload');
+      expect(svg).not.toContain('<script');
+      expect(svg).not.toContain('data-x');
+      expect(svg).toContain('fill="#000000"');
+    }
+  );
 });
