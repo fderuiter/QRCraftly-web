@@ -181,6 +181,50 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
     });
   });
 
+  describe('cookieStore API detection', () => {
+    it.each([
+      ['direct cookieStore.set', `cookieStore.set('session', '123');`],
+      ['direct cookieStore.get', `cookieStore.get('session');`],
+      ['direct cookieStore reference', `const cs = cookieStore;`],
+      ['window.cookieStore', `window.cookieStore.set('session', '123');`],
+      ['globalThis.cookieStore', `globalThis.cookieStore.get('session');`],
+      ['self.cookieStore', `self.cookieStore.delete('session');`],
+      ['nested global window.self.cookieStore', `window.self.cookieStore.getAll();`],
+      ['optional chaining window?.cookieStore?.set', `window?.cookieStore?.set('session', '123');`],
+      ['optional chaining cookieStore?.get', `cookieStore?.get('session');`],
+      ['aliased global cookieStore', `const w = window; w.cookieStore.set('session', '123');`],
+      ['destructured cookieStore from window', `const { cookieStore: cs } = window; cs.get('session');`],
+      ['destructured cookieStore from globalThis', `const { cookieStore } = globalThis;`],
+      ['destructuring assignment cookieStore from self', `let cs: unknown; ({ cookieStore: cs } = self);`],
+      [`bracketed window['cookieStore']`, `window['cookieStore'].set('session', '123');`],
+      [`bracketed globalThis['cookie' + 'Store']`, `globalThis['cookie' + 'Store'].get('session');`],
+      ['template literal bracketed cookieStore', "self[`cookie${'Store'}`].delete('session');"],
+    ])('rejects %s', (_label, snippet) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === 'Unauthorized Persistent Storage API Call')).toBe(true);
+      expect(violations.some(v => v.message.includes('cookieStore'))).toBe(true);
+    });
+
+    it('allows safe type, import/export, and property declarations named cookieStore', () => {
+      const violations = auditSnippet(`
+        import { cookieStore as mockStore } from './mock';
+        export { mockStore as cookieStore };
+
+        interface StorageLike {
+          cookieStore?: string;
+        }
+        type CookieStoreAlias = cookieStore;
+
+        export function safePropertyUsage() {
+          const obj = { cookieStore: 'ok' };
+          return obj;
+        }
+      `);
+      expect(violations).toEqual([]);
+    });
+  });
+
   describe('bracketed global storage accesses', () => {
     it.each([
       [`window['sessionStorage']`, `window['sessionStorage'].setItem('k', 'v');`, 'sessionStorage'],
@@ -360,6 +404,59 @@ describe('Pre-Build Storage Privacy AST Auditor Guardrail', () => {
             const s = customMap;
             s.setItem('not-browser-storage', 'ok');
           }
+        }
+      `);
+      expect(violations).toEqual([]);
+    });
+  });
+
+  describe('Storage.prototype indirect calls and destructuring', () => {
+    it.each([
+      ['Storage.prototype.setItem.call', `Storage.prototype.setItem.call(localStorage, 'secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['window.Storage.prototype.getItem.call', `window.Storage.prototype.getItem.call(localStorage, 'secret');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['globalThis.Storage.prototype.removeItem.call', `globalThis.Storage.prototype.removeItem.call(localStorage, 'secret');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      [`bracketed Storage['prototype']['setItem'].call`, `Storage['prototype']['setItem'].call(localStorage, 'secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      [`bracketed Storage.prototype.setItem['call']`, `Storage.prototype.setItem['call'](localStorage, 'secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['Storage.prototype.setItem.apply with literal array', `Storage.prototype.setItem.apply(localStorage, ['secret', 'payload']);`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['Storage.prototype.setItem.apply with dynamic key in literal array', `export function f(k: string) { Storage.prototype.setItem.apply(localStorage, [k, 'payload']); }`, 'Unresolvable Dynamic Storage Key', null],
+      ['Storage.prototype.setItem.apply with non-literal args array fails closed', `export function f(args: [string, string]) { Storage.prototype.setItem.apply(localStorage, args); }`, 'Unresolvable Dynamic Storage Key', null],
+      ['Storage.prototype.setItem.apply with empty args array fails closed', `Storage.prototype.setItem.apply(localStorage, []);`, 'Unresolvable Dynamic Storage Key', null],
+      ['Storage.prototype.setItem.bind(localStorage) then call', `const write = Storage.prototype.setItem.bind(localStorage); write('secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['Storage.prototype.setItem.bind(localStorage, unauthorizedKey) pre-bound key', `const write = Storage.prototype.setItem.bind(localStorage, 'secret'); write('payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['Storage.prototype.setItem.bind(localStorage, dynamicKey) pre-bound dynamic key', `export function f(k: string) { return Storage.prototype.setItem.bind(localStorage, k); }`, 'Unresolvable Dynamic Storage Key', null],
+      ['localStorage.setItem.bind(localStorage, unauthorizedKey) pre-bound key', `const write = localStorage.setItem.bind(localStorage, 'secret'); write('payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['Storage.prototype.setItem.call with dynamic key', `export function f(k: string) { Storage.prototype.setItem.call(localStorage, k, 'payload'); }`, 'Unresolvable Dynamic Storage Key', null],
+      ['Storage.prototype.setItem.call with spread args fails closed', `export function f(args: [Storage, string, string]) { Storage.prototype.setItem.call(...args); }`, 'Unresolvable Dynamic Storage Key', null],
+      ['destructured setItem from Storage.prototype', `const { setItem } = Storage.prototype; setItem.call(localStorage, 'secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['destructured renamed getItem from Storage.prototype', `const { getItem: read } = window.Storage.prototype; read.apply(localStorage, ['secret']);`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['nested destructured method from window.Storage.prototype', `const { Storage: { prototype: { setItem } } } = window; setItem.call(localStorage, 'secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['reassigned Storage constructor alias fails closed', `export function f(other: typeof Storage) { let S = Storage; S = other; S.prototype.setItem.call(localStorage, 'secret', 'payload'); }`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['reassigned Storage.prototype alias fails closed', `export function f(other: Storage) { let proto = Storage.prototype; proto = other; proto.setItem.call(localStorage, 'secret', 'payload'); }`, 'Unauthorized Persistent Storage Key', 'secret'],
+      ['helper returning Storage.prototype', `function getProto() { return Storage.prototype; } getProto().setItem.call(localStorage, 'secret', 'payload');`, 'Unauthorized Persistent Storage Key', 'secret'],
+    ])('rejects %s', (_label, snippet, expectedType, expectedKey) => {
+      const violations = auditSnippet(snippet);
+      expect(violations.length).toBeGreaterThan(0);
+      expect(violations.some(v => v.type === expectedType)).toBe(true);
+      if (expectedKey !== null) {
+        expect(violations.some(v => v.key === expectedKey)).toBe(true);
+      }
+    });
+
+    it('allows compliant Storage.prototype calls with allowlisted keys and non-standard prototype reads', () => {
+      const violations = auditSnippet(`
+        export function compliantPrototypeUsage() {
+          Storage.prototype.setItem.call(localStorage, 'qrcraftly:theme', 'dark');
+          Storage.prototype.getItem.apply(localStorage, ['qrcraftly:theme']);
+          const write = Storage.prototype.setItem.bind(localStorage);
+          write('qrcraftly:brand-templates', '[]');
+          const writeTheme = Storage.prototype.setItem.bind(localStorage, 'qrcraftly:theme');
+          writeTheme('light');
+          const { removeItem, clear, key, toString, constructor } = Storage.prototype;
+          removeItem.call(localStorage, '__test__');
+          clear.call(localStorage);
+          key.call(localStorage, 0);
+          const hasCustom = typeof Storage.prototype.toString === 'function';
+          return { toString, constructor, hasCustom };
         }
       `);
       expect(violations).toEqual([]);
