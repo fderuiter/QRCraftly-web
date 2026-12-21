@@ -29,7 +29,6 @@ fn grey(data: &[u8], width: usize, height: usize) -> Pixels<'_> {
     Pixels {
         width,
         height,
-        channels: 1,
         data,
     }
 }
@@ -207,39 +206,40 @@ fn call(request: &[u8]) -> (i32, Vec<u8>) {
 }
 
 #[test]
-fn the_export_reads_rgba_and_rejects_bad_requests() {
+fn the_export_reads_luma_and_rejects_bad_requests() {
     let c = code(b"export", 0, 2, 8);
     let side = (c.size + 8) * 4;
     let corners = square(16.0, 16.0, c.size, 4.0);
     let mut data = vec![255u8; side * side];
     draw(&c, side, side, corners, &mut data);
     let rgba: Vec<u8> = data.iter().flat_map(|&v| [v, v, v, 255]).collect();
-    let frame = (side as u32, side as u32, 4);
-    let valid = request(frame, &[(2, ANY_LEVEL, FLAG_INVERTED, corners)], &rgba);
+    let frame = (side as u32, side as u32, 1);
+    let valid = request(frame, &[(2, ANY_LEVEL, FLAG_INVERTED, corners)], &data);
     let (status, out) = call(&valid);
     assert_eq!((status, out[0], out[4]), (0, 1, 2));
     // One record per tile, in order: a tile that misses is a record of zeros.
     let (status, out) = call(&request(
         frame,
         &[(3, ANY_LEVEL, 0, corners), (2, 0, 0, corners)],
-        &rgba,
+        &data,
     ));
     assert_eq!((status, out[0]), (0, 2));
     assert!(out[4..84].iter().all(|&b| b == 0));
     assert_eq!(out[84], 2);
 
     let bad = [
-        request((side as u32, side as u32, 3), &[(2, 0, 0, corners)], &rgba),
-        request(frame, &[(2, 0, 1, corners)], &rgba),
-        request(frame, &[(0, 0, 0, corners)], &rgba),
-        request(frame, &[(41, 0, 0, corners)], &rgba),
-        request(frame, &[(2, 4, 0, corners)], &rgba),
-        request(frame, &[(2, 0, 0, [(f32::NAN, 0.0); 4])], &rgba),
-        request(frame, &[(2, 0, 0, [(1e9, 0.0); 4])], &rgba),
-        request(frame, &[(2, 0, 0, corners)], &rgba[1..]),
-        request(frame, &[], &rgba),
-        request(frame, &[(2, 0, 0, corners); 9], &rgba),
-        request((0, side as u32, 4), &[(2, 0, 0, corners)], &[]),
+        request((side as u32, side as u32, 4), &[(2, 0, 0, corners)], &rgba),
+        request((side as u32, side as u32, 3), &[(2, 0, 0, corners)], &data),
+        request(frame, &[(2, 0, 1, corners)], &data),
+        request(frame, &[(0, 0, 0, corners)], &data),
+        request(frame, &[(41, 0, 0, corners)], &data),
+        request(frame, &[(2, 4, 0, corners)], &data),
+        request(frame, &[(2, 0, 0, [(f32::NAN, 0.0); 4])], &data),
+        request(frame, &[(2, 0, 0, [(1e9, 0.0); 4])], &data),
+        request(frame, &[(2, 0, 0, corners)], &data[1..]),
+        request(frame, &[], &data),
+        request(frame, &[(2, 0, 0, corners); 9], &data),
+        request((0, side as u32, 1), &[(2, 0, 0, corners)], &[]),
     ];
     for r in bad {
         assert_ne!(call(&r).0, 0);

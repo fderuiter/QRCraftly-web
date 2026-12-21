@@ -226,11 +226,14 @@ describe('qr-decode reader (#1178)', () => {
     expect(freeSpy).toHaveBeenCalledTimes(freesAfterGrow);
   });
 
-  it('passes 4-channel RGBA directly to WASM and matches BT.601 greyscale bit-for-bit', async () => {
+  it('converts non-downscaled RGBA to 1-channel BT.601 luma and keeps 4-channel downscale parity', async () => {
     const mod = await compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'));
     const instance = await instantiateWasm(mod);
     let capturedHeaderChannel = -1;
     let capturedDownscaleByte = -1;
+    let capturedWidth = -1;
+    let capturedHeight = -1;
+    let capturedPayloadLength = -1;
     let capturedPayload: Uint8Array | null = null;
     const originalFn = instance.fn.bind(instance);
     vi.spyOn(instance, 'fn').mockImplementation((name: string) => {
@@ -239,9 +242,13 @@ describe('qr-decode reader (#1178)', () => {
       return (...args: number[]) => {
         const [reqPtr, reqLen] = args;
         const reqBytes = new Uint8Array(instance.memory.buffer, reqPtr, reqLen);
+        const view = new DataView(reqBytes.buffer, reqBytes.byteOffset, reqBytes.byteLength);
+        capturedWidth = view.getUint32(0, true);
+        capturedHeight = view.getUint32(4, true);
         capturedHeaderChannel = reqBytes[8];
         capturedDownscaleByte = reqBytes[11];
         capturedPayload = reqBytes.slice(12);
+        capturedPayloadLength = capturedPayload.length;
         return target(...args);
       };
     });
@@ -277,15 +284,36 @@ describe('qr-decode reader (#1178)', () => {
     }
 
     const fromRgba = reader.read(rgba, width, height);
-    expect(capturedHeaderChannel).toBe(4);
+    expect(capturedWidth).toBe(width);
+    expect(capturedHeight).toBe(height);
+    expect(capturedHeaderChannel).toBe(1);
     expect(capturedDownscaleByte).toBe(0);
-    expect(capturedPayload).toEqual(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+    expect(capturedPayload).toEqual(expectedGrey);
 
     const fromGrey = reader.read(expectedGrey, width, height);
     expect(capturedHeaderChannel).toBe(1);
     expect(fromRgba).toHaveLength(1);
     expect(fromRgba[0].text).toBe('bt601-luma-parity');
     expect(fromRgba).toEqual(fromGrey);
+
+    // Cropped ROI writes only the cropped 1-channel luma directly and offsets coordinates back to frame pixels.
+    const crop = { left: 20, top: 20, width: 180, height: 180 };
+    const fromCroppedRgba = reader.read(rgba, width, height, { crop });
+    expect(capturedWidth).toBe(crop.width);
+    expect(capturedHeight).toBe(crop.height);
+    expect(capturedHeaderChannel).toBe(1);
+    expect(capturedDownscaleByte).toBe(0);
+    expect(capturedPayloadLength).toBe(crop.width * crop.height);
+    expect(fromCroppedRgba).toHaveLength(1);
+    expect(fromCroppedRgba[0].text).toBe('bt601-luma-parity');
+    expect(fromCroppedRgba[0].corners[0].x).toBeCloseTo(40, 0);
+    expect(fromCroppedRgba[0].corners[0].y).toBeCloseTo(40, 0);
+
+    const fromCroppedGrey = reader.read(expectedGrey, width, height, { crop });
+    expect(fromCroppedGrey).toEqual(fromCroppedRgba);
+
+    expect(() => reader.read(rgba, width, height, { crop: { left: -1, top: 0, width: 10, height: 10 } })).toThrow(WasmModuleError);
+    expect(() => reader.read(rgba, width, height, { crop: { left: 200, top: 0, width: 50, height: 10 } })).toThrow(WasmModuleError);
 
     // maxDimension encodes 16-pixel units into byte 11 and rescales decoded coordinates back to source pixels.
     const downscaled = reader.read(rgba, width, height, { maxDimension: 160 });

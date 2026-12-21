@@ -43,23 +43,18 @@ pub struct Tile {
     pub inverted: bool,
 }
 
-/// Grey or RGBA pixels, row by row, read in place.
+/// Greyscale (1-channel luma) pixels, row by row, read in place.
 pub struct Pixels<'a> {
     pub width: usize,
     pub height: usize,
-    pub channels: usize,
     pub data: &'a [u8],
 }
 
 impl Pixels<'_> {
-    /// Brightness at a pixel, with the same weights as [`crate::image::Luma::from_rgba`].
+    /// Brightness at a pixel.
     #[inline]
     fn grey(&self, x: usize, y: usize) -> u32 {
-        let i = (y * self.width + x) * self.channels;
-        if self.channels == 1 {
-            return self.data[i] as u32;
-        }
-        rgba_grey(&self.data[i..i + 4])
+        self.data[y * self.width + x] as u32
     }
 
     /// The summed brightness of the 2 x 2 square whose top-left pixel is `x`, `y`,
@@ -68,26 +63,14 @@ impl Pixels<'_> {
     fn square(&self, x: usize, y: usize) -> u32 {
         let (w, h) = (self.width, self.height);
         if x + 1 < w && y + 1 < h {
-            let i = (y * w + x) * self.channels;
-            let below = i + w * self.channels;
-            if self.channels == 1 {
-                let (a, b) = (&self.data[i..i + 2], &self.data[below..below + 2]);
-                return a[0] as u32 + a[1] as u32 + b[0] as u32 + b[1] as u32;
-            }
-            let (a, b) = (&self.data[i..i + 8], &self.data[below..below + 8]);
-            return rgba_grey(&a[..4])
-                + rgba_grey(&a[4..])
-                + rgba_grey(&b[..4])
-                + rgba_grey(&b[4..]);
+            let i = y * w + x;
+            let below = i + w;
+            let (a, b) = (&self.data[i..i + 2], &self.data[below..below + 2]);
+            return a[0] as u32 + a[1] as u32 + b[0] as u32 + b[1] as u32;
         }
         let (x1, y1) = ((x + 1).min(w - 1), (y + 1).min(h - 1));
         self.grey(x, y) + self.grey(x1, y) + self.grey(x, y1) + self.grey(x1, y1)
     }
-}
-
-#[inline]
-fn rgba_grey(p: &[u8]) -> u32 {
-    (306 * p[0] as u32 + 601 * p[1] as u32 + 117 * p[2] as u32 + 512) >> 10
 }
 
 /// Modules a side of a threshold block.
@@ -116,21 +99,10 @@ fn sample(pixels: &Pixels, map: &Projective, n: usize) -> Option<Vec<u16>> {
         for (r, row) in values.chunks_exact_mut(n).enumerate() {
             map.for_row(0.5, r as f32 + 0.5, n, |c, x, y| {
                 let i = (y - 0.5) as usize * width + (x - 0.5) as usize;
-                row[c] = if pixels.channels == 1 {
-                    data[i] as u16
-                        + data[i + 1] as u16
-                        + data[i + width] as u16
-                        + data[i + width + 1] as u16
-                } else {
-                    let (a, b) = (
-                        &data[4 * i..4 * i + 8],
-                        &data[4 * (i + width)..4 * (i + width) + 8],
-                    );
-                    (rgba_grey(&a[..4])
-                        + rgba_grey(&a[4..])
-                        + rgba_grey(&b[..4])
-                        + rgba_grey(&b[4..])) as u16
-                };
+                row[c] = data[i] as u16
+                    + data[i + 1] as u16
+                    + data[i + width] as u16
+                    + data[i + width + 1] as u16;
             });
         }
         return Some(values);

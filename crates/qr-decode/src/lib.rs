@@ -632,7 +632,7 @@ pub fn parse_tracked_request(bytes: &[u8]) -> Option<(tracked::Pixels<'_>, Vec<t
     if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
         return None;
     }
-    if !(channels == 1 || channels == 4) || *bytes.get(9)? != 0 || *bytes.get(11)? != 0 {
+    if channels != 1 || *bytes.get(9)? != 0 || *bytes.get(11)? != 0 {
         return None;
     }
     if !(1..=MAX_CODES).contains(&count) {
@@ -669,14 +669,13 @@ pub fn parse_tracked_request(bytes: &[u8]) -> Option<(tracked::Pixels<'_>, Vec<t
         });
     }
     let pixels = bytes.get(REQUEST_HEADER + count * TILE_RECORD..)?;
-    if pixels.len() != width * height * channels {
+    if pixels.len() != width * height {
         return None;
     }
     Some((
         tracked::Pixels {
             width,
             height,
-            channels,
             data: pixels,
         },
         tiles,
