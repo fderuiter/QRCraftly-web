@@ -479,6 +479,7 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(formatted).toContain('sha256sum -c SHA256SUMS');
     expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
     expect(formatted).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
+    expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.cdx.json --repo fderuiter/QRCraftly-web');
     expect(formatted).toContain(
       'gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom'
     );
@@ -519,6 +520,7 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(formatted).toContain('qrcraftly-v0.16.0.cdx.json');
     expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
     expect(formatted).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
+    expect(formatted).toContain('gh attestation verify qrcraftly-v0.16.0.cdx.json --repo fderuiter/QRCraftly-web');
     expect(formatted).toContain(
       'gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom'
     );
@@ -542,6 +544,7 @@ describe('formatReleaseNotes and CLI --notes mode', () => {
     expect(stdout).toContain('sha256sum -c SHA256SUMS');
     expect(stdout).toContain('gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web');
     expect(stdout).toContain('gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web');
+    expect(stdout).toContain('gh attestation verify qrcraftly-v0.16.0.cdx.json --repo fderuiter/QRCraftly-web');
     expect(stdout).toContain(
       'gh attestation verify qrcraftly-v0.16.0.tar.gz --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom'
     );

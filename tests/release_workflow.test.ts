@@ -159,6 +159,7 @@ describe('Release Workflow Structural Invariants Audit', () => {
     expect(attestStep).toMatch(/subject-path:\s*\|/);
     expect(attestStep).toContain('qrcraftly-v${{ needs.build.outputs.version }}.tar.gz');
     expect(attestStep).toContain('MANIFEST.sha256');
+    expect(attestStep).toContain('qrcraftly-v${{ needs.build.outputs.version }}.cdx.json');
 
     const sbomAttestMatch = publishJob.match(/name:\s*Generate SBOM attestation[\s\S]*?(?=\n {6}- name:|$)/);
     expect(sbomAttestMatch).not.toBeNull();
@@ -417,8 +418,11 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
     expect(smokeTests).toContain('EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}');
     expect(smokeTests).toContain('EXPECTED_SBOM_SHA256: ${{ needs.publish.outputs.sbom_sha256 }}');
     expect(smokeTests).toContain('(cd .release-artifact && sha256sum -c SHA256SUMS)');
+    expect(smokeTests).toContain('!Array.isArray(bom.dependencies) || bom.dependencies.length === 0');
+    expect(smokeTests).toContain('c.type === "library" && !depRefs.has(c["bom-ref"])');
     expect(smokeTests).toContain('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
     expect(smokeTests).toContain('gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"');
+    expect(smokeTests).toContain('gh attestation verify "$SBOM_PATH" --repo "$GH_REPO"');
     expect(smokeTests).toContain(
       'gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO" --predicate-type https://cyclonedx.org/bom'
     );
@@ -433,6 +437,7 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
     const checksumIdx = smokeTests.indexOf('(cd .release-artifact && sha256sum -c SHA256SUMS)');
     const verifyArchiveIdx = smokeTests.indexOf('gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"');
     const verifyManifestIdx = smokeTests.indexOf('gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"');
+    const verifySbomProvIdx = smokeTests.indexOf('gh attestation verify "$SBOM_PATH" --repo "$GH_REPO"');
     const verifySbomIdx = smokeTests.indexOf(
       'gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO" --predicate-type https://cyclonedx.org/bom'
     );
@@ -441,7 +446,8 @@ describe('Cross-job digest pinning and live-vs-attested asset parity', () => {
     expect(checksumIdx).toBeGreaterThan(-1);
     expect(verifyArchiveIdx).toBeGreaterThan(checksumIdx);
     expect(verifyManifestIdx).toBeGreaterThan(verifyArchiveIdx);
-    expect(verifySbomIdx).toBeGreaterThan(verifyManifestIdx);
+    expect(verifySbomProvIdx).toBeGreaterThan(verifyManifestIdx);
+    expect(verifySbomIdx).toBeGreaterThan(verifySbomProvIdx);
     expect(deployCheckIdx).toBeGreaterThan(verifySbomIdx);
     expect(smokeIdx).toBeGreaterThan(deployCheckIdx);
   });
