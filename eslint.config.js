@@ -6,7 +6,6 @@ import jsdoc from "eslint-plugin-jsdoc";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import { NODE_GLOBALS } from "./eslint/node-globals.js";
 import qrcraftly from "./eslint/rules/index.js";
-import { LEGACY_TYPE_ASSERTION_FILES } from "./eslint/legacy-type-assertions.js";
 
 // Unit/integration tests and their support code (Vitest + Testing Library).
 const TEST_FILES = [
@@ -19,15 +18,6 @@ const TEST_FILES = [
 ];
 
 // Node-side tooling: build/audit scripts and root config files.
-/**
- * Files that still use raw palette colours (#1366), for `qrcraftly/design-tokens`. The list only
- * shrinks: move a file to tokens, then take it off. New files never join it.
- */
-export const LEGACY_PALETTE_FILES = [
-  // Camera viewport and its dark drop zone stay fixed-dark.
-  "src/components/transfer/receive/ReceiveViewport.tsx"
-];
-
 const NODE_FILES = ["scripts/**/*.{js,ts}", "*.config.{js,ts}"];
 
 // JSDoc rules that catch real documentation bugs. The stylistic "require-*" rules are deliberately
@@ -148,10 +138,9 @@ export default tseslint.config(
     }
   },
   {
-    // No loose type assertions in app code (AGENTS.md); `as const` stays allowed. Older files
-    // are listed in eslint/legacy-type-assertions.js until they are cleaned up.
+    // No loose type assertions in app code (AGENTS.md); `as const` stays allowed.
     files: ["src/**/*.{ts,tsx}"],
-    ignores: [...TEST_FILES, ...LEGACY_TYPE_ASSERTION_FILES],
+    ignores: TEST_FILES,
     plugins: { qrcraftly },
     rules: {
       "qrcraftly/no-type-assertions": ["error", { assertionStyle: "never" }]
@@ -232,12 +221,12 @@ export default tseslint.config(
   },
   {
     // Semantic design tokens only (#1045, #1617): no raw palette colours, no arbitrary colour or
-    // size values. The legacy list only shrinks: move a file to tokens, then take it off.
+    // size values.
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/**/*.test.{ts,tsx}"],
     plugins: { qrcraftly },
     rules: {
-      "qrcraftly/design-tokens": ["error", { legacyFiles: LEGACY_PALETTE_FILES }],
+      "qrcraftly/design-tokens": "error",
       "qrcraftly/label-in-name": "error",
       "qrcraftly/no-raw-summary": "error"
     }

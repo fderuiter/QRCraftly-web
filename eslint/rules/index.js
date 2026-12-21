@@ -11,7 +11,7 @@
  * needless arbitrary values (ADR 0046, #1194); it replaces `eslint-plugin-tailwindcss`.
  *
  * `no-type-assertions` is `@typescript-eslint/consistent-type-assertions` with a message that says
- * how to fix the error and where the legacy list lives (#1607).
+ * how to fix the error (#1607).
  *
  * `design-tokens` rejects raw palette colours and arbitrary colour or size values in the same
  * class strings (#1045, #1617); it replaces `scripts/design_token_audit.js`.
@@ -199,7 +199,7 @@ const stockTypeAssertions = tseslint.plugin.rules['consistent-type-assertions'];
 
 /** What the type assertion error says, so whoever hits it knows the fix (#1607). */
 export const TYPE_ASSERTION_MESSAGE =
-  'Do not use `as` to assert a type. Fix: parse or narrow the value with a type guard (see src/packages/core for examples) or use `as const`. Loose assertions in src/ are only allowed for files in eslint/legacy-type-assertions.js, which may only shrink.';
+  'Do not use `as` to assert a type. Fix: parse or narrow the value with a type guard (see src/packages/core for examples) or use `as const`.';
 
 /**
  * The stock rule unchanged, with its `never` message replaced. ESLint reads a report's text from

@@ -20,8 +20,11 @@
 
   /* Camera viewfinder (#1603): drawn over the live picture, so the same in both themes. */
   --color-camera: var(--color-black);
+  --color-camera-surface: var(--color-slate-950);
   --color-on-camera: var(--color-white);
   --color-camera-lock: var(--color-emerald-400);
+  --color-camera-guide: var(--color-teal-500);
+  --color-camera-bracket: var(--color-teal-400);
 
   /* Borders: dividers, component outlines, and form controls (3:1 against surface). */
   --color-line-subtle: var(--color-slate-100);

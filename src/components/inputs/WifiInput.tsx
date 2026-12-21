@@ -64,9 +64,10 @@ export const WifiInput: React.FC<WifiInputProps> = ({ data, onChange }) => {
           id="wifi-encryption"
           label="Encryption"
           value={data.encryption}
-          onChange={(e) =>
-            onChange({ encryption: e.target.value as WifiEncryption })
-          }
+          onChange={(e) => {
+            const encryption = Object.values(WifiEncryption).find((v) => v === e.target.value);
+            if (encryption !== undefined) onChange({ encryption });
+          }}
           aria-describedby={hintsId("wifi-encryption")}
         >
           <option value={WifiEncryption.WPA}>
@@ -87,9 +88,10 @@ export const WifiInput: React.FC<WifiInputProps> = ({ data, onChange }) => {
           id="wifi-eap-method"
           label="EAP Method"
           value={data.eapMethod ?? WifiEapMethod.PEAP}
-          onChange={(e) =>
-            onChange({ eapMethod: e.target.value as WifiEapMethod })
-          }
+          onChange={(e) => {
+            const eapMethod = Object.values(WifiEapMethod).find((v) => v === e.target.value);
+            if (eapMethod !== undefined) onChange({ eapMethod });
+          }}
         >
           <option value={WifiEapMethod.PEAP}>PEAP</option>
           <option value={WifiEapMethod.TTLS}>TTLS</option>
@@ -105,9 +107,10 @@ export const WifiInput: React.FC<WifiInputProps> = ({ data, onChange }) => {
           id="wifi-eap-phase2"
           label="Phase 2 Authentication"
           value={data.eapPhase2 ?? WifiEapPhase2.MSCHAPV2}
-          onChange={(e) =>
-            onChange({ eapPhase2: e.target.value as WifiEapPhase2 })
-          }
+          onChange={(e) => {
+            const eapPhase2 = Object.values(WifiEapPhase2).find((v) => v === e.target.value);
+            if (eapPhase2 !== undefined) onChange({ eapPhase2 });
+          }}
         >
           <option value={WifiEapPhase2.MSCHAPV2}>MSCHAPV2</option>
           <option value={WifiEapPhase2.GTC}>GTC</option>

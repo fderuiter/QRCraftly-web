@@ -21,6 +21,10 @@ function imageUrl(image: string | undefined, domain: string): string {
 /** Released package version, injected by Vite from package.json. */
 const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
 
+function isToolContent(content: (ToolContent | AuxiliaryContent) & ToolCopy): content is ToolContent & ToolCopy {
+  return 'schemaType' in content && 'schemaCategory' in content && 'features' in content;
+}
+
 /**
  * Dynamically generates structured schema.org JSON-LD graph data directly from central content registry.
  * Eliminates static route config import maps.
@@ -52,7 +56,7 @@ export function generateSchema(
     };
   }
 
-  const contentUrl = (content as ToolContent).url || (requestPath ? resolvePublicUrl(requestPath) : '');
+  const contentUrl = ('url' in content ? content.url : '') || (requestPath ? resolvePublicUrl(requestPath) : '');
   const domain = resolvedDomain || resolveDomainForPath(contentUrl || (requestPath ? resolvePublicUrl(requestPath) : ''));
   const publicUrl = requestPath ? resolvePublicUrl(requestPath) : (contentUrl || `${domain}/${content.id}`);
 
@@ -70,7 +74,7 @@ export function generateSchema(
       }
     ];
 
-    aboutGraph.push(...faqGraph(content as ToolContent & ToolCopy));
+    aboutGraph.push(...faqGraph(content));
 
     return {
       "@context": "https://schema.org",
@@ -78,10 +82,10 @@ export function generateSchema(
     };
   }
 
-  const toolContent = content as ToolContent & ToolCopy;
+  const toolContent = isToolContent(content) ? content : null;
 
   // A page about the project (such as the pledge) is not an app: describe it as the page it is.
-  if (toolContent.schemaType === "AboutPage") {
+  if (toolContent?.schemaType === "AboutPage") {
     return {
       "@context": "https://schema.org",
       "@graph": [
@@ -94,17 +98,17 @@ export function generateSchema(
             "@id": `${domain}/#organization`
           }
         },
-        ...faqGraph(toolContent)
+        ...faqGraph(content)
       ]
     };
   }
 
-  const typeValue = toolContent.schemaType || "WebApplication";
-  const categoryValue = toolContent.schemaCategory || "UtilitiesApplication";
+  const typeValue = toolContent?.schemaType || "WebApplication";
+  const categoryValue = toolContent?.schemaCategory || "UtilitiesApplication";
 
   // Only the features the page shows; the value-proposition and persona labels are internal. One
   // value per feature, because a feature's own commas would split a joined list in the wrong places.
-  const featureList = [...(toolContent.features || [])];
+  const featureList = [...(toolContent?.features || [])];
 
   const appEntity: JsonLdObject = {
     "@type": typeValue,
@@ -139,26 +143,26 @@ export function generateSchema(
   // https://developers.google.com/search/docs/appearance/structured-data/faqpage), so neither earns
   // a rich result here. Both are kept on purpose: they are valid schema.org that Bing and answer
   // engines still read, they mirror copy the page shows, and Google ignores them without penalty.
-  if (toolContent.howTo) {
+  if (content.howTo) {
     const howToObj: JsonLdObject = {
       "@type": "HowTo",
-      "name": toolContent.howTo.name,
-      "description": toolContent.howTo.description,
+      "name": content.howTo.name,
+      "description": content.howTo.description,
       "totalTime": "PT1M",
       "estimatedCost": {
         "@type": "MonetaryAmount",
         "currency": "USD",
         "value": "0"
       },
-      "step": toolContent.howTo.steps.map(step => ({
+      "step": content.howTo.steps.map(step => ({
         "@type": "HowToStep",
         "name": step.name,
         "text": step.text
       }))
     };
 
-    if (toolContent.howTo.supply) {
-      howToObj.supply = toolContent.howTo.supply.map(s => ({
+    if (content.howTo.supply) {
+      howToObj.supply = content.howTo.supply.map(s => ({
         "@type": "HowToSupply",
         "name": s.name
       }));
@@ -167,7 +171,7 @@ export function generateSchema(
     graph.push(howToObj);
   }
 
-  graph.push(...faqGraph(toolContent));
+  graph.push(...faqGraph(content));
 
   return {
     "@context": "https://schema.org",

@@ -270,19 +270,34 @@ export interface QRConfig {
 }
 
 /**
+ * Available visual shapes / styles for the outer frame CTA badge.
+ */
+export const FRAME_STYLES = ['none', 'pill', 'banner', 'speech-bubble', 'card'] as const;
+
+/**
  * Defines the visual shape / style of the outer frame CTA badge.
  */
-export type FrameStyle = 'none' | 'pill' | 'banner' | 'speech-bubble' | 'card';
+export type FrameStyle = (typeof FRAME_STYLES)[number];
+
+/**
+ * Available positions for the outer frame CTA badge relative to the QR code.
+ */
+export const FRAME_POSITIONS = ['bottom', 'top', 'left', 'right'] as const;
 
 /**
  * Defines the position of the outer frame CTA badge relative to the QR code.
  */
-export type FramePosition = 'bottom' | 'top' | 'left' | 'right';
+export type FramePosition = (typeof FRAME_POSITIONS)[number];
+
+/**
+ * Available optional icons displayed inside the frame CTA badge.
+ */
+export const FRAME_ICONS = ['none', 'scan', 'camera', 'star', 'heart', 'info', 'phone'] as const;
 
 /**
  * Defines the optional icon displayed inside the frame CTA badge.
  */
-export type FrameIcon = 'none' | 'scan' | 'camera' | 'star' | 'heart' | 'info' | 'phone';
+export type FrameIcon = (typeof FRAME_ICONS)[number];
 
 /**
  * Available typography font family choices for the outer frame CTA badge.
@@ -306,19 +321,34 @@ export type FrameFontFamily = (typeof FRAME_FONT_FAMILIES)[number];
 export type MosaicMode = 'tiles' | 'halftone';
 
 /**
+ * Available styles for the border around the QR code.
+ */
+export const BORDER_STYLES = ['solid', 'dashed', 'dotted', 'double'] as const;
+
+/**
  * Defines the style of the border around the QR code.
  */
-export type BorderStyle = 'solid' | 'dashed' | 'dotted' | 'double';
+export type BorderStyle = (typeof BORDER_STYLES)[number];
+
+/**
+ * Available positions for the text on the border.
+ */
+export const BORDER_TEXT_POSITIONS = ['top-center', 'bottom-center'] as const;
 
 /**
  * Defines the position of the text on the border.
  */
-export type BorderTextPosition = 'top-center' | 'bottom-center';
+export type BorderTextPosition = (typeof BORDER_TEXT_POSITIONS)[number];
+
+/**
+ * Available positions for the logo on the border.
+ */
+export const BORDER_LOGO_POSITIONS = ['bottom-center', 'bottom-right'] as const;
 
 /**
  * Defines the position of the logo on the border.
  */
-export type BorderLogoPosition = 'bottom-center' | 'bottom-right';
+export type BorderLogoPosition = (typeof BORDER_LOGO_POSITIONS)[number];
 
 /**
  * Data structure for WiFi network configuration.

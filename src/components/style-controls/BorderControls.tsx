@@ -1,6 +1,6 @@
 import React, { useRef, useMemo, useEffect } from 'react';
 import { Button } from '../ui/Button';
-import type { QRConfig, BorderStyle, BorderTextPosition, BorderLogoPosition } from '@/packages/core/types';
+import { type QRConfig, BORDER_STYLES, BORDER_TEXT_POSITIONS, BORDER_LOGO_POSITIONS } from '@/packages/core/types';
 import { Upload, X } from 'lucide-react';
 import { getContrastRatio } from '@/packages/core/encoding';
 import { ColorInput } from '../ui/ColorInput';
@@ -75,7 +75,10 @@ export const BorderControls: React.FC<BorderControlsProps> = ({ config, onChange
               id="border-style"
               label="Style"
               value={config.borderStyle || 'solid'}
-              onChange={(e) => onChange({ borderStyle: e.target.value as BorderStyle })}
+              onChange={(e) => {
+                const borderStyle = BORDER_STYLES.find((v) => v === e.target.value);
+                if (borderStyle) onChange({ borderStyle });
+              }}
             >
               <option value="solid">Solid</option>
               <option value="dashed">Dashed</option>
@@ -125,7 +128,10 @@ export const BorderControls: React.FC<BorderControlsProps> = ({ config, onChange
                     label="Border text position"
                     labelClassName="sr-only"
                     value={config.borderTextPosition || 'bottom-center'}
-                    onChange={(e) => onChange({ borderTextPosition: e.target.value as BorderTextPosition })}
+                    onChange={(e) => {
+                      const borderTextPosition = BORDER_TEXT_POSITIONS.find((v) => v === e.target.value);
+                      if (borderTextPosition) onChange({ borderTextPosition });
+                    }}
                   >
                     <option value="top-center">Top Center</option>
                     <option value="bottom-center">Bottom Center</option>
@@ -196,7 +202,10 @@ export const BorderControls: React.FC<BorderControlsProps> = ({ config, onChange
                   label="Border logo position"
                   labelClassName="sr-only"
                   value={config.borderLogoPosition || 'bottom-center'}
-                  onChange={(e) => onChange({ borderLogoPosition: e.target.value as BorderLogoPosition })}
+                  onChange={(e) => {
+                    const borderLogoPosition = BORDER_LOGO_POSITIONS.find((v) => v === e.target.value);
+                    if (borderLogoPosition) onChange({ borderLogoPosition });
+                  }}
                 >
                   <option value="bottom-center">Bottom Center</option>
                   <option value="bottom-right">Bottom Right</option>
