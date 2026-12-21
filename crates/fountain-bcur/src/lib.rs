@@ -107,7 +107,8 @@ pub unsafe extern "C" fn fountain_gf2_solver_solve(
     let solver = unsafe { &mut *solver };
     let unknowns = unsafe { core::slice::from_raw_parts(unknowns_ptr, unknowns_len) };
 
-    let sol = solve_gf2(&solver.equations, unknowns, solver.block_size);
+    let equations = core::mem::take(&mut solver.equations);
+    let sol = solve_gf2(equations, unknowns, solver.block_size);
 
     solver.solved_keys.clear();
     solver.solved_payloads.clear();

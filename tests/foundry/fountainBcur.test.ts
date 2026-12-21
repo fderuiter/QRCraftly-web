@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { solveGF2, type GF2Equation } from '@/packages/optical-transfer/lib/fountain/gf2';
 import { FountainDecoder, MAX_PENDING_EQUATIONS, maxReceivedSeqNumbers } from '@/packages/optical-transfer/lib/fountain/decoder';
 import { FountainEncoder } from '@/packages/optical-transfer/lib/fountain/encoder';
@@ -92,6 +92,22 @@ describe('fountain-bcur WebAssembly kernel', () => {
       console.dir(report.mismatches, { depth: null });
     }
     expect(report.mismatchCount).toBe(0);
+
+    // Verify batched flat-buffer upload: 12 equations should take 3 allocs (cols, data, unknowns) instead of 2 * 12 + 1.
+    const allocSpy = vi.spyOn(instance, 'alloc');
+    const batchedEqs = Array.from({ length: 12 }, (_, i) => ({
+      columns: i < 11 ? [i, i + 1] : [11],
+      data: new Uint8Array([i + 1, i + 2, i + 3, i + 4]),
+    }));
+    const batchedRes = solveGF2Wasm(
+      instance,
+      batchedEqs,
+      Array.from({ length: 12 }, (_, i) => i),
+      4,
+    );
+    expect(batchedRes.rank).toBe(12);
+    expect(allocSpy).toHaveBeenCalledTimes(3);
+    allocSpy.mockRestore();
   });
 
   it('passes FountainDecoder differential test', async () => {

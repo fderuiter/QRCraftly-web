@@ -28,7 +28,7 @@ import { useFileDrop } from '@/hooks/useFileDrop';
 import { useLatestSelection } from '@/hooks/useLatestSelection';
 import {
   CONTACT_SPREADSHEET_FIELDS, CONTACT_SPREADSHEET_MAX_ROWS, checkContactSpreadsheet, contactCsvTemplate,
-  createContactFilesZip, loadContactSpreadsheet, reviewContactRows, analyzeContactColumns,
+  createContactFilesZip, formatReviewedContact, loadContactSpreadsheet, validateContactRows, analyzeContactColumns,
   type ContactSpreadsheetMapping, type CsvTable,
 } from '@/packages/bulk-csv/contactFiles';
 import { CsvParseError } from '@/packages/qr-payload/bulkCsv';
@@ -49,6 +49,22 @@ function ColumnMapping({ table, mapping, ambiguous, onChange }: {
   mapping: ContactSpreadsheetMapping;
   onChange: (next: ContactSpreadsheetMapping) => void;
 }) {
+  const samplesByColumn = useMemo(() => {
+    const samples = new Map<string, string>();
+    const remaining = new Set(table.headers);
+    for (const row of table.rows) {
+      if (remaining.size === 0) break;
+      for (const header of remaining) {
+        const value = row[header];
+        if (value?.trim()) {
+          samples.set(header, value);
+          remaining.delete(header);
+        }
+      }
+    }
+    return samples;
+  }, [table]);
+
   return (
     <fieldset className="space-y-3">
       <legend className="text-xl font-bold text-fg">Match spreadsheet columns</legend>
@@ -57,7 +73,7 @@ function ColumnMapping({ table, mapping, ambiguous, onChange }: {
         {CONTACT_SPREADSHEET_FIELDS.map(({ key, label }) => {
           const pending = ambiguous.has(key) && !Object.hasOwn(mapping, key);
           const column = mapping[key] ?? '';
-          const sample = table.rows.find((row) => row[column]?.trim())?.[column];
+          const sample = column ? samplesByColumn.get(column) : undefined;
           return (
             <div key={key}>
               <SelectField
@@ -96,7 +112,7 @@ export default function Page() {
   const latestExport = useLatestSelection();
   const table = file.status === 'ready' ? file.table : undefined;
   const pending = file.status === 'ready' && [...file.ambiguous].some(key => !Object.hasOwn(mapping, key));
-  const review = useMemo(() => table && !pending && reviewContactRows(table, mapping, version), [table, mapping, pending, version]);
+  const review = useMemo(() => table && !pending && validateContactRows(table, mapping, version), [table, mapping, pending, version]);
 
   const clearReview = () => {
     latestExport.retire();
@@ -136,11 +152,12 @@ export default function Page() {
     const current = latestExport.begin();
     setDownload('preparing');
     try {
+      const formatted = review.valid.map(formatReviewedContact);
       const bytes = format === 'zip'
-        ? await createContactFilesZip(review.valid)
-        : new TextEncoder().encode(review.valid.map(({ file }) => file.content).join(''));
+        ? await createContactFilesZip(formatted)
+        : new TextEncoder().encode(formatted.map(({ file }) => file.content).join(''));
       if (!current()) return;
-      triggerFileDownload(bytes, 'contacts.' + format, format === 'zip' ? 'application/zip' : review.valid[0].file.mime);
+      triggerFileDownload(bytes, 'contacts.' + format, format === 'zip' ? 'application/zip' : formatted[0].file.mime);
       setDownload('started');
     } catch {
       if (current()) setDownload('error');
@@ -148,6 +165,10 @@ export default function Page() {
   };
 
   const start = page * PREVIEW_SIZE;
+  const previewCards = useMemo(
+    () => (review ? review.valid.slice(start, start + PREVIEW_SIZE).map(formatReviewedContact) : []),
+    [review, start],
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-8 px-4 py-10 sm:px-6">
@@ -240,7 +261,7 @@ export default function Page() {
           {review.valid.length > 0 && (
             <>
               <ul aria-label="Contact preview" className="grid gap-2 sm:grid-cols-2">
-                {review.valid.slice(start, start + PREVIEW_SIZE).map(({ number, values, file: card }) => (
+                {previewCards.map(({ number, values, file: card }) => (
                   <li key={number} className="min-w-0 rounded-lg border border-line bg-surface p-3">
                     <h3 className="font-bold break-words text-fg">{card.name}</h3>
                     <p className="text-xs text-fg-muted">Data row {number}</p>

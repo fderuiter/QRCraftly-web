@@ -9,7 +9,7 @@ Stateless QR payload formatting, hydration parsing, RFC 5545 and RFC 6350 escapi
 - `contracts.ts`: on-demand contract loader (`UrlContract`, `TextContract`, `loadGeneratorContract`, `validateConfigWithRegistry`, `validateConfigAsync`, `getQrTypeDescriptionAsync`).
 - `protocol.ts`: scanner URI protocol parser (`identifyProtocol`, `parseProtocol`, `ParsedProtocol`).
 - `bulkCsv.ts`: RFC 4180 CSV parser (`parseCsv`, `decodeCsvBytes`, `CsvParseError`), cell encoding, live preview, and contact column mapping helpers.
-- `vcard.ts` also exposes `prepareContactFile` for independently validating a form or spreadsheet contact and writing a UTF-8 vCard record (default 3.0, 4.0 or legacy 2.1 with quoted-printable) with a final CRLF or a single MECard text record. The optional second argument selects the file format independently of the QR draft.
+- `vcard.ts` also exposes `validateContactFile`, `formatContactFile`, and `prepareContactFile` for independently validating a form or spreadsheet contact and writing a UTF-8 vCard record (default 3.0, 4.0 or legacy 2.1 with quoted-printable) with a final CRLF or a single MECard text record. The optional second argument selects the file format independently of the QR draft.
 - `vcardFile.ts`: lazy-loaded `.vcf` contact file reader (`readVCardFile`, `MAX_VCARD_FILE_BYTES`, `VCARD_FILE_ERROR_MESSAGES`).
 - `youtube.ts`: YouTube profile URL and handle normalization (`parseYouTubeProfile`, `parseYouTubeInput`, `YT_LABEL`, `YT_PLACEHOLDER`).
 - Per-type generator contracts loaded on demand or by type-specific forms: `email.ts`, `event.ts`, `location.ts`, `meeting.ts`, `payment.ts`, `phone.ts`, `sms.ts`, `social.ts`, `vcard.ts`, and `wifi.ts`.
