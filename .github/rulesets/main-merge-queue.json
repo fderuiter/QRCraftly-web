@@ -65,6 +65,18 @@
         "grouping_strategy": "ALLGREEN",
         "check_response_timeout_minutes": 90
       }
+    },
+    {
+      "type": "code_scanning",
+      "parameters": {
+        "code_scanning_tools": [
+          {
+            "tool": "CodeQL",
+            "security_alerts_threshold": "high_or_higher",
+            "alerts_threshold": "errors"
+          }
+        ]
+      }
     }
   ]
 }

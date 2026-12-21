@@ -1389,6 +1389,15 @@ describe('GitHub Actions Workflow Hardening Audit', () => {
     expect(violations).toEqual([]);
   });
 
+  it('verifies codeql.yml triggers on merge_group and analyzes javascript-typescript, actions, and rust with build-mode: none', () => {
+    const codeql = fs.readFileSync(path.join(repoRoot, '.github/workflows/codeql.yml'), 'utf8');
+    expect(codeql).toMatch(/merge_group:\r?\n\s+types:\s*\[checks_requested\]/);
+    expect(codeql).toMatch(/fail-fast:\s*false/);
+    expect(codeql).toMatch(/-\s+language:\s*javascript-typescript\r?\n\s+build-mode:\s*none/);
+    expect(codeql).toMatch(/-\s+language:\s*actions\r?\n\s+build-mode:\s*none/);
+    expect(codeql).toMatch(/-\s+language:\s*rust\r?\n\s+build-mode:\s*none/);
+  });
+
   describe('scanner', () => {
     const steps = (body: string) => `jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n${body}`;
 

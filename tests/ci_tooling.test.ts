@@ -1463,13 +1463,18 @@ describe('Windows shell handling and local lint binary resolution', () => {
   });
 });
 
-describe('main branch rulesets (ADR 0056)', () => {
+describe('main branch rulesets (ADR 0056, ADR 0058)', () => {
   type Ruleset = {
     bypass_actors: unknown[];
     rules: Array<{
       type: string;
       parameters?: {
         required_status_checks?: Array<{ context: string; integration_id?: number }>;
+        code_scanning_tools?: Array<{
+          tool: string;
+          security_alerts_threshold: string;
+          alerts_threshold: string;
+        }>;
       };
     }>;
   };
@@ -1488,6 +1493,21 @@ describe('main branch rulesets (ADR 0056)', () => {
         { context: 'PR Title', integration_id: 15368 },
       ]);
       expect(checks.map((check) => check.context)).not.toContain('Workers Builds: qrcraftly');
+    }
+  });
+
+  it('enforces blocking CodeQL code_scanning thresholds in both main and merge-queue rulesets', () => {
+    for (const file of ['.github/rulesets/main.json', '.github/rulesets/main-merge-queue.json']) {
+      const ruleset: Ruleset = JSON.parse(read(file));
+      const codeScanningRule = ruleset.rules.find((rule) => rule.type === 'code_scanning');
+      expect(codeScanningRule).toBeDefined();
+      expect(codeScanningRule?.parameters?.code_scanning_tools).toEqual([
+        {
+          tool: 'CodeQL',
+          security_alerts_threshold: 'high_or_higher',
+          alerts_threshold: 'errors',
+        },
+      ]);
     }
   });
 });
