@@ -94,7 +94,7 @@ const LOCAL_SCHEMES = /^\s*(?:data|blob):/i;
 
 /** Tags and attributes that make the browser load something when the page opens. */
 const LOADING_ATTRIBUTES = {
-  script: ['src'],
+  script: ['src', 'href', 'xlink:href'],
   img: ['src', 'srcset'],
   iframe: ['src'],
   frame: ['src'],
@@ -107,12 +107,29 @@ const LOADING_ATTRIBUTES = {
   input: ['src'],
   image: ['href', 'xlink:href'],
   use: ['href', 'xlink:href'],
+  feimage: ['href', 'xlink:href'],
   form: ['action'],
   base: ['href'],
 };
 
 /** `<link rel>` values that load a resource rather than describe a page. */
 const LOADING_LINK_RELS = new Set(['stylesheet', 'preload', 'modulepreload', 'prefetch', 'preconnect', 'dns-prefetch', 'icon', 'apple-touch-icon', 'manifest', 'prerender']);
+
+/** `<script type>` values that hold inert JSON data rather than executable code or import maps. */
+const NON_EXECUTABLE_SCRIPT_TYPES = new Set(['application/json', 'application/ld+json']);
+
+const NAMED_HTML_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  colon: ':',
+  sol: '/',
+  lpar: '(',
+  rpar: ')',
+  nbsp: ' ',
+};
 
 const SECRET_PATTERNS = [
   ['AWS access key', AWS_REGEX],
@@ -123,14 +140,44 @@ const SECRET_PATTERNS = [
 ];
 
 /**
+ * Decodes common named and numeric HTML character references in an attribute value.
+ * @param {string} value - Raw attribute value.
+ * @returns {string} Decoded attribute value.
+ */
+function decodeHtmlEntities(value) {
+  if (!value || !value.includes('&')) return value;
+  return value.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([a-z]+));/gi, (match, hex, dec, named) => {
+    if (hex !== undefined) {
+      const codePoint = Number.parseInt(hex, 16);
+      return codePoint >= 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : match;
+    }
+    if (dec !== undefined) {
+      const codePoint = Number.parseInt(dec, 10);
+      return codePoint >= 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : match;
+    }
+    return NAMED_HTML_ENTITIES[named.toLowerCase()] ?? match;
+  });
+}
+
+/**
+ * Strips XML CDATA markers from an inline SVG `<style>` or `<script>` body.
+ * @param {string} text - Raw element body.
+ * @returns {string} Body without CDATA delimiters.
+ */
+function stripCdata(text) {
+  return text.replace(/<!\[CDATA\[|\]\]>/g, '');
+}
+
+/**
  * Reads the attributes of one start tag.
  * @param {string} source - The text between the tag name and `>`.
- * @returns {Map<string, string>} Lower-case attribute names mapped to their values.
+ * @returns {Map<string, string>} Lower-case attribute names mapped to their decoded values.
  */
 function readAttributes(source) {
   const attributes = new Map();
   for (const match of source.matchAll(/([^\s=/>]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-    attributes.set(match[1].toLowerCase(), match[2] ?? match[3] ?? match[4] ?? '');
+    const rawValue = match[2] ?? match[3] ?? match[4] ?? '';
+    attributes.set(match[1].toLowerCase(), decodeHtmlEntities(rawValue));
   }
   return attributes;
 }
@@ -146,17 +193,152 @@ function loadsExternal(name, value) {
   return urls.some((url) => EXTERNAL_URL.test(url) && !LOCAL_SCHEMES.test(url));
 }
 
+const TAG_BOUNDARY_CHARS = new Set([' ', '\t', '\n', '\r', '\f', '/', '>']);
+
 /**
- * Finds tags in an HTML file that load something from another origin.
- * @param {string} html - File contents.
+ * Finds the index of the closing `>` of a start tag, ignoring `>` inside quoted attribute values.
+ * @param {string} markup - File contents.
+ * @param {number} start - Index immediately after the tag name.
+ * @returns {number} Index of `>`, or `-1` if unclosed.
+ */
+function findStartTagEnd(markup, start) {
+  let quote = '';
+  for (let i = start; i < markup.length; i += 1) {
+    const ch = markup[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Extracts raw-text `<style>` or `<script>` blocks from HTML or SVG markup using a linear-time
+ * scan that handles HTML5 end tags with trailing whitespace or attributes (e.g. `</script\t\n bar>`),
+ * unclosed elements, and optional XML self-closing tags.
+ * @param {string} markup - File contents.
+ * @param {'style' | 'script'} tagName - Lower-case tag name to extract.
+ * @param {boolean} [allowSelfClosing] - Whether `/>` closes the element (true for SVG/XML).
+ * @returns {Array<{rawAttrs: string, body: string}>} Extracted elements.
+ */
+function extractRawTextElements(markup, tagName, allowSelfClosing = false) {
+  const lower = markup.toLowerCase();
+  const openPrefix = `<${tagName}`;
+  const closePrefix = `</${tagName}`;
+  const elements = [];
+  let pos = 0;
+
+  while (pos < lower.length) {
+    const openIndex = lower.indexOf(openPrefix, pos);
+    if (openIndex === -1) break;
+    const afterOpen = lower[openIndex + openPrefix.length];
+    if (!TAG_BOUNDARY_CHARS.has(afterOpen)) {
+      pos = openIndex + openPrefix.length;
+      continue;
+    }
+    const startTagEnd = findStartTagEnd(markup, openIndex + openPrefix.length);
+    if (startTagEnd === -1) break;
+
+    const rawAttrs = markup.slice(openIndex + openPrefix.length, startTagEnd);
+    if (allowSelfClosing && rawAttrs.trimEnd().endsWith('/')) {
+      pos = startTagEnd + 1;
+      continue;
+    }
+
+    const bodyStart = startTagEnd + 1;
+    let searchPos = bodyStart;
+    let closeIndex = -1;
+    let closeTagEnd = -1;
+    while (searchPos < lower.length) {
+      const candidate = lower.indexOf(closePrefix, searchPos);
+      if (candidate === -1) break;
+      const afterClose = lower[candidate + closePrefix.length];
+      if (!TAG_BOUNDARY_CHARS.has(afterClose)) {
+        searchPos = candidate + closePrefix.length;
+        continue;
+      }
+      closeIndex = candidate;
+      closeTagEnd = lower.indexOf('>', candidate + closePrefix.length);
+      break;
+    }
+
+    if (closeIndex === -1) {
+      elements.push({ rawAttrs, body: markup.slice(bodyStart) });
+      break;
+    }
+    elements.push({ rawAttrs, body: markup.slice(bodyStart, closeIndex) });
+    if (closeTagEnd === -1) break;
+    pos = closeTagEnd + 1;
+  }
+
+  return elements;
+}
+
+/**
+ * Audits inline `<style>` blocks in HTML or SVG markup.
+ * @param {string} markup - File contents.
  * @param {string} file - Path for the report.
+ * @param {boolean} [isSvg] - Strip `<![CDATA[...]]>` wrappers and honor self-closing tags (for SVG).
  * @returns {Array<{file: string, rule: string, detail: string}>} Violations.
  */
-export function auditHtml(html, file) {
+function auditInlineStyles(markup, file, isSvg = false) {
   const violations = [];
-  for (const match of html.matchAll(/<([a-z][a-z0-9:-]*)\b([^>]*)>/gi)) {
+  for (const { body: rawBody } of extractRawTextElements(markup, 'style', isSvg)) {
+    const body = isSvg ? stripCdata(rawBody) : rawBody;
+    if (body) violations.push(...auditCss(body, file));
+  }
+  return violations;
+}
+
+/**
+ * Audits inline `<script>` bodies in HTML or SVG markup, skipping external script tags and
+ * non-executable JSON data blocks (`application/json`, `application/ld+json`).
+ * @param {string} markup - File contents.
+ * @param {string} file - Path for the report.
+ * @param {string[]} externalAttrs - Attribute names that mark an external script tag.
+ * @param {boolean} [isSvg] - Strip `<![CDATA[...]]>` wrappers and honor self-closing tags (for SVG).
+ * @returns {Array<{file: string, rule: string, detail: string}>} Violations.
+ */
+function auditInlineScripts(markup, file, externalAttrs, isSvg = false) {
+  const violations = [];
+  for (const { rawAttrs, body: rawBody } of extractRawTextElements(markup, 'script', isSvg)) {
+    const attributes = readAttributes(rawAttrs);
+    if (externalAttrs.some((attr) => attributes.has(attr))) continue;
+    const scriptType = (attributes.get('type') ?? '').split(';')[0].trim().toLowerCase();
+    if (NON_EXECUTABLE_SCRIPT_TYPES.has(scriptType)) continue;
+    const body = isSvg ? stripCdata(rawBody) : rawBody;
+    if (body) violations.push(...auditScript(body, file));
+  }
+  return violations;
+}
+
+/**
+ * Audits start tags shared across HTML and SVG documents.
+ * @param {string} markup - File contents.
+ * @param {string} file - Path for the report.
+ * @param {{ checkMetaRefresh?: boolean, checkPresentationUrls?: boolean }} [options] - Mode flags.
+ * @returns {Array<{file: string, rule: string, detail: string}>} Violations.
+ */
+function auditStartTags(markup, file, { checkMetaRefresh = false, checkPresentationUrls = false } = {}) {
+  const violations = [];
+  for (const match of markup.matchAll(/<([a-z][a-z0-9:-]*)\b([^>]*)>/gi)) {
     const tag = match[1].toLowerCase();
     const attributes = readAttributes(match[2]);
+    const styleAttr = attributes.get('style');
+    if (styleAttr) {
+      violations.push(...auditCss(styleAttr, file));
+    }
+    if (checkPresentationUrls) {
+      for (const [name, value] of attributes) {
+        if (name !== 'style' && /url\s*\(/i.test(value)) {
+          violations.push(...auditCss(value, file));
+        }
+      }
+    }
     if (tag === 'link') {
       const rels = (attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
       const href = attributes.get('href') ?? '';
@@ -165,7 +347,7 @@ export function auditHtml(html, file) {
       }
       continue;
     }
-    if (tag === 'meta' && (attributes.get('http-equiv') ?? '').toLowerCase() === 'refresh') {
+    if (checkMetaRefresh && tag === 'meta' && (attributes.get('http-equiv') ?? '').toLowerCase() === 'refresh') {
       violations.push({ file, rule: 'meta-refresh', detail: match[0] });
       continue;
     }
@@ -180,6 +362,44 @@ export function auditHtml(html, file) {
 }
 
 /**
+ * Finds tags, inline styles, and executable inline scripts in an HTML file that load from another
+ * origin or reference WebSockets / unreviewed hosts.
+ * @param {string} html - File contents.
+ * @param {string} file - Path for the report.
+ * @returns {Array<{file: string, rule: string, detail: string}>} Violations.
+ */
+export function auditHtml(html, file) {
+  return [
+    ...auditStartTags(html, file, { checkMetaRefresh: true }),
+    ...auditInlineStyles(html, file),
+    ...auditInlineScripts(html, file, ['src']),
+  ];
+}
+
+/**
+ * Audits an emitted SVG file for external resource references, external `<?xml-stylesheet?>`
+ * targets, inline `<style>` blocks, `style` attributes, external `url()` values in presentation
+ * attributes, and inline `<script>` bodies.
+ * @param {string} svg - File contents.
+ * @param {string} file - Path for the report.
+ * @returns {Array<{file: string, rule: string, detail: string}>} Violations.
+ */
+export function auditSvg(svg, file) {
+  const violations = [];
+  for (const match of svg.matchAll(/<\?xml-stylesheet\b([\s\S]*?)\?>/gi)) {
+    const attributes = readAttributes(match[1]);
+    const href = attributes.get('href');
+    if (href !== undefined && loadsExternal('href', href)) {
+      violations.push({ file, rule: 'external-resource', detail: `<?xml-stylesheet href="${href}"?>` });
+    }
+  }
+  violations.push(...auditStartTags(svg, file, { checkPresentationUrls: true }));
+  violations.push(...auditInlineStyles(svg, file, true));
+  violations.push(...auditInlineScripts(svg, file, ['src', 'href', 'xlink:href'], true));
+  return violations;
+}
+
+/**
  * Finds `@import` or `url()` of another origin in a stylesheet.
  * @param {string} css - File contents.
  * @param {string} file - Path for the report.
@@ -187,7 +407,8 @@ export function auditHtml(html, file) {
  */
 export function auditCss(css, file) {
   const violations = [];
-  for (const match of css.matchAll(/(?:@import\s+(?:url\()?|url\()\s*['"]?([^'")\s;]+)/gi)) {
+  const stripped = css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '');
+  for (const match of stripped.matchAll(/(?:@import\s*(?:url\(|(?=['"]))|url\()\s*['"]?\s*([^'")\s;]+)/gi)) {
     if (loadsExternal('url', match[1])) violations.push({ file, rule: 'external-resource', detail: match[0] });
   }
   return violations;
@@ -243,6 +464,7 @@ export function auditClientDir(clientDir) {
     const text = fs.readFileSync(full, 'utf8');
     violations.push(...auditSecrets(text, file));
     if (extension === '.html') violations.push(...auditHtml(text, file));
+    if (extension === '.svg') violations.push(...auditSvg(text, file));
     if (extension === '.css') violations.push(...auditCss(text, file));
     if (extension === '.js' || extension === '.mjs') violations.push(...auditScript(text, file));
   }
