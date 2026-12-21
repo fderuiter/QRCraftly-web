@@ -229,13 +229,24 @@ export function readStartupWasm(distDir, page, startupFiles = readStartupFiles(d
     const name = wasmModuleName(relativePath);
     if (name && !skipped.has(name) && !modules.has(name) && fs.existsSync(path.join(distDir, relativePath))) modules.set(name, relativePath);
   };
+  const visitedWorkers = new Set();
+  const walkWorker = (relativePath) => {
+    if (visitedWorkers.has(relativePath) || !fs.existsSync(path.join(distDir, relativePath))) return;
+    visitedWorkers.add(relativePath);
+    const source = read(relativePath);
+    for (const workerRef of readWorkerReferences(relativePath, source)) {
+      if (workerRef.endsWith('.wasm')) add(workerRef);
+      else walkWorker(workerRef);
+    }
+    for (const chunkRef of readAssetReferences(relativePath, source)) {
+      if (chunkRef.endsWith('.js')) walkWorker(chunkRef);
+    }
+  };
   for (const file of [...startupFiles].sort()) {
     if (!file.endsWith('.js')) continue;
     for (const ref of readWorkerReferences(file, read(file))) {
       if (ref.endsWith('.wasm')) add(ref);
-      else if (fs.existsSync(path.join(distDir, ref))) {
-        for (const workerRef of readWorkerReferences(ref, read(ref))) if (workerRef.endsWith('.wasm')) add(workerRef);
-      }
+      else walkWorker(ref);
     }
   }
   return modules;

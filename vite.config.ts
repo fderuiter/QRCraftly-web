@@ -65,9 +65,18 @@ const contactTemplateHeaders: Connect.NextHandleFunction = (req, res, next) => {
 /** Modules that go in the long-cached vendor chunk; see `manualChunks` below. */
 const VENDOR_MODULE = /[\\/]node_modules[\\/](react|react-dom|scheduler|vike-react)[\\/]/;
 
+/** Shared Lucide icon components grouped into one cacheable chunk instead of dozens of sub-1 KB files. */
+const ICON_MODULE = /[\\/]node_modules[\\/]lucide-react[\\/]/;
+const LUCIDE_ICON_RUNTIME = /[\\/]node_modules[\\/]lucide-react[\\/]dist[\\/]esm[\\/](?:createLucideIcon|defaultAttributes|shared)[\\/]?/;
+
 /** Lazy-loaded generator interaction controls grouped into one deferred chunk to avoid per-chunk gzip overhead. */
 const LAZY_GENERATOR_INTERACTION_MODULE =
   /[\\/]src[\\/]components[\\/](ExportOptions|MiniPreview|generator[\\/]SafetyGateModal|style-controls[\\/]AdvancedControls)\.tsx$/;
+
+/** Shared ES worker modules split into reusable chunks via `worker.rollupOptions.output.manualChunks`. */
+const WORKER_QR_DECODE_MODULE = /[\\/]src[\\/]packages[\\/]qr-decode[\\/]/;
+const WORKER_QR_ENCODE_MODULE = /[\\/]src[\\/]packages[\\/]qr-matrix[\\/](?:lib[\\/])?encoder\.ts$/;
+const WORKER_PRISM_FEC_MODULE = /[\\/]src[\\/]packages[\\/]optical-transfer[\\/]lib[\\/]fec[\\/]codec\.ts$/;
 
 /**
  * Names the client vendor chunk `assets/chunks/vendor.<hash>.js`, so the bundle report and the
@@ -166,6 +175,13 @@ export default defineConfig(({ command }) => {
         rollupOptions: {
           output: {
             assetFileNames: 'assets/static/[name].[hash][extname]',
+            chunkFileNames: 'assets/chunks/[name].[hash].js',
+            manualChunks(id: string) {
+              if (WORKER_QR_DECODE_MODULE.test(id)) return 'worker-qr-decode';
+              if (WORKER_QR_ENCODE_MODULE.test(id)) return 'worker-qr-encode';
+              if (WORKER_PRISM_FEC_MODULE.test(id)) return 'worker-prism-fec';
+              return undefined;
+            },
           },
         },
       },
@@ -173,12 +189,21 @@ export default defineConfig(({ command }) => {
         target: "es2022",
         rollupOptions: {
           output: {
+            // Merge tiny sub-1 KB utility and component chunks into compatible shared chunks
+            // to avoid per-chunk gzip overhead and service worker precache bloat.
+            experimentalMinChunkSize: 1280,
             // React, react-dom, scheduler and vike-react go in one vendor chunk, so their hash stays
             // the same across app-only releases and returning visitors keep them cached (#1594).
             // Vike's own client runtime stays in the entry: its entry module imports the page list,
             // and putting the entry module in a manual chunk turns that chunk into the entry.
-            manualChunks(id: string) {
+            manualChunks(id: string, { getModuleInfo }) {
               if (VENDOR_MODULE.test(id)) return 'vendor';
+              if (ICON_MODULE.test(id)) {
+                const info = getModuleInfo(id);
+                if (LUCIDE_ICON_RUNTIME.test(id) || (info && info.importers.length > 1)) {
+                  return 'icons';
+                }
+              }
               if (LAZY_GENERATOR_INTERACTION_MODULE.test(id)) return 'generator-interactions';
               return undefined;
             },

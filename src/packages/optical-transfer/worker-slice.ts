@@ -19,6 +19,7 @@
 import { bytesToHex, sha256Hex } from '@/packages/core/encoding';
 import { loadQrEncoder, type QrEccLetter, type QrSymbolEncoder } from '@/packages/qr-matrix/encoder';
 import { loadFecModule } from './lib/fec/codec';
+import { MAX_BCUR_FRAGMENTS } from './lib/limits';
 import { ALPHANUMERIC_CAPACITY, TRANSFER_DENSITY_PROFILES, resolveTransferDensity, type StreamErrorCorrection } from './lib/fountain/session';
 import { SWITCHABLE_SYMBOL_SIZE } from './lib/feedback/controller';
 import { TILE_LAYOUTS, tileFrameCapacity, type TileLayout, type TileLayoutId } from './lib/multicode/layout';
@@ -241,9 +242,9 @@ async function handleStart(payload: SliceStartPayload | undefined): Promise<void
       const profile = TRANSFER_DENSITY_PROFILES[density];
       errorCorrectionLevel = profile.errorCorrectionLevel;
       streamVersion = profile.maxVersion;
-      const [loadedEncoder, { BcUrEncoder, MAX_BCUR_FRAGMENTS }, buffer] = await Promise.all([
+      const [loadedEncoder, { BcUrEncoder }, buffer] = await Promise.all([
         loadQrEncoder(),
-        import('./bcur'),
+        import('./lib/bcur/encoder'),
         source.arrayBuffer(),
       ]);
       if (sessionId !== currentSessionId) return;

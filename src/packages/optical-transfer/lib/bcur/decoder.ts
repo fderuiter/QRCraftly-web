@@ -20,7 +20,7 @@ import { crc32 } from '@/packages/core/checksum';
 import { cborDecode } from '../fountain/cbor';
 import { decodeBytewordsMinimal } from '../fountain/bytewords';
 import { getFountainBcurModuleSync, loadFountainBcurModule, WasmBcUrDecoder } from '../fountain/wasmKernel';
-import { MAX_RECEIVE_MESSAGE_BYTES } from '../limits';
+import { MAX_BCUR_FRAGMENTS, MAX_RECEIVE_MESSAGE_BYTES } from '../limits';
 import { FragmentChooser } from './schedule';
 import { decodeUrPart, parseUr, type BcUrPart } from './uri';
 
@@ -29,8 +29,7 @@ if (typeof __FOUNDRY_FOUNTAIN_BCUR__ !== 'undefined' && __FOUNDRY_FOUNTAIN_BCUR_
   loadFountainBcurModule().catch(() => undefined);
 }
 
-/** Source block count above which a claimed stream is refused (bounds alias-table and mixing work). */
-export const MAX_BCUR_FRAGMENTS = 1 << 16;
+export { MAX_BCUR_FRAGMENTS };
 /** Mixed parts held while waiting for more data. */
 const MAX_PENDING_PARTS = 4096;
 
