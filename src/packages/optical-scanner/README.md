@@ -4,7 +4,7 @@ Off-thread QR code decoding for live camera streams and image files (photos and 
 
 ## Entry points
 
-- `index.ts`: polymorphic `scan(source, options)` for files and images, headless `createCameraScannerEngine`, scanner contracts, and downscaling math.
+- `index.ts`: polymorphic `scan(source, options)` and `loadImage(file)` for files and images, headless `createCameraScannerEngine`, scanner contracts, and downscaling math.
 - `client.ts`: thin React adapter hook (`useQrScanner`) over the Camera Session (`state`, `start`, `stop`, `videoRef`), the Camera Scanner Engine, and file drag-and-drop scanning.
 - `scheduler.ts`: `AdaptiveFrameScheduler`, `DoubleBufferPool`, and `terminateScannerWorker` for shared file-scan worker teardown.
 - `worker.ts`: dedicated background Web Worker decoding camera frames and EXIF-oriented image bitmaps.

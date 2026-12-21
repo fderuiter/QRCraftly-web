@@ -446,6 +446,22 @@ function hasImageDataApi(
   return !!ctx && typeof ctx.createImageData === 'function' && typeof ctx.putImageData === 'function';
 }
 
+function buildScratchSurface(
+  canvas: OffscreenCanvas | HTMLCanvasElement,
+  scratchCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null,
+  size: number,
+  offscreenCtor: typeof OffscreenCanvas | null
+): ScratchSurface | null {
+  if (!hasImageDataApi(scratchCtx)) return null;
+  return {
+    canvas,
+    ctx: scratchCtx,
+    imageData: scratchCtx.createImageData(size, size),
+    grid: size,
+    offscreenCtor,
+  };
+}
+
 /**
  * Creates a `size` x `size` scratch 2D canvas and `ImageData` buffer for raster blitting,
  * or returns `null` when 2D canvas creation is unavailable (such as in jsdom or non-DOM test environments).
@@ -457,16 +473,8 @@ function createScratchSurface(size: number): ScratchSurface | null {
   if (offscreenCtor) {
     try {
       const canvas = new offscreenCtor(size, size);
-      const scratchCtx = canvas.getContext('2d');
-      if (hasImageDataApi(scratchCtx)) {
-        return {
-          canvas,
-          ctx: scratchCtx,
-          imageData: scratchCtx.createImageData(size, size),
-          grid: size,
-          offscreenCtor,
-        };
-      }
+      const surface = buildScratchSurface(canvas, canvas.getContext('2d'), size, offscreenCtor);
+      if (surface) return surface;
     } catch {
       // Fall through to HTMLCanvasElement or vector fallback.
     }
@@ -476,16 +484,8 @@ function createScratchSurface(size: number): ScratchSurface | null {
       const canvas = document.createElement('canvas');
       canvas.width = size;
       canvas.height = size;
-      const scratchCtx = canvas.getContext('2d');
-      if (hasImageDataApi(scratchCtx)) {
-        return {
-          canvas,
-          ctx: scratchCtx,
-          imageData: scratchCtx.createImageData(size, size),
-          grid: size,
-          offscreenCtor,
-        };
-      }
+      const surface = buildScratchSurface(canvas, canvas.getContext('2d'), size, offscreenCtor);
+      if (surface) return surface;
     } catch {
       // Fall through to vector fallback.
     }

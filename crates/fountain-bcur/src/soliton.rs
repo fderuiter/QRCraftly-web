@@ -17,24 +17,8 @@
 */
 
 use alloc::vec::Vec;
-
-pub struct Mulberry32 {
-    a: u32,
-}
-
-impl Mulberry32 {
-    pub fn new(seed: u32) -> Self {
-        Self { a: seed }
-    }
-
-    pub fn next_f64(&mut self) -> f64 {
-        self.a = self.a.wrapping_add(0x6d2b_79f5);
-        let mut t = (self.a ^ (self.a >> 15)).wrapping_mul(1 | self.a);
-        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
-        let u = (t ^ (t >> 14)) as f64;
-        u / 4294967296.0
-    }
-}
+pub use qrcraftly_core::fmath::{floor_f64 as floor, sqrt_f64 as sqrt};
+pub use qrcraftly_core::prng::Mulberry32;
 
 pub fn ln(x: f64) -> f64 {
     if x <= 0.0 {
@@ -63,31 +47,6 @@ pub fn ln(x: f64) -> f64 {
     }
     let ln_m = 2.0 * p;
     ln_m + (k as f64) * core::f64::consts::LN_2
-}
-
-pub fn sqrt(x: f64) -> f64 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    let mut guess = x;
-    for _ in 0..12 {
-        guess = 0.5 * (guess + x / guess);
-    }
-    guess
-}
-
-pub fn floor(x: f64) -> f64 {
-    if x < 0.0 {
-        let i = x as i64;
-        let fi = i as f64;
-        if x < fi {
-            fi - 1.0
-        } else {
-            fi
-        }
-    } else {
-        (x as u64) as f64
-    }
 }
 
 pub fn build_robust_soliton_cdf(k: usize, c: f64, delta: f64) -> Vec<f64> {

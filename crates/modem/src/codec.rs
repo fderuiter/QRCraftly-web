@@ -102,21 +102,7 @@ impl Capacity {
 }
 
 /// The seeded generator the TypeScript modem uses (mulberry32).
-pub struct Mulberry32(u32);
-
-impl Mulberry32 {
-    pub fn new(seed: u32) -> Mulberry32 {
-        Mulberry32(seed)
-    }
-
-    pub fn next_u32(&mut self) -> u32 {
-        self.0 = self.0.wrapping_add(0x6d2b_79f5);
-        let s = self.0;
-        let mut t = (s ^ (s >> 15)).wrapping_mul(1 | s);
-        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
-        t ^ (t >> 14)
-    }
-}
+pub use qrcraftly_core::prng::Mulberry32;
 
 /// XORs a byte stream with a pseudo-random one, so long runs of one colour do not occur.
 pub fn whiten(stream: &mut [u8], session: u32, seq: u32) {

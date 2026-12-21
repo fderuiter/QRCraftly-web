@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Command as CommandIcon, Keyboard } from 'lucide-react';
+import { CircleHelp, Command as CommandIcon, Keyboard } from 'lucide-react';
 import { useQRStore } from '@/context/QRContext';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/components/ui/Toast';
 import { useUndoToast } from '@/hooks/useUndoToast';
@@ -30,6 +30,7 @@ interface GeneratorCommandTriggersProps {
  * Visible header controls for the generator command palette (with a platform-aware shortcut
  * tooltip) and the keyboard shortcuts dialog. Renders without eagerly importing
  * `CommandPalette.tsx` or `commands.ts`.
+ * @internal
  * @param props - Trigger callbacks.
  * @param props.onOpenPalette - Opens the command palette.
  * @param props.onOpenShortcuts - Opens the keyboard shortcuts dialog.
@@ -76,6 +77,27 @@ export function GeneratorCommandTriggers({ onOpenPalette, onOpenShortcuts }: Gen
           </Button>
         </Tooltip>
       </span>
+    </>
+  );
+}
+
+/**
+ * Shared workspace header actions (command palette, keyboard shortcuts, and "How to use" jump link)
+ * for single-code and bulk CSV generator workspaces.
+ * @param props - Trigger callbacks.
+ * @param props.onOpenPalette - Opens the command palette.
+ * @param props.onOpenShortcuts - Opens the keyboard shortcuts dialog.
+ * @returns The header action controls.
+ */
+export function GeneratorHeaderActions({ onOpenPalette, onOpenShortcuts }: GeneratorCommandTriggersProps) {
+  return (
+    <>
+      <GeneratorCommandTriggers onOpenPalette={onOpenPalette} onOpenShortcuts={onOpenShortcuts} />
+      <Tooltip content="How to use" side="bottom">
+        <ButtonLink href="#content-section" variant="icon" iconOnly size="lg" shape="round" aria-label="How to use">
+          <CircleHelp className="size-5" aria-hidden="true" />
+        </ButtonLink>
+      </Tooltip>
     </>
   );
 }

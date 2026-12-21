@@ -78,38 +78,14 @@ pub struct Request<'a> {
     pub corners: [Point; 4],
 }
 
+use qrcraftly_core::fmath::{floor_f64 as floor, uint8_clamp as clamped_byte};
+use qrcraftly_core::prng::Mulberry32;
+
 /// Why a request cannot run.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SimError {
     BadInput,
     BufferTooSmall,
-}
-
-/// Rounds towards negative infinity, for values well inside `i64`.
-#[inline]
-fn floor(x: f64) -> f64 {
-    let t = x as i64 as f64;
-    if t > x {
-        t - 1.0
-    } else {
-        t
-    }
-}
-
-/// A `Uint8ClampedArray` store: NaN is 0, the value is clamped to 0..=255 and
-/// rounded to nearest, ties to even.
-#[inline]
-fn clamped_byte(v: f64) -> u8 {
-    if v.is_nan() || v <= 0.0 {
-        return 0;
-    }
-    if v >= 255.0 {
-        return 255;
-    }
-    let f = v as u32;
-    let frac = v - f as f64;
-    let up = frac > 0.5 || (frac == 0.5 && f & 1 == 1);
-    (f + up as u32) as u8
 }
 
 /// The frame's grey levels as seen on paper: transparent pixels show the paper.
@@ -171,19 +147,6 @@ fn box_pass(src: &[f32], dst: &mut [f32], side: usize, radius: usize, along_rows
             let leave = k.saturating_sub(radius);
             sum += src[base + enter * step] as f64 - src[base + leave * step] as f64;
         }
-    }
-}
-
-/// mulberry32, as in the TypeScript, so the noise is the same on every run.
-struct Mulberry32(u32);
-
-impl Mulberry32 {
-    fn next(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x6d2b_79f5);
-        let s = self.0;
-        let mut t = (s ^ (s >> 15)).wrapping_mul(1 | s);
-        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
-        (t ^ (t >> 14)) as f64 / 4_294_967_296.0
     }
 }
 
@@ -249,9 +212,9 @@ pub fn simulate_print(req: &Request, out: &mut [u8]) -> Result<usize, SimError> 
         box_pass(&temp, &mut luma, side, radius, false);
     }
 
-    let mut random = Mulberry32(NOISE_SEED);
+    let mut random = Mulberry32::new(NOISE_SEED);
     for (o, &l) in out.iter_mut().zip(luma.iter()) {
-        *o = clamped_byte(l as f64 + (random.next() - 0.5) * NOISE_LEVEL);
+        *o = clamped_byte(l as f64 + (random.next_f64() - 0.5) * NOISE_LEVEL);
     }
     Ok(count)
 }
@@ -299,8 +262,8 @@ mod tests {
     fn mulberry32_stays_in_the_unit_interval() {
         // Bit-for-bit agreement with the TypeScript is checked by the differential test
         // (src/packages/scannability/tests/opticalSimDifferential.test.ts).
-        let mut random = Mulberry32(NOISE_SEED);
-        let first: [f64; 3] = [random.next(), random.next(), random.next()];
+        let mut random = Mulberry32::new(NOISE_SEED);
+        let first: [f64; 3] = [random.next_f64(), random.next_f64(), random.next_f64()];
         for value in first {
             assert!((0.0..1.0).contains(&value));
         }

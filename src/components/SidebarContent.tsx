@@ -6,6 +6,7 @@ import type { PageContent } from '@/data/pageProseBuilder';
 import { getGuideFaqs } from '@/data/guideFaqs';
 import { getRepositoryTreeUrl } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/url';
+import { scrollTargetIntoOpenedAccordion, subscribeAccordionHash } from '@/utils/accordionHash';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GuideLinks } from './GuideLinks';
 import { PrerenderedContentSlot } from './ui/PrerenderedContentSlot';
@@ -63,28 +64,15 @@ function handlePreservedSidebarClick(event: MouseEvent): void {
  * @returns Cleanup removing the `hashchange` listener.
  */
 function mountPreservedAccordionHash(root: HTMLElement): () => void {
-  const openForHash = () => {
-    const rawHash = window.location.hash.slice(1);
-    if (!rawHash) return;
-    let targetId: string;
-    try {
-      targetId = decodeURIComponent(rawHash);
-    } catch {
-      return;
-    }
-    const target = targetId ? document.getElementById(targetId) : null;
-    if (!target || !root.contains(target)) return;
+  return subscribeAccordionHash((target) => {
+    if (!root.contains(target)) return;
     const panel = target.closest<HTMLElement>('[role="region"][id]');
     if (!panel || !panel.hidden) return;
     const button = root.querySelector<HTMLButtonElement>(`button[aria-controls="${CSS.escape(panel.id)}"]`);
     if (!button) return;
     setPreservedAccordionOpen(button, true);
-    requestAnimationFrame(() => target.scrollIntoView());
-    panel.addEventListener('transitionend', () => target.scrollIntoView(), { once: true });
-  };
-  openForHash();
-  window.addEventListener('hashchange', openForHash);
-  return () => window.removeEventListener('hashchange', openForHash);
+    scrollTargetIntoOpenedAccordion(panel, target);
+  });
 }
 
 function SidebarContentBody({

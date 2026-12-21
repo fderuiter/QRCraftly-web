@@ -28,84 +28,7 @@
 //! `log2` feed the probe's report numbers only, never anything that decides
 //! what a receiver reads.
 
-/// 2^52: every `f64` at least this large is a whole number.
-const WHOLE: f64 = 4_503_599_627_370_496.0;
-
-/// Rounds towards negative infinity.
-#[inline]
-pub fn floor(x: f64) -> f64 {
-    if x.is_nan() || abs(x) >= WHOLE {
-        return x;
-    }
-    let t = x as i64 as f64;
-    if t == x {
-        x
-    } else if t > x {
-        t - 1.0
-    } else {
-        t
-    }
-}
-
-/// The integer square root of `n`, from an estimate within a few units.
-fn settle_isqrt(n: u128, estimate: u64) -> (u64, u128) {
-    let mut q = estimate as u128;
-    while q * q > n {
-        q -= 1;
-    }
-    while (q + 1) * (q + 1) <= n {
-        q += 1;
-    }
-    (q as u64, n - q * q)
-}
-
-/// The square root, correctly rounded (round half to even), like `Math.sqrt`.
-pub fn sqrt(x: f64) -> f64 {
-    if x.is_nan() || x < 0.0 {
-        return f64::NAN;
-    }
-    if x == 0.0 || x == f64::INFINITY {
-        return x;
-    }
-    let bits = x.to_bits();
-    let mut exponent = ((bits >> 52) & 0x7ff) as i32;
-    let mut mantissa = bits & ((1 << 52) - 1);
-    if exponent == 0 {
-        let shift = mantissa.leading_zeros() - 11;
-        mantissa <<= shift;
-        exponent = 1 - shift as i32;
-    } else {
-        mantissa |= 1 << 52;
-    }
-    // x = mantissa * 2^e with an even e and mantissa in [2^52, 2^54).
-    let mut e = exponent - 1075;
-    if e & 1 != 0 {
-        mantissa <<= 1;
-        e -= 1;
-    }
-    // sqrt(mantissa * 2^56) is in [2^54, 2^55): 53 bits, a round bit and one more.
-    let n = (mantissa as u128) << 56;
-    let m = mantissa as f64;
-    let mut g = f64::from_bits((m.to_bits() >> 1) + (1023u64 << 51));
-    for _ in 0..6 {
-        g = 0.5 * (g + m / g);
-    }
-    let (q, rem) = settle_isqrt(n, (g * 268_435_456.0) as u64);
-    let dropped = q & 3;
-    let mut significand = q >> 2;
-    let round_up = dropped > 2 || (dropped == 2 && (rem != 0 || significand & 1 == 1));
-    if round_up {
-        significand += 1;
-    }
-    let mut scale = e / 2 - 26;
-    if significand == 1 << 53 {
-        significand >>= 1;
-        scale += 1;
-    }
-    // significand * 2^scale, with significand in [2^52, 2^53): always a normal number.
-    let biased = (scale + 52 + 1023) as u64;
-    f64::from_bits((biased << 52) | (significand & ((1 << 52) - 1)))
-}
+pub use qrcraftly_core::fmath::{floor_f64 as floor, sqrt_f64 as sqrt, uint8_clamp};
 
 #[inline]
 pub fn abs(x: f64) -> f64 {
@@ -147,22 +70,6 @@ pub fn js_min(a: f64, b: f64) -> f64 {
     } else {
         b
     }
-}
-
-/// What storing `x` in a `Uint8ClampedArray` keeps: NaN is 0, the range is
-/// clamped and halves round to even.
-pub fn uint8_clamp(x: f64) -> u8 {
-    if x.is_nan() || x <= 0.0 {
-        return 0;
-    }
-    if x >= 255.0 {
-        return 255;
-    }
-    let f = floor(x);
-    let half = f + 0.5;
-    let up = half < x || (x == half && !(f as u32).is_multiple_of(2));
-    let rounded = if up { f + 1.0 } else { f };
-    rounded as u8
 }
 
 fn high_word(x: f64) -> i32 {

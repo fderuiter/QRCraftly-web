@@ -16,9 +16,30 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useCallback, useRef } from 'react';
-import { SCAN_FRAME_SIZE } from '@/packages/arcade';
+import { useCallback, useEffect, useRef } from 'react';
+import {
+  ArcadeTargetLayerCache,
+  paintStyledScanFrame,
+  SCAN_FRAME_SIZE,
+  type TargetMatrix,
+} from '@/packages/arcade';
 import { useLatestRef } from '@/packages/arcade/client';
+import type { ArcadeTarget } from '@/packages/arcade/handoff';
+import type { MazeData } from '@/packages/qr-matrix/maze';
+
+/**
+ * Lazily creates an {@link ArcadeTargetLayerCache} for a mode and releases its cached canvas on unmount.
+ * @returns A stable getter returning the mode's layer cache instance.
+ */
+export function useArcadeLayerCache(): () => ArcadeTargetLayerCache {
+  const layerCacheRef = useRef<ArcadeTargetLayerCache | null>(null);
+  const getLayerCache = useCallback(() => {
+    if (!layerCacheRef.current) layerCacheRef.current = new ArcadeTargetLayerCache();
+    return layerCacheRef.current;
+  }, []);
+  useEffect(() => () => layerCacheRef.current?.clear(), []);
+  return getLayerCache;
+}
 
 /**
  * Returns a capture function that paints the current board into a reusable offscreen
@@ -26,7 +47,7 @@ import { useLatestRef } from '@/packages/arcade/client';
  * @param paint - Paints the board (module state only, no effects) into the frame.
  * @returns The capture function; null results mean no 2D canvas is available.
  */
-export function useScanFrameCapture(paint: (ctx: CanvasRenderingContext2D) => void): () => ImageData | null {
+function useScanFrameCapture(paint: (ctx: CanvasRenderingContext2D) => void): () => ImageData | null {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const paintRef = useLatestRef(paint);
 
@@ -43,4 +64,37 @@ export function useScanFrameCapture(paint: (ctx: CanvasRenderingContext2D) => vo
     paintRef.current(ctx);
     return ctx.getImageData(0, 0, SCAN_FRAME_SIZE, SCAN_FRAME_SIZE);
   }, [paintRef]);
+}
+
+/** Options for {@link useStyledScanFrameCapture}. */
+interface StyledScanFrameCaptureOptions {
+  getLayerCache: () => ArcadeTargetLayerCache;
+  matrix: TargetMatrix;
+  target: ArcadeTarget;
+  mazeData: MazeData | null;
+  paintDamage: (ctx: CanvasRenderingContext2D, offset: number, qrPx: number) => void;
+}
+
+/**
+ * Captures a styled arcade scan frame by reusing the cached pristine layer and overlaying mode-specific damage.
+ * @param options - Layer cache getter, target/matrix state, maze data, and damage painter.
+ * @returns The capture function for `useEmpiricalScan`.
+ */
+export function useStyledScanFrameCapture({
+  getLayerCache,
+  matrix,
+  target,
+  mazeData,
+  paintDamage,
+}: StyledScanFrameCaptureOptions): () => ImageData | null {
+  return useScanFrameCapture((ctx) => {
+    const pristineLayer = getLayerCache().getOrRender(matrix, target, SCAN_FRAME_SIZE, mazeData);
+    paintStyledScanFrame(ctx, SCAN_FRAME_SIZE, {
+      matrix,
+      target,
+      mazeData,
+      pristineLayer,
+      paintDamage,
+    });
+  });
 }

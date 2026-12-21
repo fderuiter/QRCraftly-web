@@ -32,7 +32,7 @@ interface Decoded {
 }
 
 /** A decoded image and how to release it. */
-interface LoadedImage {
+export interface LoadedImage {
   image: CanvasImageSource;
   width: number;
   height: number;
@@ -93,9 +93,11 @@ function withinPixelLimit(loaded: LoadedImage): LoadedImage {
  * Decodes the file into pixels on this thread, applying its EXIF orientation. An SVG, or a file
  * `createImageBitmap` cannot decode, goes through an image element instead.
  */
-async function loadImage(file: Blob): Promise<LoadedImage> {
+export async function loadImage(file: Blob): Promise<LoadedImage> {
   if (isSvg(file)) {
-    if (typeof document === 'undefined') throw new Error(UNREADABLE_IMAGE);
+    if (typeof document === 'undefined' || typeof FileReader === 'undefined' || typeof Image === 'undefined') {
+      throw new Error(UNREADABLE_IMAGE);
+    }
     return rasterizeSvg(await loadImageElement(file));
   }
   if (typeof createImageBitmap === 'function') {
@@ -106,6 +108,9 @@ async function loadImage(file: Blob): Promise<LoadedImage> {
       if (err instanceof Error && err.message === IMAGE_TOO_LARGE_PIXELS_MESSAGE) throw err;
       if (typeof document === 'undefined') throw new Error(UNREADABLE_IMAGE);
     }
+  }
+  if (typeof document === 'undefined' || typeof FileReader === 'undefined' || typeof Image === 'undefined') {
+    throw new Error(UNREADABLE_IMAGE);
   }
   const img = await loadImageElement(file);
   return withinPixelLimit({ image: img, width: img.naturalWidth || img.width, height: img.naturalHeight || img.height, close: () => {} });

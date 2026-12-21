@@ -21,12 +21,12 @@
 //! `f32.floor`, `f32.trunc`, and `f32.abs` instructions with no JS imports.
 //! Host tests use `std`'s `f32` methods with identical IEEE-754 semantics.
 
+pub use qrcraftly_core::fmath::{floor_f32 as floor, sqrt_f32 as sqrt};
+
 #[cfg(target_arch = "wasm32")]
 extern "C" {
     fn fabsf(x: f32) -> f32;
     fn truncf(x: f32) -> f32;
-    fn floorf(x: f32) -> f32;
-    fn sqrtf(x: f32) -> f32;
 }
 
 #[inline]
@@ -55,19 +55,6 @@ fn trunc(x: f32) -> f32 {
     }
 }
 
-#[inline]
-pub fn floor(x: f32) -> f32 {
-    #[cfg(target_arch = "wasm32")]
-    {
-        // SAFETY: `floorf` is lowered by LLVM to the pure `f32.floor` WASM instruction.
-        unsafe { floorf(x) }
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        x.floor()
-    }
-}
-
 /// Halves away from zero, as `f32::round` does.
 #[inline]
 pub fn round(x: f32) -> f32 {
@@ -76,19 +63,6 @@ pub fn round(x: f32) -> f32 {
         t + if x < 0.0 { -1.0 } else { 1.0 }
     } else {
         t
-    }
-}
-
-#[inline]
-pub fn sqrt(x: f32) -> f32 {
-    #[cfg(target_arch = "wasm32")]
-    {
-        // SAFETY: `sqrtf` is lowered by LLVM to the pure `f32.sqrt` WASM instruction.
-        unsafe { sqrtf(x) }
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        x.sqrt()
     }
 }
 

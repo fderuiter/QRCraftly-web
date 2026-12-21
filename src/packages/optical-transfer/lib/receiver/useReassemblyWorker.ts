@@ -19,8 +19,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import {
   createSupervisedWorker,
+  formatSupervisedWorkerFailure,
   type SupervisedWorker,
-  type SupervisedWorkerFailure,
 } from '@/packages/core/worker';
 import type { PrismManifestInfo } from '../prism/manifest';
 import { spawnReassemblyWorker } from './media';
@@ -31,25 +31,6 @@ const MAX_REASSEMBLY_WORKER_RESTARTS = 3;
 
 function isReassemblyWorkerMessage(value: unknown): value is ReassemblyWorkerMessage {
   return typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string';
-}
-
-function formatReassemblyWorkerFailure(failure: SupervisedWorkerFailure): string {
-  const { reason, kind } = failure;
-  if (reason instanceof Error && reason.message) return reason.message;
-  if (typeof ErrorEvent !== 'undefined' && reason instanceof ErrorEvent && reason.message) return reason.message;
-  if (
-    typeof reason === 'object' &&
-    reason !== null &&
-    'message' in reason &&
-    typeof reason.message === 'string' &&
-    reason.message
-  ) {
-    return reason.message;
-  }
-  if (kind === 'messageerror') return 'Background worker sent an unreadable message.';
-  if (kind === 'post-error') return 'Background worker could not receive the message.';
-  if (kind === 'spawn-error') return 'Background worker could not start.';
-  return 'Background worker error.';
 }
 
 /** What the receiver does with the worker's news. Read through a ref, so these may change every render. */
@@ -122,7 +103,7 @@ export function useReassemblyWorker(events: ReassemblyWorkerEvents) {
         activeWorkerRef.current = null;
         workerRunRef.current += 1;
         prismActiveRef.current = false;
-        eventsRef.current.onError(formatReassemblyWorkerFailure(failure));
+        eventsRef.current.onError(formatSupervisedWorkerFailure(failure));
       },
     });
     supervisorRef.current = supervisor;

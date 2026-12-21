@@ -16,8 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { scan } from '@/packages/optical-scanner';
-import type { ScanCorners } from '@/packages/optical-scanner';
+import { loadImage, scan, type LoadedImage, type ScanCorners } from '@/packages/optical-scanner';
 import type { PixelFrame, ScannabilityStatus } from '@/packages/scannability';
 import { createScannabilityEvaluator } from '@/packages/scannability';
 import { describeScan, type ScanDescription } from '@/components/scanner/describeScan';
@@ -31,10 +30,6 @@ import { getPrintGuidance } from '@/utils/printGuidance';
 const CHECK_SIZE = 512;
 /** Margin kept around the code when cropping to it, as a fraction of the code's size (about the quiet zone). */
 const CROP_MARGIN = 0.15;
-/** Longest side, in pixels, an SVG file is drawn at before print checks run. */
-const SVG_RASTER_SIZE = 1024;
-/** Maximum decoded image pixel count (40 megapixels), matching the scanner's limit. */
-const MAX_IMAGE_PIXELS = 40_000_000;
 /** Minimum WCAG non-text contrast ratio for reliable print scanning. */
 const MIN_PRINT_CONTRAST = 3.0;
 /** Minimum relative margin around the detected code corners in the source image to treat the quiet zone as intact. */
@@ -81,13 +76,6 @@ export type CheckOutcome =
       diagnostics?: CheckerPrintDiagnostics | null;
     };
 
-interface LoadedCheckImage {
-  source: CanvasImageSource;
-  width: number;
-  height: number;
-  close: () => void;
-}
-
 interface FramedCheckImage {
   frame: PixelFrame;
   previewDataUrl: string | null;
@@ -103,63 +91,6 @@ function clampUnit(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-function loadSvgImage(file: Blob): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Failed to load SVG image.'));
-      img.src = typeof reader.result === 'string' ? reader.result : '';
-    };
-    reader.onerror = () => reject(new Error('Failed to read SVG file.'));
-    reader.readAsDataURL(file);
-  });
-}
-
-/**
- * Rasterizes an SVG onto an offscreen canvas with a white background at {@link SVG_RASTER_SIZE}
- * on its longest side so it stays well within the 40-megapixel limit.
- */
-async function rasterizeSvgForCheck(file: Blob): Promise<LoadedCheckImage | null> {
-  if (typeof document === 'undefined' || typeof FileReader === 'undefined') return null;
-  const img = await loadSvgImage(file);
-  const naturalWidth = img.naturalWidth || img.width;
-  const naturalHeight = img.naturalHeight || img.height;
-  const scale = naturalWidth > 0 && naturalHeight > 0 ? SVG_RASTER_SIZE / Math.max(naturalWidth, naturalHeight) : 0;
-  const width = scale > 0 ? Math.max(1, Math.round(naturalWidth * scale)) : SVG_RASTER_SIZE;
-  const height = scale > 0 ? Math.max(1, Math.round(naturalHeight * scale)) : SVG_RASTER_SIZE;
-  if (width * height > MAX_IMAGE_PIXELS) return null;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(img, 0, 0, width, height);
-  return { source: canvas, width, height, close: () => {} };
-}
-
-async function loadImageForCheck(file: Blob): Promise<LoadedCheckImage | null> {
-  if (file.type === 'image/svg+xml') {
-    return rasterizeSvgForCheck(file);
-  }
-  if (typeof createImageBitmap !== 'function') return null;
-  const bitmap = await createImageBitmap(file);
-  if (bitmap.width * bitmap.height > MAX_IMAGE_PIXELS) {
-    bitmap.close();
-    return null;
-  }
-  return {
-    source: bitmap,
-    width: bitmap.width,
-    height: bitmap.height,
-    close: () => bitmap.close(),
-  };
-}
-
 /**
  * Cuts the code out of the picture and redraws it on a white square, so the print simulation
  * judges the code and not the photo around it.
@@ -167,7 +98,7 @@ async function loadImageForCheck(file: Blob): Promise<LoadedCheckImage | null> {
  * @param corners - Where the scanner found the code, when it knows.
  * @returns The redrawn square pixels, preview data URL, and normalized corners, or null when no canvas is available.
  */
-function framePixels(image: LoadedCheckImage, corners: ScanCorners | null | undefined): FramedCheckImage | null {
+function framePixels(image: LoadedImage, corners: ScanCorners | null | undefined): FramedCheckImage | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = CHECK_SIZE;
@@ -201,7 +132,7 @@ function framePixels(image: LoadedCheckImage, corners: ScanCorners | null | unde
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, CHECK_SIZE, CHECK_SIZE);
   const scale = CHECK_SIZE / size;
-  ctx.drawImage(image.source, -left * scale, -top * scale, image.width * scale, image.height * scale);
+  ctx.drawImage(image.image, -left * scale, -top * scale, image.width * scale, image.height * scale);
 
   const frame = ctx.getImageData(0, 0, CHECK_SIZE, CHECK_SIZE);
   let previewDataUrl: string | null = null;
@@ -343,33 +274,31 @@ export async function checkQrImage(file: Blob): Promise<CheckOutcome> {
   const printMinimumPromise = estimatePrintMinimum(scanned.data);
 
   try {
-    const loaded = await loadImageForCheck(file);
-    if (loaded) {
-      let framed: FramedCheckImage | null = null;
-      try {
-        framed = framePixels(loaded, scanned.corners);
-      } finally {
-        loaded.close();
-      }
-      if (framed) {
-        previewDataUrl = framed.previewDataUrl;
-        normalizedCorners = framed.normalizedCorners;
-        frameDiagnostics = analyzeFrameDiagnostics(framed.frame, Boolean(scanned.corners?.length), framed.sourceMarginFraction);
+    const loaded = await loadImage(file);
+    let framed: FramedCheckImage | null = null;
+    try {
+      framed = framePixels(loaded, scanned.corners);
+    } finally {
+      loaded.close();
+    }
+    if (framed) {
+      previewDataUrl = framed.previewDataUrl;
+      normalizedCorners = framed.normalizedCorners;
+      frameDiagnostics = analyzeFrameDiagnostics(framed.frame, Boolean(scanned.corners?.length), framed.sourceMarginFraction);
 
-        const evaluator = createScannabilityEvaluator({
-          config: { ...DEFAULT_CONFIG },
-        });
-        try {
-          const assessment = await evaluator.check({ imageData: framed.frame });
-          if (assessment) {
-            printSimulationRan = true;
-            if (assessment.status === 'physical-pass') {
-              status = 'physical-pass';
-            }
+      const evaluator = createScannabilityEvaluator({
+        config: { ...DEFAULT_CONFIG },
+      });
+      try {
+        const assessment = await evaluator.check({ imageData: framed.frame });
+        if (assessment) {
+          printSimulationRan = true;
+          if (assessment.status === 'physical-pass') {
+            status = 'physical-pass';
           }
-        } finally {
-          evaluator.destroy();
         }
+      } finally {
+        evaluator.destroy();
       }
     }
   } catch {

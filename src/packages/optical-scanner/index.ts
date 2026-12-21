@@ -4,7 +4,7 @@
  * headless Camera Scanner Engine behind a clean, high-level entry-point seam.
  */
 
-export { scanSource as scan } from './lib/sourceExtractor';
+export { scanSource as scan, loadImage, type LoadedImage } from './lib/sourceExtractor';
 
 /** Size limits for uploaded images: bytes and declared pixels (#1160). */
 
