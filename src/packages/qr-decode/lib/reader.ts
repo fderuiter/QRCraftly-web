@@ -38,6 +38,14 @@ export interface QrPoint {
   y: number;
 }
 
+/** Rectangular region of interest within a source frame, in pixels. */
+export interface QrCrop {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export interface QrReadOptions {
   /** Also look for light-on-dark codes. */
   inverted?: boolean;
@@ -56,6 +64,11 @@ export interface QrReadOptions {
    * up to 4080). Decoded coordinates are rescaled back to original frame pixels.
    */
   maxDimension?: number;
+  /**
+   * Optional region of interest in source-frame pixels. Only this rectangle is written as luma into
+   * the WASM request buffer, and decoded coordinates are offset back into source-frame pixels.
+   */
+  crop?: QrCrop;
 }
 
 /** One code found in a frame. Points are in the frame's pixels. */
@@ -240,6 +253,66 @@ function writeLuma(
   }
 }
 
+/** Validates that `crop` is an integer rectangle lying within `width` x `height`. */
+function validateCrop(crop: QrCrop, width: number, height: number): void {
+  const { left, top, width: cropWidth, height: cropHeight } = crop;
+  if (
+    !Number.isInteger(left) ||
+    !Number.isInteger(top) ||
+    !Number.isInteger(cropWidth) ||
+    !Number.isInteger(cropHeight) ||
+    left < 0 ||
+    top < 0 ||
+    cropWidth < 1 ||
+    cropHeight < 1 ||
+    left + cropWidth > width ||
+    top + cropHeight > height
+  ) {
+    throw new WasmModuleError('status', `Invalid crop (${left}, ${top}, ${cropWidth} x ${cropHeight}) for ${width} x ${height} frame.`);
+  }
+}
+
+/** Copies a cropped rectangle of greyscale or RGBA pixels as BT.601 luma into `dest` at `offset`. */
+function writeCroppedLuma(
+  dest: Uint8Array,
+  offset: number,
+  pixels: Uint8ClampedArray | Uint8Array,
+  srcWidth: number,
+  channels: number,
+  left: number,
+  top: number,
+  cropWidth: number,
+  cropHeight: number
+): void {
+  if (channels === 1) {
+    for (let y = 0; y < cropHeight; y++) {
+      const from = (top + y) * srcWidth + left;
+      dest.set(pixels.subarray(from, from + cropWidth), offset + y * cropWidth);
+    }
+  } else {
+    for (let y = 0; y < cropHeight; y++) {
+      let p = ((top + y) * srcWidth + left) * 4;
+      let d = offset + y * cropWidth;
+      for (let x = 0; x < cropWidth; x++, p += 4, d++) {
+        dest[d] = (306 * pixels[p] + 601 * pixels[p + 1] + 117 * pixels[p + 2] + 512) >> 10;
+      }
+    }
+  }
+}
+
+/** Offsets decoded geometry from cropped-ROI pixels back into source-frame pixels. */
+function offsetRead(read: QrRead, offsetX: number, offsetY: number): QrRead {
+  const shift = ({ x, y }: QrPoint): QrPoint => ({ x: x + offsetX, y: y + offsetY });
+  const [c0, c1, c2, c3] = read.corners;
+  const [f0, f1, f2] = read.finders;
+  return {
+    ...read,
+    corners: [shift(c0), shift(c1), shift(c2), shift(c3)],
+    finders: [shift(f0), shift(f1), shift(f2)],
+    alignment: read.alignment ? shift(read.alignment) : null,
+  };
+}
+
 /** Wraps an instance of the module. The returned reader is synchronous. */
 export function createQrReader(instance: WasmInstance): QrReader {
   const decode = instance.fn('qr_decode');
@@ -303,18 +376,39 @@ export function createQrReader(instance: WasmInstance): QrReader {
   return {
     read(pixels, width, height, options = {}) {
       const channels = channelsOf(pixels, width, height);
+      const crop = options.crop;
+      if (crop) validateCrop(crop, width, height);
+      const cropLeft = crop?.left ?? 0;
+      const cropTop = crop?.top ?? 0;
+      const readWidth = crop?.width ?? width;
+      const readHeight = crop?.height ?? height;
+      const isCropped = crop !== undefined && (cropLeft !== 0 || cropTop !== 0 || readWidth !== width || readHeight !== height);
+
       const maxCodes = Math.min(MAX_CODES, Math.max(1, Math.floor(options.maxCodes ?? 1)));
       const maxDim = options.maxDimension;
       const downscaleUnit =
-        maxDim !== undefined && Number.isFinite(maxDim) && maxDim > 0 && Math.max(width, height) > maxDim
+        maxDim !== undefined && Number.isFinite(maxDim) && maxDim > 0 && Math.max(readWidth, readHeight) > maxDim
           ? Math.min(255, Math.max(1, Math.round(maxDim / 16)))
           : 0;
-      const header = headerOf(REQUEST_HEADER, width, height, [channels, flagsOf(options), maxCodes, downscaleUnit]);
-      const reads = call(decode, 'qr_decode', REQUEST_HEADER + pixels.length, maxCodes, (dest) => {
+
+      const sendLuma = downscaleUnit === 0 || isCropped;
+      const headerChannels = sendLuma ? 1 : channels;
+      const pixelCount = readWidth * readHeight;
+      const payloadBytes = sendLuma ? pixelCount : pixels.length;
+      const header = headerOf(REQUEST_HEADER, readWidth, readHeight, [headerChannels, flagsOf(options), maxCodes, downscaleUnit]);
+      const reads = call(decode, 'qr_decode', REQUEST_HEADER + payloadBytes, maxCodes, (dest) => {
         dest.set(header, 0);
-        dest.set(pixels, REQUEST_HEADER);
+        if (!sendLuma) {
+          dest.set(pixels, REQUEST_HEADER);
+        } else if (isCropped) {
+          writeCroppedLuma(dest, REQUEST_HEADER, pixels, width, channels, cropLeft, cropTop, readWidth, readHeight);
+        } else {
+          writeLuma(dest, REQUEST_HEADER, pixels, channels, pixelCount);
+        }
       });
-      return reads.filter((read): read is QrRead => read !== null);
+      const found = reads.filter((read): read is QrRead => read !== null);
+      if (cropLeft === 0 && cropTop === 0) return found;
+      return found.map((read) => offsetRead(read, cropLeft, cropTop));
     },
     readTracked(pixels, width, height, tiles) {
       const channels = channelsOf(pixels, width, height);

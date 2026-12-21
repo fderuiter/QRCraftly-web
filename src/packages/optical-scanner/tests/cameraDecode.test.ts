@@ -173,4 +173,51 @@ describe('camera-frame decoding', () => {
       }
     }
   });
+
+  it('passes centre crop ROI directly to reader without allocating a cropped RGBA buffer', () => {
+    const srcWidth = 1280;
+    const srcHeight = 720;
+    const rgba = new Uint8ClampedArray(srcWidth * srcHeight * 4);
+    const expectedCrop = { left: 280, top: 0, width: 720, height: 720 };
+
+    let capturedPixels: Uint8ClampedArray | Uint8Array | null = null;
+    let capturedWidth = 0;
+    let capturedHeight = 0;
+    let capturedOptions: unknown;
+
+    const spyReader: QrReader = {
+      read: (pixels, width, height, options) => {
+        capturedPixels = pixels;
+        capturedWidth = width;
+        capturedHeight = height;
+        capturedOptions = options;
+        return [];
+      },
+      readTracked: (...args) => qrReader.readTracked(...args),
+    };
+
+    decodeCameraCode(spyReader, rgba, srcWidth, srcHeight, 'centre');
+    expect(capturedPixels).toBe(rgba);
+    expect(capturedWidth).toBe(srcWidth);
+    expect(capturedHeight).toBe(srcHeight);
+    expect(capturedOptions).toEqual({ crop: expectedCrop });
+
+    decodeCameraCode(spyReader, rgba, srcWidth, srcHeight, 'inverted');
+    expect(capturedPixels).toBe(rgba);
+    expect(capturedOptions).toEqual({ invertedOnly: true, crop: expectedCrop });
+
+    // End-to-end check: centre-cropped coordinates match full-frame coordinates.
+    const frame = renderCorpusFrame({ text: TEXT, modulePx: 4, width: 1280, height: 720 });
+    const full = qrReader.read(frame.data, frame.width, frame.height)[0];
+    const fromCentre = decodeCameraCode(qrReader, frame.data, frame.width, frame.height, 'centre');
+    expect(fromCentre?.text).toBe(TEXT);
+    expect(full).toBeDefined();
+    expect(fromCentre?.corners).not.toBeNull();
+    if (fromCentre?.corners) {
+      for (let i = 0; i < 4; i++) {
+        expect(fromCentre.corners[i].x).toBeCloseTo(full.corners[i].x, 0);
+        expect(fromCentre.corners[i].y).toBeCloseTo(full.corners[i].y, 0);
+      }
+    }
+  });
 });

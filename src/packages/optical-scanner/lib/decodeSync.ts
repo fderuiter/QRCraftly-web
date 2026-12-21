@@ -3,24 +3,15 @@
 import type { QrRead, QrReader } from '@/packages/qr-decode';
 import type { DecodedCode, ScanCorners } from './contracts';
 
-/** Maps a point of a transformed image back to the frame it was cut from. */
-interface Transform {
-  offsetX: number;
-  offsetY: number;
-  scaleX: number;
-  scaleY: number;
-}
-
-const IDENTITY: Transform = { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 };
-
-/** Converts a read into a {@link DecodedCode}, its corners mapped through `transform`. */
-function toDecodedCode(code: QrRead, transform: Transform = IDENTITY): DecodedCode {
-  const map = ({ x, y }: { x: number; y: number }) => ({
-    x: transform.offsetX + x * transform.scaleX,
-    y: transform.offsetY + y * transform.scaleY,
-  });
+/** Converts a read into a {@link DecodedCode}. */
+function toDecodedCode(code: QrRead): DecodedCode {
   const [topLeft, topRight, bottomRight, bottomLeft] = code.corners;
-  const corners: ScanCorners = [map(topLeft), map(topRight), map(bottomRight), map(bottomLeft)];
+  const corners: ScanCorners = [
+    { x: topLeft.x, y: topLeft.y },
+    { x: topRight.x, y: topRight.y },
+    { x: bottomRight.x, y: bottomRight.y },
+    { x: bottomLeft.x, y: bottomLeft.y },
+  ];
   return { text: code.text, bytes: code.bytes, corners };
 }
 
@@ -69,22 +60,16 @@ export function cameraStrategyFor(sequenceId: number): CameraDecodeStrategy {
   return CAMERA_STRATEGIES[index];
 }
 
-/** Copies the centred square of an RGBA frame and says where it was cut from. */
-function cropCentre(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number
-): { data: Uint8ClampedArray; width: number; height: number; left: number; top: number } {
+/** Computes the centred square ROI for a non-square frame, or undefined if already square. */
+function centreCropOf(width: number, height: number): { left: number; top: number; width: number; height: number } | undefined {
   const side = Math.min(width, height);
-  if (side === width && side === height) return { data, width, height, left: 0, top: 0 };
-  const left = Math.floor((width - side) / 2);
-  const top = Math.floor((height - side) / 2);
-  const out = new Uint8ClampedArray(side * side * 4);
-  for (let y = 0; y < side; y++) {
-    const from = ((top + y) * width + left) * 4;
-    out.set(data.subarray(from, from + side * 4), y * side * 4);
-  }
-  return { data: out, width: side, height: side, left, top };
+  if (side === width && side === height) return undefined;
+  return {
+    left: Math.floor((width - side) / 2),
+    top: Math.floor((height - side) / 2),
+    width: side,
+    height: side,
+  };
 }
 
 /**
@@ -106,16 +91,21 @@ export function decodeCameraCode(
   strategy: CameraDecodeStrategy
 ): DecodedCode | null {
   try {
-    const cut = strategy === 'frame' ? { data, width, height, left: 0, top: 0 } : cropCentre(data, width, height);
+    const crop = strategy === 'frame' ? undefined : centreCropOf(width, height);
     const options =
       strategy === 'inverted'
-        ? { invertedOnly: true }
-        : strategy === 'frame' && Math.max(cut.width, cut.height) > FRAME_PASS_MAX_DIMENSION
-          ? { maxDimension: FRAME_PASS_MAX_DIMENSION }
-          : undefined;
-    const [code] = reader.read(cut.data, cut.width, cut.height, options);
-    if (!code) return null;
-    return toDecodedCode(code, { offsetX: cut.left, offsetY: cut.top, scaleX: 1, scaleY: 1 });
+        ? crop
+          ? { invertedOnly: true, crop }
+          : { invertedOnly: true }
+        : strategy === 'frame'
+          ? Math.max(width, height) > FRAME_PASS_MAX_DIMENSION
+            ? { maxDimension: FRAME_PASS_MAX_DIMENSION }
+            : undefined
+          : crop
+            ? { crop }
+            : undefined;
+    const [code] = reader.read(data, width, height, options);
+    return code ? toDecodedCode(code) : null;
   } catch {
     return null;
   }

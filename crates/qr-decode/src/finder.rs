@@ -360,7 +360,18 @@ pub fn find(image: &Binary, dense: bool) -> Vec<Finder> {
         found.retain(|f| f.count > 1 || f.tight > 0);
     }
     // Multi-hit and tight-ratio candidates first, then confirmation counts; ties keep scan order.
-    found.sort_by_key(|f| core::cmp::Reverse((f.count > 1, f.tight > 0, f.count, f.tight)));
+    // Insertion sort avoids pulling `core::slice::sort::stable` into the WASM binary.
+    let key = |f: &Finder| (f.count > 1, f.tight > 0, f.count, f.tight);
+    for i in 1..found.len() {
+        let item = found[i];
+        let item_key = key(&item);
+        let mut j = i;
+        while j > 0 && item_key > key(&found[j - 1]) {
+            found[j] = found[j - 1];
+            j -= 1;
+        }
+        found[j] = item;
+    }
     found.truncate(MAX_CANDIDATES);
     found
 }

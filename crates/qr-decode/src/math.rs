@@ -16,34 +16,60 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-//! The float operations `core` lacks without `std`, written out so the host
-//! tests and the WebAssembly build run exactly the same arithmetic.
+//! Float operations `core` lacks without `std`. On `wasm32`, LLVM lowers the
+//! C libm `f32` intrinsics directly to native WebAssembly `f32.sqrt`,
+//! `f32.floor`, `f32.trunc`, and `f32.abs` instructions with no JS imports.
+//! Host tests use `std`'s `f32` methods with identical IEEE-754 semantics.
 
-/// Above this every `f32` is already a whole number.
-const WHOLE: f32 = 8_388_608.0;
-
-pub fn abs(x: f32) -> f32 {
-    f32::from_bits(x.to_bits() & 0x7fff_ffff)
+#[cfg(target_arch = "wasm32")]
+extern "C" {
+    fn fabsf(x: f32) -> f32;
+    fn truncf(x: f32) -> f32;
+    fn floorf(x: f32) -> f32;
+    fn sqrtf(x: f32) -> f32;
 }
 
-fn trunc(x: f32) -> f32 {
-    if abs(x) >= WHOLE || x.is_nan() {
-        x
-    } else {
-        x as i32 as f32
+#[inline]
+pub fn abs(x: f32) -> f32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        // SAFETY: `fabsf` is lowered by LLVM to the pure `f32.abs` WASM instruction.
+        unsafe { fabsf(x) }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        x.abs()
     }
 }
 
+#[inline]
+fn trunc(x: f32) -> f32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        // SAFETY: `truncf` is lowered by LLVM to the pure `f32.trunc` WASM instruction.
+        unsafe { truncf(x) }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        x.trunc()
+    }
+}
+
+#[inline]
 pub fn floor(x: f32) -> f32 {
-    let t = trunc(x);
-    if t > x {
-        t - 1.0
-    } else {
-        t
+    #[cfg(target_arch = "wasm32")]
+    {
+        // SAFETY: `floorf` is lowered by LLVM to the pure `f32.floor` WASM instruction.
+        unsafe { floorf(x) }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        x.floor()
     }
 }
 
 /// Halves away from zero, as `f32::round` does.
+#[inline]
 pub fn round(x: f32) -> f32 {
     let t = trunc(x);
     if abs(x - t) >= 0.5 {
@@ -53,21 +79,17 @@ pub fn round(x: f32) -> f32 {
     }
 }
 
-/// Newton's method in `f64` from an exponent-halving guess; five steps
-/// settle well below `f32` precision for any positive finite input.
+#[inline]
 pub fn sqrt(x: f32) -> f32 {
-    if x.is_nan() || x < 0.0 {
-        return f32::NAN;
+    #[cfg(target_arch = "wasm32")]
+    {
+        // SAFETY: `sqrtf` is lowered by LLVM to the pure `f32.sqrt` WASM instruction.
+        unsafe { sqrtf(x) }
     }
-    if x == 0.0 || x.is_infinite() {
-        return x;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        x.sqrt()
     }
-    let v = x as f64;
-    let mut g = f64::from_bits((v.to_bits() >> 1) + (1023u64 << 51));
-    for _ in 0..5 {
-        g = 0.5 * (g + v / g);
-    }
-    g as f32
 }
 
 pub fn distance(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
