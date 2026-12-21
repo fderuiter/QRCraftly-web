@@ -193,17 +193,102 @@ function loadsExternal(name, value) {
   return urls.some((url) => EXTERNAL_URL.test(url) && !LOCAL_SCHEMES.test(url));
 }
 
+const TAG_BOUNDARY_CHARS = new Set([' ', '\t', '\n', '\r', '\f', '/', '>']);
+
+/**
+ * Finds the index of the closing `>` of a start tag, ignoring `>` inside quoted attribute values.
+ * @param {string} markup - File contents.
+ * @param {number} start - Index immediately after the tag name.
+ * @returns {number} Index of `>`, or `-1` if unclosed.
+ */
+function findStartTagEnd(markup, start) {
+  let quote = '';
+  for (let i = start; i < markup.length; i += 1) {
+    const ch = markup[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Extracts raw-text `<style>` or `<script>` blocks from HTML or SVG markup using a linear-time
+ * scan that handles HTML5 end tags with trailing whitespace or attributes (e.g. `</script\t\n bar>`),
+ * unclosed elements, and optional XML self-closing tags.
+ * @param {string} markup - File contents.
+ * @param {'style' | 'script'} tagName - Lower-case tag name to extract.
+ * @param {boolean} [allowSelfClosing] - Whether `/>` closes the element (true for SVG/XML).
+ * @returns {Array<{rawAttrs: string, body: string}>} Extracted elements.
+ */
+function extractRawTextElements(markup, tagName, allowSelfClosing = false) {
+  const lower = markup.toLowerCase();
+  const openPrefix = `<${tagName}`;
+  const closePrefix = `</${tagName}`;
+  const elements = [];
+  let pos = 0;
+
+  while (pos < lower.length) {
+    const openIndex = lower.indexOf(openPrefix, pos);
+    if (openIndex === -1) break;
+    const afterOpen = lower[openIndex + openPrefix.length];
+    if (!TAG_BOUNDARY_CHARS.has(afterOpen)) {
+      pos = openIndex + openPrefix.length;
+      continue;
+    }
+    const startTagEnd = findStartTagEnd(markup, openIndex + openPrefix.length);
+    if (startTagEnd === -1) break;
+
+    const rawAttrs = markup.slice(openIndex + openPrefix.length, startTagEnd);
+    if (allowSelfClosing && rawAttrs.trimEnd().endsWith('/')) {
+      pos = startTagEnd + 1;
+      continue;
+    }
+
+    const bodyStart = startTagEnd + 1;
+    let searchPos = bodyStart;
+    let closeIndex = -1;
+    let closeTagEnd = -1;
+    while (searchPos < lower.length) {
+      const candidate = lower.indexOf(closePrefix, searchPos);
+      if (candidate === -1) break;
+      const afterClose = lower[candidate + closePrefix.length];
+      if (!TAG_BOUNDARY_CHARS.has(afterClose)) {
+        searchPos = candidate + closePrefix.length;
+        continue;
+      }
+      closeIndex = candidate;
+      closeTagEnd = lower.indexOf('>', candidate + closePrefix.length);
+      break;
+    }
+
+    if (closeIndex === -1) {
+      elements.push({ rawAttrs, body: markup.slice(bodyStart) });
+      break;
+    }
+    elements.push({ rawAttrs, body: markup.slice(bodyStart, closeIndex) });
+    if (closeTagEnd === -1) break;
+    pos = closeTagEnd + 1;
+  }
+
+  return elements;
+}
+
 /**
  * Audits inline `<style>` blocks in HTML or SVG markup.
  * @param {string} markup - File contents.
  * @param {string} file - Path for the report.
- * @param {boolean} [unwrapCdata] - Strip `<![CDATA[...]]>` wrappers (for SVG).
+ * @param {boolean} [isSvg] - Strip `<![CDATA[...]]>` wrappers and honor self-closing tags (for SVG).
  * @returns {Array<{file: string, rule: string, detail: string}>} Violations.
  */
-function auditInlineStyles(markup, file, unwrapCdata = false) {
+function auditInlineStyles(markup, file, isSvg = false) {
   const violations = [];
-  for (const match of markup.matchAll(/<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi)) {
-    const body = unwrapCdata ? stripCdata(match[2]) : match[2];
+  for (const { body: rawBody } of extractRawTextElements(markup, 'style', isSvg)) {
+    const body = isSvg ? stripCdata(rawBody) : rawBody;
     if (body) violations.push(...auditCss(body, file));
   }
   return violations;
@@ -215,17 +300,17 @@ function auditInlineStyles(markup, file, unwrapCdata = false) {
  * @param {string} markup - File contents.
  * @param {string} file - Path for the report.
  * @param {string[]} externalAttrs - Attribute names that mark an external script tag.
- * @param {boolean} [unwrapCdata] - Strip `<![CDATA[...]]>` wrappers (for SVG).
+ * @param {boolean} [isSvg] - Strip `<![CDATA[...]]>` wrappers and honor self-closing tags (for SVG).
  * @returns {Array<{file: string, rule: string, detail: string}>} Violations.
  */
-function auditInlineScripts(markup, file, externalAttrs, unwrapCdata = false) {
+function auditInlineScripts(markup, file, externalAttrs, isSvg = false) {
   const violations = [];
-  for (const match of markup.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
-    const attributes = readAttributes(match[1]);
+  for (const { rawAttrs, body: rawBody } of extractRawTextElements(markup, 'script', isSvg)) {
+    const attributes = readAttributes(rawAttrs);
     if (externalAttrs.some((attr) => attributes.has(attr))) continue;
     const scriptType = (attributes.get('type') ?? '').split(';')[0].trim().toLowerCase();
     if (NON_EXECUTABLE_SCRIPT_TYPES.has(scriptType)) continue;
-    const body = unwrapCdata ? stripCdata(match[2]) : match[2];
+    const body = isSvg ? stripCdata(rawBody) : rawBody;
     if (body) violations.push(...auditScript(body, file));
   }
   return violations;

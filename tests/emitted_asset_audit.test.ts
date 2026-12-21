@@ -83,6 +83,19 @@ describe('emitted asset audit (#1351)', () => {
     ]);
   });
 
+  it('audits inline <script> and <style> blocks with non-standard HTML5 end tags, quoted > in attributes, and unclosed tags', () => {
+    const html = [
+      '<style>@import "https://fonts.example/endtag.css";</style\t\n bar>',
+      '<script data-gt="a>b">fetch("https://quoted-gt.example/a");</script\t\n bar>',
+      '<script>new WebSocket("wss://unclosed.example/ws")',
+    ].join('\n');
+    expect(auditHtml(html, 'index.html')).toEqual([
+      { file: 'index.html', rule: 'external-resource', detail: '@import "https://fonts.example/endtag.css' },
+      { file: 'index.html', rule: 'unreviewed-host', detail: 'quoted-gt.example' },
+      { file: 'index.html', rule: 'websocket', detail: 'wss://unclosed.example' },
+    ]);
+  });
+
   it('allows legitimate inline scripts, JSON-LD, Vike JSON payloads, and safe React style attributes', () => {
     const html = [
       '<!doctype html><html><head>',
