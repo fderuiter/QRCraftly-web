@@ -1,5 +1,4 @@
 import React from 'react';
-import { AccordionItem } from '../ui/Accordion';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { RangeInput } from '../ui/RangeInput';
 import { type QRConfig, QRErrorCorrectionLevel } from '@/packages/core/types';
@@ -17,8 +16,7 @@ const LEVELS = [
 ];
 
 export const AdvancedControls: React.FC<AdvancedControlsProps> = ({ config, onChange }) => (
-  <AccordionItem title="Advanced Mode" headingLevel={3} panelId="advanced-settings-panel">
-    <div className="space-y-4">
+  <div className="space-y-4">
       <div>
         <span id="ecc-level-label" className="mb-2 block text-sm font-medium text-fg-muted">
           Error Correction Level
@@ -63,6 +61,5 @@ export const AdvancedControls: React.FC<AdvancedControlsProps> = ({ config, onCh
           Quiet zone (margin) around the QR matrix. ISO specification recommends at least 4 modules for reliable scanning. Applies to image exports (wallet cards retain a fixed 4-module quiet zone).
         </p>
       </div>
-    </div>
-  </AccordionItem>
+  </div>
 );

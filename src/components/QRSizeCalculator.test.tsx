@@ -19,8 +19,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QRErrorCorrectionLevel } from '@/packages/core/types';
+import { loadQrEncoder } from '@/packages/qr-matrix/encoder';
 import { axe } from '../../tests/utils/axe';
-import { QRSizeCalculator, COMMON_WIDTHS_CM } from './QRSizeCalculator';
+import { QRSizeCalculator, COMMON_WIDTHS_CM, SAMPLE_CONTENT, SAMPLE_METRICS } from './QRSizeCalculator';
 
 /**
  * Reads the recommended width once the real encoder has measured the content.
@@ -40,9 +41,25 @@ function centimetres(text: string): number {
 }
 
 describe('QRSizeCalculator', () => {
-  it('measures the sample link and gives a width with inches', async () => {
+  it('matches loadQrEncoder().create() for SAMPLE_CONTENT across all error correction levels', async () => {
+    const encoder = await loadQrEncoder();
+    for (const level of [
+      QRErrorCorrectionLevel.L,
+      QRErrorCorrectionLevel.M,
+      QRErrorCorrectionLevel.Q,
+      QRErrorCorrectionLevel.H,
+    ]) {
+      const symbol = encoder.create(SAMPLE_CONTENT, { errorCorrectionLevel: level });
+      expect(SAMPLE_METRICS[level]).toEqual({
+        version: symbol.version,
+        moduleCount: symbol.modules.size,
+      });
+    }
+  });
+
+  it('measures the sample link synchronously from precomputed metrics and gives a width with inches', () => {
     render(<QRSizeCalculator />);
-    expect(await recommendedWidth()).toMatch(/^\d+(\.\d)? cm \(\d+(\.\d)? in\)$/);
+    expect(screen.getByTestId('recommended-width').textContent).toMatch(/^\d+(\.\d)? cm \(\d+(\.\d)? in\)$/);
     expect(screen.getByText(/version \d+ code, \d+ squares across/)).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(COMMON_WIDTHS_CM.length + 1);
   });
@@ -76,7 +93,7 @@ describe('QRSizeCalculator', () => {
     render(<QRSizeCalculator />);
     await recommendedWidth();
     fireEvent.change(screen.getByLabelText('What the code will hold'), { target: { value: 'x'.repeat(4000) } });
-    expect(screen.getByText(/more than one QR code can hold/)).toBeInTheDocument();
+    expect(await screen.findByText(/more than one QR code can hold/)).toBeInTheDocument();
   });
 
   it('wraps the print guidance table in a keyboard-focusable scrollable region with no accessibility violations', async () => {
@@ -108,7 +125,7 @@ describe('QRSizeCalculator', () => {
       target: { value: `https://example.com/${'segment/'.repeat(25)}` },
     });
     fireEvent.change(exactWidth, { target: { value: '1' } });
-    expect(screen.getByTestId('max-scan-distance')).toHaveTextContent('Too small to print reliably');
+    expect(await screen.findByTestId('max-scan-distance')).toHaveTextContent('Too small to print reliably');
     expect(screen.getByTestId('reverse-too-small')).toHaveTextContent(/Increase the width to at least/);
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -136,7 +153,7 @@ describe('QRSizeCalculator', () => {
       target: { value: 'https://qrcraftly.com/sized-handoff' },
     });
     fireEvent.click(screen.getByRole('radio', { name: 'High (H)' }));
-    fireEvent.click(screen.getByRole('button', { name: /Open in generator/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Open in generator/i }));
 
     expect(onOpenInGenerator).toHaveBeenCalledTimes(1);
     expect(onOpenInGenerator).toHaveBeenCalledWith('https://qrcraftly.com/sized-handoff', QRErrorCorrectionLevel.H);

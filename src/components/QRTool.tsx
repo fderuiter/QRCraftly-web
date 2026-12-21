@@ -21,7 +21,7 @@ import { ButtonLink } from "./ui/Button";
 import { Tooltip } from "./ui/Tooltip";
 import type { QRConfig } from '@/packages/core/types';
 import { CircleHelp } from 'lucide-react';
-import type { DownloadFormat } from './ExportOptions';
+import type { DownloadFormat } from './exportFormats';
 import { useExportFlow } from '@/hooks/useExportFlow';
 import { getJpegFlatteningMatte, isExportBackgroundTransparent } from '@/hooks/useQRDownload';
 import { useGeneratorPreview } from '@/hooks/useGeneratorPreview';
@@ -30,19 +30,28 @@ import { useCapabilities } from '@/hooks/useCapabilities';
 import { sidebarControls } from '@/registry';
 import { ToolWorkspaceLayout, ToolWorkspaceHeader } from './ToolWorkspaceLayout';
 import { usePageContent } from '@/data/PageContentContext';
-import { MiniPreview } from './MiniPreview';
 import type { ScanFix } from '@/packages/scannability/policy';
 import { fixPatch, resetPatch } from './generator/decisions';
-import { SafetyGateModal } from './generator/SafetyGateModal';
 import { PreviewCard } from './generator/PreviewCard';
 import { ExportBar } from './generator/ExportBar';
 import { GeneratorCommands, GeneratorCommandTriggers, type GeneratorCommandPanel } from './command/GeneratorCommands';
+import { useIsDesktopWorkspace } from '@/hooks/useIsDesktopWorkspace';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import { useTextEntryFocus } from '@/hooks/useTextEntryFocus';
 import { useWarmGeneratorCache } from '@/hooks/useServiceWorkerUpdate';
 
 // The phone wallet dialog (ADR 0048) loads only when it is opened.
 const WalletDialog = React.lazy(() => import('./wallet/WalletDialog'));
+
+// The scan-safety gate opens only when an export is blocked by a scannability warning.
+const SafetyGateModal = React.lazy(() =>
+  import('./generator/SafetyGateModal').then((module) => ({ default: module.SafetyGateModal }))
+);
+
+// The floating thumbnail is only needed on mobile viewports when the preview is not suppressed.
+const MiniPreview = React.lazy(() =>
+  import('./MiniPreview').then((module) => ({ default: module.MiniPreview }))
+);
 
 /** One-line promise under every generator heading. */
 const GENERATOR_SUBTITLE = 'Open source, no sign-up, never expires.';
@@ -76,6 +85,7 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
 
   const exportRowRef = useRef<HTMLDivElement>(null);
   const inputFocused = useTextEntryFocus(exportRowRef);
+  const isDesktop = useIsDesktopWorkspace();
   const { canShare } = useCapabilities();
   const [commandPanel, setCommandPanel] = useState<GeneratorCommandPanel>('closed');
 
@@ -102,7 +112,11 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
 
   return (
     <div className="w-full" id="top">
-      <SafetyGateModal open={gate.open} advice={gate.advice} onFix={handleFix} onCancel={gate.cancel} onConfirm={gate.confirm} />
+      {gate.open && (
+        <Suspense fallback={null}>
+          <SafetyGateModal open={gate.open} advice={gate.advice} onFix={handleFix} onCancel={gate.cancel} onConfirm={gate.confirm} />
+        </Suspense>
+      )}
       <ToolWorkspaceLayout
         controlsLabel="QR Code Settings"
         previewLabel="QR Code Preview"
@@ -168,8 +182,12 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
         panel={commandPanel}
         onPanelChange={setCommandPanel}
       />
-      {/* No thumbnail while there is no code to mirror: it would be an empty box. */}
-      <MiniPreview sourceRef={canvasRef} targetId={PREVIEW_ID} renderKey={debouncedConfig} suppressed={inputFocused || noVerdict} />
+      {/* No thumbnail while there is no code to mirror, while typing, or on desktop viewports. */}
+      {!isDesktop && !inputFocused && !noVerdict && (
+        <Suspense fallback={null}>
+          <MiniPreview sourceRef={canvasRef} targetId={PREVIEW_ID} renderKey={debouncedConfig} suppressed={false} />
+        </Suspense>
+      )}
 
       {/* Educational content: full width below the workspace, at article width. */}
       {belowControls.length > 0 && (

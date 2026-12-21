@@ -29,7 +29,6 @@ import { isStyleAtBaseline, resetStylePatch } from '../utils/styleFields';
 import { surpriseStyle, type StyleChoice } from '../utils/styleGallery';
 import { PatternControls } from './style-controls/PatternControls';
 import { ColorControls } from './style-controls/ColorControls';
-import { AdvancedControls } from './style-controls/AdvancedControls';
 import { Accordion, AccordionItem } from './ui/Accordion';
 import { Button } from './ui/Button';
 import { Skeleton } from './ui/Skeleton';
@@ -53,6 +52,9 @@ const MosaicControls = lazy(() => import('./style-controls/MosaicControls').then
 
 // Brand Templates starts closed on every page, so its gallery loads when the section is first opened.
 const BrandTemplateGallery = lazy(() => import('./style-controls/BrandTemplateGallery').then((module) => ({ default: module.BrandTemplateGallery })));
+
+// Advanced Mode starts closed on every page, so its controls load when the section is first opened.
+const AdvancedControls = lazy(() => import('./style-controls/AdvancedControls').then((module) => ({ default: module.AdvancedControls })));
 
 /**
  * Appearance sections the person has expanded or collapsed during this visit. Held in memory
@@ -139,6 +141,8 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
   const [logoOpened, setLogoOpened] = useState(logoOpenAtStart);
   const mosaicOpenAtStart = sectionOpenState.get('Mosaic Image') ?? presetOpen.includes('Mosaic Image');
   const [mosaicOpened, setMosaicOpened] = useState(mosaicOpenAtStart);
+  const advancedOpenAtStart = presetOpen.includes('Advanced Mode');
+  const [advancedOpened, setAdvancedOpened] = useState(advancedOpenAtStart);
   const containerRef = useRef<HTMLDivElement>(null);
   // Each press of the call to action counts up, so the section reopens even after the person closed it.
   const [openRequest, setOpenRequest] = useState<{ section: string; count: number; triggeredInput: boolean } | null>(null);
@@ -447,7 +451,22 @@ const StyleControls: React.FC<StyleControlsProps> = ({ config, onChange }) => {
       </AccordionItem>
 
       {/* 6. Advanced Mode (error correction, quiet zone margin) */}
-      <AdvancedControls config={config} onChange={onChange} />
+      <AccordionItem
+        title="Advanced Mode"
+        headingLevel={3}
+        panelId="advanced-settings-panel"
+        defaultOpen={advancedOpenAtStart}
+        onOpenChange={(open) => {
+          if (open) setAdvancedOpened(true);
+        }}
+        openRequest={requestFor('Advanced Mode')}
+      >
+        {advancedOpened && (
+          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+            <AdvancedControls config={config} onChange={onChange} />
+          </Suspense>
+        )}
+      </AccordionItem>
       </Accordion>
     </div>
   );

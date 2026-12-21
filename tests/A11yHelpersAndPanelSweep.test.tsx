@@ -84,7 +84,7 @@ describe('Modular Accessibility Test Helpers & Full Panel Sweep', () => {
     fireEvent.click(downloadBtn);
 
     // Verify warning dialog is open
-    expect(screen.getByText('This Code May Not Scan')).toBeInTheDocument();
+    expect(await screen.findByText('This Code May Not Scan')).toBeInTheDocument();
 
     // The dialog offers the matching fix first; close it without changing anything
     expect(screen.getByRole('button', { name: 'Use black on white' })).toBeInTheDocument();
@@ -189,9 +189,12 @@ describe('Modular Accessibility Test Helpers & Full Panel Sweep', () => {
   // Requirement 5 / AC 5: Programmatic Style Sections Expansion Helper
   it('utilizes custom helper to programmatically expand all style sections and checks interactive sequence compliance', async () => {
     const mockOnChange = vi.fn();
-    // Layout & Border is lazy-loaded. Load its module first, so findBy below waits for React and not
-    // for a cold transform on a busy CI shard, which ran past findBy's 1 s (#1608).
-    await import('@/components/style-controls/LayoutControls');
+    // Layout & Border and Advanced Mode are lazy-loaded. Load their modules first, so findBy below
+    // waits for React and not for a cold transform on a busy CI shard, which ran past findBy's 1 s (#1608).
+    await Promise.all([
+      import('@/components/style-controls/LayoutControls'),
+      import('@/components/style-controls/AdvancedControls'),
+    ]);
 
     // Initial configuration with Border disabled and Template Style as NONE
     const collapsedConfig: QRConfig = {
@@ -214,13 +217,13 @@ describe('Modular Accessibility Test Helpers & Full Panel Sweep', () => {
       templateStyle: TemplateStyle.SOLID_FRAME,
     };
     rerender(<StyleControls config={expandedConfig} onChange={mockOnChange} />);
-    // Layout & Border loads its controls the first time it opens.
+    // Layout & Border and Advanced Mode load their controls the first time they open.
     await screen.findByPlaceholderText('Headline (e.g. Scan Me!)');
 
     // Validate Advanced Mode has expanded
     const advancedToggle = screen.getByRole('button', { name: /Advanced Mode/i });
     expect(advancedToggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Error Correction Level')).toBeInTheDocument();
+    expect(await screen.findByText('Error Correction Level')).toBeInTheDocument();
 
     // Validate Border section has expanded
     expect(screen.getByLabelText('Style')).toBeInTheDocument();

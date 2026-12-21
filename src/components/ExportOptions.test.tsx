@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../../tests/utils/axe';
 import { QRType } from '@/packages/core/types';
-import { ExportOptions, clampSize, printHint, type DownloadFormat } from './ExportOptions';
+import { ExportOptions, printHint } from './ExportOptions';
+import { clampSize, type DownloadFormat } from './exportFormats';
 import { suggestFilename } from '@/hooks/useExportFlow';
 
 function renderOptions(format: DownloadFormat = 'png', size = 2048, variant?: 'popover' | 'sheet') {

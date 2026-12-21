@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.18.0] - 2026-12-19
 
 ### Features
+
 - Export vCard and MECard files from forms and spreadsheets (#2024) (`57f2de8`)
 - **discovery**: Expand llms.txt with docs, routes, and community links (#2018) (`5e4caaf`)
 - **pages**: Add developer and self-hosting links to About and Security (#2017) (`6f05e0d`)
@@ -36,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **a11y**: Add Disclosure primitive, fix RangeInput/ErrorBoundary, and add SC 2.5.8 guards (#1931) (`745b8f0`)
 
 ### Bug Fixes
+
 - **logo**: Preserve aspect ratio, fix SVG upload/export, and polish controls (#2006) (`8f0a6c2`)
 - **ui**: Use fluid tablet grid, inline chip check, and unified nav ownership (#1998) (`36af4c3`)
 - **file-transfer**: Add inline file list, focus restoration, and pre-transfer guards (#1997) (`4f20a82`)
@@ -58,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **file-transfer**: Restore keyboard focus, fix a11y gaps, and move mobile settings to secondary slot (#1932) (`3bb7116`)
 
 ### Performance
+
 - **ssr**: Keep static prose SSR-only with DOM hydration and lazy SPA fallback (#2015) (`2d7f7c8`)
 - **qr-matrix**: Split core renderer with on-demand style engine registry (#2013) (`b9578b4`)
 - **qr-canvas**: Capture flat preview directly and pool off-screen canvas (#2012) (`e22b757`)
@@ -68,6 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **optical-transfer**: Throttle receiver updates and crop tracked tile ROI (#1953) (`73aa8ea`)
 
 ### Maintenance
+
 - **metadata**: Simplify drift workflow and add immediate dispatch verification (#2019) (`99640c8`)
 - **modem**: Modularize crate internally and remove internal Clippy allows (#2016) (`df64925`)
 - **qr-export**: Split SvgContext into VectorContext frontend and pluggable backends (#2014) (`9e8e8f5`)

@@ -19,7 +19,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { clampSize, ExportOptions, FORMAT_LABELS, printHint } from '@/components/ExportOptions';
+import { ExportOptions, printHint } from '@/components/ExportOptions';
+import { clampSize, FORMAT_LABELS } from '@/components/exportFormats';
 import { ContrastBanner } from '@/components/style-controls/ContrastWarning';
 import { CTA_PRESETS } from '@/components/style-controls/FrameControls';
 import { MIN_CONTRAST_THRESHOLD, PATTERNS, PRESET_COLORS } from '@/constants';

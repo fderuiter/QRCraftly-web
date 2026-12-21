@@ -16,14 +16,15 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { type ComponentType, useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Share2, ChevronUp, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { DESKTOP_WORKSPACE_QUERY } from '@/components/ToolWorkspaceLayout';
-import { ExportOptions as DownloadOptions, FORMAT_LABELS, type DownloadFormat } from '@/components/ExportOptions';
+import { FORMAT_LABELS, type DownloadFormat } from '@/components/exportFormats';
+import type { ExportOptionsProps } from '@/components/ExportOptions';
+import { useIsDesktopWorkspace } from '@/hooks/useIsDesktopWorkspace';
 import { usePopoverDismiss } from '@/hooks/usePopoverDismiss';
 import type { ExportFlow } from '@/hooks/useExportFlow';
 import type { HealthScore } from '@/hooks/useScannability';
@@ -31,17 +32,28 @@ import { getExportRiskPolicy } from '@/utils/exportRiskPolicy';
 import { exportsOffNoteId } from './exportsOffNote';
 import { getScanVerdict, type ScannabilityStatus, type ScanVerdict } from '@/packages/scannability/policy';
 
-const subscribeDesktop = (onChange: () => void): (() => void) => {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
-  const list = window.matchMedia(DESKTOP_WORKSPACE_QUERY);
-  list.addEventListener('change', onChange);
-  return () => list.removeEventListener('change', onChange);
-};
+type ExportOptionsComponent = ComponentType<ExportOptionsProps>;
 
-const getDesktopSnapshot = (): boolean =>
-  typeof window === 'undefined' || typeof window.matchMedia !== 'function'
-    ? true
-    : window.matchMedia(DESKTOP_WORKSPACE_QUERY).matches;
+let cachedExportOptions: ExportOptionsComponent | null = null;
+let pendingExportOptions: Promise<ExportOptionsComponent> | null = null;
+
+// Download options open only on demand, keeping the panel out of first load while ensuring
+// aria-expanded="true" and keyboard Tab navigation never outrun the lazy chunk.
+function loadExportOptions(): Promise<ExportOptionsComponent> {
+  if (cachedExportOptions) return Promise.resolve(cachedExportOptions);
+  if (!pendingExportOptions) {
+    pendingExportOptions = import('@/components/ExportOptions')
+      .then((module) => {
+        cachedExportOptions = module.ExportOptions;
+        return module.ExportOptions;
+      })
+      .catch((error: unknown) => {
+        pendingExportOptions = null;
+        throw error;
+      });
+  }
+  return pendingExportOptions;
+}
 
 /** Scan-safety dot shown in the mobile action bar, in the same tone as the verdict pill. */
 const STATUS_DOT_CLASSES: Record<ScanVerdict, string> = {
@@ -86,9 +98,63 @@ export function ExportBar({
   const optionsOpen = options.open;
   const exportsOffReason = exportsOffNoteId(flow.exportsOff === 'refused', flow.exportsOff === 'empty');
   const setOptionsOpen = options.setOpen;
-  const closeOptions = useCallback(() => setOptionsOpen(false), [setOptionsOpen]);
-  const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktopSnapshot, () => true);
-  usePopoverDismiss({ open: optionsOpen && isDesktop, containerRef: rowRef, triggerRef: optionsButtonRef, onClose: closeOptions });
+  const [DownloadOptions, setDownloadOptions] = useState<ExportOptionsComponent | null>(() => cachedExportOptions);
+  const mountedRef = useRef(true);
+  const openingRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      openingRef.current = false;
+    };
+  }, []);
+
+  const prefetchDownloadOptions = useCallback(() => {
+    if (DownloadOptions) return;
+    void loadExportOptions()
+      .then((Component) => {
+        if (mountedRef.current) setDownloadOptions(() => Component);
+      })
+      .catch(() => undefined);
+  }, [DownloadOptions]);
+
+  useEffect(() => {
+    if (optionsOpen && !DownloadOptions) {
+      prefetchDownloadOptions();
+    }
+  }, [optionsOpen, DownloadOptions, prefetchDownloadOptions]);
+
+  const closeOptions = useCallback(() => {
+    openingRef.current = false;
+    setOptionsOpen(false);
+  }, [setOptionsOpen]);
+
+  const toggleOptions = useCallback(() => {
+    if (optionsOpen || openingRef.current) {
+      openingRef.current = false;
+      setOptionsOpen(false);
+      return;
+    }
+    if (DownloadOptions) {
+      setOptionsOpen(true);
+      return;
+    }
+    openingRef.current = true;
+    void loadExportOptions()
+      .then((Component) => {
+        if (!mountedRef.current || !openingRef.current) return;
+        openingRef.current = false;
+        setDownloadOptions(() => Component);
+        setOptionsOpen(true);
+      })
+      .catch(() => {
+        openingRef.current = false;
+      });
+  }, [optionsOpen, DownloadOptions, setOptionsOpen]);
+
+  const panelOpen = optionsOpen && DownloadOptions !== null;
+  const isDesktop = useIsDesktopWorkspace();
+  usePopoverDismiss({ open: panelOpen && isDesktop, containerRef: rowRef, triggerRef: optionsButtonRef, onClose: closeOptions });
 
   const onDownload = () => run('download');
   const onCopy = () => run('copy');
@@ -162,30 +228,36 @@ export function ExportBar({
               </>
             )}
          </Button>
-         <Tooltip content="Download options" disabled={optionsOpen}>
+         <Tooltip content="Download options" disabled={panelOpen}>
            <Button
               ref={optionsButtonRef}
               variant="secondary"
               size="bar"
               iconOnly
               aria-label="Download options"
-              aria-expanded={optionsOpen}
-              aria-controls={optionsOpen ? 'download-options' : undefined}
-              onClick={() => setOptionsOpen((open) => !open)}
+              aria-expanded={panelOpen}
+              aria-controls={panelOpen ? 'download-options' : undefined}
+              onPointerEnter={prefetchDownloadOptions}
+              onFocus={prefetchDownloadOptions}
+              onClick={toggleOptions}
            >
-              <ChevronUp className={`size-5 motion-safe:transition-transform ${optionsOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+              <ChevronUp className={`size-5 motion-safe:transition-transform ${panelOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
            </Button>
          </Tooltip>
-         {optionsOpen && isDesktop && <DownloadOptions {...downloadOptionsProps} />}
+         {panelOpen && isDesktop && (
+           <DownloadOptions {...downloadOptionsProps} />
+         )}
          <Modal
-            isOpen={optionsOpen && !isDesktop}
+            isOpen={panelOpen && !isDesktop}
             onClose={closeOptions}
             title="Download options"
             size="sheet"
             dismissOnBackdropClick
             closeLabel="Close download options"
          >
-            <DownloadOptions {...downloadOptionsProps} variant="sheet" />
+            {panelOpen && !isDesktop && (
+              <DownloadOptions {...downloadOptionsProps} variant="sheet" />
+            )}
          </Modal>
 
          <Tooltip content={copied ? 'Copied' : 'Copy image'}>

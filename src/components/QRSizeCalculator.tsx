@@ -18,7 +18,7 @@
 
 import { useEffect, useId, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { loadQrEncoder, QrEncodeError, type QrSymbolEncoder } from '@/packages/qr-matrix/encoder';
+import type { QrEncodeError, QrSymbolEncoder } from '@/packages/qr-matrix/encoder';
 import { Button } from '@/components/ui/Button';
 import { TextAreaField } from '@/components/ui/FormFields';
 import { TEXT_FIELD_CLASSES } from '@/components/ui/styles';
@@ -29,7 +29,15 @@ import { QRErrorCorrectionLevel } from '@/packages/core/types';
 import { formatDistance, formatDistanceBoth, formatWidth, getPrintGuidance, MIN_MODULE_MM, widthForDistance } from '@/utils/printGuidance';
 
 /** What the calculator starts with: a typical short link. */
-const SAMPLE_CONTENT = 'https://example.com/menu';
+export const SAMPLE_CONTENT = 'https://example.com/menu';
+
+/** Precomputed encoder output for {@link SAMPLE_CONTENT} across all error correction levels. */
+export const SAMPLE_METRICS: Record<QRErrorCorrectionLevel, { version: number; moduleCount: number }> = {
+  [QRErrorCorrectionLevel.L]: { version: 2, moduleCount: 25 },
+  [QRErrorCorrectionLevel.M]: { version: 2, moduleCount: 25 },
+  [QRErrorCorrectionLevel.Q]: { version: 3, moduleCount: 29 },
+  [QRErrorCorrectionLevel.H]: { version: 3, moduleCount: 29 },
+};
 /** Centimetres in an inch. */
 const CM_PER_INCH = 2.54;
 /** Centimetres in a foot. */
@@ -96,21 +104,31 @@ function formatDistanceForUnit(cm: number, unitSystem: UnitSystem): string {
   return `${feet} ft (${formatDistance(cm)})`;
 }
 
+interface LoadedEncoder {
+  encoder: QrSymbolEncoder;
+  QrEncodeError: typeof QrEncodeError;
+}
+
 /**
  * Measures the code the content would make, with the same encoder the generator uses.
- * @param encoder - The loaded encoder, or null while it loads.
+ * Uses precomputed metrics for {@link SAMPLE_CONTENT} so initial load fetches zero WebAssembly.
+ * @param loaded - The loaded encoder and error class, or null while it loads.
  * @param content - What the code holds.
  * @param level - Error correction level.
  * @returns The module count and version, or why there is none.
  */
-function measure(encoder: QrSymbolEncoder | null, content: string, level: QRErrorCorrectionLevel): Measured {
-  if (!encoder) return { kind: 'loading' };
+function measure(loaded: LoadedEncoder | null, content: string, level: QRErrorCorrectionLevel): Measured {
+  if (content === SAMPLE_CONTENT) {
+    const sample = SAMPLE_METRICS[level];
+    return { kind: 'ok', moduleCount: sample.moduleCount, version: sample.version };
+  }
   if (content.length === 0) return { kind: 'empty' };
+  if (!loaded) return { kind: 'loading' };
   try {
-    const symbol = encoder.create(content, { errorCorrectionLevel: level });
+    const symbol = loaded.encoder.create(content, { errorCorrectionLevel: level });
     return { kind: 'ok', moduleCount: symbol.modules.size, version: symbol.version };
   } catch (error) {
-    if (error instanceof QrEncodeError && error.kind === 'too-long') return { kind: 'too-long' };
+    if (error instanceof loaded.QrEncodeError && error.kind === 'too-long') return { kind: 'too-long' };
     return { kind: 'failed' };
   }
 }
@@ -124,7 +142,7 @@ function measure(encoder: QrSymbolEncoder | null, content: string, level: QRErro
  * @returns The calculator.
  */
 export function QRSizeCalculator({ onOpenInGenerator }: QRSizeCalculatorProps = {}) {
-  const [encoder, setEncoder] = useState<QrSymbolEncoder | null>(null);
+  const [loadedEncoder, setLoadedEncoder] = useState<LoadedEncoder | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [content, setContent] = useState(SAMPLE_CONTENT);
   const [level, setLevel] = useState<QRErrorCorrectionLevel>(QRErrorCorrectionLevel.M);
@@ -139,22 +157,25 @@ export function QRSizeCalculator({ onOpenInGenerator }: QRSizeCalculatorProps = 
   const resultTitleId = useId();
   const tableCaptionId = useId();
 
+  const needsEncoder = content !== SAMPLE_CONTENT && content.length > 0;
+
   useEffect(() => {
+    if (!needsEncoder || loadedEncoder || loadFailed) return;
     let active = true;
-    loadQrEncoder().then(
-      (loaded) => {
-        if (active) setEncoder(loaded);
-      },
-      () => {
+    void import('@/packages/qr-matrix/encoder')
+      .then(async (mod) => {
+        const encoder = await mod.loadQrEncoder();
+        if (active) setLoadedEncoder({ encoder, QrEncodeError: mod.QrEncodeError });
+      })
+      .catch(() => {
         if (active) setLoadFailed(true);
-      },
-    );
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [needsEncoder, loadedEncoder, loadFailed]);
 
-  const measured = loadFailed ? FAILED : measure(encoder, content, level);
+  const measured = needsEncoder && loadFailed ? FAILED : measure(loadedEncoder, content, level);
 
   const isForward = mode === 'forward';
   const isMetric = unitSystem === 'metric';

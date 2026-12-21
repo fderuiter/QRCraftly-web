@@ -1,7 +1,7 @@
 import { QRErrorCorrectionLevel } from '@/packages/core/types';
 import { PATTERNS, PRESET_COLORS, buildPresetColorPatch } from '../../constants';
 import type { QRStore } from '../../context/QRContext';
-import type { DownloadFormat } from '../ExportOptions';
+import type { DownloadFormat } from '../exportFormats';
 import { resetPatch } from '../generator/decisions';
 import { isStyleAtBaseline, resetStylePatch } from '../../utils/styleFields';
 import { surpriseStyle } from '../../utils/styleGallery';
