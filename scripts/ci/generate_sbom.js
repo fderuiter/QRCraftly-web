@@ -740,6 +740,8 @@ export function generateSbom({
 
   // Record any browser-shipped packages vendored inside build tools (present in
   // shipped-packages.json but not standalone entries in pnpm-lock.yaml, e.g. @rollup/plugin-commonjs).
+  /** @type {Array<{ bomRef: string; bundledIn: string }>} */
+  const vendoredComponents = [];
   for (const shippedName of [...shippedPackages].sort(compareLex)) {
     if (resolvedNpmNames.has(shippedName)) continue;
     const vendored =
@@ -750,6 +752,7 @@ export function generateSbom({
       );
     }
     const purl = buildNpmPurl(shippedName, vendored.version);
+    vendoredComponents.push({ bomRef: purl, bundledIn: vendored.bundledIn });
     components.push({
       type: 'library',
       'bom-ref': purl,
@@ -828,6 +831,21 @@ export function generateSbom({
   /** @type {Array<{ ref: string; dependsOn: string[] }>} */
   const dependencies = [];
 
+  /** @type {Map<string, string[]>} */
+  const vendoredByParent = new Map();
+  /** @type {Set<string>} */
+  const matchedVendoredParents = new Set();
+  for (const vendored of vendoredComponents) {
+    const refs = vendoredByParent.get(vendored.bundledIn) ?? [];
+    refs.push(vendored.bomRef);
+    vendoredByParent.set(vendored.bundledIn, refs);
+  }
+  for (const npmPkg of npmPackages) {
+    if (npmKeyToBomRef.has(npmPkg.key) && vendoredByParent.has(npmPkg.name)) {
+      matchedVendoredParents.add(npmPkg.name);
+    }
+  }
+
   const rootDependsOn = new Set();
   for (const depKey of rootDependencies) {
     const depRef = npmKeyToBomRef.get(depKey);
@@ -835,6 +853,11 @@ export function generateSbom({
   }
   for (const crateRef of cargoNameToBomRef.values()) {
     rootDependsOn.add(crateRef);
+  }
+  for (const vendored of vendoredComponents) {
+    if (!matchedVendoredParents.has(vendored.bundledIn)) {
+      rootDependsOn.add(vendored.bomRef);
+    }
   }
   dependencies.push({
     ref: rootBomRef,
@@ -845,11 +868,18 @@ export function generateSbom({
     const ref = npmKeyToBomRef.get(npmPkg.key);
     if (!ref) continue;
     const rawDeps = snapshotDependencies.get(npmPkg.key) ?? new Set();
-    const resolvedDeps = [...rawDeps]
-      .map((depKey) => npmKeyToBomRef.get(depKey))
-      .filter((depRef) => typeof depRef === 'string')
-      .sort(compareLex);
+    const extraVendored = vendoredByParent.get(npmPkg.name) ?? [];
+    const resolvedDeps = [
+      ...[...rawDeps]
+        .map((depKey) => npmKeyToBomRef.get(depKey))
+        .filter((depRef) => typeof depRef === 'string'),
+      ...extraVendored,
+    ].sort(compareLex);
     dependencies.push({ ref, dependsOn: [...new Set(resolvedDeps)] });
+  }
+
+  for (const vendored of vendoredComponents) {
+    dependencies.push({ ref: vendored.bomRef, dependsOn: [] });
   }
 
   for (const crate of cargoPackages) {

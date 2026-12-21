@@ -185,6 +185,22 @@ describe('generate_sbom', () => {
       expect(getProp(commonjsComp!, 'qrcraftly:vendored')).toBe('true');
       expect(getProp(commonjsComp!, 'qrcraftly:bundled-in')).toBe('vite');
 
+      // Every library component (including vendored @rollup/plugin-commonjs) has a dependencies[] node,
+      // and vendored @rollup/plugin-commonjs is linked under vite's dependsOn array.
+      const depByRef = new Map(bom.dependencies.map((d) => [d.ref, d]));
+      const libraryComponents = bom.components.filter((c) => c.type === 'library');
+      for (const lib of libraryComponents) {
+        expect(depByRef.has(lib['bom-ref'])).toBe(true);
+      }
+      const commonjsDep = depByRef.get(commonjsComp!['bom-ref']);
+      expect(commonjsDep).toEqual({ ref: commonjsComp!['bom-ref'], dependsOn: [] });
+      const viteComps = bom.components.filter((c) => c.name === 'vite' && c.purl?.startsWith('pkg:npm/'));
+      expect(viteComps.length).toBeGreaterThan(0);
+      for (const viteComp of viteComps) {
+        const viteDep = depByRef.get(viteComp['bom-ref']);
+        expect(viteDep?.dependsOn).toContain(commonjsComp!['bom-ref']);
+      }
+
       // Dev-only packages are labeled as dev / excluded and carry SPDX licenses when installed.
       const vitestComp = bom.components.find((c) => c.name === 'vitest' && c.purl?.startsWith('pkg:npm/'));
       expect(vitestComp).toBeDefined();
@@ -385,6 +401,17 @@ describe('generate_sbom', () => {
       expect(vendored?.purl).toBe('pkg:npm/%40rollup/plugin-commonjs@28.0.3');
       expect(vendored?.licenses).toEqual([{ license: { id: 'MIT' } }]);
       expect(getProp(vendored!, 'qrcraftly:bundled-in')).toBe('vite');
+      const synthDepByRef = new Map(bom.dependencies.map((d) => [d.ref, d]));
+      for (const lib of bom.components.filter((c) => c.type === 'library')) {
+        expect(synthDepByRef.has(lib['bom-ref'])).toBe(true);
+      }
+      expect(synthDepByRef.get(vendored!['bom-ref'])).toEqual({
+        ref: vendored!['bom-ref'],
+        dependsOn: [],
+      });
+      // When no vite entry exists in pnpm-lock.yaml, the vendored component links from rootDependsOn.
+      const synthRootDep = synthDepByRef.get(bom.metadata.component['bom-ref']);
+      expect(synthRootDep?.dependsOn).toContain(vendored!['bom-ref']);
 
       // Fail closed when a shipped lockfile package lacks a license field.
       fs.writeFileSync(reactPkgPath, JSON.stringify({ name: 'react', version: '19.2.8' }), 'utf8');

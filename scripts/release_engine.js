@@ -590,6 +590,7 @@ export function formatReleaseNotes(version, changelogBody, previousVersion = nul
     'sha256sum -c SHA256SUMS',
     `gh attestation verify ${archive} --repo fderuiter/QRCraftly-web`,
     'gh attestation verify MANIFEST.sha256 --repo fderuiter/QRCraftly-web',
+    `gh attestation verify ${sbom} --repo fderuiter/QRCraftly-web`,
     `gh attestation verify ${archive} --repo fderuiter/QRCraftly-web --predicate-type https://cyclonedx.org/bom`,
     '```',
   ].join('\n');

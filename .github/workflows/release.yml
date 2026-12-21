@@ -711,6 +711,7 @@ jobs:
           subject-path: |
             qrcraftly-v${{ needs.build.outputs.version }}.tar.gz
             MANIFEST.sha256
+            qrcraftly-v${{ needs.build.outputs.version }}.cdx.json
 
       - name: Generate SBOM attestation
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
@@ -816,9 +817,20 @@ jobs:
             if (!Array.isArray(bom.components) || bom.components.length === 0) {
               throw new Error("SBOM has no components");
             }
+            if (!Array.isArray(bom.dependencies) || bom.dependencies.length === 0) {
+              throw new Error("SBOM has no dependencies");
+            }
+            const depRefs = new Set(bom.dependencies.map((d) => d.ref));
+            const missingDeps = bom.components
+              .filter((c) => c.type === "library" && !depRefs.has(c["bom-ref"]))
+              .map((c) => c["bom-ref"]);
+            if (missingDeps.length > 0) {
+              throw new Error(`SBOM library components missing from dependencies: ${missingDeps.join(", ")}`);
+            }
           '
           gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO"
           gh attestation verify "$MANIFEST_PATH" --repo "$GH_REPO"
+          gh attestation verify "$SBOM_PATH" --repo "$GH_REPO"
           gh attestation verify "$ARCHIVE_PATH" --repo "$GH_REPO" --predicate-type https://cyclonedx.org/bom
           mkdir -p .release-artifact/extracted
           tar -xzf "$ARCHIVE_PATH" -C .release-artifact/extracted
