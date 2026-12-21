@@ -24,6 +24,7 @@ const BANNED_STORAGE_APIS = new Set([
   'indexedDB',
   'cookie',
   'document.cookie',
+  'cookieStore',
   'caches',
 ]);
 
@@ -31,6 +32,7 @@ const BANNED_STORAGE_APIS = new Set([
 const BANNED_PROPERTY_STORAGE_APIS = new Set([
   'sessionStorage',
   'indexedDB',
+  'cookieStore',
   'caches',
   'getDirectory',
 ]);
@@ -64,6 +66,8 @@ const SENSITIVE_BINDING_KINDS = new Set([
   'document',
   'localStorage',
   'storageMethod',
+  'storageConstructor',
+  'storagePrototype',
   'navigator',
   'navigatorStorage',
   'function',
@@ -419,6 +423,7 @@ export function auditStorageFile(filePath) {
       if (name === 'document') return { kind: 'document' };
       if (name === 'localStorage') return { kind: 'localStorage' };
       if (name === 'navigator') return { kind: 'navigator' };
+      if (name === 'Storage') return { kind: 'storageConstructor' };
       return null;
     }
 
@@ -430,11 +435,18 @@ export function auditStorageFile(filePath) {
         if (GLOBAL_RECEIVERS.has(prop)) return { kind: 'global' };
         if (prop === 'document') return { kind: 'document' };
         if (prop === 'navigator') return { kind: 'navigator' };
+        if (prop === 'Storage') return { kind: 'storageConstructor' };
+      }
+      if (receiver?.kind === 'storageConstructor' && prop === 'prototype') {
+        return { kind: 'storagePrototype' };
       }
       if (receiver?.kind === 'navigator' && prop === 'storage') {
         return { kind: 'navigatorStorage' };
       }
-      if (receiver?.kind === 'localStorage' && STANDARD_STORAGE_METHODS.has(prop)) {
+      if (
+        (receiver?.kind === 'localStorage' || receiver?.kind === 'storagePrototype') &&
+        STANDARD_STORAGE_METHODS.has(prop)
+      ) {
         return { kind: 'storageMethod', method: prop };
       }
       return null;
@@ -449,11 +461,18 @@ export function auditStorageFile(filePath) {
         if (GLOBAL_RECEIVERS.has(prop)) return { kind: 'global' };
         if (prop === 'document') return { kind: 'document' };
         if (prop === 'navigator') return { kind: 'navigator' };
+        if (prop === 'Storage') return { kind: 'storageConstructor' };
+      }
+      if (receiver?.kind === 'storageConstructor' && prop === 'prototype') {
+        return { kind: 'storagePrototype' };
       }
       if (receiver?.kind === 'navigator' && prop === 'storage') {
         return { kind: 'navigatorStorage' };
       }
-      if (receiver?.kind === 'localStorage' && STANDARD_STORAGE_METHODS.has(prop)) {
+      if (
+        (receiver?.kind === 'localStorage' || receiver?.kind === 'storagePrototype') &&
+        STANDARD_STORAGE_METHODS.has(prop)
+      ) {
         return { kind: 'storageMethod', method: prop };
       }
       return null;
@@ -461,9 +480,12 @@ export function auditStorageFile(filePath) {
 
     if (ts.isCallExpression(expr)) {
       const callee = unwrapExpression(expr.expression);
-      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') {
+      const isBindCall =
+        (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') ||
+        (ts.isElementAccessExpression(callee) && evaluateExpression(callee.argumentExpression, scope) === 'bind');
+      if (isBindCall) {
         const target = classifyExpression(callee.expression, scope);
-        if (target?.kind === 'storageMethod') {
+        if (target?.kind === 'storageMethod' && expr.arguments.length <= 1) {
           return target;
         }
       }
@@ -577,7 +599,22 @@ export function auditStorageFile(filePath) {
       if (propName === 'localStorage') return { kind: 'localStorage' };
       if (propName === 'document') return { kind: 'document' };
       if (propName === 'navigator') return { kind: 'navigator' };
+      if (propName === 'Storage') return { kind: 'storageConstructor' };
       if (propName !== null && GLOBAL_RECEIVERS.has(propName)) return { kind: 'global' };
+      return null;
+    }
+
+    if (sourceBinding.kind === 'storageConstructor') {
+      if (propName === 'prototype') {
+        return { kind: 'storagePrototype' };
+      }
+      return null;
+    }
+
+    if (sourceBinding.kind === 'storagePrototype') {
+      if (propName !== null && STANDARD_STORAGE_METHODS.has(propName)) {
+        return { kind: 'storageMethod', method: propName };
+      }
       return null;
     }
 
@@ -963,22 +1000,40 @@ export function auditStorageFile(filePath) {
         }
       }
 
-      // 3c. Indirect invocation via .call(storage, key, ...) or .apply(storage, [key, ...]) on a tracked Storage method
-      if (!handled && ts.isPropertyAccessExpression(expr) && (expr.name.text === 'call' || expr.name.text === 'apply')) {
-        const fnBinding = classifyExpression(expr.expression, scope);
-        if (fnBinding?.kind === 'storageMethod' && STORAGE_KEY_METHODS.has(fnBinding.method)) {
-          if (expr.name.text === 'call' && node.arguments.length > 1) {
-            validateStorageKeyCall(node, fnBinding.method, node.arguments[1], scope);
-          } else if (expr.name.text === 'apply' && node.arguments.length > 1) {
-            const argsArray = unwrapExpression(node.arguments[1]);
-            if (ts.isArrayLiteralExpression(argsArray) && argsArray.elements.length > 0) {
-              validateStorageKeyCall(node, fnBinding.method, argsArray.elements[0], scope);
-            } else {
+      // 3c. Indirect invocation via .call(storage, key, ...), .apply(storage, [key, ...]), or .bind(storage, key, ...) on a tracked Storage method
+      if (!handled) {
+        let indirectMethod = null;
+        let indirectTarget = null;
+        if (ts.isPropertyAccessExpression(expr)) {
+          indirectMethod = expr.name.text;
+          indirectTarget = expr.expression;
+        } else if (ts.isElementAccessExpression(expr)) {
+          indirectMethod = evaluateExpression(expr.argumentExpression, scope);
+          indirectTarget = expr.expression;
+        }
+
+        if (indirectMethod === 'call' || indirectMethod === 'apply' || indirectMethod === 'bind') {
+          const fnBinding = classifyExpression(indirectTarget, scope);
+          if (fnBinding?.kind === 'storageMethod' && STORAGE_KEY_METHODS.has(fnBinding.method)) {
+            if (node.arguments.length === 1 && ts.isSpreadElement(node.arguments[0])) {
               addViolation(
                 node,
                 'Unresolvable Dynamic Storage Key',
                 `Storage call '${fnBinding.method}' uses an unresolvable or dynamic storage key. All persistent storage keys must be statically allowlisted.`
               );
+            } else if ((indirectMethod === 'call' || indirectMethod === 'bind') && node.arguments.length > 1) {
+              validateStorageKeyCall(node, fnBinding.method, node.arguments[1], scope);
+            } else if (indirectMethod === 'apply' && node.arguments.length > 1) {
+              const argsArray = unwrapExpression(node.arguments[1]);
+              if (ts.isArrayLiteralExpression(argsArray) && argsArray.elements.length > 0) {
+                validateStorageKeyCall(node, fnBinding.method, argsArray.elements[0], scope);
+              } else {
+                addViolation(
+                  node,
+                  'Unresolvable Dynamic Storage Key',
+                  `Storage call '${fnBinding.method}' uses an unresolvable or dynamic storage key. All persistent storage keys must be statically allowlisted.`
+                );
+              }
             }
           }
         }
