@@ -75,11 +75,11 @@ function CameraOffState() {
 function ScanTarget() {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-      <div className="relative size-64 rounded-3xl border-2 border-dashed border-teal-500/80 bg-transparent shadow-spotlight">
-        <div className="absolute top-0 left-0 size-6 -translate-1 rounded-tl-lg border-t-4 border-l-4 border-teal-400" />
-        <div className="absolute top-0 right-0 size-6 translate-x-1 -translate-y-1 rounded-tr-lg border-t-4 border-r-4 border-teal-400" />
-        <div className="absolute bottom-0 left-0 size-6 -translate-x-1 translate-y-1 rounded-bl-lg border-b-4 border-l-4 border-teal-400" />
-        <div className="absolute right-0 bottom-0 size-6 translate-1 rounded-br-lg border-r-4 border-b-4 border-teal-400" />
+      <div className="relative size-64 rounded-3xl border-2 border-dashed border-camera-guide/80 bg-transparent shadow-spotlight">
+        <div className="absolute top-0 left-0 size-6 -translate-1 rounded-tl-lg border-t-4 border-l-4 border-camera-bracket" />
+        <div className="absolute top-0 right-0 size-6 translate-x-1 -translate-y-1 rounded-tr-lg border-t-4 border-r-4 border-camera-bracket" />
+        <div className="absolute bottom-0 left-0 size-6 -translate-x-1 translate-y-1 rounded-bl-lg border-b-4 border-l-4 border-camera-bracket" />
+        <div className="absolute right-0 bottom-0 size-6 translate-1 rounded-br-lg border-r-4 border-b-4 border-camera-bracket" />
       </div>
     </div>
   );
@@ -108,7 +108,7 @@ export function ReceiveViewport({ receiverMode, scanning, complete, completion, 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const live = scanning || (receiverMode === 'file' && videoFile);
   return (
-    <div ref={viewportRef} className={`relative w-full overflow-hidden rounded-2xl ${!live && !complete ? '' : 'border border-line-subtle bg-slate-950'} ${complete ? '' : 'aspect-square'}`}>
+    <div ref={viewportRef} className={`relative w-full overflow-hidden rounded-2xl ${!live && !complete ? '' : 'border border-line-subtle bg-camera-surface'} ${complete ? '' : 'aspect-square'}`}>
       {completion ?? (live ? (
         <>
           <video

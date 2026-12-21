@@ -17,7 +17,16 @@
 */
 
 import React, { useMemo } from 'react';
-import { type QRConfig, type FrameStyle, type FramePosition, type FrameIcon, type FrameFontFamily, FRAME_FONT_FAMILIES } from '@/packages/core/types';
+import {
+  type QRConfig,
+  type FrameStyle,
+  type FrameIcon,
+  type FrameFontFamily,
+  FRAME_STYLES,
+  FRAME_POSITIONS,
+  FRAME_ICONS,
+  FRAME_FONT_FAMILIES,
+} from '@/packages/core/types';
 import { SelectField, TextField } from '../ui/FormFields';
 import { ColorInput } from '../ui/ColorInput';
 import { Button } from '../ui/Button';
@@ -77,7 +86,8 @@ export const FrameControls: React.FC<FrameControlsProps> = ({ config, onChange }
           label="Frame Shape"
           value={frameStyle}
           onChange={(e) => {
-            const nextStyle = e.target.value as FrameStyle;
+            const nextStyle = FRAME_STYLES.find((v) => v === e.target.value);
+            if (!nextStyle) return;
             if (nextStyle !== 'none' && !config.frameText?.trim()) {
               onChange({ frameStyle: nextStyle, frameText: 'SCAN ME' });
             } else {
@@ -100,7 +110,10 @@ export const FrameControls: React.FC<FrameControlsProps> = ({ config, onChange }
                 id="frame-position"
                 label="Position"
                 value={config.framePosition || 'bottom'}
-                onChange={(e) => onChange({ framePosition: e.target.value as FramePosition })}
+                onChange={(e) => {
+                  const framePosition = FRAME_POSITIONS.find((v) => v === e.target.value);
+                  if (framePosition) onChange({ framePosition });
+                }}
               >
                 <option value="bottom">Bottom</option>
                 <option value="top">Top</option>
@@ -112,7 +125,10 @@ export const FrameControls: React.FC<FrameControlsProps> = ({ config, onChange }
                 id="frame-icon"
                 label="Badge Icon"
                 value={config.frameIcon || 'none'}
-                onChange={(e) => onChange({ frameIcon: e.target.value as FrameIcon })}
+                onChange={(e) => {
+                  const frameIcon = FRAME_ICONS.find((v) => v === e.target.value);
+                  if (frameIcon) onChange({ frameIcon });
+                }}
               >
                 <option value="none">None</option>
                 <option value="scan">QR Scan</option>

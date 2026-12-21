@@ -101,26 +101,16 @@ const FALLBACK_RESET_FIELDS: ReadonlyArray<keyof QRConfig> = ['type', 'value', '
 
 function shallowEqualConfig(a: Partial<QRConfig>, b: Partial<QRConfig>): boolean {
   if (a === b) return true;
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof QRConfig)[]);
-  for (const key of keys) {
-    if (!Object.is(a[key], b[key])) return false;
+  const entriesA = new Map<string, unknown>(Object.entries(a));
+  const entriesB = new Map<string, unknown>(Object.entries(b));
+  for (const [key, value] of entriesA) {
+    if (!Object.is(value, entriesB.get(key))) return false;
+  }
+  for (const [key, value] of entriesB) {
+    if (!entriesA.has(key) && !Object.is(undefined, value)) return false;
   }
   return true;
 }
-
-/**
- * Fields that carry QR content or free text a visitor typed. They are never retained
- * across routes; each generator route starts with its own content.
- */
-const NON_RETAINED_FIELDS: ReadonlySet<keyof QRConfig> = new Set<keyof QRConfig>([
-  'type',
-  'value',
-  'animationValues',
-  'isAnimating',
-  'borderText',
-  'templateHeadline',
-  'templateSubtext',
-]);
 
 /**
  * Appearance-only settings and undo/redo stacks kept in volatile module memory so they
@@ -131,13 +121,21 @@ let retainedAppearance: Partial<QRConfig> | null = null;
 let retainedPast: Partial<QRConfig>[] = [];
 let retainedFuture: Partial<QRConfig>[] = [];
 
+/**
+ * Omits QR content and free-text fields that a visitor typed; those are never retained
+ * across routes, as each generator route starts with its own content.
+ */
 function pickAppearance(config: QRConfig): Partial<QRConfig> {
-  const appearance: Partial<QRConfig> = {};
-  for (const key of Object.keys(config) as (keyof QRConfig)[]) {
-    if (!NON_RETAINED_FIELDS.has(key)) {
-      (appearance as Record<string, unknown>)[key] = config[key];
-    }
-  }
+  const {
+    type: _type,
+    value: _value,
+    animationValues: _animationValues,
+    isAnimating: _isAnimating,
+    borderText: _borderText,
+    templateHeadline: _templateHeadline,
+    templateSubtext: _templateSubtext,
+    ...appearance
+  } = config;
   return appearance;
 }
 

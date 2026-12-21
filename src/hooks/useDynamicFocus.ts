@@ -88,7 +88,8 @@ export function useDynamicFocus<T extends HTMLElement = HTMLDivElement>(_depende
     }, 150);
 
     const handleFocusIn = (e: FocusEvent) => {
-      const target = e.target as HTMLElement;
+      if (!(e.target instanceof HTMLElement)) return;
+      const target = e.target;
       if (target === document.body) {
         if (lastFocusedRef.current && (!lastFocusedRef.current.isConnected || !document.body.contains(lastFocusedRef.current))) {
           // Ignore this browser-default focus reset to preserve the unmounted element's reference
@@ -220,14 +221,15 @@ export function useDynamicFocus<T extends HTMLElement = HTMLDivElement>(_depende
 
         // Programmatically move focus directly to the first newly mounted field,
         // unless the user is actively typing in a remaining text input.
-        const activeElement = document.activeElement as HTMLElement;
-        const isUserTypingInTextInput = activeElement && 
-          (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA') &&
-          !['radio', 'checkbox', 'submit', 'button', 'image', 'reset', 'file'].includes((activeElement as HTMLInputElement).type || '');
-        const isUserFocusingTab = activeElement && (
-          activeElement.getAttribute('role') === 'tab' || 
-          activeElement.closest('[role="tablist"]') !== null
-        );
+        const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const isUserTypingInTextInput =
+          activeElement instanceof HTMLTextAreaElement ||
+          (activeElement instanceof HTMLInputElement &&
+            !['radio', 'checkbox', 'submit', 'button', 'image', 'reset', 'file'].includes(activeElement.type || ''));
+        const isUserFocusingTab =
+          activeElement !== null &&
+          (activeElement.getAttribute('role') === 'tab' ||
+            activeElement.closest('[role="tablist"]') !== null);
 
         // Only follow the user's own action inside the panel. A field that arrives on its own,
         // such as a lazily loaded form on a slow connection, must not pull focus from the site

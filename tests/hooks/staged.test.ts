@@ -443,7 +443,7 @@ describe('scripts/hooks/staged.config.js', () => {
         files: false,
       },
     ]);
-    for (const file of ['eslint.config.js', 'eslint/rules/exec-through-helper.js', 'eslint/legacy-type-assertions.js']) {
+    for (const file of ['eslint.config.js', 'eslint/rules/exec-through-helper.js', 'eslint/node-globals.js']) {
       expect(eslintConfigRule?.match(file), `should match ${file}`).toBe(true);
     }
     for (const file of ['src/App.tsx', 'README.md', 'scripts/lint.js', 'docs/eslint.config.js']) {
