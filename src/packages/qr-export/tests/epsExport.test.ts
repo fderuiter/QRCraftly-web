@@ -264,4 +264,74 @@ describe('Direct SvgScene EPS export parity and DOMParser avoidance', () => {
     expect(tallMatch).not.toBeNull();
     expect(Number(tallMatch![1]) / Number(tallMatch![2])).toBeCloseTo(0.25, 2);
   });
+
+  it('deduplicates repeated SceneImage entries by href and emits valid LUT hex output', async () => {
+    const href = 'data:image/png;base64,AA==';
+    const decodeSpy = vi.fn(async (_h: string, width: number, height: number) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = i & 0xff;
+        data[i + 1] = (i * 3) & 0xff;
+        data[i + 2] = 0xab;
+        data[i + 3] = 255;
+      }
+      return { width, height, data };
+    });
+
+    const eps = await renderSceneToEps(
+      {
+        width: 200,
+        height: 200,
+        title: 'Duplicate Logo Scene',
+        elements: [
+          { kind: 'image', href, x: 10, y: 10, width: 20, height: 20, matrix: null, clips: [] },
+          { kind: 'image', href, x: 100, y: 120, width: 30, height: 30, matrix: null, clips: [] },
+        ],
+      },
+      { decodeImage: decodeSpy }
+    );
+
+    expect(decodeSpy).toHaveBeenCalledTimes(1);
+    expect(eps.match(/\/qrImg1D \[/g)).toHaveLength(1);
+    expect(eps).not.toContain('/qrImg2D');
+    expect(eps.match(/\/qrImg1I 0 def/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(eps).toContain('10 10 translate 20 20 scale');
+    expect(eps).toContain('100 120 translate 30 30 scale');
+    const hexBlock = /<([0-9a-f\n]+)>/.exec(eps);
+    expect(hexBlock).not.toBeNull();
+    const hexDigits = hexBlock ? hexBlock[1].replace(/\n/g, '') : '';
+    expect(hexDigits.length).toBeGreaterThan(0);
+    expect(hexDigits.length % 2).toBe(0);
+  });
+
+  it('reuses predecodedImages in renderSceneToEps without invoking decodeImage', async () => {
+    const href = 'data:image/png;base64,BB==';
+    const decodeSpy = vi.fn();
+    const predecodedImages = new Map([
+      [
+        href,
+        {
+          width: 2,
+          height: 2,
+          rgb: new Uint8Array(12).fill(0x7f),
+          alpha: null,
+          deflatedRgb: new Uint8Array([0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]),
+        },
+      ],
+    ]);
+
+    const eps = await renderSceneToEps(
+      {
+        width: 100,
+        height: 100,
+        title: 'Predecoded EPS',
+        elements: [{ kind: 'image', href, x: 5, y: 5, width: 10, height: 10, matrix: null, clips: [] }],
+      },
+      { decodeImage: decodeSpy, predecodedImages }
+    );
+
+    expect(decodeSpy).not.toHaveBeenCalled();
+    expect(eps).toContain('<789c030000000001>');
+    expect(eps).toContain('qrImg1P /FlateDecode filter');
+  });
 });

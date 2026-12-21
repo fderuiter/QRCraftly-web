@@ -515,6 +515,77 @@ describe('renderMosaic', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('reuses the pooled scratch canvas and ImageData across same-size renders, zeroes skipped cells, and resizes on grid change', () => {
+    const smallModules = encode('small', 'M');
+    const largeModules = encode('https://qrcraftly.com/a-much-longer-payload-for-larger-qr-version', 'H');
+    const smallPlan = planMosaic(smallModules, makeImage('gradient'), { mode: 'tiles', contrast: 0.7 });
+    const largePlan = planMosaic(largeModules, makeImage('gradient'), { mode: 'tiles', contrast: 0.7 });
+    expect(largePlan.moduleCount).toBeGreaterThan(smallPlan.moduleCount);
+
+    let constructedCount = 0;
+    const createImageData = vi.fn((w: number, h: number) => ({
+      width: w,
+      height: h,
+      data: new Uint8ClampedArray(w * h * 4),
+    }));
+    let lastBlitted: Uint8ClampedArray | null = null;
+    const putImageData = vi.fn((img: { data: Uint8ClampedArray }) => {
+      lastBlitted = img.data.slice();
+    });
+
+    class PooledOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(w: number, h: number) {
+        constructedCount++;
+        this.width = w;
+        this.height = h;
+      }
+      getContext(type: string) {
+        if (type !== '2d') return null;
+        return { createImageData, putImageData };
+      }
+    }
+
+    vi.stubGlobal('OffscreenCanvas', PooledOffscreenCanvas);
+    try {
+      const drawImage = vi.fn();
+      const ctx = {
+        imageSmoothingEnabled: true,
+        getImageData: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        drawImage,
+        fill: vi.fn(),
+        beginPath: vi.fn(),
+        rect: vi.fn(),
+        fillStyle: '',
+      } as unknown as RenderSurface;
+
+      // First render: allocates 1 canvas and 1 ImageData
+      renderMosaic(ctx, smallPlan, 0, 0, 2);
+      expect(constructedCount).toBe(1);
+      expect(createImageData).toHaveBeenCalledTimes(1);
+      expect(lastBlitted?.[3]).toBe(255);
+
+      // Second render at same grid with module (0, 0) skipped: reuses both canvas and ImageData and zeroes (0, 0)
+      renderMosaic(ctx, smallPlan, 0, 0, 2, (r, c) => r === 0 && c === 0);
+      expect(constructedCount).toBe(1);
+      expect(createImageData).toHaveBeenCalledTimes(1);
+      expect(drawImage.mock.calls[0][0]).toBe(drawImage.mock.calls[1][0]);
+      expect(lastBlitted?.[3]).toBe(0);
+
+      // Third render at a larger grid: reuses the same canvas (resized) and reallocates ImageData
+      renderMosaic(ctx, largePlan, 0, 0, 2);
+      expect(constructedCount).toBe(1);
+      expect(createImageData).toHaveBeenCalledTimes(2);
+      expect(createImageData).toHaveBeenLastCalledWith(largePlan.moduleCount, largePlan.moduleCount);
+      expect(drawImage.mock.calls[2][0]).toBe(drawImage.mock.calls[0][0]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('rasterizeMosaic', () => {

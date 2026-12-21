@@ -53,18 +53,49 @@ const fontProlog = (): string[] => ['Helvetica', 'Helvetica-Bold'].map(
     `/${name} findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall /Encoding ISOLatin1Encoding 256 array copy dup 45 /hyphen put dup 39 /quotesingle put dup 96 /grave put ${winAnsiExtraPuts()} def currentdict end /QR${name} exch definefont pop`
 );
 
+let hexLut: readonly string[] | null = null;
+
+function getHexLut(): readonly string[] {
+  if (!hexLut) {
+    const table: string[] = new Array(256);
+    for (let i = 0; i < 256; i++) {
+      table[i] = i.toString(16).padStart(2, '0');
+    }
+    hexLut = table;
+  }
+  return hexLut;
+}
+
 const hex = (bytes: Uint8Array): string => {
+  const len = bytes.length;
+  if (len === 0) return '';
+  const lut = getHexLut();
   const lines: string[] = [];
-  for (let i = 0; i < bytes.length; i += 32) {
-    lines.push(Array.from(bytes.subarray(i, i + 32), (b) => b.toString(16).padStart(2, '0')).join(''));
+  for (let i = 0; i < len; i += 32) {
+    const end = Math.min(i + 32, len);
+    let line = '';
+    for (let j = i; j < end; j++) {
+      line += lut[bytes[j]];
+    }
+    lines.push(line);
   }
   return lines.join('\n');
 };
 
 /** Image data as an array of hex strings and a procedure that hands them out in turn. */
-async function dataSource(name: string, bytes: Uint8Array, out: string[]): Promise<string> {
-  const packed = await deflate(bytes);
-  const data = packed ?? bytes;
+async function dataSource(
+  name: string,
+  getBytes: () => Uint8Array,
+  out: string[],
+  predeflated?: Uint8Array | null
+): Promise<string> {
+  let rawBytes: Uint8Array | null = null;
+  const resolveRaw = (): Uint8Array => {
+    if (!rawBytes) rawBytes = getBytes();
+    return rawBytes;
+  };
+  const packed = predeflated !== undefined ? predeflated : await deflate(resolveRaw());
+  const data = packed ?? resolveRaw();
   out.push(`/${name}D [`);
   for (let i = 0; i < data.length; i += STRING_BYTES) out.push(`<${hex(data.subarray(i, i + STRING_BYTES))}>`);
   out.push(`] def`, `/${name}I 0 def`);
@@ -116,11 +147,40 @@ function drawText(el: SceneText, out: string[], colorSpace: 'rgb' | 'cmyk' = 'rg
   out.push(shift ? `${text} stringwidth pop${shift} 0 moveto ${text} show` : `0 0 moveto ${text} show`);
 }
 
-async function drawImage(el: SceneImage, image: RasterImage, id: number, out: string[], colorSpace: 'rgb' | 'cmyk' = 'rgb'): Promise<void> {
+interface DefinedEpsImage {
+  name: string;
+  image: RasterImage;
+  data: string;
+  mask: string | null;
+}
+
+async function defineImage(
+  image: RasterImage,
+  id: number,
+  out: string[],
+  colorSpace: 'rgb' | 'cmyk' = 'rgb'
+): Promise<DefinedEpsImage> {
   const name = `qrImg${id}`;
-  const bytes = colorSpace === 'cmyk' ? rgbToCmykBytes(image.rgb) : image.rgb;
-  const data = await dataSource(name, bytes, out);
-  const mask = image.alpha ? await dataSource(`${name}M`, alphaToMask(image, image.alpha), out) : null;
+  const preColor = colorSpace === 'cmyk' ? image.deflatedCmyk : image.deflatedRgb;
+  const data = await dataSource(
+    name,
+    () => (colorSpace === 'cmyk' ? rgbToCmykBytes(image.rgb) : image.rgb),
+    out,
+    preColor
+  );
+  const mask = image.alpha
+    ? await dataSource(`${name}M`, () => alphaToMask(image, image.alpha ?? new Uint8Array(0)), out, image.deflatedMask)
+    : null;
+  return { name, image, data, mask };
+}
+
+function drawImagePlacement(
+  el: SceneImage,
+  defined: DefinedEpsImage,
+  out: string[],
+  colorSpace: 'rgb' | 'cmyk' = 'rgb'
+): void {
+  const { name, image, data, mask } = defined;
   out.push('gsave');
   clipAndTransform(el, out);
   // Unit square to the image box; the first row lands at the top (smaller y).
@@ -152,18 +212,24 @@ async function drawImage(el: SceneImage, image: RasterImage, id: number, out: st
  * @publicApi
  */
 export async function renderSceneToEps(scene: SvgScene, options: VectorExportOptions = {}): Promise<string> {
-  const images = await decodeSceneImages(scene, options.decodeImage);
+  const images = options.predecodedImages ?? (await decodeSceneImages(scene, options.decodeImage));
   const colorSpace = options.colorSpace ?? 'rgb';
 
   const body: string[] = [];
+  const definedImages = new Map<string, DefinedEpsImage>();
   let imageCount = 0;
   let needsLevel3 = false;
   for (const el of scene.elements) {
     if (el.kind === 'image') {
-      const image = images.get(el.href);
-      if (!image) throw new MissingImageError();
+      let defined = definedImages.get(el.href);
+      if (!defined) {
+        const image = images.get(el.href);
+        if (!image) throw new MissingImageError();
+        defined = await defineImage(image, ++imageCount, body, colorSpace);
+        definedImages.set(el.href, defined);
+      }
       needsLevel3 = true;
-      await drawImage(el, image, ++imageCount, body, colorSpace);
+      drawImagePlacement(el, defined, body, colorSpace);
       continue;
     }
     if (el.kind === 'path' && el.fill && 'gradient' in el.fill) needsLevel3 = true;

@@ -204,4 +204,48 @@ describe('Scannability Worker parity with the main-thread check', () => {
       physicalReady: true,
     });
   });
+
+  it('requests a 2D OffscreenCanvas context with { willReadFrequently: true } when extracting ImageBitmap pixels', async () => {
+    const frame = renderQr('https://qrcraftly.com');
+    const getContextCalls: unknown[][] = [];
+    class FakeOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext(type: string, attrs?: unknown) {
+        getContextCalls.push([type, attrs]);
+        if (type !== '2d') return null;
+        return {
+          clearRect: vi.fn(),
+          drawImage: vi.fn(),
+          getImageData: vi.fn(() => ({ data: frame.data.slice(), width: frame.width, height: frame.height })),
+        };
+      }
+    }
+
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    try {
+      posted.length = 0;
+      const handler = scope.onmessage;
+      if (!handler) throw new Error('Worker did not install a message handler');
+      const fakeBitmap = { width: frame.width, height: frame.height, close: vi.fn() };
+      await handler({
+        data: {
+          imageBitmap: fakeBitmap,
+          width: frame.width,
+          height: frame.height,
+          configId: 'WILL-READ-FREQ',
+          moduleCount: 25,
+          mode: 'digital',
+        },
+      });
+      expect(getContextCalls).toEqual([['2d', { willReadFrequently: true }]]);
+      expect(posted[0]).toMatchObject({ success: true, configId: 'WILL-READ-FREQ' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

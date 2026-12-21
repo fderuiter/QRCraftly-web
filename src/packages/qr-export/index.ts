@@ -16,7 +16,16 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-export { generateQRSvg, validateSvgScannability, preflightLogoCheck, type LogoPreflightResult } from './lib/svgExport';
+export {
+  generateQRSvg,
+  preloadVectorAssets,
+  validateSvgScannability,
+  preflightLogoCheck,
+  type GenerateQROptions,
+  type PreloadedVectorAssets,
+  type PreloadVectorAssetsOptions,
+  type LogoPreflightResult,
+} from './lib/svgExport';
 /** @publicApi */
 export { PayloadRejectedError } from './lib/svgExport';
 /** @publicApi */

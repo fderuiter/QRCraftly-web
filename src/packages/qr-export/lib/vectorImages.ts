@@ -29,6 +29,14 @@ export interface RasterImage {
   height: number;
   rgb: Uint8Array;
   alpha: Uint8Array | null;
+  /** Pre-deflated RGB stream (zlib) reused across batch PDF/EPS rows. */
+  deflatedRgb?: Uint8Array | null;
+  /** Pre-deflated CMYK stream (zlib) reused across batch PDF/EPS rows. */
+  deflatedCmyk?: Uint8Array | null;
+  /** Pre-deflated 8-bit alpha stream (zlib) reused across batch PDF SMask objects. */
+  deflatedAlpha?: Uint8Array | null;
+  /** Pre-deflated 1-bit mask stream (zlib) reused across batch EPS MaskDict objects. */
+  deflatedMask?: Uint8Array | null;
 }
 
 /** RGBA pixels, as `ImageData` holds them. */
@@ -47,6 +55,8 @@ export interface VectorExportOptions {
   decodeImage?: ImageDecoder;
   /** Target color space ('rgb' or 'cmyk'). Defaults to 'rgb'. */
   colorSpace?: 'rgb' | 'cmyk';
+  /** Pre-decoded (and optionally pre-deflated) images keyed by href, reused across batch exports. */
+  predecodedImages?: ReadonlyMap<string, RasterImage>;
 }
 
 /** Thrown when an export would otherwise leave out a logo it cannot embed. */
@@ -136,15 +146,67 @@ export async function decodeSceneImages(scene: SvgScene, decode: ImageDecoder = 
   return images;
 }
 
+/** Returns a `BodyInit`-compatible buffer without copying when `bytes` already spans its full `ArrayBuffer`. */
+function toDeflateBody(bytes: Uint8Array): ArrayBuffer | Uint8Array<ArrayBuffer> {
+  if (bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer;
+  }
+  return bytes.slice();
+}
+
 /**
  * Compresses bytes with zlib (PDF `FlateDecode`, PostScript `/FlateDecode filter`).
  * @returns The compressed bytes, or null when the runtime has no `CompressionStream`.
  */
 export async function deflate(bytes: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined' || typeof Response === 'undefined') return null;
-  const source = new Response(bytes.slice()).body;
+  const source = new Response(toDeflateBody(bytes)).body;
   if (!source) return null;
   return new Uint8Array(await new Response(source.pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+}
+
+/**
+ * Pre-compresses a decoded {@link RasterImage}'s color and alpha/mask channels so
+ * repeated PDF or EPS batch rows avoid calling `deflate()` on the same logo.
+ */
+export async function predeflateRasterImage(
+  image: RasterImage,
+  options?: { format?: 'pdf' | 'eps'; colorSpace?: 'rgb' | 'cmyk' }
+): Promise<RasterImage> {
+  const colorSpace = options?.colorSpace ?? 'rgb';
+  const format = options?.format;
+  const colorPromise =
+    colorSpace === 'cmyk'
+      ? image.deflatedCmyk !== undefined
+        ? Promise.resolve(image.deflatedCmyk)
+        : deflate(rgbToCmykBytes(image.rgb))
+      : image.deflatedRgb !== undefined
+        ? Promise.resolve(image.deflatedRgb)
+        : deflate(image.rgb);
+
+  const needsAlpha = Boolean(image.alpha) && format !== 'eps';
+  const needsMask = Boolean(image.alpha) && format !== 'pdf';
+
+  const [deflatedColor, deflatedAlpha, deflatedMask] = await Promise.all([
+    colorPromise,
+    needsAlpha && image.alpha
+      ? image.deflatedAlpha !== undefined
+        ? Promise.resolve(image.deflatedAlpha)
+        : deflate(image.alpha)
+      : Promise.resolve(image.deflatedAlpha),
+    needsMask && image.alpha
+      ? image.deflatedMask !== undefined
+        ? Promise.resolve(image.deflatedMask)
+        : deflate(alphaToMask(image, image.alpha))
+      : Promise.resolve(image.deflatedMask),
+  ]);
+
+  return {
+    ...image,
+    ...(colorSpace === 'cmyk' ? { deflatedCmyk: deflatedColor } : { deflatedRgb: deflatedColor }),
+    ...(deflatedAlpha !== undefined ? { deflatedAlpha } : {}),
+    ...(deflatedMask !== undefined ? { deflatedMask } : {}),
+  };
 }
 
 /** Packs an alpha channel into a 1-bit mask (1 = painted), each row padded to a byte. */

@@ -344,4 +344,49 @@ describe('Direct SvgScene PDF export parity and DOMParser avoidance', () => {
     expect(tallMatch).not.toBeNull();
     expect(Number(tallMatch![1]) / Number(tallMatch![2])).toBeCloseTo(0.25, 2);
   });
+
+  it('reuses predecodedImages and pre-deflated streams in renderSceneToPdf without calling decodeImage', async () => {
+    const href = 'data:image/png;base64,CC==';
+    const decodeSpy = vi.fn();
+    const predecodedImages = new Map([
+      [
+        href,
+        {
+          width: 2,
+          height: 2,
+          rgb: new Uint8Array(12).fill(0x40),
+          alpha: new Uint8Array([255, 128, 255, 0]),
+          deflatedRgb: new Uint8Array([0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]),
+          deflatedAlpha: new Uint8Array([0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]),
+        },
+      ],
+    ]);
+
+    const pdf = await renderSceneToPdf(
+      {
+        width: 100,
+        height: 100,
+        title: 'Predecoded PDF',
+        elements: [{ kind: 'image', href, x: 5, y: 5, width: 10, height: 10, matrix: null, clips: [] }],
+      },
+      { decodeImage: decodeSpy, predecodedImages }
+    );
+
+    expect(decodeSpy).not.toHaveBeenCalled();
+    const pdfStr = new TextDecoder('latin1').decode(pdf);
+    expect(pdfStr).toContain('/Subtype /Image /Width 2 /Height 2');
+    expect(pdfStr).toContain('/SMask');
+
+    await expect(
+      renderSceneToPdf(
+        {
+          width: 100,
+          height: 100,
+          title: 'Missing Predecoded PDF',
+          elements: [{ kind: 'image', href: 'data:image/png;base64,MISSING', x: 0, y: 0, width: 10, height: 10, matrix: null, clips: [] }],
+        },
+        { decodeImage: decodeSpy, predecodedImages }
+      )
+    ).rejects.toBeInstanceOf(MissingImageError);
+  });
 });

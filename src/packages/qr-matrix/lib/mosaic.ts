@@ -433,7 +433,12 @@ export function getCachedMosaicPlan(
 interface ScratchSurface {
   canvas: OffscreenCanvas | HTMLCanvasElement;
   ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+  imageData: ImageData;
+  grid: number;
+  offscreenCtor: unknown;
 }
+
+let pooledScratch: ScratchSurface | null = null;
 
 function hasImageDataApi(
   ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null
@@ -442,18 +447,25 @@ function hasImageDataApi(
 }
 
 /**
- * Creates a `size` x `size` scratch 2D canvas for raster blitting, or returns `null` when
- * 2D canvas creation is unavailable (such as in jsdom or non-DOM test environments).
+ * Creates a `size` x `size` scratch 2D canvas and `ImageData` buffer for raster blitting,
+ * or returns `null` when 2D canvas creation is unavailable (such as in jsdom or non-DOM test environments).
  * @param size - Side length in pixels.
- * @returns Scratch canvas and 2D context, or `null`.
+ * @returns Scratch canvas, 2D context, and `ImageData` buffer, or `null`.
  */
 function createScratchSurface(size: number): ScratchSurface | null {
-  if (typeof OffscreenCanvas !== 'undefined') {
+  const offscreenCtor = typeof OffscreenCanvas !== 'undefined' ? OffscreenCanvas : null;
+  if (offscreenCtor) {
     try {
-      const canvas = new OffscreenCanvas(size, size);
+      const canvas = new offscreenCtor(size, size);
       const scratchCtx = canvas.getContext('2d');
       if (hasImageDataApi(scratchCtx)) {
-        return { canvas, ctx: scratchCtx };
+        return {
+          canvas,
+          ctx: scratchCtx,
+          imageData: scratchCtx.createImageData(size, size),
+          grid: size,
+          offscreenCtor,
+        };
       }
     } catch {
       // Fall through to HTMLCanvasElement or vector fallback.
@@ -466,13 +478,40 @@ function createScratchSurface(size: number): ScratchSurface | null {
       canvas.height = size;
       const scratchCtx = canvas.getContext('2d');
       if (hasImageDataApi(scratchCtx)) {
-        return { canvas, ctx: scratchCtx };
+        return {
+          canvas,
+          ctx: scratchCtx,
+          imageData: scratchCtx.createImageData(size, size),
+          grid: size,
+          offscreenCtor,
+        };
       }
     } catch {
       // Fall through to vector fallback.
     }
   }
   return null;
+}
+
+/**
+ * Acquires the pooled `grid` x `grid` scratch canvas and `ImageData` buffer, resizing and
+ * recreating `ImageData` only when `grid` changes and zeroing the buffer before reuse.
+ */
+function acquireScratchSurface(grid: number): ScratchSurface | null {
+  const currentOffscreenCtor = typeof OffscreenCanvas !== 'undefined' ? OffscreenCanvas : null;
+  if (pooledScratch && pooledScratch.offscreenCtor === currentOffscreenCtor) {
+    if (pooledScratch.grid !== grid) {
+      pooledScratch.canvas.width = grid;
+      pooledScratch.canvas.height = grid;
+      pooledScratch.imageData = pooledScratch.ctx.createImageData(grid, grid);
+      pooledScratch.grid = grid;
+    } else {
+      pooledScratch.imageData.data.fill(0);
+    }
+    return pooledScratch;
+  }
+  pooledScratch = createScratchSurface(grid);
+  return pooledScratch;
 }
 
 /**
@@ -501,9 +540,9 @@ export function renderMosaic(
   }
 
   if (typeof ctx.getImageData === 'function') {
-    const scratch = createScratchSurface(grid);
+    const scratch = acquireScratchSurface(grid);
     if (scratch) {
-      const imageData = scratch.ctx.createImageData(grid, grid);
+      const { imageData } = scratch;
       const rgba = imageData.data;
       for (let y = 0; y < grid; y++) {
         const r = Math.floor(y / s);
