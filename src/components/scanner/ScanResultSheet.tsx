@@ -45,6 +45,7 @@ import {
 import { QRType } from '@/packages/core/types';
 import { Button, ButtonLink } from '../ui/Button';
 import { Badge } from '../ui/Badge';
+import { CheckboxField } from '../ui/FormFields';
 import { isDangerousUrl } from '@/packages/core/security';
 import { triggerFileDownload } from '@/utils/downloadManager';
 import type { ScanDescription, ScanFileDownload } from './describeScan';
@@ -265,10 +266,11 @@ export const ScanResultSheet: React.FC<ScanResultSheetProps> = ({
             {revealed ? 'Hide the secret' : 'Show the secret'}
           </Button>
           {canShare() && !scan.blocked && (
-            <label className="flex items-center gap-2 text-sm text-fg">
-              <input type="checkbox" checked={shareSecret} onChange={(event) => setShareSecret(event.target.checked)} />
-              Include the secret when sharing
-            </label>
+            <CheckboxField
+              label="Include the secret when sharing"
+              checked={shareSecret}
+              onChange={(event) => setShareSecret(event.target.checked)}
+            />
           )}
         </div>
       )}
