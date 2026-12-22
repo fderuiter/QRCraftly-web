@@ -36,11 +36,11 @@ const roundTrip = <T>(hydrate: (raw: string) => T, construct: (data: T) => strin
 
 describe('Location coordinates (#1270)', () => {
   it.each([
-    ['52,5200', '13,4050', 'geo:52.52,13.405'],
-    ['40.7128N', '74.0060W', 'geo:40.7128,-74.006'],
-    ['33.8688° S', '151.2093° E', 'geo:-33.8688,151.2093'],
-    ['0.0000005', '0.0000001', 'geo:0.0000005,0.0000001'],
-    ['-0.0', '0', 'geo:0,0'],
+    ['52,5200', '13,4050', 'https://maps.google.com/?q=52.52,13.405'],
+    ['40.7128N', '74.0060W', 'https://maps.google.com/?q=40.7128,-74.006'],
+    ['33.8688° S', '151.2093° E', 'https://maps.google.com/?q=-33.8688,151.2093'],
+    ['0.0000005', '0.0000001', 'https://maps.google.com/?q=0.0000005,0.0000001'],
+    ['-0.0', '0', 'https://maps.google.com/?q=0,0'],
   ])('reads %s, %s as %s', (latitude, longitude, expected) => {
     expect(constructLocationString({ latitude, longitude })).toBe(expected);
   });

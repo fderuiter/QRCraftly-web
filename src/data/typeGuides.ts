@@ -243,8 +243,8 @@ export const typeGuides: Record<string, TypeGuide> = {
     intro:
       'Make a QR code for a point on the map from a Google Maps link, geo: URI, DMS coordinates, or latitude and longitude. Scanning opens that spot in a maps app.',
     scanned: [
-      'The code holds a standard geo: link. Android phones usually open it in the default maps app. On iPhone it depends on the iOS version and the scanner, so test it on the phones you care about.',
-      'If it has to work everywhere, put a link to your preferred map service in a URL code instead.',
+      'By default the code holds a universal HTTPS Google Maps link with your coordinates and optional Place Label, so both iPhone and Android cameras open it reliably.',
+      'You can switch Output Format to a standard geo: URI for Android and dedicated GPS apps. The built-in iPhone camera app does not reliably open geo: links, so keep the universal HTTPS default if anyone may scan with iOS.',
     ],
     useCases: [
       'A meeting point at a festival or market.',

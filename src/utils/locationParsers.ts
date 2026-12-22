@@ -16,9 +16,61 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { parseMapsCoordinateUrl } from "@/packages/qr-payload/location";
+
+const MAX_PLACE_LABEL_LENGTH = 100;
+
 export interface ParsedCoordinates {
   latitude: string;
   longitude: string;
+  label?: string;
+  format?: "maps_url";
+}
+
+function normalizePlaceLabel(raw: string): string | undefined {
+  const trimmed = raw.trim().slice(0, MAX_PLACE_LABEL_LENGTH).trim();
+  return trimmed || undefined;
+}
+
+function isGoogleMapsUrl(input: string): boolean {
+  try {
+    const url = new URL(input);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+    const host = url.hostname.toLowerCase();
+    if (/^maps\.google\.[a-z]{2,}(?:\.[a-z]{2,})?$/.test(host)) return true;
+    if (
+      /^(?:www\.|m\.)?google\.[a-z]{2,}(?:\.[a-z]{2,})?$/.test(host) &&
+      /^\/maps(?:\/|$|\?)/i.test(url.pathname)
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function extractMapsPlaceLabel(input: string): string | undefined {
+  const match = /\/maps\/place\/([^/?#]+)/i.exec(input);
+  if (!match) return undefined;
+  const rawSegment = match[1].replace(/\+/g, " ");
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawSegment);
+  } catch {
+    decoded = rawSegment;
+  }
+  return normalizePlaceLabel(decoded);
+}
+
+function withMapsMetadata(res: ParsedCoordinates, input: string): ParsedCoordinates {
+  if (!isGoogleMapsUrl(input)) return res;
+  const label = extractMapsPlaceLabel(input);
+  return {
+    ...res,
+    format: "maps_url",
+    ...(label ? { label } : {}),
+  };
 }
 
 function validateAndFormat(lat: number, lng: number): ParsedCoordinates | null {
@@ -93,11 +145,24 @@ export function parseLocationUrl(input: string): ParsedCoordinates | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
+  const mapsCoord = parseMapsCoordinateUrl(trimmed);
+  if (mapsCoord) {
+    const res = parsePair(mapsCoord.latitude, mapsCoord.longitude);
+    if (res) {
+      const label = mapsCoord.label ? normalizePlaceLabel(mapsCoord.label) : undefined;
+      return {
+        ...res,
+        format: "maps_url",
+        ...(label ? { label } : {}),
+      };
+    }
+  }
+
   const m3 = /!3d([-+]?\d+(?:[.,]\d+)?)/.exec(trimmed);
   const m4 = /!4d([-+]?\d+(?:[.,]\d+)?)/.exec(trimmed);
   if (m3 && m4) {
     const res = parsePair(m3[1], m4[1]);
-    if (res) return res;
+    if (res) return withMapsMetadata(res, trimmed);
   }
 
   const match =
@@ -105,7 +170,7 @@ export function parseLocationUrl(input: string): ParsedCoordinates | null {
     /^geo:([-+]?\d+(?:[.,]\d+)?),([-+]?\d+(?:[.,]\d+)?)/i.exec(trimmed);
   if (match) {
     const res = parsePair(match[1], match[2]);
-    if (res) return res;
+    if (res) return withMapsMetadata(res, trimmed);
   }
 
   if (trimmed.includes("?") || trimmed.includes("=")) {
@@ -119,7 +184,7 @@ export function parseLocationUrl(input: string): ParsedCoordinates | null {
         let val = v.trim();
         if (/^loc:/i.test(val)) val = val.slice(4).trim();
         const res = parseRawCoordinates(val) || parseDms(val);
-        if (res) return res;
+        if (res) return withMapsMetadata(res, trimmed);
       }
     } catch {
       // Ignore query parsing errors (e.g. malformed URIs) and continue to fallback parsers

@@ -22,10 +22,27 @@ import { constructLocationString, hydrateLocationData, LocationContract } from '
 import { QRType } from '@/packages/core/types';
 
 describe('Location generator', () => {
-  it('constructs and hydrates geo: URI successfully', () => {
+  it('defaults to universal HTTPS Maps URL when format is omitted', () => {
+    const str = constructLocationString({
+      latitude: '37.7749',
+      longitude: '-122.4194',
+    });
+    expect(str).toBe('https://maps.google.com/?q=37.7749,-122.4194');
+    expect(identifyProtocol(str)).toBe(QRType.LOCATION);
+    expect(LocationContract.matches(str)).toBe(true);
+    const hydrated = hydrateLocationData(str);
+    expect(hydrated).toEqual({
+      latitude: '37.7749',
+      longitude: '-122.4194',
+      format: 'maps_url',
+    });
+  });
+
+  it('constructs and round-trips explicit geo: URI successfully', () => {
     const data = {
       latitude: '37.7749',
       longitude: '-122.4194',
+      format: 'geo' as const,
     };
     const str = constructLocationString(data);
     expect(str).toBe('geo:37.7749,-122.4194');
@@ -33,6 +50,7 @@ describe('Location generator', () => {
     expect(LocationContract.matches(str)).toBe(true);
     const hydrated = hydrateLocationData(str);
     expect(hydrated).toEqual(data);
+    expect(constructLocationString(hydrated)).toBe(str);
   });
 
   it('constructs and round-trips universal HTTPS Maps URL without label', () => {

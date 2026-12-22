@@ -84,7 +84,7 @@ const FILLS: { [K in QRType]: Partial<Record<keyof InputDataMap[K], Fill>> } = {
     amount: /^Amount/,
     label: /^Label \/ Note/,
   },
-  [QRType.LOCATION]: { latitude: 'Latitude', longitude: 'Longitude' },
+  [QRType.LOCATION]: { format: 'Output Format', latitude: 'Latitude', longitude: 'Longitude' },
   [QRType.MEETING]: { url: 'Paste Meeting Link' },
   [QRType.SOCIAL]: { platform: 'Platform', handle: 'Username / Handle' },
   [QRType.BULK_CSV]: {
