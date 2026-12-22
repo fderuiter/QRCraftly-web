@@ -1581,5 +1581,136 @@ describe('QRScanner Component', () => {
       expect(await screen.findByRole('link', { name: 'Send SMS' })).toHaveAttribute('href', 'sms:+15559990000?body=Hello');
       expect(await axe(container)).toHaveNoViolations();
     });
+
+    it('shows zero-success copy without mentioning Recent scans and renders failed files inside a collapsible Disclosure', async () => {
+      globalThis.mockWorkerControl.setInterceptor((msg, worker) => {
+        setTimeout(() => {
+          worker.dispatchMessage({
+            status: 'fail',
+            sequenceId: msg.sequenceId,
+            error: 'No QR code detected in this image.',
+            buffer: msg.buffer || new ArrayBuffer(0),
+          });
+        }, 0);
+      });
+
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+
+      const files = Array.from({ length: 6 }, (_, index) => new File(['png'], `unreadable-${index + 1}.png`, { type: 'image/png' }));
+      await act(async () => {
+        fireEvent.drop(screen.getByTestId('qr-scanner'), { dataTransfer: { files } });
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('image-batch-summary')).toHaveTextContent('Decoded 0 of 6 images. No QR codes were found.');
+      });
+      expect(screen.getByTestId('image-batch-summary')).not.toHaveTextContent(/Recent scans/i);
+      expect(screen.queryByText(/Recent scans in this tab/)).not.toBeInTheDocument();
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Could not read 6 of 6 images');
+      const summary = screen.getByText('Failed files (6)');
+      const details = summary.closest('details');
+      expect(details).not.toBeNull();
+      expect(details?.open).toBe(false);
+
+      fireEvent.click(summary);
+      for (let index = 1; index <= 6; index++) {
+        expect(screen.getByText(`unreadable-${index}.png`)).toBeInTheDocument();
+      }
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('cancels an active multi-image batch, keeps already decoded scans, and announces cancellation', async () => {
+      let callCount = 0;
+      let releaseSecond: (() => void) | null = null;
+      globalThis.mockWorkerControl.setInterceptor((msg, worker) => {
+        callCount += 1;
+        const current = callCount;
+        if (current === 1) {
+          setTimeout(() => {
+            worker.dispatchMessage({
+              status: 'pass',
+              sequenceId: msg.sequenceId,
+              decodedData: 'https://example.com/kept-before-cancel',
+              buffer: msg.buffer || new ArrayBuffer(0),
+            });
+          }, 0);
+          return;
+        }
+        releaseSecond = () => {
+          worker.dispatchMessage({
+            status: 'pass',
+            sequenceId: msg.sequenceId,
+            decodedData: 'https://example.com/should-not-record',
+            buffer: msg.buffer || new ArrayBuffer(0),
+          });
+        };
+      });
+
+      render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+
+      const files = [
+        new File(['png'], 'first.png', { type: 'image/png' }),
+        new File(['png'], 'second.png', { type: 'image/png' }),
+        new File(['png'], 'third.png', { type: 'image/png' }),
+      ];
+
+      fireEvent.drop(screen.getByTestId('qr-scanner'), { dataTransfer: { files } });
+
+      await waitFor(() => {
+        expect(screen.getByText('Processing image 2 of 3...')).toBeInTheDocument();
+      });
+
+      const cancelButton = screen.getByRole('button', { name: 'Cancel' });
+      fireEvent.click(cancelButton);
+
+      expect(screen.queryByText(/Processing image/)).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Image scan cancelled.');
+      expect(screen.getByText('Recent scans in this tab (1)')).toBeInTheDocument();
+
+      // Even if the in-flight worker responds later, it must not be recorded and no 3rd file is decoded.
+      await act(async () => {
+        releaseSecond?.();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(callCount).toBe(2);
+      expect(mockOnScanSuccess).toHaveBeenCalledTimes(1);
+      expect(mockOnScanSuccess).toHaveBeenCalledWith('https://example.com/kept-before-cancel');
+    });
+
+    it('renders CheckboxField for secret sharing in ScanResultSheet when navigator.share is available', async () => {
+      const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+      const share = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'share', { value: share, configurable: true, writable: true });
+
+      try {
+        const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+        await settle();
+
+        await decode('WIFI:T:WPA;S:GuestNet;P:topsecret;;');
+        const checkbox = await screen.findByRole('checkbox', { name: 'Include the secret when sharing' });
+        expect(checkbox).not.toBeChecked();
+        expect(checkbox).toHaveClass('size-5');
+        const label = checkbox.closest('label');
+        expect(label).not.toBeNull();
+        expect(label).toHaveClass('min-h-6');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+        expect(share).toHaveBeenLastCalledWith({ text: expect.not.stringContaining('topsecret') });
+
+        fireEvent.click(checkbox);
+        expect(checkbox).toBeChecked();
+        fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+        expect(share).toHaveBeenLastCalledWith({ text: expect.stringContaining('topsecret') });
+
+        expect(await axe(container)).toHaveNoViolations();
+      } finally {
+        if (originalShare) Object.defineProperty(navigator, 'share', originalShare);
+        else Reflect.deleteProperty(navigator, 'share');
+      }
+    });
   });
 });

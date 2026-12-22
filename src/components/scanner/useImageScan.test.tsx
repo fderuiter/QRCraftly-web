@@ -291,4 +291,53 @@ describe('useImageScan multi-image queue', () => {
     expect(onBatchComplete).toHaveBeenCalledTimes(1);
     expect(result.current.batchSummary?.succeeded).toBe(2);
   });
+
+  it('cancels an active multi-image batch via cancel(), preserving already decoded results and firing onCancel', async () => {
+    const second = deferred<ScanResult>();
+    const signals: Array<AbortSignal | undefined> = [];
+    const scanFile = vi.fn((file: File, options?: { signal?: AbortSignal }) => {
+      signals.push(options?.signal);
+      if (file.name === 'first.png') return Promise.resolve(pass('OK:first.png'));
+      if (file.name === 'second.png') return second.promise;
+      return Promise.resolve(pass(`OK:${file.name}`));
+    });
+    const onBatchFound = vi.fn();
+    const onBatchComplete = vi.fn();
+    const onCancel = vi.fn();
+
+    const { result } = renderHook(() =>
+      useImageScan({
+        scanFile,
+        onFound: vi.fn(),
+        onBatchFound,
+        onBatchComplete,
+        onStart: vi.fn(),
+        onShowImageMode: vi.fn(),
+        onReading: vi.fn(),
+        onCancel,
+      })
+    );
+
+    act(() => void result.current.processFiles([imageFile('first.png'), imageFile('second.png'), imageFile('third.png')]));
+    await flush();
+
+    expect(onBatchFound).toHaveBeenCalledTimes(1);
+    expect(onBatchFound).toHaveBeenCalledWith('OK:first.png');
+    expect(result.current.fileProcessing).toBe(true);
+    expect(result.current.queueProgress).toEqual({ current: 2, total: 3 });
+
+    act(() => result.current.cancel());
+
+    expect(signals[1]?.aborted).toBe(true);
+    expect(result.current.fileProcessing).toBe(false);
+    expect(result.current.queueProgress).toBeNull();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    second.resolve(pass('LATE:second.png'));
+    await flush();
+
+    expect(scanFile).toHaveBeenCalledTimes(2);
+    expect(onBatchFound).toHaveBeenCalledTimes(1);
+    expect(onBatchComplete).not.toHaveBeenCalled();
+  });
 });

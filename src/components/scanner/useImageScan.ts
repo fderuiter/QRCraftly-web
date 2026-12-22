@@ -35,6 +35,8 @@ interface UseImageScanOptions {
   onShowImageMode: () => void;
   /** Called when decoding an image begins (for the live announcement). */
   onReading: (current?: number, total?: number) => void;
+  /** Called when an in-flight image decode or batch is cancelled by the user. */
+  onCancel?: () => void;
 }
 
 /** Formats a summary alert listing per-file failures without aborting the batch. */
@@ -57,6 +59,7 @@ export function useImageScan({
   onStart,
   onShowImageMode,
   onReading,
+  onCancel,
 }: UseImageScanOptions) {
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileProcessing, setFileProcessing] = useState(false);
@@ -275,6 +278,14 @@ export function useImageScan({
     }
   };
 
+  /** Cancels an in-flight image decode or batch, keeping any scans already recorded. */
+  const cancel = () => {
+    retire();
+    setFileProcessing(false);
+    setQueueProgress(null);
+    onCancel?.();
+  };
+
   /** Stops any image scan and clears its message (switching input, scanning another). */
   const reset = () => {
     retire();
@@ -295,6 +306,7 @@ export function useImageScan({
     scanImage,
     scanImages,
     pasteFromClipboard,
+    cancel,
     reset,
   };
 }

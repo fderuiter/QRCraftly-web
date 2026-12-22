@@ -180,6 +180,10 @@ export const QRScanner: React.FC<QRScannerProps> = ({
     setAnnouncement(`Finished scanning ${summary.total} images: ${summary.succeeded} QR codes found${failedPart}.`);
   }, []);
 
+  const handleBatchCancel = useCallback(() => {
+    setAnnouncement('Image scan cancelled.');
+  }, []);
+
   const image = useImageScan({
     scanFile,
     onFound: showResult,
@@ -197,6 +201,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({
         setAnnouncement('Reading the image…');
       }
     },
+    onCancel: handleBatchCancel,
   });
 
   const cameraRunning = mode === 'webcam' && cameraWanted && result === null;
@@ -355,7 +360,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({
               </div>
             )}
           </div>
-          <div className="relative h-[60vh] max-h-160 min-h-72 w-full">
+          <div className={mode === 'webcam' ? 'relative h-[60vh] max-h-160 min-h-72 w-full' : 'relative min-h-72 w-full'}>
             {mode === 'webcam' ? (
               <WebcamViewfinder
                 camera={camera}
@@ -381,6 +386,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({
                 canPaste={canPaste}
                 onFiles={(files) => void image.processFiles(files)}
                 onPaste={pasteImage}
+                onCancel={image.cancel}
               />
             )}
           </div>
