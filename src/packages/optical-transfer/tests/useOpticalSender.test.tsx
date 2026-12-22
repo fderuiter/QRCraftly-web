@@ -105,7 +105,7 @@ describe('useOpticalSender', () => {
     ]);
   });
 
-  it('clamps fps to 3 under reducedMotion until confirmed through MotionConfirm', () => {
+  it('starts at 3 fps under reducedMotion, permits pre-transfer preset changes for MotionConfirm, and locks fps while running', () => {
     const { result } = renderHook(() =>
       useOpticalSender({ ...senderOptions(), reducedMotion: true }),
     );
@@ -114,9 +114,9 @@ describe('useOpticalSender', () => {
 
     act(() => {
       result.current.setSelectedFile(new File(['payload'], 'payload.txt', { type: 'text/plain' }));
-      result.current.setFps(24);
+      result.current.setFps(10);
     });
-    expect(result.current.fps).toBe(3);
+    expect(result.current.fps).toBe(10);
 
     act(() => {
       result.current.askToStart();
@@ -130,16 +130,16 @@ describe('useOpticalSender', () => {
     act(() => {
       result.current.setFps(30);
     });
-    expect(result.current.fps).toBe(3);
+    expect(result.current.fps).toBe(10);
 
     act(() => {
       result.current.stopTransfer();
     });
-    // Unlocked after MotionConfirm: user can now raise fps above 3.
+    // Unlocked after stopping.
     act(() => {
-      result.current.setFps(15);
+      result.current.setFps(2);
     });
-    expect(result.current.fps).toBe(15);
+    expect(result.current.fps).toBe(2);
   });
 
   it('sends the fps parameter to the worker on START', async () => {

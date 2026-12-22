@@ -29,10 +29,8 @@ export const SAFE_STEERING_MAX_FPS = 3;
 
 /** Optional reduced-motion guard flags for `useSenderSettings`. */
 interface UseSenderSettingsOptions {
-  /** True when the user prefers reduced motion; clamps unconfirmed fps updates to SAFE_STEERING_MAX_FPS. */
+  /** True when the user prefers reduced motion; initializes and resets fps to at most SAFE_STEERING_MAX_FPS. */
   reducedMotion?: boolean;
-  /** True after the user has explicitly confirmed motion via MotionConfirm. */
-  motionConfirmed?: boolean;
 }
 
 /** The multi-rate profile (#1143) that goes with each density, as the page's speed presets pair them. */
@@ -82,7 +80,7 @@ export function planStream(
 export function useSenderSettings(
   settingsLocked: boolean,
   settingsLockedRef: RefObject<boolean>,
-  { reducedMotion = false, motionConfirmed = false }: UseSenderSettingsOptions = {},
+  { reducedMotion = false }: UseSenderSettingsOptions = {},
 ) {
   /** Encrypt the next transfer under a key code (#1144). */
   const [isPrivate, setIsPrivateState] = useState(false);
@@ -95,18 +93,17 @@ export function useSenderSettings(
   const [steer, setSteerSetting] = useState(false);
   /** Sends real BC-UR parts that wallets can read, in place of Prism (#1149). */
   const [walletCompat, setWalletCompatState] = useState(false);
-  const shouldClampReducedMotion = reducedMotion && !motionConfirmed;
-  const [fps, setFpsState] = useState(() => (shouldClampReducedMotion ? SAFE_STEERING_MAX_FPS : 15));
+  const [fps, setFpsState] = useState(() => (reducedMotion ? SAFE_STEERING_MAX_FPS : 15));
 
   useEffect(() => {
     settingsLockedRef.current = settingsLocked;
   }, [settingsLocked, settingsLockedRef]);
 
   useEffect(() => {
-    if (shouldClampReducedMotion) {
+    if (reducedMotion) {
       setFpsState((current) => Math.min(current, SAFE_STEERING_MAX_FPS));
     }
-  }, [shouldClampReducedMotion]);
+  }, [reducedMotion]);
 
   const setters = useMemo(() => {
     const unlessLocked =
@@ -121,11 +118,9 @@ export function useSenderSettings(
       setMultiCode: unlessLocked(setMultiCodeState),
       setSteer: unlessLocked(setSteerSetting),
       setWalletCompat: unlessLocked(setWalletCompatState),
-      setFps: unlessLocked((value: number) => {
-        setFpsState(shouldClampReducedMotion ? Math.min(value, SAFE_STEERING_MAX_FPS) : value);
-      }),
+      setFps: unlessLocked(setFpsState),
     };
-  }, [settingsLockedRef, shouldClampReducedMotion]);
+  }, [settingsLockedRef]);
 
   return { isPrivate, density, outerCode, multiCode, steer, walletCompat, fps, ...setters };
 }

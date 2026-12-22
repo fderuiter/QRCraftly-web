@@ -290,6 +290,7 @@ test.describe('Optical file transfer', () => {
       await expectDownloadedCopy(receiver, first);
 
       await sender.getByRole('button', { name: 'Stop transfer' }).click();
+      await sender.getByRole('button', { name: 'Clear all' }).click();
       await sender.getByLabel('Choose a file to send').setInputFiles(second);
       await sender.getByRole('button', { name: 'Start transfer' }).click();
       await receiver.getByRole('button', { name: 'Receive another file' }).click();
@@ -348,6 +349,7 @@ test.describe('Optical file transfer', () => {
 
       // An .html file is active content too.
       await sender.getByRole('button', { name: 'Stop transfer' }).click();
+      await sender.getByRole('button', { name: 'Clear all' }).click();
       await sender.getByLabel('Choose a file to send').setInputFiles(html);
       await sender.getByRole('button', { name: 'Start transfer' }).click();
       await receiver.getByRole('button', { name: 'Receive another file' }).click();

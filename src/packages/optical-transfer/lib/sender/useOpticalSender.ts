@@ -90,15 +90,10 @@ export function useOpticalSender({
   const [handshakeVerified, setHandshakeVerified] = useState(false);
   const [transferFile, setTransferFile] = useState({ fileName: '', fileSize: 0, startTime: 0 });
 
-  const [motionConfirmed, setMotionConfirmed] = useState(false);
-  useEffect(() => {
-    if (!reducedMotion) setMotionConfirmed(false);
-  }, [reducedMotion]);
-
   const refs = useSenderRefs(renderFrame, verifyFrame);
   const { canvasRef, framePoolRef, passCountRef, isTransferringRef, isPausedRef, isVerifyingHandshakeRef, settingsLockedRef } = refs;
   const settingsLocked = isTransferring || isVerifyingHandshake;
-  const settings = useSenderSettings(settingsLocked, settingsLockedRef, { reducedMotion, motionConfirmed });
+  const settings = useSenderSettings(settingsLocked, settingsLockedRef, { reducedMotion });
   const { isPrivate, density, outerCode, multiCode, steer, walletCompat, fps } = settings;
   const loop = useFrameLoop(refs);
   const { telemetry, runTileLoop, play, freeze, setTileInfo, resetPlayback } = loop;
@@ -209,10 +204,8 @@ export function useOpticalSender({
   const startTransfer = useCallback(() => {
     if (selectedFiles.length === 0) return;
 
-    const wasConfirmingMotion = phase === 'confirmingMotion';
     stopTransfer();
     // From the motion confirm this is the confirmed start; from anywhere else, a plain one.
-    if (wasConfirmingMotion) setMotionConfirmed(true);
     dispatch({ type: 'confirmMotion' });
     dispatch({ type: 'start', reducedMotion: false });
 
@@ -273,7 +266,7 @@ export function useOpticalSender({
         steer: profile !== null,
       },
     });
-  }, [refs, phase, selectedFiles, density, isPrivate, outerCode, multiCode, steer, walletCompat, reducedMotion, stopTransfer, setFountainInfo, ensureWorker, post, canvasRef, framePoolRef, passCountRef, isVerifyingHandshakeRef, settingsLockedRef, setTileInfo, setSteeredProfile]);
+  }, [refs, selectedFiles, density, isPrivate, outerCode, multiCode, steer, walletCompat, reducedMotion, stopTransfer, setFountainInfo, ensureWorker, post, canvasRef, framePoolRef, passCountRef, isVerifyingHandshakeRef, settingsLockedRef, setTileInfo, setSteeredProfile]);
 
   /** Under reduced motion, asks once more before the stream flashes; the confirmed start is `startTransfer`. */
   const askToStart = useCallback(() => dispatch({ type: 'start', reducedMotion: true }), []);
