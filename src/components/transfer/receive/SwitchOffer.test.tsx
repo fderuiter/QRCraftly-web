@@ -39,10 +39,14 @@ const offer = (overrides: Partial<PrismManifestInfo> = {}): PrismManifestInfo =>
 });
 
 describe('SwitchOffer', () => {
-  it('names the other file and its transfer code, as an alert', async () => {
+  it('names the other file and its transfer code, as a single non-nested alert', async () => {
     const { container } = render(<SwitchOffer offer={offer()} onAnswer={vi.fn()} />);
-    expect(screen.getByTestId('switch-offer')).toHaveAttribute('role', 'alert');
-    expect(screen.getByTestId('switch-offer')).toHaveTextContent('report.pdf (oak-river) is also on screen.');
+    const wrapper = screen.getByTestId('switch-offer');
+    expect(wrapper).not.toHaveAttribute('role', 'alert');
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(wrapper).toContainElement(alerts[0]);
+    expect(wrapper).toHaveTextContent('report.pdf (oak-river) is also on screen.');
     expect(await axe(container)).toHaveNoViolations();
   });
 

@@ -326,9 +326,15 @@ describe('File Transfer Page & Pipeline', () => {
         expect(screen.getByRole('switch', { name })).toBeDisabled();
       }
       expect(screen.getByLabelText('Choose a file to send')).toBeDisabled();
+      expect(screen.getByLabelText('Transfer speed')).toBeDisabled();
       for (const group of ['Speed', 'QR density']) {
         for (const radio of within(screen.getByRole('radiogroup', { name: group })).getAllByRole('radio')) expect(radio).toBeDisabled();
       }
+
+      // Attempting to move the fps slider while locked keeps the active Speed preset synced.
+      fireEvent.change(screen.getByLabelText('Transfer speed'), { target: { value: '45' } });
+      expect((screen.getByLabelText('Transfer speed') as HTMLInputElement).value).toBe('15');
+      expect(within(screen.getByRole('radiogroup', { name: 'Speed' })).getByRole('radio', { name: 'Balanced' })).toHaveAttribute('aria-checked', 'true');
 
       fireEvent.click(privateSwitch);
       expect(privateSwitch).not.toBeChecked();
@@ -456,6 +462,30 @@ describe('File Transfer Page & Pipeline', () => {
 
     // File input value should be cleared synchronously
     expect(fileInput.value).toBe('');
+  });
+
+  it('appends unique files across browse and drag-and-drop while deduplicating identical files', async () => {
+    render(<Page />);
+
+    const fileInput = screen.getByLabelText('Choose a file to send') as HTMLInputElement;
+    const dropZone = screen.getByRole('button', { name: 'Choose files or drag & drop' });
+
+    const first = new File(['alpha'], 'alpha.txt', { type: 'text/plain', lastModified: 1000 });
+    const duplicateFirst = new File(['alpha'], 'alpha.txt', { type: 'text/plain', lastModified: 1000 });
+    const second = new File(['beta!'], 'beta.txt', { type: 'text/plain', lastModified: 2000 });
+
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [first] } });
+    });
+
+    await act(async () => {
+      fireEvent.drop(dropZone, { dataTransfer: { files: [duplicateFirst, second] } });
+    });
+
+    const list = screen.getByRole('list', { name: 'Selected files' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getByText('alpha.txt')).toBeInTheDocument();
+    expect(within(list).getByText('beta.txt')).toBeInTheDocument();
   });
 
   it('renders SidebarContent, technical FAQs, GuideLinks, and OpticalProtocolSection below the workspace', () => {

@@ -73,6 +73,48 @@ describe('ReceiveOptions Advanced accordion', () => {
     expect(screen.getByLabelText('Help the sender pick its speed (preview)')).toBeVisible();
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('keeps layer-hint permanently mounted on initial load even when multiCode is off and updates text in place', () => {
+    const feedbackCanvasRef = createRef<HTMLCanvasElement>();
+    const { rerender } = render(
+      <ReceiveOptions
+        soundOn={false}
+        onSoundChange={vi.fn()}
+        multiCode={false}
+        onMultiCodeChange={vi.fn()}
+        camera={null}
+        layerHint={null}
+        steerSender={false}
+        onSteerSenderChange={vi.fn()}
+        feedbackActive={false}
+        feedbackCanvasRef={feedbackCanvasRef}
+      />,
+    );
+
+    const layerHintNode = screen.getByTestId('layer-hint');
+    expect(layerHintNode).toHaveAttribute('role', 'status');
+    expect(layerHintNode).toHaveAttribute('aria-live', 'polite');
+    expect(layerHintNode).toBeEmptyDOMElement();
+
+    rerender(
+      <ReceiveOptions
+        soundOn={false}
+        onSoundChange={vi.fn()}
+        multiCode
+        onMultiCodeChange={vi.fn()}
+        camera={null}
+        layerHint="Reading balanced layer"
+        steerSender={false}
+        onSteerSenderChange={vi.fn()}
+        feedbackActive={false}
+        feedbackCanvasRef={feedbackCanvasRef}
+      />,
+    );
+
+    expect(screen.getByTestId('layer-hint')).toBe(layerHintNode);
+    expect(layerHintNode).toHaveTextContent('Reading balanced layer');
+    expect(layerHintNode).toBeVisible();
+  });
 });
 
 describe('ReceiveOptions feedback overlay', () => {

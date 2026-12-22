@@ -35,6 +35,25 @@ const WALLET_ONE_FILE = 'Wallet-compatible mode sends one file at a time. Pick a
 
 const HANDSHAKE_FAILURE_SUFFIX = 'failed scannability check. Transfer playback remains paused. Try the Reliable density.';
 
+/** Metadata key for deduplicating picked/dropped files without reading file bytes into memory. */
+function fileMetadataKey(file: File): string {
+  return `${file.name}\0${file.size}\0${file.lastModified}`;
+}
+
+/** Appends files not already present by name, byte size, and lastModified timestamp. */
+function appendUniqueFiles(existing: readonly File[], incoming: readonly File[]): File[] {
+  const seen = new Set(existing.map(fileMetadataKey));
+  const merged = [...existing];
+  for (const file of incoming) {
+    const key = fileMetadataKey(file);
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(file);
+    }
+  }
+  return merged;
+}
+
 /**
  * Headless React hook to coordinate asynchronous file slicing, animation playback,
  * flow-control feedback, and pre-allocated frame memory pooling for the sender.
@@ -51,6 +70,11 @@ export function useOpticalSender({
   const setSelectedFiles = useCallback((files: File[]) => {
     setSelectedFilesState(files);
     dispatch({ type: files.length > 0 ? 'select' : 'clear' });
+  }, []);
+  const appendSelectedFiles = useCallback((incoming: File[]) => {
+    if (incoming.length === 0) return;
+    setSelectedFilesState((previous) => appendUniqueFiles(previous, incoming));
+    dispatch({ type: 'select' });
   }, []);
   const selectedFile = selectedFiles[0] ?? null;
   const setSelectedFile = useCallback((file: File | null) => setSelectedFiles(file ? [file] : []), [setSelectedFiles]);
@@ -69,7 +93,7 @@ export function useOpticalSender({
   const refs = useSenderRefs(renderFrame, verifyFrame);
   const { canvasRef, framePoolRef, passCountRef, isTransferringRef, isPausedRef, isVerifyingHandshakeRef, settingsLockedRef } = refs;
   const settingsLocked = isTransferring || isVerifyingHandshake;
-  const settings = useSenderSettings(settingsLocked, settingsLockedRef);
+  const settings = useSenderSettings(settingsLocked, settingsLockedRef, { reducedMotion });
   const { isPrivate, density, outerCode, multiCode, steer, walletCompat, fps } = settings;
   const loop = useFrameLoop(refs);
   const { telemetry, runTileLoop, play, freeze, setTileInfo, resetPlayback } = loop;
@@ -269,7 +293,7 @@ export function useOpticalSender({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (fileList && fileList.length > 0) {
-      setSelectedFiles(Array.from(fileList));
+      appendSelectedFiles(Array.from(fileList));
       stopTransfer();
     }
     if (e.target) {
@@ -294,7 +318,7 @@ export function useOpticalSender({
   // The same shape as before the split; `settings` holds the six switches, the frame rate and their setters.
   return {
     ...settings,
-    selectedFile, selectedFiles, setSelectedFile, setSelectedFiles,
+    selectedFile, selectedFiles, setSelectedFile, setSelectedFiles, appendSelectedFiles,
     keyFrame: worker.keyFrame, keyCanvasRef: worker.keyCanvasRef, showKeyQr, hideKeyQr,
     phase, isTransferring, isPaused, isVerifyingHandshake, settingsLocked, handshakeVerified, handshakeError, handshakeErrorKind, autoStopped,
     telemetry,

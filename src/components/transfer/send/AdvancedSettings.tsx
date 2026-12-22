@@ -66,16 +66,22 @@ export function AdvancedSettings(props: AdvancedSettingsProps) {
   return (
     <AccordionItem title="Advanced" headingLevel={3}>
       <div className="space-y-6">
-        <RangeInput
-          id="fps-slider"
-          label="Transfer speed"
-          min={1}
-          max={60}
-          step={1}
-          value={fps}
-          onChange={setFps}
-          formatValue={(v) => `${v} frames/sec`}
-        />
+        <div className="space-y-1">
+          <RangeInput
+            id="fps-slider"
+            label="Transfer speed"
+            min={1}
+            max={60}
+            step={1}
+            value={fps}
+            onChange={setFps}
+            disabled={locked}
+            formatValue={(v) => `${v} frames/sec`}
+          />
+          <p className="text-xs text-fg-muted" data-testid="fps-lock-hint">
+            Locked while a transfer is running.
+          </p>
+        </div>
 
         <div className="space-y-2">
           <span id="density-label" className="block text-sm font-medium text-fg-soft">

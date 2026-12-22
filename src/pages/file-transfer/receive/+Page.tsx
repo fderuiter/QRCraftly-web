@@ -18,6 +18,7 @@
 
 import { useCallback, useRef } from 'react';
 import { Activity, Camera } from 'lucide-react';
+import { analyseReceivedFile } from '@/packages/core/files';
 import { describeCameraError } from '@/packages/optical-transfer';
 import { SectionHeading } from '@/components/ui/SectionHeading';
 import { Card } from '@/components/ui/Card';
@@ -118,8 +119,24 @@ function FileTransferReceiveInner() {
     onReceiveAnother: receiveAnother,
   });
 
+  let completionAnnouncement = '';
+  if (bcur) {
+    const cleanType = bcur.type.replace(/[^a-z0-9-]/gi, '').slice(0, 24) || 'data';
+    completionAnnouncement = `Wallet-style stream received. Type ${cleanType}, ready to save.`;
+  } else if (isComplete && result) {
+    if (result.kind === 'bundle') {
+      completionAnnouncement = `Transfer complete. ${result.files.length} files arrived intact (SHA-256 verified). Ready to save.`;
+    } else if (result.kind === 'file') {
+      const safeName = analyseReceivedFile(result.handshake?.fileName ?? 'received-file', result.handshake?.mimeType ?? '').safeName;
+      completionAnnouncement = `Transfer complete. ${safeName} arrived intact (SHA-256 verified). Ready to save.`;
+    }
+  }
+
   return (
     <div className="w-full">
+      <div role="status" aria-live="polite" className="sr-only" data-testid="receive-completion-status">
+        {completionAnnouncement}
+      </div>
       <ToolWorkspaceLayout
         previewFocusable
         controlsLabel="Receiver Settings and Controls"

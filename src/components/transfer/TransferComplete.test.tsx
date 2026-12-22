@@ -94,6 +94,20 @@ describe('TransferComplete', () => {
     const { container } = render(<TransferComplete {...props} />);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('moves focus to the completion heading once on mount without stealing focus on rerender', () => {
+    const { rerender } = render(<TransferComplete {...props} />);
+    const heading = screen.getByRole('heading', { level: 3, name: 'Transfer Complete' });
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(heading).toHaveFocus();
+
+    const saveButton = screen.getByRole('button', { name: 'Save' });
+    saveButton.focus();
+    expect(saveButton).toHaveFocus();
+
+    rerender(<TransferComplete {...props} saved />);
+    expect(screen.getByRole('button', { name: 'Save again' })).toHaveFocus();
+  });
 });
 
 describe('PairingGuide', () => {

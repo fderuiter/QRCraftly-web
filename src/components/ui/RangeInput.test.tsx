@@ -80,5 +80,26 @@ describe('RangeInput Component Accessibility', () => {
     const sliderInput = screen.getByRole('slider', { name: /test range label/i });
     expect(sliderInput).toBeInTheDocument();
     expect(sliderInput).toHaveAttribute('aria-valuetext', '45 units');
+    expect(sliderInput).toBeEnabled();
+  });
+
+  it('supports optional disabled prop with zero accessibility violations', async () => {
+    const handleChange = vi.fn();
+    const { container } = render(
+      <RangeInput
+        id="disabled-range"
+        label="Disabled Range Label"
+        value={15}
+        min={1}
+        max={60}
+        step={1}
+        disabled
+        onChange={handleChange}
+      />
+    );
+
+    const sliderInput = screen.getByRole('slider', { name: /disabled range label/i });
+    expect(sliderInput).toBeDisabled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

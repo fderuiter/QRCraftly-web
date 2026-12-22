@@ -35,7 +35,7 @@ function describeOffer(offer: PrismManifestInfo): string {
  */
 export function SwitchOffer({ offer, onAnswer }: { offer: PrismManifestInfo; onAnswer: (accept: boolean) => void }) {
   return (
-    <div data-testid="switch-offer" role="alert">
+    <div data-testid="switch-offer">
       <Alert variant="warning" title="Another transfer is in view">
         <p>
           {describeOffer(offer)}{' '}

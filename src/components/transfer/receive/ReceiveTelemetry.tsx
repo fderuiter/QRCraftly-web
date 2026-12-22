@@ -114,18 +114,20 @@ export interface ReceiveTelemetryProps {
 export function ReceiveTelemetry({ compilationStatus, bcurProgress, bcurDone, announced, complete, fountainStats }: ReceiveTelemetryProps) {
   return (
     <>
-      {compilationStatus && (
-        <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-xl border border-accent-line bg-accent-soft p-4 text-xs text-accent motion-safe:animate-pulse" data-testid="compilation-status">
-          <Cpu className="size-4 text-accent motion-safe:animate-spin" aria-hidden="true" />
-          <span className="font-semibold">{compilationStatus}</span>
-        </div>
-      )}
+      <div role="status" aria-live="polite" className={compilationStatus ? 'flex items-center gap-2 rounded-xl border border-accent-line bg-accent-soft p-4 text-xs text-accent motion-safe:animate-pulse' : 'sr-only'} data-testid="compilation-status">
+        {compilationStatus ? <><Cpu className="size-4 text-accent motion-safe:animate-spin" aria-hidden="true" /><span className="font-semibold">{compilationStatus}</span></> : null}
+      </div>
 
-      {bcurProgress && !bcurDone && (
-        <p className="rounded-xl border border-line-subtle bg-surface-sunken p-4 text-xs text-fg-muted" role="status" data-testid="bcur-progress">
-          Reading a wallet-style (BC-UR) stream: {bcurProgress.received} of {bcurProgress.total} parts seen.
-        </p>
-      )}
+      <p
+        role="status"
+        aria-live="polite"
+        data-testid="bcur-progress"
+        className={bcurProgress && !bcurDone ? 'rounded-xl border border-line-subtle bg-surface-sunken p-4 text-xs text-fg-muted' : 'sr-only'}
+      >
+        {bcurProgress && !bcurDone
+          ? `Reading a wallet-style (BC-UR) stream: ${bcurProgress.received} of ${bcurProgress.total} parts seen.`
+          : null}
+      </p>
 
       {announced && !complete && <ManifestInfo announced={announced} />}
 

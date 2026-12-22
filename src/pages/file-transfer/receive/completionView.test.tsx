@@ -117,6 +117,9 @@ describe('completionView', () => {
       expect(screen.getByTestId('received-file-list')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('transfer-completion-skeleton')).not.toBeInTheDocument();
+    const heading = screen.getByRole('heading', { level: 3, name: 'Transfer Complete' });
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(heading).toHaveFocus();
   });
 
   it('renders skeleton fallback and resolves for BC-UR transfers', async () => {

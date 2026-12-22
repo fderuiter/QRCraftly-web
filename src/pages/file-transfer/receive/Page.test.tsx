@@ -102,6 +102,14 @@ describe('File Transfer Receive Page & Pipeline', () => {
     expect(screen.getAllByRole('button', { name: 'Start camera' })).toHaveLength(1);
     expect(screen.getByRole('button', { name: /simulate prism stream/i })).toBeInTheDocument();
     expect(screen.getByText(/Position the transfer QR inside the guide/)).toBeInTheDocument();
+
+    // Persistent status live regions exist on initial load before any transfer starts.
+    for (const testId of ['receive-completion-status', 'compilation-status', 'bcur-progress', 'layer-hint']) {
+      const region = screen.getByTestId(testId);
+      expect(region).toHaveAttribute('role', 'status');
+      expect(region).toHaveAttribute('aria-live', 'polite');
+      expect(region).toBeEmptyDOMElement();
+    }
   });
 
   it('does not expose simulation or security-testing controls in production', () => {
@@ -258,6 +266,12 @@ describe('File Transfer Receive Page & Pipeline', () => {
       }
 
       await waitFor(() => expect(screen.getByTestId('inline-complete-panel')).toBeInTheDocument());
+      const completionHeading = screen.getByRole('heading', { level: 3, name: 'Transfer Complete' });
+      expect(completionHeading).toHaveAttribute('tabindex', '-1');
+      expect(completionHeading).toHaveFocus();
+      expect(screen.getByTestId('receive-completion-status')).toHaveTextContent(
+        'Transfer complete. fountain.txt arrived intact (SHA-256 verified). Ready to save.',
+      );
       expect(screen.getByText(/File arrived intact \(SHA-256 verified\)/)).toBeInTheDocument();
       const summary = screen.getByTestId('received-file-summary');
       expect(summary).toHaveTextContent('fountain.txt');
@@ -374,6 +388,7 @@ describe('File Transfer Receive Page & Pipeline', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Receive another file' }));
       });
       expect(screen.queryByTestId('inline-complete-panel')).not.toBeInTheDocument();
+      expect(screen.getByTestId('receive-completion-status')).toBeEmptyDOMElement();
       expect(screen.getByRole('button', { name: 'Stop camera' })).toBeInTheDocument();
     });
 

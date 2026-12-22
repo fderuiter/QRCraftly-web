@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -35,6 +35,12 @@ const safeType = (type: string): string => type.replace(/[^a-z0-9-]/gi, '').slic
  * @returns The completion panel.
  */
 export function BcUrComplete({ type, content, onSave, onReceiveAnother }: BcUrCompleteProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Move focus to the completion heading once when the transfer finishes so Save is the next tab stop.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -67,7 +73,7 @@ export function BcUrComplete({ type, content, onSave, onReceiveAnother }: BcUrCo
         <Check className="size-9" aria-hidden="true" />
       </span>
       <div>
-        <h3 className="text-lg font-bold text-fg">Wallet-style stream received</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-lg font-bold text-fg outline-none">Wallet-style stream received</h3>
         <p className="mt-1 text-xs text-fg-muted" data-testid="bcur-summary">
           Type <span className="font-mono">{safeType(type)}</span>, {formatFileSize(bytes.length)}. The stream&apos;s own CRC-32 matched. It comes from another app or device, so
           QRCraftly cannot vouch for what it contains.

@@ -84,9 +84,36 @@ describe('useSenderSettings', () => {
     expect(result.current.density).toBe('fast');
     expect(result.current.isPrivate).toBe(false);
 
-    // The frame rate is not a locked setting.
+    // Frame rate is locked while a stream runs so mid-transfer changes cannot bypass safeguards or desync presets.
     act(() => result.current.setFps(30));
-    expect(result.current.fps).toBe(30);
+    expect(result.current.fps).toBe(15);
+  });
+
+  it('initializes and resets fps to SAFE_STEERING_MAX_FPS (3 fps) under reducedMotion while allowing explicit pre-transfer changes', () => {
+    const { result, rerender } = renderHook(
+      ({ reducedMotion }) => {
+        const lockRef = useRef(false);
+        return useSenderSettings(false, lockRef, { reducedMotion });
+      },
+      { initialProps: { reducedMotion: true } },
+    );
+
+    expect(result.current.fps).toBe(3);
+
+    act(() => result.current.setFps(2));
+    expect(result.current.fps).toBe(2);
+
+    // Users can explicitly pick a faster preset before starting; MotionConfirm warns before flashing.
+    act(() => result.current.setFps(10));
+    expect(result.current.fps).toBe(10);
+
+    // Turning reducedMotion back on clamps an active >3 fps value back to SAFE_STEERING_MAX_FPS.
+    rerender({ reducedMotion: false });
+    act(() => result.current.setFps(24));
+    expect(result.current.fps).toBe(24);
+
+    rerender({ reducedMotion: true });
+    expect(result.current.fps).toBe(3);
   });
 
   it('plans one code per frame unless several codes are asked for and the canvas is there', () => {

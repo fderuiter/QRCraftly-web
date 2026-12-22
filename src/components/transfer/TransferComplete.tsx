@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, File as FileIcon, FileArchive, FileImage, FileText, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -77,6 +77,12 @@ function fileTypeIcon(mimeType: string) {
  * @returns The completion panel.
  */
 export function TransferComplete({ fileName, fileSize, mimeType: announcedType, sha256, verified, data, saved, onSave, onReceiveAnother }: TransferCompleteProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Move focus to the completion heading once when the transfer finishes so Save is the next tab stop.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
   // The name and type come from whoever is showing the stream: show and save what is safe.
   const received = useMemo(() => analyseReceivedFile(fileName, announcedType), [fileName, announcedType]);
   const mimeType = received.mimeType;
@@ -120,7 +126,7 @@ export function TransferComplete({ fileName, fileSize, mimeType: announcedType, 
         </span>
       </div>
       <div className="max-w-full min-w-0">
-        <h3 className="text-lg font-bold text-fg">Transfer Complete</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-lg font-bold text-fg outline-none">Transfer Complete</h3>
         {verified ? (
           <p className="mt-1 text-xs text-fg-muted">File arrived intact (SHA-256 verified).</p>
         ) : (
