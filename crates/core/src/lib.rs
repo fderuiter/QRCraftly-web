@@ -28,8 +28,10 @@
 
 pub mod abi;
 pub mod crc32;
+pub mod fmath;
 pub mod gf256;
 pub mod heap;
+pub mod prng;
 pub mod qr;
 pub mod reed_solomon;
 

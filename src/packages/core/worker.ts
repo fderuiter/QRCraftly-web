@@ -158,6 +158,36 @@ export interface SupervisedWorkerFailure {
   reason?: unknown;
 }
 
+/**
+ * Formats a {@link SupervisedWorkerFailure} into a user-facing error message.
+ * Preserves explicit messages on `Error`, `ErrorEvent`, or message-bearing reason objects,
+ * and falls back to a concise description prefixed by `workerLabel`.
+ * @param failure - The supervised worker failure event.
+ * @param workerLabel - Display label for the worker (defaults to `'Background worker'`).
+ * @returns Human-readable failure message.
+ */
+export function formatSupervisedWorkerFailure(
+  failure: SupervisedWorkerFailure,
+  workerLabel = 'Background worker'
+): string {
+  const { reason, kind } = failure;
+  if (reason instanceof Error && reason.message) return reason.message;
+  if (typeof ErrorEvent !== 'undefined' && reason instanceof ErrorEvent && reason.message) return reason.message;
+  if (
+    typeof reason === 'object' &&
+    reason !== null &&
+    'message' in reason &&
+    typeof reason.message === 'string' &&
+    reason.message
+  ) {
+    return reason.message;
+  }
+  if (kind === 'messageerror') return `${workerLabel} sent an unreadable message.`;
+  if (kind === 'post-error') return `${workerLabel} could not receive the message.`;
+  if (kind === 'spawn-error') return `${workerLabel} could not start.`;
+  return `${workerLabel} error.`;
+}
+
 /** A message received from the active worker generation. */
 export interface SupervisedWorkerMessage {
   data: unknown;

@@ -94,6 +94,26 @@ export function arcadeTargetToQrConfig(target: ArcadeTarget, payload: string = t
   };
 }
 
+function targetVisualKeyParts(target: ArcadeTarget): string[] {
+  const style = target.style ?? QRStyle.STANDARD;
+  const mazeEnabled = Boolean(target.isMazeEnabled);
+  const mazeBridges = target.isMazeBridgesEnabled !== false;
+  const mazeWidth = getStyleAdaptiveMazePathWidth(style, target.mazePathWidth);
+  const mazeColor = target.mazeColor || DEFAULT_MAZE_COLOR;
+  const showSolution = Boolean(target.showMazeSolution);
+  return [
+    target.fgColor,
+    target.bgColor,
+    target.eyeColor || target.fgColor,
+    style,
+    mazeEnabled ? '1' : '0',
+    mazeBridges ? '1' : '0',
+    mazeWidth.toFixed(4),
+    mazeColor,
+    showSolution ? '1' : '0',
+  ];
+}
+
 /**
  * Builds the cache identity for an isolated pristine arcade target canvas layer.
  * Covers the matrix, colors, style, all five maze controls, maze readiness, engine readiness, and pixel size.
@@ -111,25 +131,13 @@ export function buildTargetLayerKey(
 ): string {
   const style = target.style ?? QRStyle.STANDARD;
   const mazeEnabled = Boolean(target.isMazeEnabled);
-  const mazeBridges = target.isMazeBridgesEnabled !== false;
-  const mazeWidth = getStyleAdaptiveMazePathWidth(style, target.mazePathWidth);
-  const mazeColor = target.mazeColor || DEFAULT_MAZE_COLOR;
-  const showSolution = Boolean(target.showMazeSolution);
   const enginesReady = hasRequiredRenderEngines({ style, isMazeEnabled: mazeEnabled });
   return [
     getMatrixBufferId(matrix.modules),
     matrix.size,
     matrix.payload,
     matrix.ecc,
-    target.fgColor,
-    target.bgColor,
-    target.eyeColor || target.fgColor,
-    style,
-    mazeEnabled ? '1' : '0',
-    mazeBridges ? '1' : '0',
-    mazeWidth.toFixed(4),
-    mazeColor,
-    showSolution ? '1' : '0',
+    ...targetVisualKeyParts(target),
     mazeEnabled ? getMazeDataId(mazeData) : 'off',
     enginesReady ? 'ready' : 'pending',
     pixelSize,
@@ -153,24 +161,10 @@ export function buildArcadeBoardKey(
   isEncoderReady: boolean,
   mazeRevision: number = 0
 ): string {
-  const style = target.style ?? QRStyle.STANDARD;
-  const mazeEnabled = Boolean(target.isMazeEnabled);
-  const mazeBridges = target.isMazeBridgesEnabled !== false;
-  const mazeWidth = getStyleAdaptiveMazePathWidth(style, target.mazePathWidth);
-  const mazeColor = target.mazeColor || DEFAULT_MAZE_COLOR;
-  const showSolution = Boolean(target.showMazeSolution);
   return [
     matrix.payload,
     matrix.ecc,
-    target.fgColor,
-    target.bgColor,
-    target.eyeColor || target.fgColor,
-    style,
-    mazeEnabled ? '1' : '0',
-    mazeBridges ? '1' : '0',
-    mazeWidth.toFixed(4),
-    mazeColor,
-    showSolution ? '1' : '0',
+    ...targetVisualKeyParts(target),
     String(mazeRevision),
     String(resetCount),
     isEncoderReady ? 'ready' : 'blank',

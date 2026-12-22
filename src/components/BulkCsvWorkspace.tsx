@@ -17,7 +17,6 @@
 */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { CircleHelp } from 'lucide-react';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRType } from '@/packages/core/types';
 import type { ScanFix } from '@/packages/scannability/policy';
@@ -32,16 +31,14 @@ import { PreviewCard } from './generator/PreviewCard';
 import { fixPatch, resetPatch } from './generator/decisions';
 import {
   GeneratorCommands,
-  GeneratorCommandTriggers,
+  GeneratorHeaderActions,
   type GeneratorCommandPanel,
 } from './command/GeneratorCommands';
 import { useInputLogic } from './inputs/useInputLogic';
 import StyleControls from './StyleControls';
 import { SidebarContent } from './SidebarContent';
 import { Alert } from './ui/Alert';
-import { ButtonLink } from './ui/Button';
 import { SectionHeading } from './ui/SectionHeading';
-import { Tooltip } from './ui/Tooltip';
 
 /** One-line promise under the generator heading. */
 const WORKSPACE_SUBTITLE = 'Open source, no sign-up, never expires.';
@@ -175,24 +172,10 @@ function BulkCsvWorkspaceInner({
             previewId={PREVIEW_ID}
             previewJumpLabel="Preview Row 1"
             actions={
-              <>
-                <GeneratorCommandTriggers
-                  onOpenPalette={() => setCommandPanel('palette')}
-                  onOpenShortcuts={() => setCommandPanel('help')}
-                />
-                <Tooltip content="How to use" side="bottom">
-                  <ButtonLink
-                    href="#content-section"
-                    variant="icon"
-                    iconOnly
-                    size="lg"
-                    shape="round"
-                    aria-label="How to use"
-                  >
-                    <CircleHelp className="size-5" aria-hidden="true" />
-                  </ButtonLink>
-                </Tooltip>
-              </>
+              <GeneratorHeaderActions
+                onOpenPalette={() => setCommandPanel('palette')}
+                onOpenShortcuts={() => setCommandPanel('help')}
+              />
             }
           />
         }

@@ -20,7 +20,7 @@ The shared bottom layer of the packages ([ADR 0052](../../../docs/adr/0052-share
 - `site`: the configured public domain (`getPublicDomain`).
 - `types`: the shared QR types: `QRConfig`, `QRType`, `QRStyle` and the frame, border, mosaic, gradient and Wi-Fi types `QRConfig` uses. Payload data types (`EmailData`, `VCardData` and so on) and brand templates stay in `src/types.ts`.
 - `url`: `isDangerousUrl` and URL normalisation.
-- `worker`: Web Worker lifecycle supervision (`attachWorkerListeners`, `createSupervisedWorker`, `runOneShotWorker`).
+- `worker`: Web Worker lifecycle supervision (`attachWorkerListeners`, `createSupervisedWorker`, `formatSupervisedWorkerFailure`, `runOneShotWorker`).
 - `zip`: `createZip`, a minimal ZIP writer (stored entries, CRC-32, UTF-8 names) for Bulk CSV, wallet passes and received bundles.
 
 More entry points arrive with the slices that move code here (#1524-#1529).

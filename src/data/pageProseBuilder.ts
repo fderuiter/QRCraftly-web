@@ -32,6 +32,7 @@ import {
   type ToolContent,
 } from './contentRegistry';
 import { getGuideArticle, getGuideSummaries, guides, type GuideArticleContent, type GuideSummary } from './guides';
+import { toGuideArticleMeta, type GuideArticleMeta } from './guideArticleMeta';
 import { LANDING_GALLERIES, type LandingGalleryImage } from './landingPages';
 import { landingPageContent, type LandingCopy } from './landingPageContent';
 import { getExampleImage, getRelatedTypePages, type RelatedPage } from './relatedPages';
@@ -42,18 +43,6 @@ import { typeGuides, type TypeGuide } from './typeGuides';
 export interface ClientToolContent {
   /** Visible H1 on generator/tool pages. */
   heading?: string;
-}
-
-/** Lightweight guide article header & table-of-contents metadata serialized to the client. */
-export interface GuideArticleMeta {
-  slug: string;
-  title: string;
-  lead: string;
-  author: string;
-  datePublished: string;
-  dateModified: string;
-  minutes: number;
-  sections: readonly { id: string; label: string }[];
 }
 
 /**
@@ -99,25 +88,6 @@ export interface PageContent extends ClientPageContent {
 
 /** Union of minimal client payload and full server/lazy prose payload stored in `PageContentContext`. */
 export type AnyPageContent = ClientPageContent | PageContent;
-
-/**
- * Extracts the lightweight header and table-of-contents metadata from a full guide article.
- * @param article - The full guide article content.
- * @returns Minimal metadata for `ArticleLayout`.
- */
-export function toGuideArticleMeta(article: GuideArticleContent): GuideArticleMeta {
-  const { guide, author, minutes } = article;
-  return {
-    slug: guide.slug,
-    title: guide.title,
-    lead: guide.lead,
-    author,
-    datePublished: guide.datePublished,
-    dateModified: guide.dateModified,
-    minutes,
-    sections: [...guide.sections.map(({ id, heading }) => ({ id, label: heading })), { id: 'sources', label: 'Sources' }],
-  };
-}
 
 /**
  * Strips static prose from a full {@link PageContent} object, leaving only the minimal

@@ -89,6 +89,23 @@ function TextBars({ x, y, widths, gap = 9, height = 4, color = MATERIAL.inkSoft 
   );
 }
 
+function SceneBackdrop({
+  fill,
+  transform,
+  children,
+}: {
+  fill: string;
+  transform: string | undefined;
+  children?: ReactNode;
+}) {
+  return (
+    <g data-layer="back" transform={transform}>
+      <rect x={-20} y={-20} width={440} height={340} fill={fill} />
+      {children}
+    </g>
+  );
+}
+
 const POSTER: MockupScene = {
   id: 'poster',
   label: 'Poster',
@@ -100,10 +117,9 @@ const POSTER: MockupScene = {
   printed: true,
   Scene: ({ qr, backShift, frontShift }) => (
     <>
-      <g data-layer="back" transform={backShift}>
-        <rect x={-20} y={-20} width={440} height={340} fill={MATERIAL.wall} />
+      <SceneBackdrop fill={MATERIAL.wall} transform={backShift}>
         <rect x={-20} y={250} width={440} height={70} fill={MATERIAL.wallShade} />
-      </g>
+      </SceneBackdrop>
       <g data-layer="front" transform={frontShift}>
         <rect x={112} y={22} width={184} height={264} fill={MATERIAL.shadow} opacity={0.14} />
         <rect x={104} y={14} width={184} height={264} fill={MATERIAL.paper} />
@@ -127,12 +143,11 @@ const CARD: MockupScene = {
   printed: true,
   Scene: ({ qr, backShift, frontShift }) => (
     <>
-      <g data-layer="back" transform={backShift}>
-        <rect x={-20} y={-20} width={440} height={340} fill={MATERIAL.wood} />
+      <SceneBackdrop fill={MATERIAL.wood} transform={backShift}>
         {[40, 90, 150, 210, 265].map((y) => (
           <rect key={y} x={-20} y={y} width={440} height={2} fill={MATERIAL.woodShade} opacity={0.5} />
         ))}
-      </g>
+      </SceneBackdrop>
       <g data-layer="front" transform={frontShift}>
         <g transform="rotate(-7 200 150)">
           <rect x={80} y={84} width={250} height={140} rx={6} fill={MATERIAL.shadow} opacity={0.22} />
@@ -158,11 +173,10 @@ const TABLE_TENT: MockupScene = {
   printed: true,
   Scene: ({ qr, backShift, frontShift }) => (
     <>
-      <g data-layer="back" transform={backShift}>
-        <rect x={-20} y={-20} width={440} height={340} fill={MATERIAL.wall} />
+      <SceneBackdrop fill={MATERIAL.wall} transform={backShift}>
         <rect x={-20} y={218} width={440} height={102} fill={MATERIAL.wood} />
         <rect x={-20} y={218} width={440} height={4} fill={MATERIAL.woodShade} />
-      </g>
+      </SceneBackdrop>
       <g data-layer="front" transform={frontShift}>
         <ellipse cx={200} cy={252} rx={116} ry={10} fill={MATERIAL.shadow} opacity={0.22} />
         <polygon points="116,60 284,52 296,232 104,238" fill={MATERIAL.paper} />
@@ -186,9 +200,7 @@ const SCREEN: MockupScene = {
   printed: false,
   Scene: ({ qr, backShift, frontShift }) => (
     <>
-      <g data-layer="back" transform={backShift}>
-        <rect x={-20} y={-20} width={440} height={340} fill={MATERIAL.wallShade} />
-      </g>
+      <SceneBackdrop fill={MATERIAL.wallShade} transform={backShift} />
       <g data-layer="front" transform={frontShift}>
         <rect x={134} y={14} width={132} height={274} rx={20} fill={MATERIAL.screenBezel} />
         <rect x={142} y={26} width={116} height={250} rx={12} fill={MATERIAL.screenGlow} />
@@ -213,11 +225,10 @@ const STICKER: MockupScene = {
   printed: true,
   Scene: ({ qr, backShift, frontShift }) => (
     <>
-      <g data-layer="back" transform={backShift}>
-        <rect x={-20} y={-20} width={440} height={340} fill={MATERIAL.wallShade} />
+      <SceneBackdrop fill={MATERIAL.wallShade} transform={backShift}>
         <rect x={40} y={20} width={320} height={236} rx={14} fill={MATERIAL.metal} />
         <rect x={40} y={20} width={320} height={236} rx={14} fill="none" stroke={MATERIAL.metalShade} strokeWidth={3} />
-      </g>
+      </SceneBackdrop>
       <g data-layer="front" transform={frontShift}>
         <g transform="rotate(5 200 150)">
           <rect x={146} y={98} width={112} height={112} rx={16} fill={MATERIAL.shadow} opacity={0.2} />

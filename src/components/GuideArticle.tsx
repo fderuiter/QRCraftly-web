@@ -22,7 +22,7 @@ import { ArticleHeading, ArticleLayout } from '@/components/ArticleLayout';
 import { PrerenderedContentSlot } from '@/components/ui/PrerenderedContentSlot';
 import { editorialLinkClasses } from '@/components/ui/styles';
 import type { GuideArticleContent, GuideBlock } from '@/data/guides';
-import type { GuideArticleMeta } from '@/data/pageProseBuilder';
+import { toGuideArticleMeta, type GuideArticleMeta } from '@/data/guideArticleMeta';
 import { hasFullPageContent, usePageContent } from '@/data/PageContentContext';
 import { getRepositoryIssueUrl, getRepositorySourceUrl, REPOSITORY_URL } from '@/data/repository';
 import { isDangerousUrl } from '@/packages/core/url';
@@ -416,20 +416,6 @@ function GuideArticleBody({ article }: { article: GuideArticleContent }) {
   );
 }
 
-function buildGuideMeta(article: GuideArticleContent): GuideArticleMeta {
-  const { guide, author, minutes } = article;
-  return {
-    slug: guide.slug,
-    title: guide.title,
-    lead: guide.lead,
-    author,
-    datePublished: guide.datePublished,
-    dateModified: guide.dateModified,
-    minutes,
-    sections: [...guide.sections.map(({ id, heading }) => ({ id, label: heading })), { id: 'sources', label: 'Sources' }],
-  };
-}
-
 /**
  * A guide from the `/guides` hub (#1038): heading, a visible byline with its dates, a table of
  * contents, the body, the sources it rests on and links to related guides. Head renders its
@@ -440,7 +426,7 @@ function buildGuideMeta(article: GuideArticleContent): GuideArticleMeta {
  * @returns The article.
  */
 export function GuideArticle({ article }: { article: GuideArticleContent }) {
-  const meta = buildGuideMeta(article);
+  const meta = toGuideArticleMeta(article);
 
   return (
     <ArticleLayout
@@ -469,7 +455,7 @@ export function CurrentGuideArticle() {
   const bumpContentVersion = useCallback(() => setContentVersion((v) => v + 1), []);
 
   const fullPage = hasFullPageContent(page) ? page : null;
-  const meta = page?.articleMeta ?? (fullPage?.article ? buildGuideMeta(fullPage.article) : undefined);
+  const meta = page?.articleMeta ?? (fullPage?.article ? toGuideArticleMeta(fullPage.article) : undefined);
 
   if (!meta) return null;
 

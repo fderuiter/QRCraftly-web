@@ -47,9 +47,21 @@ const pass = (data: string) => ({ status: 'pass' as const, data, durationMs: 1, 
 
 describe('checkQrImage (#1036)', () => {
   beforeEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     vi.mocked(scan).mockReset();
     mockEvaluatorCheck.mockReset();
     vi.stubGlobal('createImageBitmap', undefined);
+    // In jsdom, Image does not fire onload/onerror on dummy blobs; stub Image to error by default
+    // so tests without explicit bitmap/image mocks fall back cleanly instead of hanging.
+    class FailingImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+    vi.stubGlobal('Image', FailingImage);
   });
 
   it('explains a picture with no code in it', async () => {
@@ -207,7 +219,102 @@ describe('checkQrImage (#1036)', () => {
     expect(outcome.diagnostics?.minWidthCm).toBeGreaterThan(0);
     // First drawImage call rasterizes the SVG to SVG_RASTER_SIZE (1024x1024).
     expect(drawImage).toHaveBeenCalledWith(expect.any(FakeImage), 0, 0, 1024, 1024);
+  });
 
-    vi.unstubAllGlobals();
+  it('passes { imageOrientation: "from-image" } to createImageBitmap for EXIF-rotated photos', async () => {
+    vi.mocked(scan).mockResolvedValue({
+      ...pass('https://example.com/exif'),
+      corners: [
+        { x: 10, y: 10 },
+        { x: 90, y: 10 },
+        { x: 90, y: 90 },
+        { x: 10, y: 90 },
+      ],
+    });
+    const close = vi.fn();
+    const createImageBitmapMock = vi.fn(async () => ({ width: 100, height: 100, close }));
+    vi.stubGlobal('createImageBitmap', createImageBitmapMock);
+    const frame = { data: new Uint8ClampedArray(512 * 512 * 4), width: 512, height: 512 };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+      getImageData: vi.fn(() => frame),
+      fillStyle: '',
+    } as unknown as CanvasRenderingContext2D);
+    mockEvaluatorCheck.mockResolvedValue({
+      status: 'physical-pass',
+      health: { score: 100 },
+      exportRisk: { risk: 'low' },
+      workerRecoveryActive: false,
+    });
+
+    const outcome = await checkQrImage(file);
+    expect(outcome.kind === 'read' && outcome.status).toBe('physical-pass');
+    expect(createImageBitmapMock).toHaveBeenCalledWith(file, { imageOrientation: 'from-image' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to HTMLImageElement when createImageBitmap is unavailable or rejects', async () => {
+    vi.mocked(scan).mockResolvedValue({
+      ...pass('https://example.com/fallback'),
+      corners: [
+        { x: 10, y: 10 },
+        { x: 90, y: 10 },
+        { x: 90, y: 90 },
+        { x: 10, y: 90 },
+      ],
+    });
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw new Error('Unsupported bitmap format');
+      }),
+    );
+
+    class FallbackImage {
+      naturalWidth = 100;
+      naturalHeight = 100;
+      width = 100;
+      height = 100;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', FallbackImage);
+
+    const drawImage = vi.fn();
+    const frame = { data: new Uint8ClampedArray(512 * 512 * 4), width: 512, height: 512 };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(),
+      drawImage,
+      getImageData: vi.fn(() => frame),
+      fillStyle: '',
+    } as unknown as CanvasRenderingContext2D);
+    mockEvaluatorCheck.mockResolvedValue({
+      status: 'physical-pass',
+      health: { score: 100 },
+      exportRisk: { risk: 'low' },
+      workerRecoveryActive: false,
+    });
+
+    const outcome = await checkQrImage(file);
+    expect(outcome.kind === 'read' && outcome.status).toBe('physical-pass');
+    expect(outcome.kind === 'read' && outcome.printSimulationRan).toBe(true);
+    expect(drawImage).toHaveBeenCalledWith(expect.any(FallbackImage), expect.any(Number), expect.any(Number), expect.any(Number), expect.any(Number));
+  });
+
+  it('closes oversized bitmaps (>40MP) and skips print simulation', async () => {
+    vi.mocked(scan).mockResolvedValue(pass('https://example.com/huge'));
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 8000, height: 6000, close })));
+
+    const outcome = await checkQrImage(file);
+    expect(outcome.kind).toBe('read');
+    if (outcome.kind !== 'read') return;
+    expect(outcome.status).toBe('digital-pass');
+    expect(outcome.printSimulationRan).toBe(false);
+    expect(close).toHaveBeenCalledOnce();
   });
 });

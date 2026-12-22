@@ -27,7 +27,7 @@ import {
   addShake,
   aimAngle,
   analyzeDamage,
-  ArcadeTargetLayerCache,
+  type ArcadeTargetLayerCache,
   BLASTER_ARENA,
   BLASTER_WEAPONS,
   type BlasterWeaponId,
@@ -40,13 +40,11 @@ import {
   type Impact,
   MAX_ROCKETS_IN_FLIGHT,
   MicroGrid,
-  paintStyledScanFrame,
   type Particle,
   type Point,
   type Projectile,
   type ProjectileKind,
   renderPristineArcadeTarget,
-  SCAN_FRAME_SIZE,
   spawnProjectile,
   stepParticles,
   stepProjectiles,
@@ -62,7 +60,7 @@ import type { ModeProps } from './SimulatorMode';
 import { StatsCard } from './StatsCard';
 import { type ArenaPalette, useArenaCanvas, useArenaPalette } from './useArenaCanvas';
 import { useArcadeStatus } from './useArcadeStatus';
-import { useScanFrameCapture } from './useScanFrameCapture';
+import { useArcadeLayerCache, useStyledScanFrameCapture } from './useScanFrameCapture';
 
 const A = BLASTER_ARENA;
 /** The least time between two spoken hit reports. */
@@ -94,6 +92,21 @@ interface Scene {
   particles: readonly Particle[];
   shake: number;
   tick: number;
+}
+
+function forEachDestroyedMicroCell(grid: MicroGrid, visit: (mr: number, mc: number) => void): void {
+  for (let r = 0; r < grid.macroSize; r++) {
+    for (let c = 0; c < grid.macroSize; c++) {
+      if (grid.destroyedInModule(r, c) === 0) continue;
+      for (let mr = r * grid.subdivision; mr < (r + 1) * grid.subdivision; mr++) {
+        for (let mc = c * grid.subdivision; mc < (c + 1) * grid.subdivision; mc++) {
+          if (grid.wasDark(mr, mc) && !grid.isIntact(mr, mc)) {
+            visit(mr, mc);
+          }
+        }
+      }
+    }
+  }
 }
 
 function drawScene(ctx: CanvasRenderingContext2D, s: Scene) {
@@ -132,23 +145,14 @@ function drawScene(ctx: CanvasRenderingContext2D, s: Scene) {
   }
 
   const microPx = A.qrSize / grid.size;
-  for (let r = 0; r < grid.macroSize; r++) {
-    for (let c = 0; c < grid.macroSize; c++) {
-      if (grid.destroyedInModule(r, c) === 0) continue;
-      for (let mr = r * grid.subdivision; mr < (r + 1) * grid.subdivision; mr++) {
-        for (let mc = c * grid.subdivision; mc < (c + 1) * grid.subdivision; mc++) {
-          if (grid.wasDark(mr, mc) && !grid.isIntact(mr, mc)) {
-            const x = A.qrX + mc * microPx;
-            const y = A.qrY + mr * microPx;
-            ctx.fillStyle = target.bgColor;
-            ctx.fillRect(x, y, microPx + 0.3, microPx + 0.3);
-            ctx.fillStyle = palette.scorch;
-            ctx.fillRect(x, y, microPx + 0.3, microPx + 0.3);
-          }
-        }
-      }
-    }
-  }
+  forEachDestroyedMicroCell(grid, (mr, mc) => {
+    const x = A.qrX + mc * microPx;
+    const y = A.qrY + mr * microPx;
+    ctx.fillStyle = target.bgColor;
+    ctx.fillRect(x, y, microPx + 0.3, microPx + 0.3);
+    ctx.fillStyle = palette.scorch;
+    ctx.fillRect(x, y, microPx + 0.3, microPx + 0.3);
+  });
 
   if (s.laserOn) {
     ctx.strokeStyle = palette.particles.primary;
@@ -222,12 +226,7 @@ export function BlasterMode({ target, matrix, isEncoderReady, mazeData = null, m
   const instructionsId = useId();
   const weaponDescPrefix = useId();
   const grid = useMemo(() => new MicroGrid(matrix), [matrix]);
-  const layerCacheRef = useRef<ArcadeTargetLayerCache | null>(null);
-  const getLayerCache = useCallback(() => {
-    if (!layerCacheRef.current) layerCacheRef.current = new ArcadeTargetLayerCache();
-    return layerCacheRef.current;
-  }, []);
-  useEffect(() => () => layerCacheRef.current?.clear(), []);
+  const getLayerCache = useArcadeLayerCache();
   const [weapon, setWeapon] = useState<BlasterWeaponId>('plasma');
   const isCoarsePointer = useMediaQuery('(pointer: coarse)');
   const [autoFire, setAutoFire] = useState(false);
@@ -248,30 +247,18 @@ export function BlasterMode({ target, matrix, isEncoderReady, mazeData = null, m
 
   const analysis = useMemo(() => analyzeDamage(macroDamage, matrix.size, matrix.ecc), [macroDamage, matrix]);
 
-  const capture = useScanFrameCapture((ctx) => {
-    const pristineLayer = getLayerCache().getOrRender(matrix, target, SCAN_FRAME_SIZE, mazeData);
-    paintStyledScanFrame(ctx, SCAN_FRAME_SIZE, {
-      matrix,
-      target,
-      mazeData,
-      pristineLayer,
-      paintDamage: (frameCtx, offset, qrPx) => {
-        const microPx = qrPx / grid.size;
-        frameCtx.fillStyle = target.bgColor;
-        for (let r = 0; r < grid.macroSize; r++) {
-          for (let c = 0; c < grid.macroSize; c++) {
-            if (grid.destroyedInModule(r, c) === 0) continue;
-            for (let mr = r * grid.subdivision; mr < (r + 1) * grid.subdivision; mr++) {
-              for (let mc = c * grid.subdivision; mc < (c + 1) * grid.subdivision; mc++) {
-                if (grid.wasDark(mr, mc) && !grid.isIntact(mr, mc)) {
-                  frameCtx.fillRect(offset + mc * microPx, offset + mr * microPx, microPx + 0.3, microPx + 0.3);
-                }
-              }
-            }
-          }
-        }
-      },
-    });
+  const capture = useStyledScanFrameCapture({
+    getLayerCache,
+    matrix,
+    target,
+    mazeData,
+    paintDamage: (frameCtx, offset, qrPx) => {
+      const microPx = qrPx / grid.size;
+      frameCtx.fillStyle = target.bgColor;
+      forEachDestroyedMicroCell(grid, (mr, mc) => {
+        frameCtx.fillRect(offset + mc * microPx, offset + mr * microPx, microPx + 0.3, microPx + 0.3);
+      });
+    },
   });
   const boardId = buildArcadeBoardKey(matrix, target, heals, isEncoderReady, mazeRevision);
   const scan = useEmpiricalScan({

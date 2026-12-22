@@ -19,8 +19,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createSupervisedWorker,
+  formatSupervisedWorkerFailure,
   type SupervisedWorker,
-  type SupervisedWorkerFailure,
 } from '@/packages/core/worker';
 import type { SliceWorkerIncomingMessage, SliceWorkerOutgoingMessage } from '../contracts';
 import type { TileLayoutId } from '../multicode/layout';
@@ -33,25 +33,6 @@ const MAX_SLICE_WORKER_RESTARTS = 3;
 
 function isSliceWorkerOutgoingMessage(value: unknown): value is SliceWorkerOutgoingMessage {
   return typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string';
-}
-
-function formatSliceWorkerFailure(failure: SupervisedWorkerFailure): string {
-  const { reason, kind } = failure;
-  if (reason instanceof Error && reason.message) return reason.message;
-  if (typeof ErrorEvent !== 'undefined' && reason instanceof ErrorEvent && reason.message) return reason.message;
-  if (
-    typeof reason === 'object' &&
-    reason !== null &&
-    'message' in reason &&
-    typeof reason.message === 'string' &&
-    reason.message
-  ) {
-    return reason.message;
-  }
-  if (kind === 'messageerror') return 'Background slice worker sent an unreadable message.';
-  if (kind === 'post-error') return 'Background slice worker could not receive the message.';
-  if (kind === 'spawn-error') return 'Background slice worker could not start.';
-  return 'Background slice worker error.';
 }
 
 /** What the sender does with the worker's news. Read through a ref, so these may change every render. */
@@ -196,12 +177,12 @@ export function useSliceWorker(refs: SenderRefs, events: SliceWorkerEvents) {
       onFailure: (failure) => {
         workerRef.current = null;
         if (!failure.exhausted) {
-          eventsRef.current.onError(formatSliceWorkerFailure(failure));
+          eventsRef.current.onError(formatSupervisedWorkerFailure(failure, 'Background slice worker'));
         }
       },
       onExhausted: (failure) => {
         workerRef.current = null;
-        eventsRef.current.onError(formatSliceWorkerFailure(failure));
+        eventsRef.current.onError(formatSupervisedWorkerFailure(failure, 'Background slice worker'));
       },
     });
     supervisorRef.current = supervisor;

@@ -1,5 +1,6 @@
 import React, { useState, useId, useEffect, useRef } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { scrollTargetIntoOpenedAccordion, subscribeAccordionHash } from '@/utils/accordionHash';
 import { Button } from './Button';
 
 /**
@@ -61,22 +62,18 @@ export function AccordionItem({ title, children, defaultOpen = false, headingLev
   }, [openRequest]);
 
   // A link to something inside a collapsed panel (such as a heading anchor) opens it.
-  useEffect(() => {
-    const openForHash = () => {
-      const targetId = decodeURIComponent(window.location.hash.slice(1));
-      const target = targetId ? document.getElementById(targetId) : null;
-      const panel = rootRef.current?.querySelector(':scope > [role="region"]');
-      if (!target || !panel?.contains(target) || !panel.hasAttribute('hidden')) return;
-      setIsOpen(true);
-      onOpenChangeRef.current?.(true);
-      // Scroll once the panel is shown and again when its height animation ends.
-      requestAnimationFrame(() => target.scrollIntoView());
-      panel.addEventListener('transitionend', () => target.scrollIntoView(), { once: true });
-    };
-    openForHash();
-    window.addEventListener('hashchange', openForHash);
-    return () => window.removeEventListener('hashchange', openForHash);
-  }, []);
+  useEffect(
+    () =>
+      subscribeAccordionHash((target) => {
+        const panel = rootRef.current?.querySelector(':scope > [role="region"]');
+        if (!panel?.contains(target) || !panel.hasAttribute('hidden')) return;
+        setIsOpen(true);
+        onOpenChangeRef.current?.(true);
+        // Scroll once the panel is shown and again when its height animation ends.
+        scrollTargetIntoOpenedAccordion(panel, target);
+      }),
+    [],
+  );
 
   const button = (
     <Button

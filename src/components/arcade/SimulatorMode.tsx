@@ -23,14 +23,12 @@ import { Card } from '@/components/ui/Card';
 import {
   analyzeDamage,
   applyBlast,
-  ArcadeTargetLayerCache,
+  type ArcadeTargetLayerCache,
   BARRAGE_STRIKES,
   buildArcadeBoardKey,
   isDarkModule,
-  paintStyledScanFrame,
   planBarrage,
   renderPristineArcadeTarget,
-  SCAN_FRAME_SIZE,
   SIMULATOR_WEAPONS,
   type SimulatorWeaponId,
   type TargetMatrix,
@@ -45,7 +43,7 @@ import { ScanHud } from './ScanHud';
 import { StatsCard } from './StatsCard';
 import { type ArenaPalette, useArenaCanvas, useArenaPalette } from './useArenaCanvas';
 import { type Announce, useArcadeStatus } from './useArcadeStatus';
-import { useScanFrameCapture } from './useScanFrameCapture';
+import { useArcadeLayerCache, useStyledScanFrameCapture } from './useScanFrameCapture';
 
 /** Logical side of the simulator board. */
 const BOARD = 512;
@@ -139,12 +137,7 @@ function drawBoard(
  * @returns The simulator.
  */
 export function SimulatorMode({ target, matrix, isEncoderReady, mazeData = null, mazeRevision = 0, settings, announce }: ModeProps) {
-  const layerCacheRef = useRef<ArcadeTargetLayerCache | null>(null);
-  const getLayerCache = useCallback(() => {
-    if (!layerCacheRef.current) layerCacheRef.current = new ArcadeTargetLayerCache();
-    return layerCacheRef.current;
-  }, []);
-  useEffect(() => () => layerCacheRef.current?.clear(), []);
+  const getLayerCache = useArcadeLayerCache();
   const [damage, setDamage] = useState<ReadonlySet<number>>(() => new Set());
   const [weaponId, setWeaponId] = useState<SimulatorWeaponId>('pinpoint');
   const [latency, setLatency] = useState(0);
@@ -167,23 +160,20 @@ export function SimulatorMode({ target, matrix, isEncoderReady, mazeData = null,
   const instructionsId = useId();
   const analysis = useMemo(() => analyzeDamage(damage, matrix.size, matrix.ecc), [damage, matrix]);
 
-  const capture = useScanFrameCapture((ctx) => {
-    const pristineLayer = getLayerCache().getOrRender(matrix, target, SCAN_FRAME_SIZE, mazeData);
-    paintStyledScanFrame(ctx, SCAN_FRAME_SIZE, {
-      matrix,
-      target,
-      mazeData,
-      pristineLayer,
-      paintDamage: (frameCtx, offset, qrPx) => {
-        const cell = qrPx / matrix.size;
-        for (const index of damageRef.current) {
-          const r = Math.floor(index / matrix.size);
-          const c = index % matrix.size;
-          frameCtx.fillStyle = isDarkModule(matrix, r, c) ? target.bgColor : target.fgColor;
-          frameCtx.fillRect(offset + c * cell, offset + r * cell, cell + 0.5, cell + 0.5);
-        }
-      },
-    });
+  const capture = useStyledScanFrameCapture({
+    getLayerCache,
+    matrix,
+    target,
+    mazeData,
+    paintDamage: (frameCtx, offset, qrPx) => {
+      const cell = qrPx / matrix.size;
+      for (const index of damageRef.current) {
+        const r = Math.floor(index / matrix.size);
+        const c = index % matrix.size;
+        frameCtx.fillStyle = isDarkModule(matrix, r, c) ? target.bgColor : target.fgColor;
+        frameCtx.fillRect(offset + c * cell, offset + r * cell, cell + 0.5, cell + 0.5);
+      }
+    },
   });
   const boardId = buildArcadeBoardKey(matrix, target, rebuilds, isEncoderReady, mazeRevision);
   const scan = useEmpiricalScan({

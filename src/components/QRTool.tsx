@@ -17,10 +17,7 @@
 */
 
 import React, { Suspense, useRef, useCallback, useState } from 'react';
-import { ButtonLink } from "./ui/Button";
-import { Tooltip } from "./ui/Tooltip";
 import type { QRConfig } from '@/packages/core/types';
-import { CircleHelp } from 'lucide-react';
 import type { DownloadFormat } from './exportFormats';
 import { useExportFlow } from '@/hooks/useExportFlow';
 import { getJpegFlatteningMatte, isExportBackgroundTransparent } from '@/hooks/useQRDownload';
@@ -34,7 +31,7 @@ import type { ScanFix } from '@/packages/scannability/policy';
 import { fixPatch, resetPatch } from './generator/decisions';
 import { PreviewCard } from './generator/PreviewCard';
 import { ExportBar } from './generator/ExportBar';
-import { GeneratorCommands, GeneratorCommandTriggers, type GeneratorCommandPanel } from './command/GeneratorCommands';
+import { GeneratorCommands, GeneratorHeaderActions, type GeneratorCommandPanel } from './command/GeneratorCommands';
 import { useIsDesktopWorkspace } from '@/hooks/useIsDesktopWorkspace';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import { useTextEntryFocus } from '@/hooks/useTextEntryFocus';
@@ -128,17 +125,10 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
             previewId={PREVIEW_ID}
             previewJumpLabel="Preview & download"
             actions={
-              <>
-                <GeneratorCommandTriggers
-                  onOpenPalette={() => setCommandPanel('palette')}
-                  onOpenShortcuts={() => setCommandPanel('help')}
-                />
-                <Tooltip content="How to use" side="bottom">
-                  <ButtonLink href="#content-section" variant="icon" iconOnly size="lg" shape="round" aria-label="How to use">
-                    <CircleHelp className="size-5" aria-hidden="true" />
-                  </ButtonLink>
-                </Tooltip>
-              </>
+              <GeneratorHeaderActions
+                onOpenPalette={() => setCommandPanel('palette')}
+                onOpenShortcuts={() => setCommandPanel('help')}
+              />
             }
           />
         }

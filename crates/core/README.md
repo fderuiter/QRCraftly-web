@@ -5,7 +5,7 @@ Shared `no_std` Rust primitives used by every WebAssembly module in QRCraftly's 
 ## Role and Library Surface
 
 - **Crate type**: `rlib` (linked internally by all workspace `cdylib` crates; not compiled as a standalone `.wasm` binary).
-- **Primitives**: GF(256) arithmetic, Reed-Solomon encoding and decoding, CRC-32 checksums, ISO/IEC 18004 QR tables, and shared ABI status codes (`abi`).
+- **Primitives**: GF(256) arithmetic, Reed-Solomon encoding and decoding, CRC-32 checksums, deterministic `Mulberry32` PRNG (`prng`), `no_std` IEEE-754 float math (`fmath`), ISO/IEC 18004 QR tables, and shared ABI status codes (`abi`).
 - **Module allocator and ABI macro**: `qrcraftly_core::module_exports!()` provides the `wasm32` allocator, panic handler, and the shared `alloc`, `free`, and `abi_version` `extern "C"` exports consumed by `src/packages/wasm-runtime/index.ts`.
 
 ## Zero-Dependency Constraint
