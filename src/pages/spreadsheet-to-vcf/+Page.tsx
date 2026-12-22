@@ -16,7 +16,8 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { ContactFileOptions, ContactFilePreview } from '@/components/inputs/ContactFileOptions';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { Alert } from '@/components/ui/Alert';
@@ -26,6 +27,7 @@ import { SelectField } from '@/components/ui/FormFields';
 import { editorialLinkClasses, mergeClasses } from '@/components/ui/styles';
 import { useFileDrop } from '@/hooks/useFileDrop';
 import { useLatestSelection } from '@/hooks/useLatestSelection';
+import { errorLogFileName, formatErrorLogCsv } from '@/packages/bulk-csv';
 import {
   CONTACT_SPREADSHEET_FIELDS, CONTACT_SPREADSHEET_MAX_ROWS, checkContactSpreadsheet, contactCsvTemplate,
   createContactFilesZip, formatReviewedContact, loadContactSpreadsheet, validateContactRows, analyzeContactColumns,
@@ -42,10 +44,13 @@ type ImportState =
   | { status: 'ready'; name: string; table: CsvTable; ambiguous: Set<keyof ContactSpreadsheetMapping> };
 
 const PREVIEW_SIZE = 5;
+const SKIP_FIELD_VALUE = '__skip__';
+const AMBIGUOUS_FIELD_ERROR = 'Multiple columns match this field. Choose a column or select Skip this field.';
 
-function ColumnMapping({ table, mapping, ambiguous, onChange }: {
+function ColumnMapping({ table, mapping, ambiguous, pendingFields, onChange }: {
   table: CsvTable;
   ambiguous: Set<keyof ContactSpreadsheetMapping>;
+  pendingFields: readonly (typeof CONTACT_SPREADSHEET_FIELDS)[number][];
   mapping: ContactSpreadsheetMapping;
   onChange: (next: ContactSpreadsheetMapping) => void;
 }) {
@@ -69,6 +74,22 @@ function ColumnMapping({ table, mapping, ambiguous, onChange }: {
     <fieldset className="space-y-3">
       <legend className="text-xl font-bold text-fg">Match spreadsheet columns</legend>
       <p className="text-sm text-fg-muted">Check the suggestions. Leave fields you don’t want to use unmapped.</p>
+      {pendingFields.length > 0 && (
+        <Alert variant="warning">
+          {pendingFields.length === 1
+            ? '1 field has multiple matching columns. Resolve '
+            : `${pendingFields.length} fields have multiple matching columns. Resolve `}
+          {pendingFields.map(({ key, label }, index) => (
+            <Fragment key={key}>
+              {index > 0 && (index === pendingFields.length - 1 ? (pendingFields.length === 2 ? ' and ' : ', and ') : ', ')}
+              <a href={'#contact-column-' + key} className="font-medium underline underline-offset-2">
+                {label}
+              </a>
+            </Fragment>
+          ))}
+          {' before downloading.'}
+        </Alert>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {CONTACT_SPREADSHEET_FIELDS.map(({ key, label }) => {
           const pending = ambiguous.has(key) && !Object.hasOwn(mapping, key);
@@ -80,10 +101,14 @@ function ColumnMapping({ table, mapping, ambiguous, onChange }: {
                 id={'contact-column-' + key}
                 label={label}
                 value={pending ? '' : column}
-                onChange={(event) => onChange({ ...mapping, [key]: event.target.value.trim() || undefined })}
+                error={pending ? AMBIGUOUS_FIELD_ERROR : undefined}
+                onChange={(event) => {
+                  const { value } = event.target;
+                  onChange({ ...mapping, [key]: !value || value === SKIP_FIELD_VALUE ? undefined : value });
+                }}
               >
                 <option value="" disabled={pending}>{pending ? 'Multiple matches — choose a column' : 'Unmapped'}</option>
-                {pending && <option value=" ">Skip this field</option>}
+                {pending && <option value={SKIP_FIELD_VALUE}>Skip this field</option>}
                 {table.headers.map((id, index) => (
                   <option key={id} value={id}>
                     {index + 1} · {table.sourceHeaders?.[index] || '(blank header)'}
@@ -111,8 +136,14 @@ export default function Page() {
   const latestFile = useLatestSelection();
   const latestExport = useLatestSelection();
   const table = file.status === 'ready' ? file.table : undefined;
-  const pending = file.status === 'ready' && [...file.ambiguous].some(key => !Object.hasOwn(mapping, key));
-  const review = useMemo(() => table && !pending && validateContactRows(table, mapping, version), [table, mapping, pending, version]);
+  const pendingFields = useMemo(
+    () => (file.status === 'ready'
+      ? CONTACT_SPREADSHEET_FIELDS.filter(({ key }) => file.ambiguous.has(key) && !Object.hasOwn(mapping, key))
+      : []),
+    [file, mapping],
+  );
+  const pending = pendingFields.length > 0;
+  const review = useMemo(() => (table ? validateContactRows(table, mapping, version) : undefined), [table, mapping, version]);
 
   const clearReview = () => {
     latestExport.retire();
@@ -145,10 +176,25 @@ export default function Page() {
     }
   };
 
-  const { dropProps, isDragging, inputProps, inputRef } = useFileDrop({ accept: '.xlsx,.csv', onFiles: ([picked]) => { void read(picked); } });
+  const { dropProps, isDragging, inputProps, inputRef } = useFileDrop({
+    accept: '.xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    onFiles: ([picked]) => { void read(picked); },
+  });
+
+  const exportErrorLog = () => {
+    if (!review || !review.invalid.length || file.status !== 'ready') return;
+    const bytes = formatErrorLogCsv(
+      review.invalid.map(({ number, problems }) => ({
+        rowNumber: number,
+        category: 'excluded',
+        reason: problems.join(' '),
+      })),
+    );
+    triggerFileDownload(bytes, errorLogFileName(file.name), 'text/csv;charset=utf-8');
+  };
 
   const save = async (format: 'vcf' | 'zip') => {
-    if (!review || !review.valid.length || (mecard && format === 'vcf')) return;
+    if (pending || !review || !review.valid.length || (mecard && format === 'vcf')) return;
     const current = latestExport.begin();
     setDownload('preparing');
     try {
@@ -176,6 +222,10 @@ export default function Page() {
         <Breadcrumbs pageId="spreadsheet-to-vcf" />
         <h1 className="text-3xl font-bold text-fg sm:text-4xl">Spreadsheet to contact files</h1>
         <p className="text-fg-muted">Turn Excel or CSV rows into a vCard file you can import into your contacts app. Files are processed on this device.</p>
+        <p className="text-sm text-fg-muted">
+          Need contact QR codes instead?{' '}
+          <a href="/bulk-csv-qr-code" className={editorialLinkClasses('inline')}>Open Bulk QR Code Generator</a>.
+        </p>
       </header>
       <section aria-labelledby="prepare-contacts" className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-6">
         <h2 id="prepare-contacts" className="text-xl font-bold text-fg">Prepare your spreadsheet</h2>
@@ -200,7 +250,7 @@ export default function Page() {
           className={mergeClasses('space-y-3 rounded-lg border-2 border-dashed p-4 text-center', isDragging ? 'border-action bg-accent-soft' : 'border-line-strong bg-surface-sunken')}
         >
           <p id="contact-sheet-formats" className="text-sm text-fg-muted">
-            Drop a .xlsx or .csv file here. Up to {CONTACT_SPREADSHEET_MAX_ROWS} contacts, 256 columns and 2 MiB per file.
+            Drop a .xlsx, .csv, or .txt file here. Up to {CONTACT_SPREADSHEET_MAX_ROWS} contacts, 256 columns and 2 MiB per file.
           </p>
           <Button ref={browseButton} type="button" variant="outline" aria-describedby="contact-sheet-formats" onClick={() => inputRef.current?.click()}>
             Choose spreadsheet
@@ -222,15 +272,18 @@ export default function Page() {
         )}
       </section>
       {file.status === 'ready' && (
-        <>
-          <ColumnMapping table={file.table} ambiguous={file.ambiguous} mapping={mapping} onChange={(next) => {
+        <ColumnMapping
+          table={file.table}
+          ambiguous={file.ambiguous}
+          pendingFields={pendingFields}
+          mapping={mapping}
+          onChange={(next) => {
             latestExport.retire();
             setDownload('idle');
             setPage(0);
             setMapping(next);
-          }} />
-          {pending && <Alert variant="warning">For each field with multiple matches, choose a column or select Skip this field before downloading.</Alert>}
-        </>
+          }}
+        />
       )}
       {review && (
         <section aria-labelledby="review-contacts" className="space-y-3">
@@ -249,13 +302,19 @@ export default function Page() {
           </p>
           {review.invalid.length > 0 && (
             <Alert variant="warning" role="note">
-              <Disclosure open={!review.valid.length} summary="See excluded rows and how to fix them">
-                <ul className="mt-2 list-inside list-disc">
-                  {review.invalid.map(({ number, problems }) => (
-                    <li key={number}><strong>Data row {number}.</strong> {problems.join(' ')}</li>
-                  ))}
-                </ul>
-              </Disclosure>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <Disclosure open={!review.valid.length} summary="See excluded rows and how to fix them" className="min-w-0 flex-1">
+                  <ul className="mt-2 list-inside list-disc">
+                    {review.invalid.map(({ number, problems }) => (
+                      <li key={number}><strong>Data row {number}.</strong> {problems.join(' ')}</li>
+                    ))}
+                  </ul>
+                </Disclosure>
+                <Button type="button" variant="outline" size="sm" onClick={exportErrorLog} className="shrink-0 gap-1.5">
+                  <Download className="size-3.5" aria-hidden="true" />
+                  Export Error Log (CSV)
+                </Button>
+              </div>
             </Alert>
           )}
           {review.valid.length > 0 && (
@@ -290,13 +349,18 @@ export default function Page() {
           )}
           <p className="text-sm text-fg-muted">{mecard ? 'The ZIP contains one MECard text file per valid contact.' : 'Use the combined vCard file to import the list, or the ZIP to share contacts individually.'}</p>
           <div className="flex flex-wrap gap-3">
-            {!mecard && <Button type="button" disabled={!review.valid.length || download === 'preparing'} onClick={() => { void save('vcf'); }}>
+            {!mecard && <Button type="button" disabled={pending || !review.valid.length || download === 'preparing'} onClick={() => { void save('vcf'); }}>
               Download {review.valid.length} valid {review.valid.length === 1 ? 'contact' : 'contacts'} (.vcf)
             </Button>}
-            <Button type="button" variant="outline" disabled={!review.valid.length || download === 'preparing'} onClick={() => { void save('zip'); }}>
+            <Button type="button" variant="outline" disabled={pending || !review.valid.length || download === 'preparing'} onClick={() => { void save('zip'); }}>
               {mecard ? 'Download MECard text files (.zip)' : 'Download individual contact files (.zip)'}
             </Button>
           </div>
+          {pending && (
+            <p role="status" className="text-sm text-fg-muted">
+              Resolve {pendingFields.length} column {pendingFields.length === 1 ? 'conflict' : 'conflicts'} above before downloading.
+            </p>
+          )}
           {download === 'preparing' && <p role="status" className="text-sm text-fg-muted">Preparing download…</p>}
           {download === 'started' && <p role="status" className="text-sm text-fg-muted">Contact file download started.</p>}
           {download === 'error' && <Alert variant="error">The download could not start. Try downloading the contacts again.</Alert>}

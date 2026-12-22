@@ -18,6 +18,7 @@
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { axe } from '../../../tests/utils/axe';
 import { triggerFileDownload } from '@/utils/downloadManager';
 import * as contacts from '@/packages/bulk-csv/contactFiles';
 import Page from './+Page';
@@ -35,15 +36,15 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function pick(csv: string, read = async () => new TextEncoder().encode(csv).buffer) {
-  const file = Object.assign(new File([csv], 'contacts.csv'), { arrayBuffer: read });
+function pick(csv: string, read = async () => new TextEncoder().encode(csv).buffer, name = 'contacts.csv') {
+  const file = Object.assign(new File([csv], name), { arrayBuffer: read });
   fireEvent.change(screen.getByLabelText('Contact spreadsheet'), { target: { files: [file] } });
 }
 
 describe('Spreadsheet contact review', () => {
   beforeEach(() => {
     download.mockReset();
-    render(<Page />);
+    render(<main><Page /></main>);
   });
 
   it('previews pages of valid rows and downloads the full list in the selected version', async () => {
@@ -73,10 +74,28 @@ describe('Spreadsheet contact review', () => {
 
   it('requires ambiguous mappings to be resolved and keeps MECard ZIP-only', async () => {
     pick('first_name,phone,phone,\nAda,111,222,unused');
-    expect(await screen.findByText(/For each field with multiple matches/)).toBeVisible();
-    expect(screen.queryByLabelText('Contact file format')).toBeNull();
+    expect(await screen.findByText(/1 field has multiple matching columns/)).toBeVisible();
+    const jumpLink = screen.getByRole('link', { name: 'Phone' });
+    expect(jumpLink).toHaveAttribute('href', '#contact-column-phone');
+
+    const phoneSelect = screen.getByLabelText('Phone');
+    expect(phoneSelect).toHaveAttribute('aria-invalid', 'true');
+    const describedBy = phoneSelect.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)).toHaveAttribute('role', 'alert');
+    expect(screen.getByText(/Multiple columns match this field/)).toBeVisible();
+
+    // Review counts remain visible while conflicts are pending, but downloads stay disabled.
+    expect(screen.getByText('1 valid · 0 excluded')).toBeVisible();
+    expect(button(/Download 1 valid contact/)).toBeDisabled();
+    expect(button(/Download individual contact files/)).toBeDisabled();
+    expect(screen.getByText('Resolve 1 column conflict above before downloading.')).toBeVisible();
+
     select('Phone', 'phone_2');
+    expect(phoneSelect).toHaveAttribute('aria-invalid', 'false');
     expect(screen.getByText('Sample: 222')).toBeVisible();
+    expect(button(/Download 1 valid contact/)).toBeEnabled();
+
     select('Contact file format', 'mecard');
     expect(screen.queryByRole('button', { name: /valid contact .*vcf/ })).toBeNull();
     fireEvent.click(button(/Download MECard text files/));
@@ -84,6 +103,53 @@ describe('Spreadsheet contact review', () => {
     const [bytes, name, mime] = download.mock.calls[0];
     expect([name, mime]).toEqual(['contacts.zip', 'application/zip']);
     expect(new TextDecoder().decode(bytes)).toContain('Ada.txtMECARD:N:,Ada;TEL:222;;');
+  });
+
+  it('resolves ambiguous fields via Skip this field sentinel and passes axe checks', async () => {
+    pick('First Name,first_name,phone,mobile_phone\nAda,Adele,111,222\n,,555,');
+    expect(await screen.findByText(/2 fields have multiple matching columns/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'First Name' })).toHaveAttribute('href', '#contact-column-firstName');
+    expect(screen.getByRole('link', { name: 'Phone' })).toHaveAttribute('href', '#contact-column-phone');
+    expect(screen.getByText('0 valid · 2 excluded')).toBeVisible();
+    expect(screen.getByText('Resolve 2 column conflicts above before downloading.')).toBeVisible();
+
+    const phoneSelect = screen.getByLabelText('Phone');
+    const skipOption = Array.from(phoneSelect.querySelectorAll('option')).find(o => o.textContent === 'Skip this field');
+    expect(skipOption?.value).toBe('__skip__');
+
+    expect(await axe(document.body)).toHaveNoViolations();
+
+    select('First Name', 'First Name');
+    select('Phone', '__skip__');
+    expect(screen.queryByText(/multiple matching columns/)).toBeNull();
+    expect(screen.getByLabelText('Phone')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByText('1 valid · 1 excluded')).toBeVisible();
+    expect(button(/Download 1 valid contact/)).toBeEnabled();
+  });
+
+  it('exports excluded rows to an RFC 4180 CSV error log', async () => {
+    pick('first_name,email\nAda,ada@example.com\n,not-an-email\n', undefined, 'team-contacts.csv');
+    expect(await screen.findByText('1 valid · 1 excluded')).toBeVisible();
+    fireEvent.click(button('Export Error Log (CSV)'));
+    expect(download).toHaveBeenCalledTimes(1);
+    const [bytes, name, mime] = download.mock.calls[0];
+    expect(name).toBe('team-contacts-error-log.csv');
+    expect(mime).toBe('text/csv;charset=utf-8');
+    const csvText = new TextDecoder().decode(bytes);
+    expect(csvText).toContain('Row Number,Category,Reason,Payload\r\n');
+    expect(csvText).toContain('2,excluded,');
+  });
+
+  it('accepts tab-delimited .txt contact files and links to /bulk-csv-qr-code', async () => {
+    const bulkLink = screen.getByRole('link', { name: 'Open Bulk QR Code Generator' });
+    expect(bulkLink).toHaveAttribute('href', '/bulk-csv-qr-code');
+
+    const input = screen.getByLabelText('Contact spreadsheet');
+    expect(input.getAttribute('accept')).toContain('.txt');
+
+    pick('first_name\tphone\nAda\t+15550001\n', undefined, 'team-contacts.txt');
+    expect(await screen.findByText('Loaded team-contacts.txt.')).toBeVisible();
+    expect(screen.getByText('1 valid · 0 excluded')).toBeVisible();
   });
 
   it('retires pending ZIP work when the format changes', async () => {

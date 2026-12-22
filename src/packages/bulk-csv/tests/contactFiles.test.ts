@@ -59,6 +59,15 @@ describe('spreadsheet contact files', () => {
     expect(reviewContactRows(table, { ...mapping, firstName: table.headers[1] }).valid[0]?.file.name).toBe('Adele');
   });
 
+  it('loads tab-delimited .txt contact files and parses their columns', async () => {
+    const tsv = 'first_name\tlast_name\temail\r\nAda\tLovelace\tada@example.com\r\n';
+    const table = await loadContactSpreadsheet(new TextEncoder().encode(tsv), 'team-contacts.txt');
+    const review = reviewContactRows(table, analyzeContactColumns(table).mapping);
+    expect(review.valid).toHaveLength(1);
+    expect(review.valid[0]?.file.name).toBe('Ada Lovelace');
+    expect(review.valid[0]?.file.content).toContain('EMAIL:ada@example.com');
+  });
+
   it('declines oversized, unsupported, or truncated imports before export', async () => {
     await expect(loadCsv("first_name\nAda,123")).rejects.toThrow("Data row 1");
     await expect(loadCsv(['first_name', ...Array.from({ length: 501 }, () => 'Ada')].join('\n'))).rejects.toThrow('500');

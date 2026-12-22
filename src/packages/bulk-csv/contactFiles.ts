@@ -60,8 +60,8 @@ export function contactCsvTemplate(): string {
 
 /** Determines whether a supported spreadsheet can be read within the import limits. */
 export function checkContactSpreadsheet(name: string, size: number): void {
-  if (!/\.(xlsx|csv)$/i.test(name)) {
-    throw new CsvParseError('Save your spreadsheet as an Excel Workbook (.xlsx) or CSV UTF-8 (.csv), then choose it again.');
+  if (!/\.(xlsx|csv|txt)$/i.test(name)) {
+    throw new CsvParseError('Save your spreadsheet as an Excel Workbook (.xlsx), CSV UTF-8 (.csv), or tab-delimited text (.txt), then choose it again.');
   }
   if (size > MAX_BULK_CSV_CHARS) {
     throw new CsvParseError('This file exceeds 2 MiB. Split it into smaller files and try again.');

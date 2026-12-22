@@ -69,6 +69,10 @@ test('downloads the Excel template and exports only reviewed contacts from a CSV
   await expect(page.getByText('2 valid · 1 excluded')).toBeVisible();
   await page.getByText('See excluded rows and how to fix them').click();
   await expect(page.getByText('Data row 2.', { exact: true })).toBeVisible();
+  const errorLog = await download(page, 'Export Error Log (CSV)');
+  expect(errorLog.name).toBe('contacts-error-log.csv');
+  expect(errorLog.bytes.toString()).toContain('Row Number,Category,Reason,Payload\r\n');
+  expect(errorLog.bytes.toString()).toContain('2,excluded,');
   const vcf = await download(page, 'Download 2 valid contacts (.vcf)');
   expect(vcf.bytes.toString().match(/BEGIN:VCARD/g)).toHaveLength(2);
   expect(vcf.bytes.toString()).toContain('TEL;TYPE=CELL:+0123\r\nADR:;;;;;00123;');
@@ -201,11 +205,32 @@ test('reviews a workbook locally and requires a choice for repeated phones', asy
   const picker = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose spreadsheet' }).press('Enter');
   await (await picker).setFiles({ name: 'sample.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(workbook) });
-  await expect(page.getByText(/For each field with multiple matches/)).toBeVisible();
-  await expect(page.getByLabel('Contact file format')).toHaveCount(0);
+  await expect(page.getByText(/1 field has multiple matching columns/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Phone', exact: true })).toHaveAttribute('href', '#contact-column-phone');
+  await expect(page.getByLabel('Phone', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('1 valid · 0 excluded')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download 1 valid contact (.vcf)' })).toBeDisabled();
+  await expect(page.getByText('Resolve 1 column conflict above before downloading.')).toBeVisible();
   await page.getByLabel('Phone', { exact: true }).selectOption({ label: '3 · phone' });
+  await expect(page.getByLabel('Phone', { exact: true })).toHaveAttribute('aria-invalid', 'false');
   const contact = await download(page, 'Download 1 valid contact (.vcf)');
   expect(contact.bytes.toString()).toContain('TEL;TYPE=CELL:0456');
   expect(contact.bytes.toString()).not.toContain('0123');
   expect(leaks).toEqual([]);
+});
+
+test('imports a tab-delimited .txt contact file and links to /bulk-csv-qr-code', async ({ page }) => {
+  await page.goto('/spreadsheet-to-vcf');
+  await page.waitForSelector('main[data-hydrated="true"]');
+  await expect(page.getByRole('link', { name: 'Open Bulk QR Code Generator' })).toHaveAttribute('href', '/bulk-csv-qr-code');
+  await page.getByLabel('Contact spreadsheet').setInputFiles({
+    name: 'team-contacts.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('first_name\tphone\r\nAda\t+15550001\r\n'),
+  });
+  await expect(page.getByText('Loaded team-contacts.txt.')).toBeVisible();
+  await expect(page.getByText('1 valid · 0 excluded')).toBeVisible();
+  const vcf = await download(page, 'Download 1 valid contact (.vcf)');
+  expect(vcf.bytes.toString()).toContain('FN:Ada');
+  expect(vcf.bytes.toString()).toContain('TEL;TYPE=CELL:+15550001');
 });
