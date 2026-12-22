@@ -6,6 +6,90 @@ const repoRoot = path.join(import.meta.dirname, '..');
 export const docsPublicDir = path.join(repoRoot, 'docs', 'public');
 export const securityDocPath = path.join(repoRoot, 'docs', 'SECURITY.md');
 
+const SCHEME_PREFIX = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/**
+ * Reads the canonical repository URL from `package.json` (`repository.url`),
+ * stripping any trailing `.git` or `/` to match `REPOSITORY_URL` in `src/data/repository.ts`.
+ * @returns {string} Canonical GitHub repository URL.
+ */
+function readRepositoryUrl() {
+  const pkgPath = path.join(repoRoot, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+  const rawUrl = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url;
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw new Error(`Missing repository.url in ${pkgPath}`);
+  }
+  return rawUrl.trim().replace(/\/+$/, '').replace(/\.git$/, '').replace(/\/+$/, '');
+}
+
+const repositoryUrl = readRepositoryUrl();
+
+/**
+ * Normalizes a relative path between two filesystem paths to POSIX forward slashes.
+ * @param {string} from Base directory.
+ * @param {string} to Target path.
+ * @returns {string} POSIX-normalized relative path.
+ */
+function toPosixRelative(from, to) {
+  return path.relative(from, to).split(/[/\\]/).join('/');
+}
+
+/**
+ * Whether a POSIX relative path escapes its base directory.
+ * @param {string} relPosix POSIX-normalized relative path.
+ * @returns {boolean} True when the path escapes upward or is absolute.
+ */
+function isOutsideBase(relPosix) {
+  return relPosix === '..' || relPosix.startsWith('../') || path.isAbsolute(relPosix);
+}
+
+/**
+ * Whether a link target begins with a URL scheme (for example `https:`, `mailto:`, `javascript:`).
+ * Strips ASCII control characters and spaces first so obfuscated schemes still pass through to `safeUrl`.
+ * @param {string} href Raw link target.
+ * @returns {boolean} True when a scheme prefix is present.
+ */
+function hasUrlScheme(href) {
+  // eslint-disable-next-line no-control-regex
+  return SCHEME_PREFIX.test(href.replace(/[\x00-\x20]/g, ''));
+}
+
+/**
+ * Resolves a non-manifest relative link from a repository document to a canonical GitHub
+ * `blob/main` (file) or `tree/main` (directory) URL. Leaves links untouched when `docSource`
+ * is missing or lies outside `repoRoot` (such as isolated temporary test fixtures).
+ * @param {string | undefined} docSource Absolute path to the source Markdown document.
+ * @param {string} href Original link target from Markdown.
+ * @param {string} targetFile Link target without `#fragment`.
+ * @param {string} hash Fragment identifier without leading `#`.
+ * @returns {string} Rewritten GitHub URL or unchanged `href`.
+ */
+function resolveRepoRelativeLink(docSource, href, targetFile, hash) {
+  if (!docSource) return href;
+  const sourceRel = toPosixRelative(repoRoot, path.resolve(docSource));
+  if (!sourceRel || isOutsideBase(sourceRel)) {
+    return href;
+  }
+
+  const resolvedTarget = path.resolve(path.dirname(docSource), targetFile);
+  const targetRel = toPosixRelative(repoRoot, resolvedTarget);
+  if (isOutsideBase(targetRel)) {
+    throw new Error(`Relative link "${href}" in "${docSource}" escapes the repository root.`);
+  }
+  if (isQuarantined(resolvedTarget)) {
+    throw new Error(`Relative link "${href}" in "${docSource}" targets a quarantined path.`);
+  }
+  if (!fs.existsSync(resolvedTarget)) {
+    throw new Error(`Relative link "${href}" in "${docSource}" points to a missing target.`);
+  }
+
+  const stats = fs.statSync(resolvedTarget);
+  const kind = stats.isDirectory() ? 'tree' : 'blob';
+  const baseUrl = targetRel ? `${repositoryUrl}/${kind}/main/${targetRel}` : `${repositoryUrl}/tree/main`;
+  return hash ? `${baseUrl}#${hash}` : baseUrl;
+}
+
 export function isQuarantined(fileOrPath) {
   if (!fileOrPath) return false;
   const absolutePath = path.isAbsolute(fileOrPath) ? fileOrPath : path.resolve(repoRoot, fileOrPath);
@@ -147,15 +231,23 @@ export function compileDocHtml(doc, manifest) {
       return `<h${newDepth} id="${id}">${escapeTextContent(text)}</h${newDepth}>`;
     },
     link(href) {
+      if (!href) return href;
       if (href.startsWith('#')) {
         const fragment = href.slice(1);
         return fragment ? `#${doc.id}-${slugify(fragment)}` : href;
       }
-      const [targetFile, hash] = href.split('#');
+      if (hasUrlScheme(href) || href.startsWith('//') || href.startsWith('/')) {
+        return href;
+      }
+      const hashIndex = href.indexOf('#');
+      const targetFile = hashIndex === -1 ? href : href.slice(0, hashIndex);
+      const hash = hashIndex === -1 ? '' : href.slice(hashIndex + 1);
       const baseName = targetFile.split('/').pop() || targetFile;
       const targetDoc = manifest.find(d => d.filename && d.filename.toLowerCase() === baseName.toLowerCase());
-      if (!targetDoc) return href;
-      return hash ? `#${targetDoc.id}-${slugify(hash)}` : `#${targetDoc.id}`;
+      if (targetDoc) {
+        return hash ? `#${targetDoc.id}-${slugify(hash)}` : `#${targetDoc.id}`;
+      }
+      return resolveRepoRelativeLink(doc.source, href, targetFile, hash);
     }
   });
 }

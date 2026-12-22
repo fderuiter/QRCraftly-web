@@ -1,8 +1,10 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { buildManifest, parseFrontmatter, extractTitle } from '../scripts/compile_docs_manifest.js';
+import { buildManifest, compileDocHtml, parseFrontmatter, extractTitle } from '../scripts/compile_docs_manifest.js';
 import { DOCS_MANIFEST_ID, docsManifest } from '../scripts/vite/docsManifest';
+import { REPOSITORY_URL } from '../src/data/repository';
 
 const repoRoot = path.join(import.meta.dirname, '..');
 
@@ -218,6 +220,110 @@ describe('Metadata-Driven Frontmatter Filtering', () => {
       const refDoc = compiledData.find((d: { id: string }) => d.id === 'referencer_doc');
       expect(refDoc).toBeDefined();
       expect(refDoc.html).toContain('href="#target_doc-section-one"');
+    });
+
+    it('should rewrite non-manifest relative file and directory links to canonical GitHub URLs with hash fragments preserved', () => {
+      const sourceDir = path.join(tempDir, 'github_link_test');
+      const subDir = path.join(sourceDir, 'nested');
+      fs.mkdirSync(subDir, { recursive: true });
+      fs.writeFileSync(path.join(subDir, 'note.md'), '# Note\n', 'utf-8');
+      fs.writeFileSync(
+        path.join(sourceDir, 'DOC.md'),
+        [
+          '# Relative Link Test',
+          '',
+          'File: [ADR](../../../docs/adr/0057-codeql-sast-scanning.md)',
+          'File with hash: [ADR section](../../../docs/adr/0052-shared-core-package.md#decision)',
+          'Dir: [Nested folder](./nested)',
+          'Dir with hash: [Nested folder hash](./nested#readme)',
+        ].join('\n'),
+        'utf-8'
+      );
+
+      const compiledData = buildManifest(sourceDir);
+      const doc = compiledData.find((d: { id: string }) => d.id === 'doc');
+      expect(doc).toBeDefined();
+      expect(doc.html).toContain(`href="${REPOSITORY_URL}/blob/main/docs/adr/0057-codeql-sast-scanning.md"`);
+      expect(doc.html).toContain(`href="${REPOSITORY_URL}/blob/main/docs/adr/0052-shared-core-package.md#decision"`);
+      expect(doc.html).toContain(`href="${REPOSITORY_URL}/tree/main/tests/temp_compile_test_dir/github_link_test/nested"`);
+      expect(doc.html).toContain(`href="${REPOSITORY_URL}/tree/main/tests/temp_compile_test_dir/github_link_test/nested#readme"`);
+    });
+
+    it('should preserve external, scheme-prefixed, protocol-relative, and root-relative URLs and still drop dangerous schemes', () => {
+      const sourceFile = path.join(tempDir, 'scheme-links.md');
+      const unsafeScheme = ['java', 'script:alert(1)'].join('');
+      const html = compileDocHtml(
+        {
+          id: 'scheme-links',
+          source: sourceFile,
+          content: [
+            '# Scheme Links',
+            '',
+            '[HTTPS](https://example.com/path#frag)',
+            '[HTTP](http://example.com/plain)',
+            '[Mail](mailto:security@example.com)',
+            '[ProtoRel](//example.com/proto)',
+            '[RootRel](/security#report)',
+            `[UnsafeJS](${unsafeScheme})`,
+            '[UnsafeData](data:text/html,hi)',
+          ].join('\n'),
+        },
+        []
+      );
+
+      expect(html).toContain('href="https://example.com/path#frag"');
+      expect(html).toContain('href="http://example.com/plain"');
+      expect(html).toContain('href="mailto:security@example.com"');
+      expect(html).toContain('href="//example.com/proto"');
+      expect(html).toContain('href="/security#report"');
+      expect(html).not.toContain('alert(1)');
+      expect(html).not.toContain('data:text/html');
+      expect(html).toContain('UnsafeJS');
+      expect(html).toContain('UnsafeData');
+    });
+
+    it('should throw naming doc.source and href when a relative link is missing, quarantined, or escapes repoRoot', () => {
+      const sourceFile = path.join(tempDir, 'broken-links.md');
+      const quarantinedFile = path.join(tempDir, 'Internal', 'secret.md');
+      fs.mkdirSync(path.dirname(quarantinedFile), { recursive: true });
+      fs.writeFileSync(quarantinedFile, '# Secret\n', 'utf-8');
+
+      expect(() =>
+        compileDocHtml(
+          { id: 'broken', source: sourceFile, content: '# Broken\n\n[Missing](./does-not-exist.md)' },
+          []
+        )
+      ).toThrow(/broken-links\.md.*does-not-exist\.md|does-not-exist\.md.*broken-links\.md/);
+
+      expect(() =>
+        compileDocHtml(
+          { id: 'quarantined', source: sourceFile, content: '# Quarantined\n\n[Secret](./Internal/secret.md)' },
+          []
+        )
+      ).toThrow(/broken-links\.md.*Internal\/secret\.md|Internal\/secret\.md.*broken-links\.md/);
+
+      expect(() =>
+        compileDocHtml(
+          { id: 'escape', source: sourceFile, content: '# Escape\n\n[Out](../../../../../../outside.md)' },
+          []
+        )
+      ).toThrow(/broken-links\.md.*outside\.md|outside\.md.*broken-links\.md/);
+    });
+
+    it('should leave relative links unchanged when compiling a temp fixture outside repoRoot', () => {
+      const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-outside-repo-'));
+      try {
+        fs.writeFileSync(
+          path.join(externalDir, 'OUTSIDE.md'),
+          '# Outside Doc\n\nSee [Relative](./not-in-repo.md) for details.\n',
+          'utf-8'
+        );
+        const compiledData = buildManifest(externalDir);
+        expect(compiledData).toHaveLength(1);
+        expect(compiledData[0].html).toContain('href="./not-in-repo.md"');
+      } finally {
+        fs.rmSync(externalDir, { recursive: true, force: true });
+      }
     });
 
     it('should successfully parse publish-approved property', () => {

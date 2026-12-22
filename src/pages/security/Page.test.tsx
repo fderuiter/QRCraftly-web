@@ -71,6 +71,25 @@ describe('Security Page', () => {
     const complianceLink = container.querySelector('#security-doc a[href="#compliance"]');
     expect(complianceLink).not.toBeNull();
     expect(complianceLink?.textContent).toBe('COMPLIANCE.md');
+
+    // Verify neither compiled doc emits unresolved relative links
+    for (const selector of ['#security-doc', '#compliance-doc']) {
+      const links = Array.from(container.querySelectorAll(`${selector} a[href]`));
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) {
+        const href = link.getAttribute('href') ?? '';
+        expect(href).toMatch(/^(?:#|\/|https?:\/\/|mailto:)/);
+      }
+    }
+
+    // Verify ADR links in SECURITY.md resolve to canonical GitHub blob URLs
+    for (const adrPath of [
+      'docs/adr/0057-codeql-sast-scanning.md',
+      'docs/adr/0058-rust-codeql-and-blocking-rulesets.md',
+      'docs/adr/0052-shared-core-package.md',
+    ]) {
+      expect(container.querySelector(`#security-doc a[href="${getRepositoryBlobUrl(adrPath)}"]`)).not.toBeNull();
+    }
   });
 
   it('publishes only end-user documents, with shrinkable grid items and explicit typography (#978)', () => {
