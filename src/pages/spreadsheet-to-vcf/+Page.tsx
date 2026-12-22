@@ -82,7 +82,7 @@ function ColumnMapping({ table, mapping, ambiguous, pendingFields, onChange }: {
           {pendingFields.map(({ key, label }, index) => (
             <Fragment key={key}>
               {index > 0 && (index === pendingFields.length - 1 ? (pendingFields.length === 2 ? ' and ' : ', and ') : ', ')}
-              <a href={'#contact-column-' + key} className="font-medium underline underline-offset-2">
+              <a href={`#contact-column-${key}`} className="font-medium underline underline-offset-2">
                 {label}
               </a>
             </Fragment>
