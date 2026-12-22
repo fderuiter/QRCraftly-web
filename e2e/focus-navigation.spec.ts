@@ -293,10 +293,12 @@ test.describe('Focus Not Obscured — sticky headers, docked bars, and overlays 
     // Start sender with multi-code + receiver steering enabled.
     await sender.goto('/file-transfer');
     await sender.waitForSelector('main[data-hydrated="true"]');
+    // Use a multi-frame payload so the transfer stays in progress while checking the
+    // feedback overlay, avoiding a race where TransferComplete mounts and focuses its heading.
     await sender.getByLabel('Choose a file to send').setInputFiles({
-      name: 'tiny.bin',
+      name: 'stream.bin',
       mimeType: 'application/octet-stream',
-      buffer: randomBytes(256),
+      buffer: randomBytes(32 * 1024),
     });
     await sender.getByRole('button', { name: 'Advanced', exact: true }).click();
     await sender.getByText('Several codes per frame (preview)', { exact: true }).click();
