@@ -115,7 +115,7 @@ function FileTransferToolInner() {
 
   const { isDragging: isDraggingFile, inputRef: fileInputRef, dropProps, browseProps } = useFileDrop({
     onFiles: (dropped) => {
-      setSelectedFiles(dropped);
+      sender.appendSelectedFiles(dropped);
       stopTransfer();
     },
     multiple: true,

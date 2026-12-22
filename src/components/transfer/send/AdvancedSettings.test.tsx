@@ -82,4 +82,41 @@ describe('SendSettings and AdvancedSettings BC-UR guard', () => {
     expect(toggle).toBeEnabled();
     expect(toggle).toBeChecked();
   });
+
+  it('disables the Transfer speed slider while locked and shows the locked-during-transfer note', async () => {
+    const { container, rerender } = renderSettings({ locked: false, fps: 15, density: 'balanced' });
+    fireEvent.click(screen.getByRole('button', { name: /Advanced/i }));
+
+    const slider = screen.getByRole('slider', { name: 'Transfer speed' });
+    expect(slider).toBeEnabled();
+    expect(screen.getByTestId('fps-lock-hint')).toHaveTextContent('Locked while a transfer is running.');
+
+    rerender(
+      <SendSettings
+        locked
+        fps={15}
+        setFps={vi.fn()}
+        density="balanced"
+        setDensity={vi.fn()}
+        outerCode="lt"
+        setOuterCode={vi.fn()}
+        multiCode={false}
+        setMultiCode={vi.fn()}
+        steer={false}
+        setSteer={vi.fn()}
+        walletCompat={false}
+        setWalletCompat={vi.fn()}
+        isPrivate={false}
+        setIsPrivate={vi.fn()}
+        fountainInfo={null}
+        framesNeeded={0}
+        estimate={{ frames: 12, symbolSize: 200 }}
+        estimatedSeconds={2}
+        selection={{ count: 1, size: 1024 }}
+      />,
+    );
+
+    expect(screen.getByRole('slider', { name: 'Transfer speed' })).toBeDisabled();
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

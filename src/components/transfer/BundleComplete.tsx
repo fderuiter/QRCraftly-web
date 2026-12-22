@@ -17,7 +17,7 @@
 */
 
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, File as FileIcon, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -58,6 +58,12 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
  * @returns The completion panel.
  */
 export function BundleComplete({ files, onSaveFile, onSaveAll, onReceiveAnother }: BundleCompleteProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Move focus to the completion heading once when the transfer finishes so Save is the next tab stop.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
   // Index of a risky file whose save the person is confirming, or 'all' for the archive.
   const [confirming, setConfirming] = useState<number | 'all' | null>(null);
   const total = files.reduce((sum, file) => sum + file.size, 0);
@@ -93,7 +99,7 @@ export function BundleComplete({ files, onSaveFile, onSaveAll, onReceiveAnother 
         <Check className="size-9" aria-hidden="true" />
       </span>
       <div>
-        <h3 className="text-lg font-bold text-fg">Transfer Complete</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-lg font-bold text-fg outline-none">Transfer Complete</h3>
         <p className="mt-1 text-xs text-fg-muted" data-testid="bundle-summary">
           {files.length} files, {formatFileSize(total)}. Every file arrived intact (SHA-256 verified).
         </p>

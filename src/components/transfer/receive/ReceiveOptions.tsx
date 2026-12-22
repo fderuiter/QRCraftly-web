@@ -155,11 +155,14 @@ export const ReceiveOptions = memo(function ReceiveOptions({ soundOn, onSoundCha
         </div>
       </AccordionItem>
 
-      {multiCode && (
-        <p role="status" className="text-sm font-medium text-fg" data-testid="layer-hint">
-          {layerHint ?? ''}
-        </p>
-      )}
+      <p
+        role="status"
+        aria-live="polite"
+        className={multiCode && layerHint ? 'text-sm font-medium text-fg' : 'sr-only'}
+        data-testid="layer-hint"
+      >
+        {multiCode ? (layerHint ?? '') : ''}
+      </p>
 
       {/* The feedback code sits in a corner, where the sender's webcam can see it. */}
       {feedbackActive && <FeedbackOverlay canvasRef={feedbackCanvasRef} />}

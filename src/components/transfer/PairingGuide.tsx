@@ -23,7 +23,7 @@ import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRErrorCorrectionLevel, QRStyle, QRType, type QRConfig } from '@/packages/core/types';
 
 /** Display dimensions of the pairing QR canvas in logical CSS pixels. */
-const PAIRING_QR_SIZE = 96;
+const PAIRING_QR_SIZE = 144;
 
 export interface PairingGuideProps {
   /** Optional receiver URL override, defaults to fully qualified origin + /file-transfer/receive. */
@@ -59,6 +59,11 @@ export function PairingGuide({ receiverUrl }: PairingGuideProps = {}) {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    const backingSize = Math.round(PAIRING_QR_SIZE * dpr);
+    canvas.width = backingSize;
+    canvas.height = backingSize;
 
     try {
       const modules = buildMatrix(
@@ -101,7 +106,7 @@ export function PairingGuide({ receiverUrl }: PairingGuideProps = {}) {
         height={PAIRING_QR_SIZE}
         role="img"
         aria-label={`Pairing QR code to open receiver page at ${targetUrl}`}
-        className="size-24 shrink-0 rounded-lg border border-line-subtle bg-surface shadow-xs"
+        className="size-36 shrink-0 rounded-lg border border-line-subtle bg-surface shadow-xs"
         data-testid="pairing-qr-canvas"
       />
       <div className="min-w-0">

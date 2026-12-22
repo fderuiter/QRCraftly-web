@@ -71,6 +71,7 @@ vi.mock('@/packages/optical-transfer/client', async (importOriginal) => {
     selectedFiles: helloFiles,
     setSelectedFile: vi.fn(),
     setSelectedFiles: vi.fn(),
+    appendSelectedFiles: vi.fn(),
     isPrivate: false,
     setIsPrivate: vi.fn(),
     keyFrame: null,

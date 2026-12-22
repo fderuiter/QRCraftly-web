@@ -41,16 +41,36 @@ describe('PairingGuide', () => {
     expect(link).toHaveAttribute('href', '/file-transfer/receive');
   });
 
-  it('renders an active HTML canvas with appropriate accessibility markup and dimensions', async () => {
-    render(<PairingGuide />);
-    const canvas = screen.getByTestId('pairing-qr-canvas');
-    expect(canvas).toBeInTheDocument();
-    expect(canvas.tagName.toLowerCase()).toBe('canvas');
-    expect(canvas).toHaveAttribute('role', 'img');
-    expect(canvas.getAttribute('aria-label')).toMatch(/Pairing QR code to open receiver page/);
-    expect(canvas).toHaveClass('size-24');
-    expect(canvas).toHaveAttribute('width', '96');
-    expect(canvas).toHaveAttribute('height', '96');
+  it('renders an active HTML canvas with appropriate accessibility markup and 144px dimensions', async () => {
+    vi.stubGlobal('devicePixelRatio', 1);
+    try {
+      render(<PairingGuide />);
+      const canvas = screen.getByTestId('pairing-qr-canvas');
+      expect(canvas).toBeInTheDocument();
+      expect(canvas.tagName.toLowerCase()).toBe('canvas');
+      expect(canvas).toHaveAttribute('role', 'img');
+      expect(canvas.getAttribute('aria-label')).toMatch(/Pairing QR code to open receiver page/);
+      expect(canvas).toHaveClass('size-36');
+      expect(canvas).toHaveAttribute('width', '144');
+      expect(canvas).toHaveAttribute('height', '144');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('scales the backing canvas by window.devicePixelRatio while keeping 144px CSS size', async () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    try {
+      render(<PairingGuide receiverUrl="https://qrcraftly.com/file-transfer/receive" />);
+      const canvas = screen.getByTestId('pairing-qr-canvas') as HTMLCanvasElement;
+      expect(canvas).toHaveClass('size-36');
+      await waitFor(() => {
+        expect(canvas.width).toBe(288);
+        expect(canvas.height).toBe(288);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('resolves receiver URLs correctly with defaults and overrides', () => {

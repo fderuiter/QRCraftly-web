@@ -156,6 +156,12 @@ export function SendDropZone({
           <span className="max-w-full truncate text-xs font-medium text-fg-muted">
             {selectedSize !== null ? selectedLabel : 'Choose files or drag & drop'}
           </span>
+          {selectedSize !== null && (
+            <>
+              {' '}
+              <span className="text-xs text-fg-muted">Drop or browse to add more files</span>
+            </>
+          )}
         </Button>
         <input
           ref={setFileInputRef}
@@ -171,7 +177,7 @@ export function SendDropZone({
           <>
             <Button variant="outline" onClick={() => folderInputRef.current?.click()} disabled={disabled} fullWidth>
               <FolderUp className="size-4" aria-hidden="true" />
-              Send a folder
+              {selectedSize !== null ? 'Add a folder' : 'Send a folder'}
             </Button>
             <input
               ref={folderInputRef}

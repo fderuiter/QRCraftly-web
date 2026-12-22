@@ -47,8 +47,9 @@ describe('SendDropZone', () => {
     expect(screen.queryByRole('button', { name: 'Send a folder' })).toBeNull();
     expect(await axe(container)).toHaveNoViolations();
 
-    rerender(<SendDropZone {...base} selectedLabel="2 files" selectedSize={2048} several />);
-    expect(screen.getByRole('button', { name: '2 files' })).toBeInTheDocument();
+    rerender(<SendDropZone {...base} selectedLabel="2 files" selectedSize={2048} several folderSupported />);
+    expect(screen.getByRole('button', { name: '2 files Drop or browse to add more files' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add a folder' })).toBeInTheDocument();
     expect(screen.getByText('Files:')).toBeInTheDocument();
     expect(screen.getAllByText('2 files')).toHaveLength(2);
     expect(await axe(container)).toHaveNoViolations();

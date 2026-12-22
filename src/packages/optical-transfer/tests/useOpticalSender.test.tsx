@@ -79,6 +79,69 @@ describe('useOpticalSender', () => {
     expect(result.current.selectedFile?.size).toBe(50 * 1024 * 1024);
   });
 
+  it('appends unique files in handleFileChange and deduplicates by name, size, and lastModified', () => {
+    const { result } = renderHook(() => useOpticalSender(senderOptions()));
+
+    const first = new File(['one'], 'one.txt', { type: 'text/plain', lastModified: 100 });
+    const duplicate = new File(['one'], 'one.txt', { type: 'text/plain', lastModified: 100 });
+    const modified = new File(['one'], 'one.txt', { type: 'text/plain', lastModified: 200 });
+    const second = new File(['two!'], 'two.txt', { type: 'text/plain', lastModified: 100 });
+
+    const makeChangeEvent = (files: File[]) =>
+      ({ target: { files, value: 'C:\\fakepath\\picked.txt' } }) as unknown as React.ChangeEvent<HTMLInputElement>;
+
+    act(() => {
+      result.current.handleFileChange(makeChangeEvent([first]));
+    });
+    expect(result.current.selectedFiles.map((file) => `${file.name}:${file.lastModified}`)).toEqual(['one.txt:100']);
+
+    act(() => {
+      result.current.handleFileChange(makeChangeEvent([duplicate, second, modified]));
+    });
+    expect(result.current.selectedFiles.map((file) => `${file.name}:${file.lastModified}`)).toEqual([
+      'one.txt:100',
+      'two.txt:100',
+      'one.txt:200',
+    ]);
+  });
+
+  it('clamps fps to 3 under reducedMotion until confirmed through MotionConfirm', () => {
+    const { result } = renderHook(() =>
+      useOpticalSender({ ...senderOptions(), reducedMotion: true }),
+    );
+
+    expect(result.current.fps).toBe(3);
+
+    act(() => {
+      result.current.setSelectedFile(new File(['payload'], 'payload.txt', { type: 'text/plain' }));
+      result.current.setFps(24);
+    });
+    expect(result.current.fps).toBe(3);
+
+    act(() => {
+      result.current.askToStart();
+    });
+    expect(result.current.phase).toBe('confirmingMotion');
+
+    act(() => {
+      result.current.startTransfer();
+    });
+    // Locked while verifying/transmitting.
+    act(() => {
+      result.current.setFps(30);
+    });
+    expect(result.current.fps).toBe(3);
+
+    act(() => {
+      result.current.stopTransfer();
+    });
+    // Unlocked after MotionConfirm: user can now raise fps above 3.
+    act(() => {
+      result.current.setFps(15);
+    });
+    expect(result.current.fps).toBe(15);
+  });
+
   it('sends the fps parameter to the worker on START', async () => {
     const { result } = renderHook(() =>
       useOpticalSender(senderOptions())

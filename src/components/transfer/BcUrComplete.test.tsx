@@ -31,4 +31,22 @@ describe('BcUrComplete', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(onSave.mock.calls[0][1]).toBe('cryptopsbt.cbor');
   });
+
+  it('moves focus to the completion heading once on mount', () => {
+    const { rerender } = render(
+      <BcUrComplete type="bytes" content={{ kind: 'file', bytes: new Uint8Array([1, 2, 3]) }} onSave={vi.fn()} onReceiveAnother={vi.fn()} />,
+    );
+    const heading = screen.getByRole('heading', { level: 3, name: 'Wallet-style stream received' });
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(heading).toHaveFocus();
+
+    const saveButton = screen.getByRole('button', { name: 'Save' });
+    saveButton.focus();
+    expect(saveButton).toHaveFocus();
+
+    rerender(
+      <BcUrComplete type="bytes" content={{ kind: 'file', bytes: new Uint8Array([1, 2, 3]) }} onSave={vi.fn()} onReceiveAnother={vi.fn()} />,
+    );
+    expect(saveButton).toHaveFocus();
+  });
 });

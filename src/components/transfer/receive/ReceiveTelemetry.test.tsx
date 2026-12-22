@@ -46,4 +46,43 @@ describe('ReceiveTelemetry', () => {
 
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it('keeps compilation-status and bcur-progress live regions mounted on initial load and updates text in place', async () => {
+    const { container, rerender } = render(
+      <ReceiveTelemetry
+        compilationStatus={null}
+        bcurProgress={null}
+        bcurDone={false}
+        announced={null}
+        complete={false}
+        fountainStats={null}
+      />,
+    );
+
+    const compilationNode = screen.getByTestId('compilation-status');
+    const bcurNode = screen.getByTestId('bcur-progress');
+    expect(compilationNode).toHaveAttribute('role', 'status');
+    expect(compilationNode).toHaveAttribute('aria-live', 'polite');
+    expect(compilationNode).toBeEmptyDOMElement();
+    expect(bcurNode).toHaveAttribute('role', 'status');
+    expect(bcurNode).toHaveAttribute('aria-live', 'polite');
+    expect(bcurNode).toBeEmptyDOMElement();
+
+    rerender(
+      <ReceiveTelemetry
+        compilationStatus="Verifying checksum…"
+        bcurProgress={{ received: 3, total: 8 }}
+        bcurDone={false}
+        announced={null}
+        complete={false}
+        fountainStats={null}
+      />,
+    );
+
+    expect(screen.getByTestId('compilation-status')).toBe(compilationNode);
+    expect(compilationNode).toHaveTextContent('Verifying checksum…');
+    expect(screen.getByTestId('bcur-progress')).toBe(bcurNode);
+    expect(bcurNode).toHaveTextContent('Reading a wallet-style (BC-UR) stream: 3 of 8 parts seen.');
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });
