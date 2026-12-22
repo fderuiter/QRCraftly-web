@@ -21,13 +21,15 @@ import { parseLocationUrl } from "./locationParsers";
 
 describe("locationParsers utility", () => {
   describe("Google Maps place pin links (!3d & !4d)", () => {
-    it("extracts place pin coordinates when !3d and !4d are present in data param", () => {
+    it("extracts place pin coordinates, maps_url format, and place label when !3d and !4d are present in data param", () => {
       const url =
         "https://www.google.com/maps/place/Statue+of+Liberty/@40.6892494,-74.0466891,17z/data=!3m1!4b1!4m6!3m5!1s0x89c25090129c363d:0x40c6a5770d25022b!8m2!3d40.6892494!4d-74.0445004!16z%2Fg%2F11bc5bfm_p";
       const result = parseLocationUrl(url);
       expect(result).toEqual({
         latitude: "40.689249",
         longitude: "-74.0445",
+        format: "maps_url",
+        label: "Statue of Liberty",
       });
     });
 
@@ -37,6 +39,7 @@ describe("locationParsers utility", () => {
       expect(result).toEqual({
         latitude: "52.52",
         longitude: "13.405",
+        format: "maps_url",
       });
     });
   });
@@ -48,6 +51,7 @@ describe("locationParsers utility", () => {
       expect(result).toEqual({
         latitude: "40.7128",
         longitude: "-74.006",
+        format: "maps_url",
       });
     });
 
@@ -57,6 +61,30 @@ describe("locationParsers utility", () => {
       expect(result).toEqual({
         latitude: "-33.86882",
         longitude: "151.209295",
+        format: "maps_url",
+      });
+    });
+
+    it("extracts place label safely when /maps/place/ contains a stray %", () => {
+      const url = "https://www.google.com/maps/place/Cafe+100%/@40.7128,-74.0060,15z";
+      expect(() => parseLocationUrl(url)).not.toThrow();
+      expect(parseLocationUrl(url)).toEqual({
+        latitude: "40.7128",
+        longitude: "-74.006",
+        format: "maps_url",
+        label: "Cafe 100%",
+      });
+    });
+
+    it("trims extracted /maps/place/ labels to 100 characters", () => {
+      const longName = "A".repeat(120);
+      const url = `https://www.google.com/maps/place/${longName}/@40.7128,-74.0060,15z`;
+      const result = parseLocationUrl(url);
+      expect(result).toEqual({
+        latitude: "40.7128",
+        longitude: "-74.006",
+        format: "maps_url",
+        label: "A".repeat(100),
       });
     });
   });
@@ -68,6 +96,18 @@ describe("locationParsers utility", () => {
       expect(result).toEqual({
         latitude: "40.7128",
         longitude: "-74.006",
+        format: "maps_url",
+      });
+    });
+
+    it("extracts coordinates and label from generated HTTPS Maps coordinate URL", () => {
+      const url = "https://maps.google.com/?q=40.7128,-74.006(Main%20Entrance%20%28North%29)";
+      const result = parseLocationUrl(url);
+      expect(result).toEqual({
+        latitude: "40.7128",
+        longitude: "-74.006",
+        format: "maps_url",
+        label: "Main Entrance (North)",
       });
     });
 
@@ -77,6 +117,7 @@ describe("locationParsers utility", () => {
       expect(result).toEqual({
         latitude: "51.5074",
         longitude: "-0.1278",
+        format: "maps_url",
       });
     });
 
@@ -86,6 +127,7 @@ describe("locationParsers utility", () => {
       expect(result).toEqual({
         latitude: "35.6762",
         longitude: "139.6503",
+        format: "maps_url",
       });
     });
 
@@ -95,6 +137,7 @@ describe("locationParsers utility", () => {
       expect(result).toEqual({
         latitude: "40.712778",
         longitude: "-74.005833",
+        format: "maps_url",
       });
     });
   });

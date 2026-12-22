@@ -5,6 +5,7 @@ import { Alert } from "../ui/Alert";
 import type { LocationData } from "@/packages/qr-payload/core";
 import { SelectField, TextField } from "../ui/FormFields";
 import { FormBlock } from "../ui/FormBlock";
+import { FieldNotes, hintsId } from "./FieldHints";
 import { announcePolitely } from "../../utils/a11y";
 import { LocationContract, coordinateError } from "@/packages/qr-payload/location";
 import type { InputRuntime } from "./inputRuntimes";
@@ -30,6 +31,9 @@ interface LocationInputProps {
   data: LocationData;
   onChange: (updates: Partial<LocationData>) => void;
 }
+
+const GEO_IOS_NOTE =
+  "The built-in iPhone camera app does not reliably open geo: links. Choose Universal HTTPS Maps Link if people may scan with iOS.";
 
 /** Human-readable messages for GeolocationPositionError codes. */
 const GEOLOCATION_ERROR_MESSAGES: Record<number, string> = {
@@ -106,7 +110,17 @@ export const LocationInput: React.FC<LocationInputProps> = ({
       lastProcessedUrlRef.current = trimmed;
       if (parsed) {
         setUrlError(null);
-        onChange({ latitude: parsed.latitude, longitude: parsed.longitude });
+        const updates: Partial<LocationData> = {
+          latitude: parsed.latitude,
+          longitude: parsed.longitude,
+        };
+        if (parsed.format) {
+          updates.format = parsed.format;
+        }
+        if (parsed.label !== undefined) {
+          updates.label = parsed.label;
+        }
+        onChange(updates);
         announcePolitely("Location coordinates populated");
       } else {
         setUrlError("Could not extract valid coordinates from the provided URL or location string.");
@@ -194,19 +208,28 @@ export const LocationInput: React.FC<LocationInputProps> = ({
     );
   };
 
+  const resolvedFormat: "geo" | "maps_url" = data.format === "geo" ? "geo" : "maps_url";
+
   return (
     <FormBlock legend="Geo-Location">
-      <SelectField
-        id="location-format"
-        label="Output Format"
-        value={data.format === "maps_url" ? "maps_url" : "geo"}
-        onChange={(e) =>
-          onChange({ format: e.target.value === "maps_url" ? "maps_url" : "geo" })
-        }
-      >
-        <option value="geo">Standard geo: URI (Android / GPS apps)</option>
-        <option value="maps_url">Universal HTTPS Maps Link (iOS &amp; Android)</option>
-      </SelectField>
+      <div className="flex-1">
+        <SelectField
+          id="location-format"
+          label="Output Format"
+          value={resolvedFormat}
+          onChange={(e) =>
+            onChange({ format: e.target.value === "geo" ? "geo" : "maps_url" })
+          }
+          aria-describedby={hintsId("location-format")}
+        >
+          <option value="maps_url">Universal HTTPS Maps Link (iOS &amp; Android)</option>
+          <option value="geo">Standard geo: URI (Android / GPS apps)</option>
+        </SelectField>
+        <FieldNotes
+          fieldId="location-format"
+          notes={resolvedFormat === "geo" ? [GEO_IOS_NOTE] : []}
+        />
+      </div>
       <TextField
         id="location-url"
         label="Google Maps Link or Coordinates"
@@ -246,7 +269,7 @@ export const LocationInput: React.FC<LocationInputProps> = ({
         onBlur={() => setLongitudeLeft(true)}
         error={shownCoordinateError(data.longitude, "longitude", longitudeLeft)}
       />
-      {data.format === "maps_url" && (
+      {resolvedFormat === "maps_url" && (
         <TextField
           id="location-label"
           label="Place Label"

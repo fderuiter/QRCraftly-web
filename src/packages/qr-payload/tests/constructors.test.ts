@@ -348,8 +348,13 @@ describe('QR Helpers', () => {
 });
 
 describe('Location generator', () => {
-  it('constructs a valid geo URI', () => {
+  it('constructs a valid universal HTTPS Maps URL by default', () => {
     expect(constructLocationString(FIXTURES.coordinates.newYork))
+      .toBe('https://maps.google.com/?q=40.7128,-74.006');
+  });
+
+  it('constructs a valid geo URI when format is geo', () => {
+    expect(constructLocationString({ ...FIXTURES.coordinates.newYork, format: 'geo' }))
       .toBe('geo:40.7128,-74.006');
   });
 
@@ -361,20 +366,20 @@ describe('Location generator', () => {
     expect(constructLocationString({ latitude: '40.7128', longitude: '' })).toBe('');
   });
 
-  it('returns geo URI even for out-of-range latitude (> 90)', () => {
-    expect(constructLocationString({ latitude: '91', longitude: '0' })).toBe('geo:91,0');
+  it('returns Maps URL even for out-of-range latitude (> 90)', () => {
+    expect(constructLocationString({ latitude: '91', longitude: '0' })).toBe('https://maps.google.com/?q=91,0');
   });
 
-  it('returns geo URI even for out-of-range latitude (< -90)', () => {
-    expect(constructLocationString({ latitude: '-91', longitude: '0' })).toBe('geo:-91,0');
+  it('returns Maps URL even for out-of-range latitude (< -90)', () => {
+    expect(constructLocationString({ latitude: '-91', longitude: '0' })).toBe('https://maps.google.com/?q=-91,0');
   });
 
-  it('returns geo URI even for out-of-range longitude (> 180)', () => {
-    expect(constructLocationString({ latitude: '0', longitude: '181' })).toBe('geo:0,181');
+  it('returns Maps URL even for out-of-range longitude (> 180)', () => {
+    expect(constructLocationString({ latitude: '0', longitude: '181' })).toBe('https://maps.google.com/?q=0,181');
   });
 
-  it('returns geo URI even for out-of-range longitude (< -180)', () => {
-    expect(constructLocationString({ latitude: '0', longitude: '-181' })).toBe('geo:0,-181');
+  it('returns Maps URL even for out-of-range longitude (< -180)', () => {
+    expect(constructLocationString({ latitude: '0', longitude: '-181' })).toBe('https://maps.google.com/?q=0,-181');
   });
 
   it('returns empty string for non-numeric input', () => {
@@ -382,8 +387,8 @@ describe('Location generator', () => {
   });
 
   it('handles boundary values', () => {
-    expect(constructLocationString({ latitude: FIXTURES.coordinates.boundary.maxLat.latitude, longitude: FIXTURES.coordinates.boundary.maxLng.longitude })).toBe('geo:90,180');
-    expect(constructLocationString({ latitude: FIXTURES.coordinates.boundary.minLat.latitude, longitude: FIXTURES.coordinates.boundary.minLng.longitude })).toBe('geo:-90,-180');
+    expect(constructLocationString({ latitude: FIXTURES.coordinates.boundary.maxLat.latitude, longitude: FIXTURES.coordinates.boundary.maxLng.longitude })).toBe('https://maps.google.com/?q=90,180');
+    expect(constructLocationString({ latitude: FIXTURES.coordinates.boundary.minLat.latitude, longitude: FIXTURES.coordinates.boundary.minLng.longitude })).toBe('https://maps.google.com/?q=-90,-180');
   });
 });
 

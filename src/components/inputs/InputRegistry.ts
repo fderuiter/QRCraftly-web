@@ -254,6 +254,7 @@ export const INPUT_REGISTRY: Registry = {
   [QRType.LOCATION]: createDeferredEntry(QRType.LOCATION, LazyLocationInput, {
     latitude: "",
     longitude: "",
+    format: "maps_url",
   }),
   [QRType.MEETING]: createDeferredEntry(QRType.MEETING, LazyMeetingInput, {
     url: "",

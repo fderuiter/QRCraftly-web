@@ -94,18 +94,18 @@ export const constructLocationString = (data: LocationData): string => {
 
   if (lat === null || lng === null) return '';
 
-  if (data.format === 'maps_url') {
-    const trimmedLabel = (data.label ?? '').trim();
-    if (trimmedLabel) {
-      const encodedLabel = encodeURIComponent(trimmedLabel)
-        .replace(/\(/g, '%28')
-        .replace(/\)/g, '%29');
-      return `https://maps.google.com/?q=${lat},${lng}(${encodedLabel})`;
-    }
-    return `https://maps.google.com/?q=${lat},${lng}`;
+  if (data.format === 'geo') {
+    return `geo:${lat},${lng}`;
   }
 
-  return `geo:${lat},${lng}`;
+  const trimmedLabel = (data.label ?? '').trim();
+  if (trimmedLabel) {
+    const encodedLabel = encodeURIComponent(trimmedLabel)
+      .replace(/\(/g, '%28')
+      .replace(/\)/g, '%29');
+    return `https://maps.google.com/?q=${lat},${lng}(${encodedLabel})`;
+  }
+  return `https://maps.google.com/?q=${lat},${lng}`;
 };
 
 /**
@@ -123,6 +123,7 @@ export const hydrateLocationData = (raw: string): LocationData => {
   if (match) {
     result.latitude = match[1];
     result.longitude = match[2];
+    result.format = 'geo';
     return result;
   }
 

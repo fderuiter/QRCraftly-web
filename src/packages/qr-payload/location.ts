@@ -17,3 +17,4 @@
 */
 
 export { LocationContract, coordinateError } from './lib/generators/location';
+export { parseMapsCoordinateUrl } from './lib/uriParser';

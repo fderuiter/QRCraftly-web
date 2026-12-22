@@ -225,7 +225,7 @@ export interface LocationData {
   latitude: string;
   /** The longitude coordinate (decimal degrees, -180 to 180). */
   longitude: string;
-  /** Output payload format: standard `geo:` URI (default) or universal HTTPS Google Maps link. */
+  /** Output payload format: universal HTTPS Google Maps link (default) or standard `geo:` URI. */
   format?: 'geo' | 'maps_url';
   /** Optional place label for the location (included in HTTPS Maps URLs). */
   label?: string;

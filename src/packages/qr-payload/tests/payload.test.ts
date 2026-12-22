@@ -112,7 +112,7 @@ describe('qr-payload Package Seam', () => {
         latitude: '37.7749',
         longitude: '-122.4194',
       });
-      expect(formatted).toBe('geo:37.7749,-122.4194');
+      expect(formatted).toBe('https://maps.google.com/?q=37.7749,-122.4194');
     });
 
     it('formats Meeting payload', () => {

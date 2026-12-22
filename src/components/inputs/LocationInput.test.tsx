@@ -113,30 +113,35 @@ describe('LocationInput component', () => {
       expect(onChange).toHaveBeenCalledWith({ longitude: '-74.0060' });
     });
 
-    it('switches between geo: URI and HTTPS Maps Link output formats and shows optional Place Label only in maps_url mode', async () => {
+    it('defaults to Universal HTTPS Maps Link, shows optional Place Label, and shows iOS caution when switching to geo: URI', async () => {
       const onChange = vi.fn();
       const { container, rerender } = render(
         <LocationInput data={{ latitude: '40.7128', longitude: '-74.006' }} onChange={onChange} />
       );
 
       const formatSelect = screen.getByLabelText('Output Format');
-      expect(formatSelect).toHaveValue('geo');
-      expect(screen.queryByLabelText(/^Place Label/)).not.toBeInTheDocument();
+      expect(formatSelect).toHaveValue('maps_url');
+      expect(formatSelect).toHaveAttribute('aria-describedby', 'location-format-hints');
+      expect(screen.queryByTestId('field-hints')).not.toBeInTheDocument();
 
-      fireEvent.change(formatSelect, { target: { value: 'maps_url' } });
-      expect(onChange).toHaveBeenCalledWith({ format: 'maps_url' });
-
-      rerender(
-        <LocationInput
-          data={{ latitude: '40.7128', longitude: '-74.006', format: 'maps_url', label: '' }}
-          onChange={onChange}
-        />
-      );
       const labelInput = screen.getByLabelText(/^Place Label/);
       expect(labelInput).toBeInTheDocument();
       fireEvent.change(labelInput, { target: { value: 'Main Entrance' } });
       expect(onChange).toHaveBeenCalledWith({ label: 'Main Entrance' });
 
+      expect(await axe(container)).toHaveNoViolations();
+
+      fireEvent.change(formatSelect, { target: { value: 'geo' } });
+      expect(onChange).toHaveBeenCalledWith({ format: 'geo' });
+
+      rerender(
+        <LocationInput
+          data={{ latitude: '40.7128', longitude: '-74.006', format: 'geo', label: '' }}
+          onChange={onChange}
+        />
+      );
+      expect(screen.queryByLabelText(/^Place Label/)).not.toBeInTheDocument();
+      expect(screen.getByTestId('field-hints')).toHaveTextContent(/iPhone camera app/i);
       expect(await axe(container)).toHaveNoViolations();
     });
   });
@@ -553,6 +558,8 @@ describe('LocationInput component', () => {
       expect(onChange).toHaveBeenCalledWith({
         latitude: '40.689249',
         longitude: '-74.0445',
+        format: 'maps_url',
+        label: 'Statue of Liberty',
       });
       expect(announcePolitely).toHaveBeenCalledTimes(1);
       expect(announcePolitely).toHaveBeenCalledWith('Location coordinates populated');
@@ -580,6 +587,7 @@ describe('LocationInput component', () => {
       expect(onChange).toHaveBeenCalledWith({
         latitude: '40.7128',
         longitude: '-74.006',
+        format: 'maps_url',
       });
       expect(announcePolitely).toHaveBeenCalledTimes(1);
       expect(announcePolitely).toHaveBeenCalledWith('Location coordinates populated');
@@ -706,6 +714,23 @@ describe('LocationInput component', () => {
       expect(onChange).toHaveBeenCalledWith({
         latitude: '40.7128',
         longitude: '-74.006',
+        format: 'maps_url',
+      });
+    });
+
+    it('keeps current Output Format when pasting a geo: URI', () => {
+      const { onChange } = renderLocationInput({ format: 'geo' });
+      const input = screen.getByLabelText(/Google Maps Link or Coordinates/i);
+
+      fireEvent.paste(input, {
+        clipboardData: {
+          getData: () => 'geo:37.7749,-122.4194',
+        },
+      });
+
+      expect(onChange).toHaveBeenCalledWith({
+        latitude: '37.7749',
+        longitude: '-122.4194',
       });
     });
   });
