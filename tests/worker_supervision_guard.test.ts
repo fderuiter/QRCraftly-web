@@ -45,10 +45,8 @@ const PURE_WORKER_FACTORY_CONSUMERS: Record<string, string[]> = {
   'src/packages/optical-transfer/lib/sender/workers.ts': [
     'src/packages/optical-transfer/lib/sender/useSliceWorker.ts',
   ],
-  'src/packages/qr-matrix/lib/workerFactory.ts': [
-    'src/components/QRCanvas.tsx',
-    'src/components/qr-canvas/useMazeData.ts',
-  ],
+  'src/packages/qr-matrix/lib/workerFactory.ts': ['src/components/QRCanvas.tsx'],
+  'src/packages/qr-matrix/lib/mazeWorkerFactory.ts': ['src/components/qr-canvas/useMazeData.ts'],
 };
 
 /** Non-worker DOM targets whose `.onerror` assignment is unrelated to Web Workers. */

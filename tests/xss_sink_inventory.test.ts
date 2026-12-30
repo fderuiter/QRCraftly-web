@@ -35,7 +35,8 @@ const INVENTORY: Record<string, string[]> = {
     'src/packages/optical-scanner/lib/workerRunner.ts', // scanner worker
     'src/packages/optical-transfer/lib/receiver/media.ts', // reassembly and tiles workers
     'src/packages/optical-transfer/lib/sender/workers.ts', // slice worker
-    'src/packages/qr-matrix/lib/workerFactory.ts', // matrix and maze workers
+    'src/packages/qr-matrix/lib/mazeWorkerFactory.ts', // maze worker
+    'src/packages/qr-matrix/lib/workerFactory.ts', // matrix worker
     'src/packages/scannability/lib/workerFactory.ts', // scannability worker
     'src/utils/imageResizeHelper.ts', // image resize worker
   ],
