@@ -172,3 +172,24 @@ describe('Built Lucide icon splitting', () => {
     }
   });
 });
+
+describe('Built Tailwind CSS scoping', () => {
+  it('excludes phantom utility rules from non-shipped files while retaining core semantic utilities', () => {
+    const staticDir = path.join(DIST_DIR, 'assets', 'static');
+    const stylesheets = fs.readdirSync(staticDir).filter((file) => file.startsWith('src_layouts_index-') && file.endsWith('.css'));
+
+    expect(stylesheets).toHaveLength(1);
+    const css = readBuilt(`assets/static/${stylesheets[0]}`);
+
+    // Known phantom rules from tests/eslint/designTokens.test.ts, scripts/tailwind/design_system.js,
+    // scripts/capture_readme_assets.ts, and src/pages/dev-sandbox/ (escaped as emitted in CSS).
+    expect(css).not.toContain('.ring-indigo-600');
+    expect(css).not.toContain('.bg-\\[url\\(a\\:b\\)\\]');
+    expect(css).not.toContain('.\\[readme\\:capture\\]');
+    expect(css).not.toContain('animate-bounce');
+
+    // Core semantic utilities from src/layouts/index.css must remain present.
+    expect(css).toContain('.bg-surface');
+    expect(css).toContain('.text-fg-muted');
+  });
+});
