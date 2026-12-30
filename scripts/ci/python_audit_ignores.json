@@ -35,6 +35,12 @@
       "package": "wcmatch",
       "upstreamBlocker": "semgrep==1.189.0 pins wcmatch~=8.3 (fixed in wcmatch>=11.2)",
       "reason": "Temporary suppression while upstream Semgrep pins wcmatch~=8.3; Semgrep is CI-only SAST tooling and never ships in the app bundle."
+    },
+    {
+      "id": "CVE-2026-141598",
+      "package": "wcmatch",
+      "upstreamBlocker": "semgrep==1.189.0 pins wcmatch~=8.3 (fixed in wcmatch>=13.0.0)",
+      "reason": "Temporary suppression while upstream Semgrep pins wcmatch~=8.3; Semgrep is CI-only SAST tooling and never ships in the app bundle."
     }
   ]
 }

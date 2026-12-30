@@ -214,23 +214,23 @@ export function formatChangelogSection(version, date, groups) {
   };
 
   if (groups.breaking.length > 0) {
-    lines.push('', '### Breaking Changes');
+    lines.push('', '### Breaking Changes', '');
     groups.breaking.forEach(c => lines.push(renderCommit(c)));
   }
   if (groups.features.length > 0) {
-    lines.push('', '### Features');
+    lines.push('', '### Features', '');
     groups.features.forEach(c => lines.push(renderCommit(c)));
   }
   if (groups.fixes.length > 0) {
-    lines.push('', '### Bug Fixes');
+    lines.push('', '### Bug Fixes', '');
     groups.fixes.forEach(c => lines.push(renderCommit(c)));
   }
   if (groups.performance.length > 0) {
-    lines.push('', '### Performance');
+    lines.push('', '### Performance', '');
     groups.performance.forEach(c => lines.push(renderCommit(c)));
   }
   if (groups.other.length > 0) {
-    lines.push('', '### Maintenance');
+    lines.push('', '### Maintenance', '');
     groups.other.forEach(c => lines.push(renderCommit(c)));
   }
 
