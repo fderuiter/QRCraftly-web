@@ -21,6 +21,10 @@ inputs:
     description: "Whether to install the pinned Rust toolchain and build uncommitted WASM modules (src/wasm/modem.wasm)"
     required: false
     default: "false"
+  setup-rust:
+    description: "Whether to always install the pinned Rust toolchain and restore the Cargo cache, even when src/wasm/modem.wasm is restored from cache"
+    required: false
+    default: "false"
 outputs:
   cache-hit:
     description: "Whether the pnpm store cache was restored from an exact key match."
@@ -97,13 +101,13 @@ runs:
       shell: bash
 
     - name: Install the pinned Rust toolchain
-      if: ${{ inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true' }}
+      if: ${{ inputs.setup-rust == 'true' || (inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true') }}
       working-directory: crates
       run: rustup toolchain install
       shell: bash
 
     - name: Cache Cargo dependencies and build outputs
-      if: ${{ inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true' }}
+      if: ${{ inputs.setup-rust == 'true' || (inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true') }}
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: crates
