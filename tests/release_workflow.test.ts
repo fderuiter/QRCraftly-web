@@ -80,7 +80,12 @@ describe('Release Workflow Structural Invariants Audit', () => {
     expect(buildJob).not.toContain('attestations:');
 
     // Build job handles setup, compilation, packaging, checksums, and artifact upload.
-    expect(buildJob).toContain('uses: ./.github/actions/setup');
+    const buildSetupMatch = buildJob.match(/name:\s*Setup Environment[\s\S]*?(?=\n {6}- name:|$)/);
+    expect(buildSetupMatch).not.toBeNull();
+    expect(buildSetupMatch![0]).toContain("if: steps.resolve.outputs.published == 'true'");
+    expect(buildSetupMatch![0]).toContain('uses: ./.github/actions/setup');
+    expect(buildSetupMatch![0]).toContain("ensure-wasm: 'true'");
+    expect(buildSetupMatch![0]).toContain("setup-rust: 'true'");
     expect(buildJob).toContain('pnpm run build');
     expect(buildJob).toContain('qrcraftly-v${VERSION}.tar.gz');
     expect(buildJob).toContain('sha256sum "$ARCHIVE_NAME" MANIFEST.sha256 > SHA256SUMS');

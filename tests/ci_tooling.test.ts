@@ -301,16 +301,26 @@ describe('setup composite action', () => {
     expect(verifyStep).toContain('GITHUB_OUTPUT');
     expect(verifyStep).toContain('verified=');
 
-    const rustGate = "if: ${{ inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true' }}";
+    const setupRustInputIdx = action.indexOf('  setup-rust:');
+    const outputsIdx = action.indexOf('\noutputs:');
+    expect(setupRustInputIdx).toBeGreaterThan(-1);
+    expect(outputsIdx).toBeGreaterThan(setupRustInputIdx);
+    const setupRustInput = action.slice(setupRustInputIdx, outputsIdx);
+    expect(setupRustInput).toContain('required: false');
+    expect(setupRustInput).toContain('default: "false"');
+
+    const rustSetupGate =
+      "if: ${{ inputs.setup-rust == 'true' || (inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true') }}";
+    const wasmBuildGate = "if: ${{ inputs.ensure-wasm == 'true' && steps.verify-wasm.outputs.verified != 'true' }}";
     const rustInstallStep = action.slice(rustInstallIdx, rustCacheIdx);
     const rustCacheStep = action.slice(rustCacheIdx, wasmEnsureIdx);
     const wasmEnsureStep = action.slice(wasmEnsureIdx);
 
-    expect(rustInstallStep).toContain(rustGate);
+    expect(rustInstallStep).toContain(rustSetupGate);
     expect(rustInstallStep).toContain('rustup toolchain install');
-    expect(rustCacheStep).toContain(rustGate);
+    expect(rustCacheStep).toContain(rustSetupGate);
     expect(rustCacheStep).toMatch(/uses: Swatinem\/rust-cache@[0-9a-f]{40}/);
-    expect(wasmEnsureStep).toContain(rustGate);
+    expect(wasmEnsureStep).toContain(wasmBuildGate);
     expect(wasmEnsureStep).toContain('run: pnpm run wasm:ensure');
   });
 });

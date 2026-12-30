@@ -171,6 +171,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ensure-wasm: 'true'
+          setup-rust: 'true'
 
       - name: Run Static & Security Checks
         uses: ./.github/actions/static-security-checks
@@ -496,6 +497,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           ensure-wasm: 'true'
+          setup-rust: 'true'
 
       - name: Verify WebAssembly reproducibility
         if: steps.resolve.outputs.published == 'true'

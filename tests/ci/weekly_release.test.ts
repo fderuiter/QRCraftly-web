@@ -216,7 +216,11 @@ describe('release.yml weekly-release structural invariants', () => {
     expect(buildStart).toBeGreaterThan(prepareStart);
 
     const verifyJob = WORKFLOW.slice(verifyStart, prepareStart);
-    expect(verifyJob).toContain("ensure-wasm: 'true'");
+    const verifySetupMatch = verifyJob.match(/name:\s*Setup Environment[\s\S]*?(?=\n {6}- name:|$)/);
+    expect(verifySetupMatch).not.toBeNull();
+    expect(verifySetupMatch![0]).toContain('uses: ./.github/actions/setup');
+    expect(verifySetupMatch![0]).toContain("ensure-wasm: 'true'");
+    expect(verifySetupMatch![0]).toContain("setup-rust: 'true'");
     expect(verifyJob).toContain('uses: ./.github/actions/static-security-checks');
     expect(verifyJob).toContain('VITEST_COVERAGE: "true"');
     expect(verifyJob).toContain('pnpm exec vitest run --coverage');
