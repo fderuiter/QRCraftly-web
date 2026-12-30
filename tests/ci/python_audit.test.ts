@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe('loadIgnoreManifest', () => {
-  it('loads the tracked manifest with the six active CVEs and required metadata', () => {
+  it('loads the tracked manifest with the seven active CVEs and required metadata', () => {
     const ignores = loadIgnoreManifest(DEFAULT_MANIFEST_PATH);
     expect(ignores.map((entry) => entry.id)).toEqual([
       'CVE-2026-59951',
@@ -38,6 +38,7 @@ describe('loadIgnoreManifest', () => {
       'CVE-2026-116686',
       'CVE-2026-115563',
       'CVE-2026-132276',
+      'CVE-2026-141598',
     ]);
     for (const entry of ignores) {
       expect(entry.package.length).toBeGreaterThan(0);
