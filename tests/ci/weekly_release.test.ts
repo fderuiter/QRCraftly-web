@@ -325,7 +325,7 @@ describe('release.yml weekly-release structural invariants', () => {
     expect(prepareJob).toContain('origin "HEAD:refs/heads/${RELEASE_BRANCH}"');
   });
 
-  it('starts CI (full tier) and PR Title on the release branch after a new push or a new PR', () => {
+  it('starts CI (full tier), PR Title, and CodeQL on the release branch after a new push or a new PR', () => {
     const prepareJob = WORKFLOW.slice(WORKFLOW.indexOf('\n  prepare-release-pr:'), WORKFLOW.indexOf('\n  build:'));
     const pushAt = prepareJob.indexOf('"--force-with-lease=refs/heads/${RELEASE_BRANCH}:${REMOTE_TIP}"');
     const createAt = prepareJob.indexOf('gh pr create');
@@ -336,26 +336,125 @@ describe('release.yml weekly-release structural invariants', () => {
 
     expect(prepareJob).toContain('echo "pushed=true" >> "$GITHUB_OUTPUT"');
     expect(prepareJob).toContain('echo "created=true" >> "$GITHUB_OUTPUT"');
+    expect(prepareJob).toContain('docs/adr/0056-advisory-workers-builds-check.md');
+    expect(prepareJob).toContain(
+      'Wait for the required checks (\\`CI\\` full tier, \\`PR Title\\`, and \\`CodeQL\\`) to pass, and verify the Cloudflare preview URL from the advisory \\`Workers Builds: qrcraftly\\` check.'
+    );
+
     const dispatchStep = prepareJob.slice(dispatchAt);
     expect(dispatchStep).toContain("if: steps.push.outputs.pushed == 'true' || steps.pr.outputs.created == 'true'");
     expect(dispatchStep).toContain('gh workflow run main.yml --ref "$RELEASE_BRANCH" -f full=true');
     expect(dispatchStep).toContain('gh workflow run pr-title.yml --ref "$RELEASE_BRANCH"');
+    expect(dispatchStep).toContain('gh workflow run codeql.yml --ref "$RELEASE_BRANCH"');
+    expect(dispatchStep).toContain(
+      'Started required checks \\`CI\\` (full tier), \\`PR Title\\`, and \\`CodeQL\\` on \\`${RELEASE_BRANCH}\\`. Cloudflare Workers Builds reports the advisory \\`Workers Builds: qrcraftly\\` check for the preview URL on the same commit.'
+    );
   });
 
-  it('dispatches only workflows that accept workflow_dispatch and report the required checks', () => {
+  interface RulesetDocument {
+    rules: Array<{
+      type: string;
+      parameters?: {
+        required_status_checks?: Array<{ context: string }>;
+        code_scanning_tools?: Array<{ tool: string }>;
+      };
+    }>;
+  }
+
+  const REQUIRED_CHECK_TO_WORKFLOW: Readonly<Record<string, string>> = {
+    CI: 'main.yml',
+    'PR Title': 'pr-title.yml',
+    CodeQL: 'codeql.yml',
+  };
+
+  function extractDispatchedWorkflows(dispatchStep: string): Set<string> {
+    const dispatched = new Set<string>();
+    for (const match of dispatchStep.matchAll(/gh workflow run\s+([a-zA-Z0-9._-]+\.yml)\b/g)) {
+      dispatched.add(match[1]);
+    }
+    return dispatched;
+  }
+
+  function findUndispatchedRulesetChecks(ruleset: RulesetDocument, dispatchedWorkflows: ReadonlySet<string>): string[] {
+    const requiredChecks = [
+      ...ruleset.rules.flatMap((rule) => rule.parameters?.required_status_checks ?? []).map((check) => check.context),
+      ...ruleset.rules.flatMap((rule) => rule.parameters?.code_scanning_tools ?? []).map((tool) => tool.tool),
+    ];
+
+    return requiredChecks.filter((checkName) => {
+      const workflowFile = REQUIRED_CHECK_TO_WORKFLOW[checkName];
+      return !workflowFile || !dispatchedWorkflows.has(workflowFile);
+    });
+  }
+
+  it('dispatches workflows that accept workflow_dispatch and cover every required status check and code scanning tool in both main rulesets', () => {
+    const prepareJob = WORKFLOW.slice(WORKFLOW.indexOf('\n  prepare-release-pr:'), WORKFLOW.indexOf('\n  build:'));
+    const dispatchAt = prepareJob.indexOf('- name: Start the required checks on the release branch');
+    expect(dispatchAt).toBeGreaterThan(-1);
+    const dispatchedWorkflows = extractDispatchedWorkflows(prepareJob.slice(dispatchAt));
+    expect(dispatchedWorkflows).toEqual(new Set(['main.yml', 'pr-title.yml', 'codeql.yml']));
+
     const ci = fs.readFileSync(path.join(repoRoot, '.github/workflows/main.yml'), 'utf8');
     const title = fs.readFileSync(path.join(repoRoot, '.github/workflows/pr-title.yml'), 'utf8');
-    const ruleset: { rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[] } =
-      JSON.parse(fs.readFileSync(path.join(repoRoot, '.github/rulesets/main.json'), 'utf8'));
-    const required = ruleset.rules
-      .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
-      .map((check) => check.context);
-    expect(required).toEqual(expect.arrayContaining(['CI', 'PR Title']));
+    const codeql = fs.readFileSync(path.join(repoRoot, '.github/workflows/codeql.yml'), 'utf8');
 
     expect(ci).toContain('workflow_dispatch:');
     expect(ci).toMatch(/\n {4}name: CI\n/);
     expect(title).toContain('workflow_dispatch:');
     expect(title).toMatch(/\n {4}name: PR Title\n/);
+    expect(codeql).toContain('workflow_dispatch:');
+    expect(codeql).toMatch(/^name: CodeQL\r?$/m);
+    expect(codeql).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+
+    for (const rulesetFile of ['.github/rulesets/main.json', '.github/rulesets/main-merge-queue.json']) {
+      const ruleset: RulesetDocument = JSON.parse(fs.readFileSync(path.join(repoRoot, rulesetFile), 'utf8'));
+      const statusChecks = ruleset.rules
+        .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
+        .map((check) => check.context);
+      const codeScanningTools = ruleset.rules
+        .flatMap((rule) => rule.parameters?.code_scanning_tools ?? [])
+        .map((tool) => tool.tool);
+
+      expect(statusChecks, `${rulesetFile} required_status_checks`).toEqual(expect.arrayContaining(['CI', 'PR Title']));
+      expect(codeScanningTools, `${rulesetFile} code_scanning_tools`).toEqual(expect.arrayContaining(['CodeQL']));
+      expect(findUndispatchedRulesetChecks(ruleset, dispatchedWorkflows), `${rulesetFile} parity`).toEqual([]);
+    }
+  });
+
+  it('catches synthetic missing code_scanning tools and required_status_checks contexts in ruleset parity checks', () => {
+    const dispatched = new Set(['main.yml', 'pr-title.yml', 'codeql.yml']);
+    const baseRuleset: RulesetDocument = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, '.github/rulesets/main.json'), 'utf8')
+    );
+
+    const missingCodeScanningRuleset: RulesetDocument = {
+      rules: [
+        ...baseRuleset.rules,
+        {
+          type: 'code_scanning',
+          parameters: {
+            code_scanning_tools: [{ tool: 'SyntheticScanner' }],
+          },
+        },
+      ],
+    };
+    expect(findUndispatchedRulesetChecks(missingCodeScanningRuleset, dispatched)).toEqual(['SyntheticScanner']);
+
+    const missingStatusCheckRuleset: RulesetDocument = {
+      rules: [
+        ...baseRuleset.rules,
+        {
+          type: 'required_status_checks',
+          parameters: {
+            required_status_checks: [{ context: 'Synthetic Gate' }],
+          },
+        },
+      ],
+    };
+    expect(findUndispatchedRulesetChecks(missingStatusCheckRuleset, dispatched)).toEqual(['Synthetic Gate']);
+
+    const withoutCodeqlDispatch = new Set(['main.yml', 'pr-title.yml']);
+    expect(findUndispatchedRulesetChecks(baseRuleset, withoutCodeqlDispatch)).toEqual(['CodeQL']);
   });
 
   it('pins all third-party actions to full 40-char commit SHAs', () => {
