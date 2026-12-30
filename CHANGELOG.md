@@ -12,10 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.19.0] - 2026-12-22
 
 ### Features
+
 - **spreadsheet-to-vcf**: Add targeted field errors, CSV error export, TXT support, and bulk QR link (#2052) (`b510425`)
 - **location**: Default location QR codes to universal HTTPS Maps links (#2049) (`56b5288`)
 
 ### Bug Fixes
+
 - **docs**: Rewrite non-manifest relative doc links to GitHub URLs (#2053) (`a1b856e`)
 - **file-transfer**: Remediate accessibility, FPS lock, pairing QR DPI, and multi-file append (#2051) (`b70fc2a`)
 - **scanner**: Make multi-image scanning unclipped, cancellable, and accessible (#2050) (`e18bef5`)
@@ -27,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **qr-export**: Escape SVG paint attributes and validate colors in VectorContext (#2033) (`16d87f8`)
 
 ### Performance
+
 - Eliminate avoidable WASM and main-thread allocations (#2047) (`e2c5a47`)
 - **qr-export**: Preload batch vector assets and optimize hot paths (#2046) (`bbb1ff2`)
 - **qr-decode**: Trim WASM binary and remove JS-to-WASM RGBA copies (#2045) (`c8e36be`)
@@ -34,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lazy-load interaction-only controls and precompute calculator sample metrics (#2030) (`dfa9fbd`)
 
 ### Maintenance
+
 - Consolidate TypeScript clones, Rust core helpers, and jscpd config (#2048) (`542fa94`)
 - **security**: Add Rust CodeQL analysis and blocking code_scanning rulesets (#2044) (`2bc2485`)
 - **release**: Extend multi-subject SLSA provenance and SBOM dependency graph (#2043) (`20bc696`)

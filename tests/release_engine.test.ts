@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import prettier from 'prettier';
 import { execFile } from './utils/execHelper';
 
 // Import the pure, exported functions from release_engine.js
@@ -299,6 +300,85 @@ describe('formatChangelogSection', () => {
     const result = formatChangelogSection('0.8.0', '2026-09-03', groups);
     expect(result).toContain('`a1b2c3d`');
     expect(result).not.toContain('a1b2c3d4e5f6');
+  });
+
+  it('should emit Prettier-compliant blank lines after all five ### headings and preserve conformance via insertChangelogSection', async () => {
+    const groups = {
+      breaking: [mkCommit('feat!: drop legacy query params')],
+      features: [mkCommit('feat(qr): add logo backing')],
+      fixes: [mkCommit('fix(scanner): handle blank frames')],
+      performance: [mkCommit('perf(wasm): eliminate RGBA copy')],
+      other: [mkCommit('chore(deps): bump vitest')],
+    };
+
+    const section = formatChangelogSection('0.20.0', '2026-12-29', groups);
+    expect(section).toBe(
+      [
+        '## [0.20.0] - 2026-12-29',
+        '',
+        '### Breaking Changes',
+        '',
+        '- Drop legacy query params (`a1b2c3d`)',
+        '',
+        '### Features',
+        '',
+        '- **qr**: Add logo backing (`a1b2c3d`)',
+        '',
+        '### Bug Fixes',
+        '',
+        '- **scanner**: Handle blank frames (`a1b2c3d`)',
+        '',
+        '### Performance',
+        '',
+        '- **wasm**: Eliminate RGBA copy (`a1b2c3d`)',
+        '',
+        '### Maintenance',
+        '',
+        '- **deps**: Bump vitest (`a1b2c3d`)',
+      ].join('\n')
+    );
+
+    const sparseSection = formatChangelogSection('0.20.1', '2026-12-30', {
+      breaking: [],
+      features: [mkCommit('feat: single group')],
+      fixes: [],
+      performance: [],
+      other: [],
+    });
+    expect(sparseSection).toBe(
+      ['## [0.20.1] - 2026-12-30', '', '### Features', '', '- Single group (`a1b2c3d`)'].join('\n')
+    );
+
+    const changelogPath = path.join(import.meta.dirname, '../CHANGELOG.md');
+    const prettierConfigPath = path.join(import.meta.dirname, '../.prettierrc.json');
+    const prettierConfig = await prettier.resolveConfig(changelogPath, {
+      config: prettierConfigPath,
+    });
+    expect(prettierConfig).not.toBeNull();
+    const prettierOptions = { ...prettierConfig, filepath: changelogPath };
+
+    const existing = [
+      '# Changelog',
+      '',
+      'All notable changes to this project will be documented in this file.',
+      '',
+      '---',
+      '',
+      '## [Unreleased]',
+      '',
+      '## [0.19.0] - 2026-12-22',
+      '',
+      '### Features',
+      '',
+      '- **qr**: Existing feature (`1111111`)',
+      '',
+    ].join('\n');
+
+    const prepended = insertChangelogSection(existing, section);
+    expect(await prettier.check(prepended, prettierOptions)).toBe(true);
+
+    const initialized = insertChangelogSection('', section);
+    expect(await prettier.check(initialized, prettierOptions)).toBe(true);
   });
 });
 // ---------------------------------------------------------------------------
