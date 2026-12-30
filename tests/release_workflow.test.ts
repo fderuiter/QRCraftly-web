@@ -168,6 +168,38 @@ describe('Release Workflow Structural Invariants Audit', () => {
     expect(sbomAttestStep).toContain('subject-path: qrcraftly-v${{ needs.build.outputs.version }}.tar.gz');
     expect(sbomAttestStep).toContain('sbom-path: qrcraftly-v${{ needs.build.outputs.version }}.cdx.json');
   });
+
+  it('preserves least-privilege permissions, zero-secret github.token usage, and post-PR ruleset workflow dispatches in prepare-release-pr', () => {
+    const content = fs.readFileSync(workflowPath, 'utf8');
+    const prepareJob = getJobBlock(content, 'prepare-release-pr');
+
+    // Exact least-privilege permissions block (no id-token, attestations, security-events, etc.).
+    const permsMatch = prepareJob.match(/\n {4}permissions:\n((?: {6}[a-z-]+:[^\n]*\n)+)/);
+    expect(permsMatch).not.toBeNull();
+    const permLines = permsMatch![1]
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.replace(/#.*$/, '').trim());
+    expect(permLines).toEqual(['contents: write', 'pull-requests: write', 'actions: write']);
+
+    // Zero-secret architecture (ADR 0054): github.token only, no PATs or repository secrets.
+    expect(prepareJob).toContain('timeout-minutes: 15');
+    expect(prepareJob).toContain('persist-credentials: false');
+    expect(prepareJob).not.toContain('secrets.');
+    expect(prepareJob).not.toContain('RELEASE_PR_TOKEN');
+    expect(prepareJob).toContain('GH_TOKEN: ${{ github.token }}');
+
+    // Dispatch all required ruleset workflows (CI, PR Title, CodeQL) strictly after PR creation.
+    const prCreateIdx = prepareJob.indexOf('gh pr create');
+    const dispatchMainIdx = prepareJob.indexOf('gh workflow run main.yml --ref "$RELEASE_BRANCH" -f full=true');
+    const dispatchTitleIdx = prepareJob.indexOf('gh workflow run pr-title.yml --ref "$RELEASE_BRANCH"');
+    const dispatchCodeqlIdx = prepareJob.indexOf('gh workflow run codeql.yml --ref "$RELEASE_BRANCH"');
+
+    expect(prCreateIdx).toBeGreaterThan(-1);
+    expect(dispatchMainIdx).toBeGreaterThan(prCreateIdx);
+    expect(dispatchTitleIdx).toBeGreaterThan(prCreateIdx);
+    expect(dispatchCodeqlIdx).toBeGreaterThan(prCreateIdx);
+  });
 });
 
 describe('Release production checks (#1217, #1394)', () => {

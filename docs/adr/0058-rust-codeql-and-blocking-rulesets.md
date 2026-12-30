@@ -25,7 +25,8 @@ This ADR amends [ADR 0057](./0057-codeql-sast-scanning.md) to extend CodeQL cove
 - **Gate live ruleset activation on Stage 1 baseline verification (Stage 2 graduation criteria).** Because `.github/rulesets/main.json` sets `bypass_actors: []` and GitHub does not automatically sync `.github/rulesets/*.json`, maintainers must not import the updated `.github/rulesets/main.json` in GitHub Repository Settings until:
   1. `Analyze (rust)` completes a successful baseline SARIF upload on `main` within the 30-minute job timeout.
   2. Any pre-existing baseline findings across the 9 Rust crates are reviewed and triaged in GitHub Code Scanning.
-  3. After importing `.github/rulesets/main.json`, the active `code_scanning` rule is confirmed via `GET /repos/fderuiter/QRCraftly-web/rules/branches/main`.
+  3. A `workflow_dispatch` run of `.github/workflows/codeql.yml` dispatched by `prepare-release-pr` on a `release/vX.Y.Z` pull request uploads SARIF and satisfies the `CodeQL` check on that pull request (if GitHub requires a `pull_request` event on `refs/pull/<number>/merge`, fall back to a GitHub App token per [ADR 0054](./0054-release-prs-without-a-personal-token.md)).
+  4. After importing `.github/rulesets/main.json`, the active `code_scanning` rule is confirmed via `GET /repos/fderuiter/QRCraftly-web/rules/branches/main`.
 
 ## Consequences
 

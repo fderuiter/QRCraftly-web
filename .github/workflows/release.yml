@@ -9,7 +9,7 @@ name: Release
 # 2. `weekly` (Tuesdays 10:00 UTC or workflow_dispatch with mode=weekly):
 #    Evaluates releasable commits (`scripts/ci/weekly_release_plan.js`), runs the
 #    pre-release CI gate (`verify`), and opens/updates the `chore(release): vX.Y.Z` PR
-#    into `main` with the built-in GITHUB_TOKEN, then starts `CI` and `PR Title` on the
+#    into `main` with the built-in GITHUB_TOKEN, then starts `CI`, `PR Title`, and `CodeQL` on the
 #    release branch with workflow_dispatch (ADR 0054). Merging that PR by hand triggers
 #    the `publish` mode below.
 #
@@ -207,15 +207,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The built-in token opens the PR (ADR 0054). Pushes and PRs it makes start no
-    # pull_request workflows, so the last step starts the two required GitHub Actions
-    # checks in .github/rulesets/main.json (`CI` and `PR Title`) with workflow_dispatch,
+    # pull_request workflows, so the last step uses `actions: write` to dispatch
+    # `main.yml`, `pr-title.yml`, and `codeql.yml` for the required checks in
+    # .github/rulesets/main.json (`CI`, `PR Title`, and `CodeQL`) with workflow_dispatch,
     # which this token may trigger; their check runs land on the release branch's head
     # commit, the commit the PR tests. Workers Builds is a GitHub App, not a workflow, so
-    # it still builds the pushed branch and reports `Workers Builds: qrcraftly` itself.
+    # it still builds the pushed branch and reports `Workers Builds: qrcraftly` as an
+    # advisory check for the preview URL (docs/adr/0056-advisory-workers-builds-check.md).
     permissions:
       contents: write
       pull-requests: write
-      actions: write # workflow_dispatch for main.yml and pr-title.yml
+      actions: write # workflow_dispatch for main.yml, pr-title.yml, and codeql.yml
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -331,7 +333,7 @@ jobs:
           ### Release Process
 
           1. Review the generated \`CHANGELOG.md\` and \`package.json\` version bump.
-          2. Wait for the required checks (\`CI\` full tier, \`PR Title\`, and \`Workers Builds: qrcraftly\`) to pass and verify the Cloudflare preview URL.
+          2. Wait for the required checks (\`CI\` full tier, \`PR Title\`, and \`CodeQL\`) to pass, and verify the Cloudflare preview URL from the advisory \`Workers Builds: qrcraftly\` check.
           3. **Squash and merge** by hand (never auto-merge a release PR). Merging triggers \`.github/workflows/release.yml\`, which creates the annotated tag \`${RELEASE_TAG}\`, moves the \`production\` branch to it (Cloudflare Workers Builds deploys that branch), publishes the SLSA-attested archive, verifies production smoke tests, and publishes the GitHub Release. Until this PR merges, production keeps serving the previous release.
           EOF
 
@@ -360,7 +362,8 @@ jobs:
           # Release PRs run the full tier (ADR 0050), as a pull_request run from release/ would.
           gh workflow run main.yml --ref "$RELEASE_BRANCH" -f full=true
           gh workflow run pr-title.yml --ref "$RELEASE_BRANCH"
-          echo "Started \`CI\` (full tier) and \`PR Title\` on \`${RELEASE_BRANCH}\`. Cloudflare Workers Builds reports \`Workers Builds: qrcraftly\` on the same commit." >> "$GITHUB_STEP_SUMMARY"
+          gh workflow run codeql.yml --ref "$RELEASE_BRANCH"
+          echo "Started required checks \`CI\` (full tier), \`PR Title\`, and \`CodeQL\` on \`${RELEASE_BRANCH}\`. Cloudflare Workers Builds reports the advisory \`Workers Builds: qrcraftly\` check for the preview URL on the same commit." >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
   # Mode 3: Tag, Promote & Publish Release (push to main / mode=publish)
