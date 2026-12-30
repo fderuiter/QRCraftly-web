@@ -23,6 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { readStartupFiles } from '../../scripts/check-bundle-size.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const DIST_DIR = path.join(ROOT, 'dist/client');
@@ -145,5 +146,29 @@ describe('Generated self-hosting configs', () => {
 
     expect(fs.readFileSync(nginxPath, 'utf8')).toContain(cspValue);
     expect(fs.readFileSync(caddyPath, 'utf8')).toContain(cspValue);
+  });
+});
+
+describe('Built Lucide icon splitting', () => {
+  it('keeps single-route and lazy-component icons out of homepage startup chunks', () => {
+    const startupScripts = [...readStartupFiles(DIST_DIR, 'index.html')].filter((file) => file.endsWith('.js'));
+    expect(startupScripts.length).toBeGreaterThan(0);
+
+    const allScripts = (fs.readdirSync(path.join(DIST_DIR, 'assets'), { recursive: true }) as string[])
+      .map((file) => `assets/${file.replace(/\\/g, '/')}`)
+      .filter((file) => file.endsWith('.js'));
+
+    // Single-route icons from src/pages/security/+Page.tsx ('cookie', 'cloud-cog') and
+    // lazy-component icon from src/components/mockups/MockupView.tsx ('flask-conical').
+    const nonStartupIcons = ['cookie', 'cloud-cog', 'flask-conical'] as const;
+
+    for (const iconName of nonStartupIcons) {
+      const iconCall = `("${iconName}",`;
+      const allMatches = allScripts.filter((file) => readBuilt(file).includes(iconCall));
+      const startupMatches = startupScripts.filter((file) => readBuilt(file).includes(iconCall));
+
+      expect(allMatches.length).toBeGreaterThan(0);
+      expect(startupMatches).toEqual([]);
+    }
   });
 });
