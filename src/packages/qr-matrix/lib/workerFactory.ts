@@ -31,14 +31,3 @@ export function createMatrixWorker(): Worker | null {
   const Worker = sameOriginWorker();
   return new Worker(new URL('../worker-matrix.ts', import.meta.url), { type: 'module' });
 }
-
-/**
- * Spawns the Maze Worker, which runs maze generation and A* pathfinding off the main thread.
- * Requests must satisfy `isMazeWorkerRequest`; responses satisfy `isMazeWorkerResponse`.
- * @returns The worker, or null where Web Workers are unavailable (SSR, jsdom, old browsers).
- */
-export function createMazeWorker(): Worker | null {
-  if (!hasWorker()) return null;
-  const Worker = sameOriginWorker();
-  return new Worker(new URL('../worker-maze.ts', import.meta.url), { type: 'module' });
-}

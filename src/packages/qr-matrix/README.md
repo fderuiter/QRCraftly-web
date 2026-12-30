@@ -4,10 +4,10 @@ QR code matrix encoding, visual rendering, styles, locator eyes, logo cutouts, m
 
 ## Entry points
 
-- `index.ts`: `buildMatrix`, `resolveEncodedValue`, `QrEncoder`, worker factories (`createMatrixWorker`, `createMazeWorker`), on-demand style engine loaders (`ensureRenderEngines`, `hasRequiredRenderEngines`, `renderRegisteredMaze`), and renderers (`drawQR`, `drawQRInternal`, `renderEyes`, `renderModules`, `renderLogo`, `isFinderPattern`).
+- `index.ts`: `buildMatrix`, `resolveEncodedValue`, `QrEncoder`, the Matrix Worker factory (`createMatrixWorker`), on-demand style engine loaders (`ensureRenderEngines`, `hasRequiredRenderEngines`, `renderRegisteredMaze`), and renderers (`drawQR`, `drawQRInternal`, `renderEyes`, `renderModules`, `renderLogo`, `isFinderPattern`).
 - `encoder.ts`: standalone QR encoder (`loadQrEncoder`, `createQrEncoder`, `QrEncodeError`, and symbol, segment, and option types) for workers and scripts.
 - `mosaic.ts`: Mosaic QR tiling engine (`planMosaic`, `renderMosaic`, `rasterizeMosaic`, `sampleMosaicGrid`, `resolveMosaicThresholds`, `isMosaicFunctionModule`, `loadMosaicSource`, `getMosaicSource`).
-- `maze.ts`: playable maze generator (`generateMaze`, cache helpers, `renderMaze`, bridge validation helpers, and Maze Worker request/response guards).
+- `maze.ts`: playable maze generator (`generateMaze`, cache helpers, `renderMaze`, bridge validation helpers, Maze Worker request/response guards, and `createMazeWorker`).
 - `maze-sizing.ts`: lightweight `getStyleAdaptiveMazePathWidth` helper for UI controls and renderers that size maze strokes without importing `maze.ts`.
 - `canvas.ts`: drawing primitives (`clampCornerRadius`, `drawRoundRect`, `drawPoly`, `drawStar`, `drawRoughRect`, `drawScribble`) and the shared `RenderSurface` interface for canvas and SVG renderers.
 - `worker-matrix.ts`: background Web Worker serializing `buildMatrix` output (spawn through `createMatrixWorker()`).

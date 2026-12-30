@@ -17,7 +17,8 @@
 */
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { createMatrixWorker, createMazeWorker } from '../index';
+import { createMatrixWorker } from '../index';
+import { createMazeWorker } from '../maze';
 
 class RecordingWorker {
   readonly url: URL | string;

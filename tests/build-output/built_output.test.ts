@@ -75,6 +75,50 @@ describe('Built workers (#1172)', () => {
     expect(content).not.toContain('EPC_SEPA');
     expect(fs.statSync(workerPath).size).toBeLessThanOrEqual(15 * 1024);
   });
+
+  it('compiles ES workers in a single Rollup pass so shared worker chunks never duplicate', () => {
+    const workerEntries = assets().filter(
+      (file) => !file.includes('/') && file.endsWith('.js') && (file.startsWith('worker-') || file.startsWith('imageResizeWorker-')),
+    );
+    expect(workerEntries.length).toBeGreaterThanOrEqual(8);
+
+    // Every shared worker chunk imported by multiple worker entries must resolve to one file
+    // (no duplicate hashes for the same shared worker module, e.g. qr-decode, qr-encode, prism-fec).
+    const importedChunks = new Map<string, Set<string>>();
+    for (const workerFile of workerEntries) {
+      const source = readBuilt(`assets/${workerFile}`);
+      for (const match of source.matchAll(/(?:from|import)\s*\(?\s*["'](\.\/chunks\/[^"']+\.js)["']/g)) {
+        const chunkFile = path.basename(match[1]);
+        const stem = chunkFile.replace(/\.[\w-]{8}\.js$/, '');
+        // Dynamic imports can share a file basename with a distinct static chunk (e.g. BC-UR encoder vs QR encoder);
+        // check exact chunk content hashes across all worker chunks as well as per-chunk importer uniqueness.
+        const importers = importedChunks.get(chunkFile) ?? new Set<string>();
+        importers.add(workerFile);
+        importedChunks.set(chunkFile, importers);
+        expect(stem.length).toBeGreaterThan(0);
+      }
+      // Workers must never embed DOM modulepreload helpers (`document.getElementsByTagName`).
+      expect(source).not.toContain('document.getElementsByTagName');
+    }
+
+    // No legacy per-worker duplicated manualChunks should exist.
+    const workerChunkFiles = [...importedChunks.keys()];
+    for (const legacyPrefix of ['worker-qr-decode.', 'worker-qr-encode.', 'worker-prism-fec.']) {
+      expect(workerChunkFiles.filter((file) => file.startsWith(legacyPrefix)).length).toBeLessThanOrEqual(1);
+    }
+
+    // At least one shared chunk must be reused across multiple worker entries (proving single-pass bundling).
+    const sharedAcrossWorkers = [...importedChunks.values()].filter((importers) => importers.size > 1);
+    expect(sharedAcrossWorkers.length).toBeGreaterThan(0);
+
+    // No two emitted worker chunks may have identical content under different hashes.
+    const seenContents = new Map<string, string>();
+    for (const chunkFile of workerChunkFiles) {
+      const content = readBuilt(`assets/chunks/${chunkFile}`);
+      expect(seenContents.has(content)).toBe(false);
+      seenContents.set(content, chunkFile);
+    }
+  });
 });
 
 describe('Built service worker', () => {
@@ -100,6 +144,9 @@ describe('Built service worker', () => {
 
     expect([...warmUrls].some((url) => url.endsWith('.js'))).toBe(true);
     expect([...warmUrls].some((url) => url.endsWith('.wasm'))).toBe(true);
+    expect([...warmUrls].some((url) => url.includes('worker-matrix-'))).toBe(true);
+    expect([...warmUrls].some((url) => url.includes('worker-maze-'))).toBe(false);
+    expect([...coreUrls].some((url) => url.includes('worker-maze-'))).toBe(false);
 
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/manifest.json'), 'utf8')) as { icons: Array<{ src: string }> };
     expect(manifest.icons.length).toBeGreaterThan(0);
