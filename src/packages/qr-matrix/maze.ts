@@ -20,3 +20,4 @@ export { generateMaze, renderMaze, getMazeCacheKey, getCachedMaze, storeMaze, ty
 /** @publicApi */
 export { getStyleAdaptiveMazePathWidth } from './lib/mazeSizing';
 export { isMazeWorkerRequest, assertMazeWorkerResponse, type MazeWorkerRequest, type MazeWorkerResponse } from './lib/mazeContract';
+export { createMazeWorker } from './lib/mazeWorkerFactory';

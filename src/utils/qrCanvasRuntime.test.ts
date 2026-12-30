@@ -8,7 +8,7 @@ describe('qrCanvasRuntime', () => {
   it('spawns no workers where Web Workers do not exist', () => {
     const runtime = getQrCanvasRuntime();
     expect(runtime.createMatrixWorker()).toBeNull();
-    expect(runtime.createMazeWorker()).toBeNull();
+    expect(runtime.createMazeWorker).toBeUndefined();
   });
 
   it('loads the real encoder', async () => {

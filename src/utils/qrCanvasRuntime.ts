@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { createMatrixWorker, createMazeWorker, loadQrEncoder, type QrEncoder } from '@/packages/qr-matrix';
+import { createMatrixWorker, loadQrEncoder, type QrEncoder } from '@/packages/qr-matrix';
 
 /**
  * Dependencies of `QRCanvas` that differ between environments.
@@ -28,15 +28,14 @@ import { createMatrixWorker, createMazeWorker, loadQrEncoder, type QrEncoder } f
 export interface QrCanvasRuntime {
   /** Spawns the matrix worker, or returns null to encode on the main thread. */
   createMatrixWorker: () => Worker | null;
-  /** Spawns the maze worker, or returns null to generate mazes on the main thread. */
-  createMazeWorker: () => Worker | null;
+  /** Optional override for spawning the maze worker; when omitted, `useMazeData` uses the lazy maze module's factory. */
+  createMazeWorker?: () => Worker | null;
   /** Returns the main-thread encoder, synchronously when it is already loaded. */
   loadEncoder: () => QrEncoder | Promise<QrEncoder>;
 }
 
 const defaultRuntime: QrCanvasRuntime = {
   createMatrixWorker,
-  createMazeWorker,
   loadEncoder: loadQrEncoder,
 };
 

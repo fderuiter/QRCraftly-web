@@ -25,6 +25,7 @@ import type { Connect } from 'vite';
 import { shippedPackages } from './scripts/vite/thirdPartyLicenses';
 import { docsManifest } from './scripts/vite/docsManifest';
 import { pageProseModules, PAGE_PROSE_LOADER_ID, PAGE_PROSE_ROUTE_PREFIX } from './scripts/vite/pageProseModules';
+import { sharedWorkerBundle } from './scripts/vite/sharedWorkerBundle';
 import { foundryDefines, isModemRequired } from './scripts/utils/rustWorkspace.js';
 import coverageThresholds from './scripts/ci/coverage_thresholds.json';
 
@@ -64,11 +65,6 @@ const contactTemplateHeaders: Connect.NextHandleFunction = (req, res, next) => {
 
 /** Modules that go in the long-cached vendor chunk; see `manualChunks` below. */
 const VENDOR_MODULE = /[\\/]node_modules[\\/](react|react-dom|scheduler|vike-react)[\\/]/;
-
-/** Shared ES worker modules split into reusable chunks via `worker.rollupOptions.output.manualChunks`. */
-const WORKER_QR_DECODE_MODULE = /[\\/]src[\\/]packages[\\/]qr-decode[\\/]/;
-const WORKER_QR_ENCODE_MODULE = /[\\/]src[\\/]packages[\\/]qr-matrix[\\/](?:lib[\\/])?encoder\.ts$/;
-const WORKER_PRISM_FEC_MODULE = /[\\/]src[\\/]packages[\\/]optical-transfer[\\/]lib[\\/]fec[\\/]codec\.ts$/;
 
 /**
  * Names the client vendor chunk `assets/chunks/vendor.<hash>.js`, so the bundle report and the
@@ -137,6 +133,7 @@ export default defineConfig(({ command }) => {
       },
       plugins: [
         vike(),
+        sharedWorkerBundle({ workerPlugins: () => [licenses.workerPlugin()] }),
         vendorChunkName(),
         redirectsFile(),
         docsManifest(),
@@ -168,12 +165,6 @@ export default defineConfig(({ command }) => {
           output: {
             assetFileNames: 'assets/static/[name].[hash][extname]',
             chunkFileNames: 'assets/chunks/[name].[hash].js',
-            manualChunks(id: string) {
-              if (WORKER_QR_DECODE_MODULE.test(id)) return 'worker-qr-decode';
-              if (WORKER_QR_ENCODE_MODULE.test(id)) return 'worker-qr-encode';
-              if (WORKER_PRISM_FEC_MODULE.test(id)) return 'worker-prism-fec';
-              return undefined;
-            },
           },
         },
       },

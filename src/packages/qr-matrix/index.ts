@@ -25,7 +25,7 @@ export {
 } from './lib/engineRegistry';
 export { buildMatrix, resolveEncodedValue, type QrEncoder, type MatrixSource } from './lib/buildMatrix';
 export { loadQrEncoder, QrEncodeError, type QrSymbolEncoder, type QrSymbol, type QrModuleGrid, type QrEncodeOptions, type QrEncodeErrorKind, type QrEncodedSegment, type QrSegmentInput, type QrSegmentMode, type QrEccLetter } from './lib/encoder';
-export { createMatrixWorker, createMazeWorker } from './lib/workerFactory';
+export { createMatrixWorker } from './lib/workerFactory';
 export {
   MIN_LOGO_BACKING_PADDING,
   getLogoMetrics,

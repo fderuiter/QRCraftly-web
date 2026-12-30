@@ -129,7 +129,8 @@ export function useMazeData(configRef: RefObject<QRConfig>): MazeDataState {
       spawn: () => {
         if (isFallbackRef.current || disposedRef.current) return null;
         try {
-          const worker = getQrCanvasRuntime().createMazeWorker();
+          const createMazeWorker = getQrCanvasRuntime().createMazeWorker ?? mazeMod.createMazeWorker;
+          const worker = createMazeWorker();
           if (!worker) {
             isFallbackRef.current = true;
             return null;
