@@ -36,16 +36,39 @@ let kernelLoading: Promise<boolean> | null = null;
  * @returns Whether the port is in use: true once it is, false when loading it failed.
  */
 export function installPrintKernel(load: () => Promise<PrintKernel>): Promise<boolean> {
-  kernelLoading ??= load()
-    .then((loaded) => {
-      kernel = loaded;
-      return true;
-    })
-    .catch(() => {
-      kernelLoading = null;
-      return false;
-    });
+  if (kernelLoading === null) {
+    const pending = load()
+      .then((loaded) => {
+        if (kernelLoading === pending) {
+          kernel = loaded;
+          return true;
+        }
+        return false;
+      })
+      .catch(() => {
+        if (kernelLoading === pending) {
+          kernelLoading = null;
+        }
+        return false;
+      });
+    kernelLoading = pending;
+  }
   return kernelLoading;
+}
+
+/**
+ * Clears the installed print kernel and its loading promise so {@link runPrintSimulation}
+ * falls back to `simulatePrint` until {@link installPrintKernel} reloads it.
+ *
+ * @param expected - When provided, only clears the installed kernel if it is still `expected`.
+ * @internal
+ */
+export function invalidatePrintKernel(expected?: PrintKernel): void {
+  if (expected !== undefined && kernel !== expected) {
+    return;
+  }
+  kernel = null;
+  kernelLoading = null;
 }
 
 /**

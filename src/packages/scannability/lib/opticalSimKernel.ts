@@ -22,9 +22,18 @@
  * check reaches it through a dynamic import in `scanCheck.ts`. It is not exported from the
  * package root, so neither it nor the module's URL is in any page's first load.
  */
-import { WasmModuleError, checkStatus, compileWasmUrl, instantiateWasm, wasmModuleUrl, type WasmInstance } from '@/packages/wasm-runtime';
+import {
+  WasmModuleError,
+  checkStatus,
+  compileWasmUrl,
+  createWasmSingletonLoader,
+  instantiateWasm,
+  isFatalWasmError,
+  wasmModuleUrl,
+  type WasmInstance,
+} from '@/packages/wasm-runtime';
 import { printTaps, scratchGrey, type PrintKernel } from './opticalSimulation';
-import { installPrintKernel } from './printKernel';
+import { installPrintKernel, invalidatePrintKernel } from './printKernel';
 
 /** The module's URL in a build: Vite emits the file as an asset next to the bundle. */
 const OPTICAL_SIM_WASM_URL = new URL('../../../wasm/optical-sim.wasm', import.meta.url);
@@ -56,22 +65,38 @@ export function createPrintKernel(instance: WasmInstance): PrintKernel {
   };
 }
 
-let loading: Promise<PrintKernel> | null = null;
+const printKernelLoader = createWasmSingletonLoader<PrintKernel>((invalidate) =>
+  compileWasmUrl(wasmModuleUrl(OPTICAL_SIM_WASM_URL, 'optical-sim.wasm'))
+    .then(instantiateWasm)
+    .then((instance): PrintKernel => {
+      const rawKernel = createPrintKernel(instance);
+      const wrapped: PrintKernel = (frame, placement, scratch) => {
+        try {
+          return rawKernel(frame, placement, scratch);
+        } catch (error: unknown) {
+          if (isFatalWasmError(error) && invalidate()) {
+            invalidatePrintKernel(wrapped);
+          }
+          throw error;
+        }
+      };
+      return wrapped;
+    })
+    .catch((error: unknown) => {
+      throw error instanceof WasmModuleError
+        ? error
+        : new WasmModuleError('compile', 'The optical simulation did not load.', { cause: error });
+    }),
+);
 
 /**
  * Fetches, compiles and instantiates the module once per page or worker. A failed load is
- * forgotten, so a later call retries.
+ * forgotten, and a runtime or memory trap clears the cached kernel so a later call reloads
+ * a fresh WebAssembly instance.
  * @returns The simulation.
  */
 export function loadPrintKernel(): Promise<PrintKernel> {
-  loading ??= compileWasmUrl(wasmModuleUrl(OPTICAL_SIM_WASM_URL, 'optical-sim.wasm'))
-    .then(instantiateWasm)
-    .then(createPrintKernel)
-    .catch((error: unknown) => {
-      loading = null;
-      throw error instanceof WasmModuleError ? error : new WasmModuleError('compile', 'The optical simulation did not load.', { cause: error });
-    });
-  return loading;
+  return printKernelLoader.load();
 }
 
 /**

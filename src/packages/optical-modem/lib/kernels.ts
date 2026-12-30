@@ -26,7 +26,17 @@
  * frame allocates nothing in the module once the buffers have grown to the frame size. Small
  * arguments and results travel through its `io` block of 256 doubles.
  */
-import { WasmModuleError, checkStatus, compileWasmBytes, compileWasmUrl, instantiateWasm, type WasmInstance, wasmModuleUrl } from '@/packages/wasm-runtime';
+import {
+  WasmModuleError,
+  checkStatus,
+  compileWasmBytes,
+  compileWasmUrl,
+  createWasmSingletonLoader,
+  instantiateWasm,
+  isFatalWasmError,
+  type WasmInstance,
+  wasmModuleUrl,
+} from '@/packages/wasm-runtime';
 import type { GridGeometry, RgbaImage } from './layout';
 
 /**
@@ -123,13 +133,6 @@ export interface CrossTalkNumbers {
 
 type Fn = (...args: number[]) => number;
 
-function shouldResetKernels(error: unknown): boolean {
-  if (error instanceof WebAssembly.RuntimeError) {
-    return true;
-  }
-  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
-}
-
 /** Typed access to the module's exports and the receiver it keeps. */
 export class ModemKernels {
   private readonly wasm: WasmInstance;
@@ -195,7 +198,7 @@ export class ModemKernels {
     try {
       return run();
     } catch (error: unknown) {
-      if (this.onFatalError && shouldResetKernels(error)) {
+      if (this.onFatalError && isFatalWasmError(error)) {
         this.onFatalError();
       }
       throw error;
@@ -639,7 +642,19 @@ export class ModemKernels {
 const MODEM_WASM_URL = new URL('../../../wasm/modem.wasm', import.meta.url);
 
 let kernels: ModemKernels | null = null;
-let loading: Promise<void> | null = null;
+
+const modemLoader = createWasmSingletonLoader<void, [bytes?: BufferSource]>((invalidate, bytes) =>
+  (bytes ? compileWasmBytes(bytes) : compileWasmUrl(wasmModuleUrl(MODEM_WASM_URL, 'modem.wasm')))
+    .then(instantiateWasm)
+    .then((instance) => {
+      const loaded = new ModemKernels(instance, () => {
+        if (invalidate() && kernels === loaded) {
+          kernels = null;
+        }
+      });
+      kernels = loaded;
+    }),
+);
 
 /**
  * Loads the modem module once per page or worker. Everything that decodes, encodes or analyses a
@@ -651,30 +666,7 @@ let loading: Promise<void> | null = null;
  */
 export function loadModemKernels(bytes?: BufferSource): Promise<void> {
   if (kernels) return Promise.resolve();
-  if (!loading) {
-    const pending: Promise<void> = (bytes ? compileWasmBytes(bytes) : compileWasmUrl(wasmModuleUrl(MODEM_WASM_URL, 'modem.wasm')))
-      .then(instantiateWasm)
-      .then((instance) => {
-        const loaded = new ModemKernels(instance, () => {
-          if (loading === pending) {
-            kernels = null;
-            loading = null;
-          }
-        });
-        if (loading === pending) {
-          kernels = loaded;
-        }
-      })
-      .catch((error: unknown) => {
-        if (loading === pending) {
-          kernels = null;
-          loading = null;
-        }
-        throw error;
-      });
-    loading = pending;
-  }
-  return loading;
+  return modemLoader.load(bytes);
 }
 
 /**

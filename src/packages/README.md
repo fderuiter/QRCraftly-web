@@ -164,7 +164,7 @@ The rule has no exceptions. The move into `core` and the packages finished in #1
 
 - **Purpose**: Loads QRCraftly's own Rust WebAssembly modules ([ADR 0033](../../docs/adr/0033-rust-webassembly-modules.md), [RUST.md](../../docs/RUST.md)): same-origin compile with a per-URL cache, import-free instantiation, and typed helpers for copying bytes in and out, freeing on every path and turning traps and status codes into a `WasmModuleError`.
 - **Entry Points**:
-  - `index.ts`: `compileWasmUrl`, `compileWasmBytes`, `instantiateWasm`, `WasmInstance`, `WasmModuleError`, `checkStatus`, `resolveSameOrigin`, `ABI_VERSION`, `WASM_STATUS`.
+  - `index.ts`: `compileWasmUrl`, `compileWasmBytes`, `instantiateWasm`, `WasmInstance`, `WasmModuleError`, `isFatalWasmError`, `createWasmSingletonLoader`, `checkStatus`, `resolveSameOrigin`, `ABI_VERSION`, `WASM_STATUS`.
 
 ### `wallet-pass` (`@/packages/wallet-pass`)
 

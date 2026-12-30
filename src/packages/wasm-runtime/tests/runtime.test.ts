@@ -30,8 +30,10 @@ import {
   compileWasmBytes,
   compileWasmFileSync,
   compileWasmUrl,
+  createWasmSingletonLoader,
   instantiateWasm,
   instantiateWasmSync,
+  isFatalWasmError,
   resolveSameOrigin,
   wasmModuleUrl,
 } from '../index';
@@ -224,5 +226,113 @@ describe('module URLs (#1598)', () => {
     expect(module).toBeInstanceOf(WebAssembly.Module);
     expect(compileWasmFileSync(built)).toBeNull();
     expect(compileWasmFileSync(pathToFileURL(path.resolve(here, 'missing.wasm')))).toBeNull();
+  });
+});
+
+describe('isFatalWasmError', () => {
+  it('returns true for WebAssembly.RuntimeError and trap or memory WasmModuleError', () => {
+    expect(isFatalWasmError(new WebAssembly.RuntimeError('unreachable'))).toBe(true);
+    expect(isFatalWasmError(new WasmModuleError('trap', 'fn trapped'))).toBe(true);
+    expect(isFatalWasmError(new WasmModuleError('memory', 'OOM'))).toBe(true);
+  });
+
+  it('returns false for non-fatal WasmModuleError kinds and other values', () => {
+    expect(isFatalWasmError(new WasmModuleError('status', 'bad input', { status: WASM_STATUS.BAD_INPUT }))).toBe(false);
+    expect(isFatalWasmError(new WasmModuleError('load', 'not loaded'))).toBe(false);
+    expect(isFatalWasmError(new WasmModuleError('compile', 'bad bytes'))).toBe(false);
+    expect(isFatalWasmError(new WasmModuleError('abi', 'bad abi'))).toBe(false);
+    expect(isFatalWasmError(new WasmModuleError('origin', 'bad origin'))).toBe(false);
+    expect(isFatalWasmError(new Error('plain error'))).toBe(false);
+    expect(isFatalWasmError(null)).toBe(false);
+    expect(isFatalWasmError(undefined)).toBe(false);
+    expect(isFatalWasmError('trap')).toBe(false);
+  });
+});
+
+describe('createWasmSingletonLoader', () => {
+  it('caches one load promise across concurrent and sequential calls', async () => {
+    let calls = 0;
+    const loader = createWasmSingletonLoader(async () => ({ id: ++calls }));
+
+    const [a, b] = await Promise.all([loader.load(), loader.load()]);
+    const c = await loader.load();
+
+    expect(a).toEqual({ id: 1 });
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    expect(calls).toBe(1);
+  });
+
+  it('clears failed loads (async rejection and sync throw) so later calls can retry', async () => {
+    let attempt = 0;
+    const loader = createWasmSingletonLoader(() => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new Error('sync failure');
+      }
+      if (attempt === 2) {
+        return Promise.reject(new WasmModuleError('load', 'async failure'));
+      }
+      return Promise.resolve({ attempt });
+    });
+
+    await expect(loader.load()).rejects.toThrow('sync failure');
+    await expect(loader.load()).rejects.toMatchObject({ kind: 'load' });
+    await expect(loader.load()).resolves.toEqual({ attempt: 3 });
+    expect(attempt).toBe(3);
+  });
+
+  it('evicts the cached instance on invalidate and guards against stale invalidation', async () => {
+    let calls = 0;
+    const loader = createWasmSingletonLoader((invalidate) =>
+      Promise.resolve({ id: ++calls, invalidate }),
+    );
+
+    const first = await loader.load();
+    expect(first.id).toBe(1);
+
+    // Invalidating the active load clears the cache and returns true.
+    expect(first.invalidate()).toBe(true);
+    const second = await loader.load();
+    expect(second.id).toBe(2);
+    expect(second).not.toBe(first);
+
+    // A stale invalidation from the discarded load must not clear the newer singleton.
+    expect(first.invalidate()).toBe(false);
+    expect(await loader.load()).toBe(second);
+
+    // Invalidating the active second load clears it again.
+    expect(second.invalidate()).toBe(true);
+    const third = await loader.load();
+    expect(third.id).toBe(3);
+  });
+
+  it('supports reset for tests and prevents a pre-reset rejection from clearing a newer load', async () => {
+    let rejectFirst: ((reason: unknown) => void) | undefined;
+    let calls = 0;
+    const loader = createWasmSingletonLoader<{ id: number; arg?: string }, [arg?: string]>((_invalidate, arg) => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        });
+      }
+      return Promise.resolve({ id: calls, arg });
+    });
+
+    const firstPromise = loader.load('first');
+    loader.reset();
+    const second = await loader.load('second');
+    expect(second).toEqual({ id: 2, arg: 'second' });
+
+    // Rejecting the pre-reset load must not clear the newer cached singleton.
+    rejectFirst?.(new Error('stale load failed'));
+    await expect(firstPromise).rejects.toThrow('stale load failed');
+    expect(await loader.load('ignored')).toBe(second);
+
+    // Resetting clears the active cache so the next load creates a fresh instance.
+    loader.reset();
+    const third = await loader.load('third');
+    expect(third).toEqual({ id: 3, arg: 'third' });
   });
 });
