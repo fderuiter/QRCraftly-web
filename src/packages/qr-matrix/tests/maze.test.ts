@@ -801,3 +801,148 @@ describe('Deterministic Equivalence & Version 40 Scaling', () => {
     expect(medianMs).toBeLessThan(250);
   });
 });
+
+describe('mazeCache LRU eviction', () => {
+  const makeStubMaze = (tag: number): MazeData => ({
+    nodes: [{ r: tag, c: tag }],
+    edges: [],
+    start: { r: tag, c: tag },
+    end: null,
+    key: null,
+    solution: [],
+  });
+
+  const lruBaseConfig: QRConfig = {
+    value: 'https://qrcraftly.com',
+    type: QRType.URL,
+    fgColor: '#000000',
+    bgColor: '#ffffff',
+    style: QRStyle.STANDARD,
+    logoUrl: null,
+    logoSize: 0.2,
+    logoPaddingStyle: 'none',
+    logoPadding: 0,
+    logoBackgroundColor: '#ffffff',
+    eyeColor: '#000000',
+    errorCorrectionLevel: QRErrorCorrectionLevel.M,
+    isBorderEnabled: false,
+    borderSize: 0.05,
+    borderColor: '#000000',
+    borderStyle: 'solid',
+    borderText: '',
+    borderTextPosition: 'bottom-center',
+    borderTextColor: '#ffffff',
+    borderLogoUrl: null,
+    borderLogoPosition: 'bottom-center',
+    isMazeEnabled: true,
+    mazeColor: '#3b82f6',
+    showMazeSolution: true,
+    socialFormat: SocialFormat.SQUARE_1_1,
+    templateStyle: TemplateStyle.NONE,
+  };
+
+  it('caps the cache at 16 entries and evicts the oldest entry on overflow', () => {
+    clearMazeCache();
+    const entries: MazeData[] = [];
+    for (let i = 0; i < 16; i++) {
+      const maze = makeStubMaze(i);
+      entries.push(maze);
+      storeMaze(`key-${i}`, maze);
+    }
+
+    for (let i = 0; i < 16; i++) {
+      expect(getCachedMaze(`key-${i}`)).toBe(entries[i]);
+    }
+
+    const overflow = makeStubMaze(16);
+    storeMaze('key-16', overflow);
+
+    expect(getCachedMaze('key-0')).toBeUndefined();
+    expect(getCachedMaze('key-16')).toBe(overflow);
+    for (let i = 1; i < 16; i++) {
+      expect(getCachedMaze(`key-${i}`)).toBe(entries[i]);
+    }
+  });
+
+  it('refreshes entry recency on getCachedMaze hit so least-recently-used is evicted', () => {
+    clearMazeCache();
+    const entries: MazeData[] = [];
+    for (let i = 0; i < 16; i++) {
+      const maze = makeStubMaze(i);
+      entries.push(maze);
+      storeMaze(`hit-${i}`, maze);
+    }
+
+    // Touch hit-0 so hit-1 becomes the least-recently-used entry.
+    expect(getCachedMaze('hit-0')).toBe(entries[0]);
+
+    const extra = makeStubMaze(16);
+    storeMaze('hit-16', extra);
+
+    expect(getCachedMaze('hit-0')).toBe(entries[0]);
+    expect(getCachedMaze('hit-1')).toBeUndefined();
+    expect(getCachedMaze('hit-16')).toBe(extra);
+  });
+
+  it('updates an existing key at capacity without evicting any other entry and refreshes its recency', () => {
+    clearMazeCache();
+    const entries: MazeData[] = [];
+    for (let i = 0; i < 16; i++) {
+      const maze = makeStubMaze(i);
+      entries.push(maze);
+      storeMaze(`update-${i}`, maze);
+    }
+
+    // Re-insert the oldest key with a new value while at capacity (16).
+    const updatedZero = makeStubMaze(100);
+    storeMaze('update-0', updatedZero);
+
+    // Every single one of the 16 keys must still be present (no spurious eviction).
+    expect(getCachedMaze('update-0')).toBe(updatedZero);
+    for (let i = 1; i < 16; i++) {
+      expect(getCachedMaze(`update-${i}`)).toBe(entries[i]);
+    }
+
+    // Re-insert update-0 again to place it at the most-recently-used end, then overflow by 1.
+    storeMaze('update-0', updatedZero);
+    // After the loop above, update-1 is the oldest (we touched 0..15 in order, then refreshed 0).
+    const extra = makeStubMaze(17);
+    storeMaze('update-16', extra);
+
+    expect(getCachedMaze('update-1')).toBeUndefined();
+    expect(getCachedMaze('update-0')).toBe(updatedZero);
+    expect(getCachedMaze('update-16')).toBe(extra);
+  });
+
+  it('routes generateMaze lookups and writes through the bounded LRU cache', () => {
+    clearMazeCache();
+    const size = 21;
+    const modules: QRModules = { size, get: () => false };
+
+    const generated: { key: string; maze: MazeData; config: QRConfig }[] = [];
+    for (let i = 0; i < 16; i++) {
+      const config: QRConfig = { ...lruBaseConfig, value: `lru-gen-${i}` };
+      const maze = generateMaze(modules, config, size);
+      generated.push({ key: getMazeCacheKey(config, size, modules), maze, config });
+    }
+
+    // Calling generateMaze on entry 0 hits the cache and refreshes its recency.
+    expect(generateMaze(modules, generated[0].config, size)).toBe(generated[0].maze);
+
+    // Generating a 17th distinct maze evicts entry 1 (now oldest) while keeping entry 0.
+    const config16: QRConfig = { ...lruBaseConfig, value: 'lru-gen-16' };
+    const maze16 = generateMaze(modules, config16, size);
+    const key16 = getMazeCacheKey(config16, size, modules);
+
+    expect(getCachedMaze(generated[1].key)).toBeUndefined();
+    expect(getCachedMaze(generated[0].key)).toBe(generated[0].maze);
+    expect(getCachedMaze(key16)).toBe(maze16);
+
+    // Regenerating the evicted entry recomputes a fresh equal object and stores it.
+    const recomputed1 = generateMaze(modules, generated[1].config, size);
+    expect(recomputed1).not.toBe(generated[1].maze);
+    expect(recomputed1).toEqual(generated[1].maze);
+    expect(getCachedMaze(generated[1].key)).toBe(recomputed1);
+  });
+});
+

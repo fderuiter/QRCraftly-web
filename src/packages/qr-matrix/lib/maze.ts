@@ -31,6 +31,9 @@ export interface MazeData {
   solution: MazeNode[];
 }
 
+/** Maximum number of computed mazes retained in the module-private LRU cache. */
+const MAX_MAZE_CACHE_ENTRIES = 16;
+
 // Module-private cache for computed mazes; reached only through the functions below.
 const mazeCache = new Map<string, MazeData>();
 
@@ -38,14 +41,29 @@ const mazeCache = new Map<string, MazeData>();
  * Returns the maze previously computed for a cache key (see `getMazeCacheKey`), if any.
  */
 export function getCachedMaze(cacheKey: string): MazeData | undefined {
-  return mazeCache.get(cacheKey);
+  const cached = mazeCache.get(cacheKey);
+  if (cached !== undefined) {
+    // Refresh recency for LRU eviction.
+    mazeCache.delete(cacheKey);
+    mazeCache.set(cacheKey, cached);
+  }
+  return cached;
 }
 
 /**
  * Stores a maze computed elsewhere (for example by the maze Web Worker) under its cache key.
  */
 export function storeMaze(cacheKey: string, mazeData: MazeData): void {
+  if (mazeCache.has(cacheKey)) {
+    mazeCache.delete(cacheKey);
+  }
   mazeCache.set(cacheKey, mazeData);
+  if (mazeCache.size > MAX_MAZE_CACHE_ENTRIES) {
+    const oldest = mazeCache.keys().next().value;
+    if (oldest !== undefined) {
+      mazeCache.delete(oldest);
+    }
+  }
 }
 
 /** @internal */
@@ -161,7 +179,7 @@ export function getMazeCacheKey(config: QRConfig, size: number, modules?: QRModu
  */
 export function generateMaze(modules: QRModules, config: QRConfig, size: number): MazeData {
   const cacheKey = getMazeCacheKey(config, size, modules);
-  const cached = mazeCache.get(cacheKey);
+  const cached = getCachedMaze(cacheKey);
   if (cached !== undefined) {
     return cached;
   }
@@ -175,7 +193,7 @@ export function generateMaze(modules: QRModules, config: QRConfig, size: number)
       key: null,
       solution: [],
     };
-    mazeCache.set(cacheKey, emptyResult);
+    storeMaze(cacheKey, emptyResult);
     return emptyResult;
   }
 
@@ -468,7 +486,7 @@ export function generateMaze(modules: QRModules, config: QRConfig, size: number)
     solution,
   };
 
-  mazeCache.set(cacheKey, result);
+  storeMaze(cacheKey, result);
   return result;
 }
 
@@ -614,7 +632,7 @@ export function renderMaze(
   if (!config.isMazeEnabled) return;
 
   const cacheKey = getMazeCacheKey(config, size, modules);
-  const maze = mazeData || mazeCache.get(cacheKey);
+  const maze = mazeData || getCachedMaze(cacheKey);
 
   // Maze generation is off-thread (or idle-time) work owned by the caller; draw only what is ready.
   if (!maze) return;

@@ -185,6 +185,56 @@ describe('sampleMosaicGrid', () => {
     const out = sampleMosaicGrid({ width: 0, height: 0, data: new Uint8ClampedArray(0) }, 3);
     expect(out.every((v) => v === 255)).toBe(true);
   });
+
+  it('computes exact RGB averages for opaque, transparent, and semi-transparent pixels', () => {
+    // 4x4 image sampled into a 2x2 grid so each output cell averages a 2x2 pixel block:
+    // - Top-left (0,0): 4 opaque pixels (alpha = 255)
+    // - Top-right (0,1): 4 fully transparent pixels (alpha = 0) with non-zero RGB payload
+    // - Bottom-left (1,0): 4 semi-transparent pixels (0 < alpha < 255) composited over white
+    // - Bottom-right (1,1): mixed opaque, transparent, and semi-transparent pixels
+    const data = new Uint8ClampedArray(4 * 4 * 4);
+    const setPixel = (x: number, y: number, r: number, g: number, b: number, a: number) => {
+      data.set([r, g, b, a], (y * 4 + x) * 4);
+    };
+
+    // Cell (0,0): opaque pixels -> average ([10+30+50+70]/4 = 40, [20+40+60+80]/4 = 50, [100+120+140+160]/4 = 130)
+    setPixel(0, 0, 10, 20, 100, 255);
+    setPixel(1, 0, 30, 40, 120, 255);
+    setPixel(0, 1, 50, 60, 140, 255);
+    setPixel(1, 1, 70, 80, 160, 255);
+
+    // Cell (0,1): fully transparent pixels with arbitrary RGB -> composited over white => [255, 255, 255]
+    setPixel(2, 0, 12, 34, 56, 0);
+    setPixel(3, 0, 99, 10, 200, 0);
+    setPixel(2, 1, 0, 0, 0, 0);
+    setPixel(3, 1, 255, 128, 64, 0);
+
+    // Cell (1,0): semi-transparent pixels
+    // alpha = 51/255 = 0.2 -> invAlpha = 204; (0, 100, 255) -> (204, 224, 255)
+    // alpha = 153/255 = 0.6 -> invAlpha = 102; (50, 150, 200) -> (132, 192, 222)
+    // 2 of each -> average: R=(204+132)/2=168, G=(224+192)/2=208, B=(255+222)/2=238.5 -> Math.round = 239
+    setPixel(0, 2, 0, 100, 255, 51);
+    setPixel(1, 2, 50, 150, 200, 153);
+    setPixel(0, 3, 0, 100, 255, 51);
+    setPixel(1, 3, 50, 150, 200, 153);
+
+    // Cell (1,1): mixed opaque + transparent + semi-transparent
+    // (2,2): opaque (100, 40, 20, 255) -> (100, 40, 20)
+    // (3,2): transparent (10, 20, 30, 0) -> (255, 255, 255)
+    // (2,3): semi-transparent (0, 0, 0, 51) -> alpha=0.2, invAlpha=204 -> (204, 204, 204)
+    // (3,3): semi-transparent (255, 0, 100, 204) -> alpha=0.8, invAlpha=51 -> (255, 51, 131)
+    // Sum: R=814 (avg 203.5 -> 204), G=550 (avg 137.5 -> 138), B=610 (avg 152.5 -> 153)
+    setPixel(2, 2, 100, 40, 20, 255);
+    setPixel(3, 2, 10, 20, 30, 0);
+    setPixel(2, 3, 0, 0, 0, 51);
+    setPixel(3, 3, 255, 0, 100, 204);
+
+    const out = sampleMosaicGrid({ width: 4, height: 4, data }, 2);
+    expect(Array.from(out.slice(0, 3))).toEqual([40, 50, 130]);
+    expect(Array.from(out.slice(3, 6))).toEqual([255, 255, 255]);
+    expect(Array.from(out.slice(6, 9))).toEqual([168, 208, 239]);
+    expect(Array.from(out.slice(9, 12))).toEqual([204, 138, 153]);
+  });
 });
 
 describe('planMosaic', () => {

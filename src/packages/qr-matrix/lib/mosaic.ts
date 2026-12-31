@@ -154,10 +154,22 @@ export function sampleMosaicGrid(source: MosaicSource, grid: number): Uint8Array
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           const i = (y * width + x) * 4;
-          const a = data[i + 3] / 255;
-          rs += data[i] * a + 255 * (1 - a);
-          gs += data[i + 1] * a + 255 * (1 - a);
-          bs += data[i + 2] * a + 255 * (1 - a);
+          const rawAlpha = data[i + 3];
+          if (rawAlpha === 255) {
+            rs += data[i];
+            gs += data[i + 1];
+            bs += data[i + 2];
+          } else if (rawAlpha === 0) {
+            rs += 255;
+            gs += 255;
+            bs += 255;
+          } else {
+            const alpha = rawAlpha / 255;
+            const invAlpha = 255 * (1 - alpha);
+            rs += data[i] * alpha + invAlpha;
+            gs += data[i + 1] * alpha + invAlpha;
+            bs += data[i + 2] * alpha + invAlpha;
+          }
           count++;
         }
       }
