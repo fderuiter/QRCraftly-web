@@ -1,6 +1,7 @@
 import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import { ToastProvider, useToast } from './Toast';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { axe } from '../../../tests/utils/axe';
 
 const TestComponent = () => {
   const { addToast } = useToast();
@@ -506,5 +507,280 @@ describe('Persistent Live Regions and Actionable Notifications (WCAG 2.2 SC 4.1.
       vi.advanceTimersByTime(300);
     });
     expect(screen.queryByText('Action Item')).not.toBeInTheDocument();
+  });
+
+  it('keeps error and warning toasts mounted past 30000ms without hover or focus even when duration is set', () => {
+    const TimedAlertTrigger = () => {
+      const { addToast } = useToast();
+      return (
+        <div>
+          <button onClick={() => addToast({ type: 'error', message: 'Style file is invalid', duration: 6000 })}>
+            Trigger Timed Error
+          </button>
+          <button onClick={() => addToast({ type: 'warning', message: 'Low contrast warning', duration: 4000 })}>
+            Trigger Timed Warning
+          </button>
+        </div>
+      );
+    };
+
+    render(
+      <ToastProvider>
+        <TimedAlertTrigger />
+      </ToastProvider>
+    );
+
+    const errorBtn = screen.getByText('Trigger Timed Error');
+    const warningBtn = screen.getByText('Trigger Timed Warning');
+
+    errorBtn.focus();
+    fireEvent.click(errorBtn);
+    expect(document.activeElement).toBe(errorBtn);
+
+    warningBtn.focus();
+    fireEvent.click(warningBtn);
+    expect(document.activeElement).toBe(warningBtn);
+
+    act(() => {
+      vi.advanceTimersByTime(30000);
+    });
+
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(2);
+    expect(screen.getByText('Style file is invalid')).toBeInTheDocument();
+    expect(screen.getByText('Low contrast warning')).toBeInTheDocument();
+
+    // Each persistent alert displays a clear Dismiss button
+    expect(screen.getAllByRole('button', { name: 'Dismiss' })).toHaveLength(2);
+  });
+
+  it('dismisses persistent error and warning toasts via Dismiss button or Escape and restores focus', () => {
+    render(
+      <ToastProvider>
+        <MultiToastTrigger />
+      </ToastProvider>
+    );
+
+    const errorTrigger = screen.getByText('Trigger Error');
+    errorTrigger.focus();
+    fireEvent.click(errorTrigger);
+    expect(document.activeElement).toBe(errorTrigger);
+
+    // Dismiss via explicit Dismiss button
+    const dismissBtn = screen.getByRole('button', { name: 'Dismiss' });
+    act(() => {
+      dismissBtn.focus();
+    });
+    fireEvent.click(dismissBtn);
+    expect(screen.queryByText('Error alert')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(errorTrigger);
+
+    // Trigger warning and dismiss via Escape
+    const warningTrigger = screen.getByText('Trigger Warning');
+    warningTrigger.focus();
+    fireEvent.click(warningTrigger);
+    const warningAlert = screen.getByRole('alert');
+    act(() => {
+      warningAlert.focus();
+    });
+    fireEvent.keyDown(warningAlert, { key: 'Escape' });
+    expect(screen.queryByText('Warning alert')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(warningTrigger);
+  });
+
+  it('allows explicit persistent: false opt-out for error and warning toasts', () => {
+    const EphemeralAlertTrigger = () => {
+      const { addToast } = useToast();
+      return (
+        <div>
+          <button
+            onClick={() =>
+              addToast({ type: 'error', message: 'Transient error', duration: 4000, persistent: false })
+            }
+          >
+            Trigger Ephemeral Error
+          </button>
+          <button
+            onClick={() =>
+              addToast({ type: 'warning', message: 'Transient warning', persistent: false })
+            }
+          >
+            Trigger Ephemeral Warning
+          </button>
+        </div>
+      );
+    };
+
+    render(
+      <ToastProvider>
+        <EphemeralAlertTrigger />
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByText('Trigger Ephemeral Error'));
+    fireEvent.click(screen.getByText('Trigger Ephemeral Warning'));
+    expect(screen.getByText('Transient error')).toBeInTheDocument();
+    expect(screen.getByText('Transient warning')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.queryByText('Transient error')).not.toBeInTheDocument();
+    expect(screen.getByText('Transient warning')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.queryByText('Transient warning')).not.toBeInTheDocument();
+  });
+
+  it('deduplicates active error and warning toasts with the same type and message', () => {
+    const DuplicateTrigger = () => {
+      const { addToast } = useToast();
+      return (
+        <div>
+          <button onClick={() => addToast({ type: 'error', message: 'That file is not valid JSON.' })}>
+            Duplicate Error
+          </button>
+          <button onClick={() => addToast({ type: 'warning', message: 'That file is not valid JSON.' })}>
+            Same Message Warning
+          </button>
+        </div>
+      );
+    };
+
+    render(
+      <ToastProvider>
+        <DuplicateTrigger />
+      </ToastProvider>
+    );
+
+    const errBtn = screen.getByText('Duplicate Error');
+    fireEvent.click(errBtn);
+    fireEvent.click(errBtn);
+    fireEvent.click(errBtn);
+
+    expect(screen.getAllByText('That file is not valid JSON.')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /dismiss all/i })).not.toBeInTheDocument();
+
+    // A warning with the same text is a distinct type, so both are shown
+    const warnBtn = screen.getByText('Same Message Warning');
+    fireEvent.click(warnBtn);
+    fireEvent.click(warnBtn);
+    expect(screen.getAllByText('That file is not valid JSON.')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Dismiss all (2)' })).toBeInTheDocument();
+
+    // After dismissing one, re-triggering the same error adds it back
+    const [firstDismiss] = screen.getAllByRole('button', { name: 'Dismiss' });
+    fireEvent.click(firstDismiss);
+    expect(screen.getAllByText('That file is not valid JSON.')).toHaveLength(1);
+
+    fireEvent.click(errBtn);
+    expect(screen.getAllByText('That file is not valid JSON.')).toHaveLength(2);
+  });
+
+  it('renders Dismiss all inside the Notifications landmark for >= 2 persistent toasts, clears all persistent alerts, and restores focus', () => {
+    const MultipleErrors = () => {
+      const { addToast } = useToast();
+      return (
+        <div>
+          <button onClick={() => addToast({ type: 'error', message: 'That file is not valid JSON.' })}>
+            Error One
+          </button>
+          <button
+            onClick={() =>
+              addToast({
+                type: 'error',
+                message: 'Export blocked. Shorten the content or lower error correction.',
+              })
+            }
+          >
+            Error Two
+          </button>
+          <button onClick={() => addToast({ type: 'success', message: 'Saved style' })}>
+            Polite Success
+          </button>
+        </div>
+      );
+    };
+
+    render(
+      <ToastProvider>
+        <MultipleErrors />
+      </ToastProvider>
+    );
+
+    const notificationsLandmark = screen.getByRole('region', { name: 'Notifications' });
+    expect(notificationsLandmark).toBeInTheDocument();
+
+    const errOneBtn = screen.getByText('Error One');
+    const errTwoBtn = screen.getByText('Error Two');
+    const successBtn = screen.getByText('Polite Success');
+
+    // Only 1 persistent toast: Dismiss all is not shown
+    fireEvent.click(errOneBtn);
+    expect(within(notificationsLandmark).queryByRole('button', { name: /dismiss all/i })).not.toBeInTheDocument();
+
+    // Add a non-persistent polite toast: still only 1 persistent toast
+    fireEvent.click(successBtn);
+    expect(within(notificationsLandmark).queryByRole('button', { name: /dismiss all/i })).not.toBeInTheDocument();
+
+    // Focus trigger and add second persistent error
+    errTwoBtn.focus();
+    fireEvent.click(errTwoBtn);
+
+    const dismissAllBtn = within(notificationsLandmark).getByRole('button', { name: 'Dismiss all (2)' });
+    expect(dismissAllBtn).toBeInTheDocument();
+
+    // Activate Dismiss all from inside the notifications landmark
+    act(() => {
+      dismissAllBtn.focus();
+    });
+    fireEvent.click(dismissAllBtn);
+
+    // All persistent alerts are cleared, polite toast remains, and focus returns to errTwoBtn
+    expect(screen.queryByText('That file is not valid JSON.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Export blocked. Shorten the content or lower error correction.')
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Saved style')).toBeInTheDocument();
+    expect(within(notificationsLandmark).queryByRole('button', { name: /dismiss all/i })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(errTwoBtn);
+  });
+
+  it('has no axe accessibility violations with stacked persistent error alerts and Dismiss all', async () => {
+    vi.useRealTimers();
+    const MultipleErrors = () => {
+      const { addToast } = useToast();
+      return (
+        <div>
+          <button onClick={() => addToast({ type: 'error', message: 'That file is not valid JSON.' })}>
+            Error One
+          </button>
+          <button
+            onClick={() =>
+              addToast({
+                type: 'warning',
+                message: 'Contrast is too low for reliable scanning.',
+              })
+            }
+          >
+            Warning Two
+          </button>
+        </div>
+      );
+    };
+
+    const { container } = render(
+      <ToastProvider>
+        <MultipleErrors />
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByText('Error One'));
+    fireEvent.click(screen.getByText('Warning Two'));
+    expect(screen.getByRole('button', { name: 'Dismiss all (2)' })).toBeInTheDocument();
+
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
