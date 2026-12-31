@@ -22,6 +22,9 @@
  *   between `MERGE_GROUP_BASE_SHA` and `HEAD` touches {@link WASM_PATHS} or
  *   {@link SLOW_TEST_PATHS} (or when the diff cannot be computed or is empty,
  *   failing safe by enabling both).
+ * - push (on main): static validation only — skips dependency review, unit
+ *   tests, WASM checks, build, E2E and Lighthouse so the README CI badge
+ *   refreshes within minutes of each merge.
  * - schedule (weekly on main): the full tier, or nothing at all when main has
  *   not moved since the last successful scheduled run.
  * - wasm-reproducible: the full tier, any non-docs pull request or merge group
@@ -165,12 +168,22 @@ const PR = { runChecks: true, dependencyReview: false, codeChanged: true, unitTe
 const QUICK = { runChecks: true, dependencyReview: true, codeChanged: true, unitTests: false, wasmReproducible: false, slowTests: false, e2e: 'none', lighthouse: 'none' };
 
 /**
+ * Static validation only: what a push to main runs to refresh the README badge.
+ * @type {CiPlan}
+ */
+const STATIC_ONLY = { runChecks: true, dependencyReview: false, codeChanged: false, unitTests: false, wasmReproducible: false, slowTests: false, e2e: 'none', lighthouse: 'none' };
+
+/**
  * Works out the plan for one run.
  * @param {{ eventName?: string, isDraft?: string, headRef?: string, labels?: string, fullInput?: string, headSha?: string, lastNightlySha?: string, changedFiles?: string[] | null }} input
  *   `changedFiles` is the PR's diff, or null when it could not be computed.
  * @returns {CiPlan}
  */
 export function planRun({ eventName = '', isDraft = '', headRef = '', labels = '', fullInput = '', headSha = '', lastNightlySha = '', changedFiles = null }) {
+  if (eventName === 'push') {
+    return STATIC_ONLY;
+  }
+
   if (eventName === 'schedule') {
     if (headSha && lastNightlySha === headSha) {
       return NOTHING;

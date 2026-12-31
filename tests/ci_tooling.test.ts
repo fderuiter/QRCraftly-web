@@ -34,11 +34,12 @@ const pkg: PackageJson = JSON.parse(read('package.json'));
 describe('CI triggers and tiers (main.yml, ADR 0050)', () => {
   const workflow = read('.github/workflows/main.yml');
 
-  it('runs on pull requests, weekly (Sunday) and by hand, but not on pushes to main', () => {
+  it('runs on pull requests, pushes to main (static-only), merge groups, weekly (Sunday) and by hand', () => {
     expect(workflow).toMatch(/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, synchronize, reopened, ready_for_review, closed\]/);
+    expect(workflow).toMatch(/push:\n\s+branches: \[main\]/);
+    expect(workflow).toMatch(/merge_group:\n\s+types: \[checks_requested\]/);
     expect(workflow).toMatch(/schedule:\n\s+- cron: '0 7 \* \* 0'/);
     expect(workflow).toContain('workflow_dispatch:');
-    expect(workflow).not.toMatch(/^\s+push:/m);
     expect(jobBlock('plan')).toContain("if: github.event.action != 'closed'");
   });
 
@@ -589,9 +590,9 @@ describe('runner queue hygiene', () => {
     expect(jobBlock('conventional-title', '.github/workflows/pr-title.yml')).toContain("if: github.event.action != 'closed'");
   });
 
-  it('keeps main.yml merge_group runs non-cancellable while cancelling closed PR runs', () => {
+  it('keeps main.yml merge_group, schedule, and workflow_dispatch runs non-cancellable while cancelling superseded PR and push runs', () => {
     const mainWorkflow = read('.github/workflows/main.yml');
-    expect(mainWorkflow).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    expect(mainWorkflow).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}");
     expect(jobBlock('plan')).toContain("if: github.event.action != 'closed'");
     expect(jobBlock('ci')).toContain("if: ${{ !cancelled() && github.event.action != 'closed' }}");
   });

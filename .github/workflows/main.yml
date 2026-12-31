@@ -3,14 +3,17 @@ name: CI/CD Pipeline
 # Tiered CI for fast PR feedback (ADR 0055): pull requests run a Chromium-only E2E tier (2 shards)
 # and sample Lighthouse (5 routes x 3 runs); the full four-browser E2E and every-page Lighthouse
 # run weekly (Sunday) on main, on release PRs and on PRs labelled `full-e2e`. Pushes to main
-# do not re-run CI: the ruleset requires PRs to be up to date and squash-merges them, so the
-# commit that lands is the tree its PR already tested. deploy-verify.yml checks the deploy
-# instead. merge_group runs the ready-PR tier on each merge-queue group, so the `CI` check
-# the ruleset requires also reports there once the merge queue is on (ADR 0051).
+# run a static-only tier (`plan`, `static-validation`, and `ci`) to refresh the README CI badge
+# within minutes of every merge without repeating heavy unit, build, E2E, or Lighthouse jobs;
+# the ruleset already requires up-to-date squash-merged PRs, and deploy-verify.yml checks the
+# staging preview. merge_group runs the ready-PR tier on each merge-queue group, so the `CI`
+# check the ruleset requires also reports there once the merge queue is on (ADR 0051).
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, closed]
+  push:
+    branches: [main]
   merge_group:
     types: [checks_requested]
   schedule:
@@ -25,10 +28,10 @@ on:
 permissions:
   contents: read
 
-# Cancel previous runs if a new commit is pushed to the same PR
+# Cancel superseded runs on the same PR or main push, while keeping merge_group, schedule, and workflow_dispatch non-cancellable
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   # Decides what this run does (scripts/ci/ci_plan.js): which E2E and Lighthouse tier,
