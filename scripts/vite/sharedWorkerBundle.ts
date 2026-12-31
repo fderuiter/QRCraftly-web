@@ -50,6 +50,16 @@ const canonicalPath = (filePath: string): string =>
   toPosix(fs.existsSync(filePath) ? fs.realpathSync(filePath) : filePath);
 
 /**
+ * Shared warm-worker modules consolidated into a single `worker-shared` chunk so warm workers
+ * (`worker-matrix`, scannability `worker`) import one shared chunk on startup instead of four
+ * small chunks (`bytes`, `encoder`, `reader`, `url`). Heavy file-transfer modules (`session`,
+ * `prism-fec`, `fountain-bcur`) and `worker-maze` remain outside `worker-shared` so
+ * `GENERATOR_WARM_ASSETS` never pulls in non-warm transfer code.
+ */
+const WARM_WORKER_SHARED_MODULE_RE =
+  /\/src\/packages\/(?:wasm-runtime\/|qr-matrix\/(?:lib\/)?encoder(?:\.ts)?$|qr-decode\/|core\/(?:lib\/(?:bytes|color|mulberry32)|ecc|encoding|math|security|types|url)(?:\.ts)?$)/;
+
+/**
  * Worker-safe replacement for Vite's DOM modulepreload helper so dynamic imports inside ES workers
  * (such as BC-UR in `worker-slice`) never emit `document` or `window` references.
  */
@@ -166,6 +176,13 @@ export function sharedWorkerBundle(options: SharedWorkerBundleOptions = {}): Plu
               chunkFileNames: 'assets/chunks/[name].[hash].js',
               assetFileNames: 'assets/static/[name].[hash][extname]',
               experimentalMinChunkSize: 2048,
+              manualChunks(id) {
+                const cleanId = toPosix(id.split('?')[0]);
+                if (WARM_WORKER_SHARED_MODULE_RE.test(cleanId)) {
+                  return 'worker-shared';
+                }
+                return undefined;
+              },
             },
           },
         },
