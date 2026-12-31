@@ -32,5 +32,8 @@ overrides:
   "semver@>=7.0.0 <7.8.6": "^7.8.6"
   # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (cross-spawn < 7.1.1); eslint pins ^7.0.2.
   "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1"
-  # GHSA-37g9-w4hg-h9qr (ws < 8.23.0); miniflare pins 8.x.
-  "ws@>=8.0.0 <8.23.0": "^8.23.0"
+  # GHSA-37g9-w4hg-h9qr (< 8.23.0), GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (< 8.23.2),
+  # GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 (< 8.23.4); miniflare pins 8.x.
+  "ws@>=8.0.0 <8.23.4": "^8.23.4"
+  # GHSA-2xrw-5p2q-h55j (js-yaml 4.x < 4.3.3); @eslint/eslintrc pins ^4.1.0.
+  "js-yaml@>=4.0.0 <4.3.3": "^4.3.3"
