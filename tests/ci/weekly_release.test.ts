@@ -194,10 +194,171 @@ describe('release.yml weekly-release structural invariants', () => {
     expect(WORKFLOW).not.toContain('CLOUDFLARE_DEPLOY_VIA_ACTIONS');
   });
 
-  it('enforces least-privilege top-level permissions and non-cancelling concurrency', () => {
+  it('enforces least-privilege top-level permissions and non-cancelling concurrency with schedule/dispatch key parity', () => {
     expect(WORKFLOW).toMatch(/^permissions:\s*\n\s+contents: read\s*$/m);
-    expect(WORKFLOW).toContain('group: release-');
-    expect(WORKFLOW).toContain('cancel-in-progress: false');
+
+    const concurrencyMatch = WORKFLOW.match(/^concurrency:\r?\n((?:[ \t]+.*\r?\n?)*)/m);
+    expect(concurrencyMatch, 'expected top-level concurrency block in release.yml').not.toBeNull();
+    const concurrencyBlock = concurrencyMatch ? concurrencyMatch[0] : '';
+
+    expect(concurrencyBlock).toMatch(/^\s+cancel-in-progress:\s*false\s*$/m);
+    const groupMatch = concurrencyBlock.match(/^\s+group:\s*(release-[^\r\n]+)$/m);
+    expect(groupMatch, 'expected single-line release- concurrency group').not.toBeNull();
+    const groupTemplate = groupMatch ? groupMatch[1].trim() : '';
+
+    type ExprValue = string | boolean | undefined;
+    interface ConcurrencyContext {
+      eventName: string;
+      schedule?: string;
+      mode?: string;
+    }
+
+    const isTruthy = (value: ExprValue): boolean => Boolean(value);
+
+    const evaluateActionsExpression = (expr: string, ctx: ConcurrencyContext): ExprValue => {
+      const tokens: string[] = [];
+      let idx = 0;
+      while (idx < expr.length) {
+        const ch = expr[idx];
+        if (/\s/.test(ch)) {
+          idx += 1;
+          continue;
+        }
+        if (expr.startsWith('&&', idx) || expr.startsWith('||', idx) || expr.startsWith('==', idx)) {
+          tokens.push(expr.slice(idx, idx + 2));
+          idx += 2;
+          continue;
+        }
+        if (ch === '(' || ch === ')') {
+          tokens.push(ch);
+          idx += 1;
+          continue;
+        }
+        if (ch === "'") {
+          const end = expr.indexOf("'", idx + 1);
+          if (end === -1) throw new Error(`Unterminated string literal in expression: ${expr}`);
+          tokens.push(expr.slice(idx, end + 1));
+          idx = end + 1;
+          continue;
+        }
+        const identMatch = expr.slice(idx).match(/^[A-Za-z_][A-Za-z0-9_.]*/);
+        if (identMatch) {
+          tokens.push(identMatch[0]);
+          idx += identMatch[0].length;
+          continue;
+        }
+        throw new Error(`Unexpected token at index ${idx} in expression: ${expr}`);
+      }
+
+      let pos = 0;
+      const peek = (): string | undefined => tokens[pos];
+      const consume = (): string => {
+        const token = tokens[pos];
+        pos += 1;
+        return token;
+      };
+
+      const parsePrimary = (): ExprValue => {
+        const token = peek();
+        if (token === '(') {
+          consume();
+          const value = parseOr();
+          if (consume() !== ')') throw new Error(`Expected closing ')' in expression: ${expr}`);
+          return value;
+        }
+        if (token && token.startsWith("'") && token.endsWith("'")) {
+          consume();
+          return token.slice(1, -1);
+        }
+        if (token) {
+          consume();
+          if (token === 'github.event_name') return ctx.eventName;
+          if (token === 'github.event.schedule') return ctx.schedule;
+          if (token === 'inputs.mode') return ctx.mode;
+          throw new Error(`Unsupported context reference "${token}" in expression: ${expr}`);
+        }
+        throw new Error(`Unexpected end of expression: ${expr}`);
+      };
+
+      const parseEquality = (): ExprValue => {
+        let left = parsePrimary();
+        while (peek() === '==') {
+          consume();
+          const right = parsePrimary();
+          left = left === right;
+        }
+        return left;
+      };
+
+      const parseAnd = (): ExprValue => {
+        let left = parseEquality();
+        while (peek() === '&&') {
+          consume();
+          const right = parseEquality();
+          left = isTruthy(left) ? right : left;
+        }
+        return left;
+      };
+
+      const parseOr = (): ExprValue => {
+        let left = parseAnd();
+        while (peek() === '||') {
+          consume();
+          const right = parseAnd();
+          left = isTruthy(left) ? left : right;
+        }
+        return left;
+      };
+
+      const result = parseOr();
+      if (pos !== tokens.length) {
+        throw new Error(`Unconsumed token "${tokens[pos]}" in expression: ${expr}`);
+      }
+      return result;
+    };
+
+    const resolveGroup = (ctx: ConcurrencyContext): string =>
+      groupTemplate.replace(/\$\{\{\s*([\s\S]*?)\s*\}\}/g, (_match, expr: string) => {
+        const value = evaluateActionsExpression(expr, ctx);
+        return value === undefined ? '' : String(value);
+      });
+
+    // Scheduled preview and manual preview dispatch share the same concurrency group.
+    const scheduledPreviewGroup = resolveGroup({ eventName: 'schedule', schedule: '0 8 * * 1' });
+    const manualPreviewGroup = resolveGroup({ eventName: 'workflow_dispatch', mode: 'preview' });
+    expect(scheduledPreviewGroup).toBe('release-preview');
+    expect(manualPreviewGroup).toBe('release-preview');
+    expect(scheduledPreviewGroup).toBe(manualPreviewGroup);
+
+    // Scheduled weekly and manual weekly dispatch share the same concurrency group.
+    const scheduledWeeklyGroup = resolveGroup({ eventName: 'schedule', schedule: '0 10 * * 2' });
+    const manualWeeklyGroup = resolveGroup({ eventName: 'workflow_dispatch', mode: 'weekly' });
+    expect(scheduledWeeklyGroup).toBe('release-weekly');
+    expect(manualWeeklyGroup).toBe('release-weekly');
+    expect(scheduledWeeklyGroup).toBe(manualWeeklyGroup);
+
+    // Push, manual publish, and empty/omitted inputs.mode all resolve to release-publish.
+    expect(resolveGroup({ eventName: 'push' })).toBe('release-publish');
+    expect(resolveGroup({ eventName: 'workflow_dispatch', mode: 'publish' })).toBe('release-publish');
+    expect(resolveGroup({ eventName: 'workflow_dispatch', mode: '' })).toBe('release-publish');
+    expect(resolveGroup({ eventName: 'workflow_dispatch' })).toBe('release-publish');
+
+    // Unrecognized scheduled cron falls back to release-<cron> instead of colliding with release-publish.
+    expect(resolveGroup({ eventName: 'schedule', schedule: '0 12 * * 3' })).toBe('release-0 12 * * 3');
+
+    // Every cron under on.schedule must be explicitly mapped in concurrency.group.
+    const scheduleBlockMatch = WORKFLOW.match(/^ {2}schedule:\r?\n((?: {4}- cron:.*\r?\n?)+)/m);
+    expect(scheduleBlockMatch, 'expected on.schedule cron entries in release.yml').not.toBeNull();
+    const scheduledCrons = [...(scheduleBlockMatch ? scheduleBlockMatch[1] : '').matchAll(/cron:\s*'([^']+)'/g)].map(
+      (match) => match[1]
+    );
+    expect(scheduledCrons.length).toBeGreaterThanOrEqual(2);
+    for (const cron of scheduledCrons) {
+      expect(groupTemplate, `cron "${cron}" must be mapped in concurrency.group`).toContain(`'${cron}'`);
+      const resolved = resolveGroup({ eventName: 'schedule', schedule: cron });
+      expect(resolved, `cron "${cron}" should normalize to a canonical mode key`).not.toBe(`release-${cron}`);
+      expect(resolved, `cron "${cron}" should not fall back to release-publish`).not.toBe('release-publish');
+    }
   });
 
   it('has no direct Wrangler deploy job or Cloudflare credentials', () => {

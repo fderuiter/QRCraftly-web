@@ -69,7 +69,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event_name == 'schedule' && github.event.schedule || inputs.mode || 'publish' }}
+  group: release-${{ (github.event_name == 'schedule' && ((github.event.schedule == '0 8 * * 1' && 'preview') || (github.event.schedule == '0 10 * * 2' && 'weekly') || github.event.schedule)) || inputs.mode || 'publish' }}
   cancel-in-progress: false
 
 jobs:
