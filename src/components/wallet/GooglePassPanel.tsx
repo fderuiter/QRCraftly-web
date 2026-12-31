@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BadgeCheck, ExternalLink } from 'lucide-react';
 import type { QRConfig } from '@/packages/core/types';
 import { buildGoogleSaveLink, describePassContent, isIssuerId, passColorsFrom, readServiceAccount, WalletPassError, type GoogleServiceAccount } from '@/packages/wallet-pass';
@@ -48,7 +48,32 @@ export default function GooglePassPanel({ config, title, subtitle }: GooglePassP
   const [issuerName, setIssuerName] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const wasConfirmingRef = useRef(false);
   const { addToast } = useToast();
+
+  useEffect(() => {
+    if (confirming) {
+      wasConfirmingRef.current = true;
+      cancelButtonRef.current?.focus();
+    } else if (wasConfirmingRef.current) {
+      wasConfirmingRef.current = false;
+      saveButtonRef.current?.focus();
+    }
+  }, [confirming]);
+
+  useEffect(() => {
+    if (!confirming) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setConfirming(false);
+    };
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
+  }, [confirming]);
 
   useEffect(() => {
     setAccount(null);
@@ -104,12 +129,14 @@ export default function GooglePassPanel({ config, title, subtitle }: GooglePassP
           {error}
         </Alert>
       )}
-      {account && (
-        <p className="flex items-start gap-2 text-sm text-fg-soft" data-testid="google-pass-ready">
-          <BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
-          <span>Ready to sign as {account.serviceAccountEmail}.</span>
-        </p>
-      )}
+      <div role="status" aria-live="polite" className="empty:m-0">
+        {account && (
+          <p className="flex items-start gap-2 text-sm text-fg-soft" data-testid="google-pass-ready">
+            <BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+            <span>Ready to sign as {account.serviceAccountEmail}.</span>
+          </p>
+        )}
+      </div>
       {confirming ? (
         <div className="space-y-3">
           <Alert variant="info" title="This sends the pass to Google">
@@ -117,7 +144,7 @@ export default function GooglePassPanel({ config, title, subtitle }: GooglePassP
             your issuer is in demo mode, only its test accounts can save the pass.
           </Alert>
           <div className="flex gap-2">
-            <Button variant="outline" fullWidth onClick={() => setConfirming(false)}>
+            <Button ref={cancelButtonRef} variant="outline" fullWidth onClick={() => setConfirming(false)}>
               Cancel
             </Button>
             <Button variant="primary" fullWidth onClick={onOpen} loading={busy}>
@@ -127,7 +154,7 @@ export default function GooglePassPanel({ config, title, subtitle }: GooglePassP
           </div>
         </div>
       ) : (
-        <Button variant="primary" fullWidth onClick={() => setConfirming(true)} disabled={!ready}>
+        <Button ref={saveButtonRef} variant="primary" fullWidth onClick={() => setConfirming(true)} disabled={!ready}>
           Save to Google Wallet
         </Button>
       )}
