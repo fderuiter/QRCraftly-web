@@ -96,12 +96,12 @@ fn centre_from_end(counts: &[u32; 5], end: usize) -> f32 {
     end as f32 - counts[4] as f32 - counts[3] as f32 - counts[2] as f32 / 2.0
 }
 
-struct Scanner<'a> {
-    image: &'a Binary,
+struct Scanner<'a, 'b> {
+    image: &'a Binary<'b>,
     found: Vec<Finder>,
 }
 
-impl Scanner<'_> {
+impl Scanner<'_, '_> {
     /// Re-measures the pattern down column `x` from row `y`; returns the
     /// centre row and whether it fits without the half pixel.
     fn check_vertical(&self, x: usize, y: usize, max: u32, original: u32) -> Option<(f32, bool)> {
@@ -311,7 +311,7 @@ impl Scanner<'_> {
 
 /// Every finder pattern candidate in the frame, most confirmed first.
 /// `dense` scans every other row instead of skipping by the expected module size.
-pub fn find(image: &Binary, dense: bool) -> Vec<Finder> {
+pub fn find(image: &Binary<'_>, dense: bool) -> Vec<Finder> {
     let (w, h) = (image.width, image.height);
     let mut scanner = Scanner {
         image,
@@ -323,8 +323,8 @@ pub fn find(image: &Binary, dense: bool) -> Vec<Finder> {
     while y < h {
         let mut c = [0u32; 5];
         let mut state = 0usize;
-        for x in 0..w {
-            if image.get(x, y) {
+        image.scan_row(y, |x, dark| {
+            if dark {
                 if state & 1 == 1 {
                     state += 1;
                 }
@@ -334,7 +334,7 @@ pub fn find(image: &Binary, dense: bool) -> Vec<Finder> {
                     if is_finder_ratio(&c, 2, true) && scanner.handle(&c, y, x) {
                         c = [0; 5];
                         state = 0;
-                        continue;
+                        return;
                     }
                     c = [c[2], c[3], c[4], 1, 0];
                     state = 3;
@@ -345,7 +345,7 @@ pub fn find(image: &Binary, dense: bool) -> Vec<Finder> {
             } else {
                 c[state] += 1;
             }
-        }
+        });
         if state == 4 && is_finder_ratio(&c, 2, true) {
             scanner.handle(&c, y, w);
         }

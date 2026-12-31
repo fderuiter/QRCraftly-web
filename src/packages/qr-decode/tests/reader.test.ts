@@ -325,6 +325,81 @@ describe('qr-decode reader (#1178)', () => {
     expect(downscaled[0].corners[0].y).toBeCloseTo(40, -1);
   });
 
+  it('produces bit-exact BT.601 luma for aligned, unaligned, tail-pixel, and odd-width cropped RGBA inputs', async () => {
+    const mod = await compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'));
+    const instance = await instantiateWasm(mod);
+    let capturedPayload: Uint8Array | null = null;
+    const originalFn = instance.fn.bind(instance);
+    vi.spyOn(instance, 'fn').mockImplementation((name: string) => {
+      const target = originalFn(name);
+      if (name !== 'qr_decode') return target;
+      return (...args: number[]) => {
+        const [reqPtr, reqLen] = args;
+        capturedPayload = new Uint8Array(instance.memory.buffer, reqPtr, reqLen).slice(12);
+        return target(...args);
+      };
+    });
+
+    const reader = createQrReader(instance);
+    // Odd dimensions (17 x 11 = 187 pixels, 187 % 4 === 3) exercise both packed words and tail pixels.
+    const width = 17;
+    const height = 11;
+    const pixelCount = width * height;
+    const byteLength = pixelCount * 4;
+    const expectedFull = new Uint8Array(pixelCount);
+
+    // Build an aligned RGBA buffer with varied RGB values and non-255 alpha (including <128 and >=128).
+    const aligned = new Uint8ClampedArray(byteLength);
+    for (let i = 0; i < pixelCount; i++) {
+      const r = (i * 37 + 13) & 0xff;
+      const g = (i * 73 + 59) & 0xff;
+      const b = (i * 109 + 197) & 0xff;
+      const a = (i * 53) & 0xff;
+      aligned[i * 4] = r;
+      aligned[i * 4 + 1] = g;
+      aligned[i * 4 + 2] = b;
+      aligned[i * 4 + 3] = a;
+      expectedFull[i] = (306 * r + 601 * g + 117 * b + 512) >> 10;
+    }
+
+    // 1) Aligned full-frame RGBA with tail pixels.
+    reader.read(aligned, width, height);
+    expect(capturedPayload).toEqual(expectedFull);
+
+    // 2) Unaligned RGBA subarrays (byteOffset % 4 === 1, 2, 3) must fall back cleanly with bit-exact parity.
+    for (const pad of [1, 2, 3]) {
+      const backing = new ArrayBuffer(byteLength + pad + 4);
+      const unaligned = new Uint8ClampedArray(backing, pad, byteLength);
+      unaligned.set(aligned);
+      expect(unaligned.byteOffset % 4).toBe(pad);
+      reader.read(unaligned, width, height);
+      expect(capturedPayload).toEqual(expectedFull);
+    }
+
+    // 3) Cropped RGBA: both multiple-of-4 crop width (packed path) and odd crop width (byte-wise fallback).
+    const crops = [
+      { left: 1, top: 2, width: 12, height: 7 },
+      { left: 2, top: 1, width: 13, height: 7 },
+    ];
+    for (const crop of crops) {
+      const expectedCrop = new Uint8Array(crop.width * crop.height);
+      for (let y = 0; y < crop.height; y++) {
+        for (let x = 0; x < crop.width; x++) {
+          expectedCrop[y * crop.width + x] = expectedFull[(crop.top + y) * width + crop.left + x];
+        }
+      }
+      reader.read(aligned, width, height, { crop });
+      expect(capturedPayload).toEqual(expectedCrop);
+
+      // Unaligned subarray with the same crop.
+      const backing = new ArrayBuffer(byteLength + 3);
+      const unaligned = new Uint8ClampedArray(backing, 3, byteLength);
+      unaligned.set(aligned);
+      reader.read(unaligned, width, height, { crop });
+      expect(capturedPayload).toEqual(expectedCrop);
+    }
+  });
+
   it('writes 1-byte BT.601 luma with channels = 1 in readTracked and decodes identically to greyscale', async () => {
     const mod = await compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'));
     const instance = await instantiateWasm(mod);

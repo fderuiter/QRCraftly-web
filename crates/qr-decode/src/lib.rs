@@ -169,7 +169,7 @@ pub struct Decoded {
 }
 
 /// Tries every size a triple suggests until one decodes.
-fn decode_triple(binary: &Binary, luma: LumaView<'_>, t: &detect::Triple) -> Option<Decoded> {
+fn decode_triple(binary: &Binary<'_>, luma: LumaView<'_>, t: &detect::Triple) -> Option<Decoded> {
     let (module, sizes, widths) = detect::dimensions(binary, t);
     let mut queue = sizes;
     let mut tried: Vec<usize> = Vec::new();
@@ -200,7 +200,7 @@ fn decode_triple(binary: &Binary, luma: LumaView<'_>, t: &detect::Triple) -> Opt
 /// Samples and decodes one placement; a size hint from the version
 /// information is pushed onto `queue`.
 fn decode_placement(
-    binary: &Binary,
+    binary: &Binary<'_>,
     luma: LumaView<'_>,
     t: &detect::Triple,
     placement: &detect::Placement,
@@ -271,7 +271,7 @@ fn decode_placement(
 
 /// Finds and decodes up to `max` codes in one binarised frame.
 fn scan(
-    binary: &Binary,
+    binary: &Binary<'_>,
     luma: LumaView<'_>,
     dense: bool,
     max: usize,
@@ -339,26 +339,38 @@ fn scale_points(codes: &mut [Decoded], sx: f32, sy: f32) {
 fn decode_view(luma: LumaView<'_>, options: &Options) -> Vec<Decoded> {
     let max = options.max_codes.clamp(1, MAX_CODES);
     let mut out = Vec::new();
-    let mut binary = Binary::hybrid(luma);
-    if options.inverted_only {
-        binary.invert();
-        scan(&binary, luma, options.dense, max, false, &mut out);
-        for d in &mut out {
-            d.inverted = true;
+    let (hybrid, spread) = Binary::try_hybrid_with_spread(luma);
+    if spread <= image::MIN_CONTRAST {
+        return out;
+    }
+    let mut ran_global = false;
+    let primary = match hybrid {
+        Some(binary) => Some(binary),
+        None => {
+            ran_global = true;
+            Binary::try_global(luma)
         }
-    } else {
-        scan(&binary, luma, options.dense, max, false, &mut out);
-        if out.len() < max && options.inverted {
+    };
+    if let Some(mut binary) = primary {
+        if options.inverted_only {
             binary.invert();
-            let before = out.len();
             scan(&binary, luma, options.dense, max, false, &mut out);
-            for d in &mut out[before..] {
+            for d in &mut out {
                 d.inverted = true;
+            }
+        } else {
+            scan(&binary, luma, options.dense, max, false, &mut out);
+            if out.len() < max && options.inverted {
+                binary.invert();
+                let before = out.len();
+                scan(&binary, luma, options.dense, max, false, &mut out);
+                for d in &mut out[before..] {
+                    d.inverted = true;
+                }
             }
         }
     }
-    drop(binary);
-    if out.is_empty() && options.global {
+    if out.is_empty() && options.global && !ran_global {
         if let Some(mut binary) = Binary::try_global(luma) {
             if options.inverted_only {
                 binary.invert();
@@ -381,17 +393,18 @@ fn decode_view(luma: LumaView<'_>, options: &Options) -> Vec<Decoded> {
     if out.is_empty() && options.half && luma.width >= 2 * 40 && luma.height >= 2 * 40 {
         let half = luma.half();
         let half_view = half.as_view();
-        let mut binary = Binary::hybrid(half_view);
-        if options.inverted_only {
-            binary.invert();
-            scan(&binary, half_view, options.dense, max, true, &mut out);
-            for d in &mut out {
-                d.inverted = true;
+        if let Some(mut binary) = Binary::try_hybrid(half_view) {
+            if options.inverted_only {
+                binary.invert();
+                scan(&binary, half_view, options.dense, max, true, &mut out);
+                for d in &mut out {
+                    d.inverted = true;
+                }
+            } else {
+                scan(&binary, half_view, options.dense, max, true, &mut out);
             }
-        } else {
-            scan(&binary, half_view, options.dense, max, true, &mut out);
+            scale_points(&mut out, 2.0, 2.0);
         }
-        scale_points(&mut out, 2.0, 2.0);
     }
     out
 }

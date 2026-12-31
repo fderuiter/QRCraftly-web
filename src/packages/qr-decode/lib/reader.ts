@@ -245,6 +245,30 @@ function headerOf(length: number, width: number, height: number, tail: [number, 
   return header;
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+/** Converts `wordCount * 4` little-endian RGBA pixels from `src32` into `wordCount` packed BT.601 luma words in `dst32`. */
+function writeRgbaRowPacked(
+  dst32: Uint32Array,
+  dstWordOffset: number,
+  src32: Uint32Array,
+  srcPixelOffset: number,
+  wordCount: number
+): void {
+  let s = srcPixelOffset;
+  for (let w = 0; w < wordCount; w++, s += 4) {
+    const p0 = src32[s];
+    const p1 = src32[s + 1];
+    const p2 = src32[s + 2];
+    const p3 = src32[s + 3];
+    const y0 = (306 * (p0 & 0xff) + 601 * ((p0 >>> 8) & 0xff) + 117 * ((p0 >>> 16) & 0xff) + 512) >> 10;
+    const y1 = (306 * (p1 & 0xff) + 601 * ((p1 >>> 8) & 0xff) + 117 * ((p1 >>> 16) & 0xff) + 512) >> 10;
+    const y2 = (306 * (p2 & 0xff) + 601 * ((p2 >>> 8) & 0xff) + 117 * ((p2 >>> 16) & 0xff) + 512) >> 10;
+    const y3 = (306 * (p3 & 0xff) + 601 * ((p3 >>> 8) & 0xff) + 117 * ((p3 >>> 16) & 0xff) + 512) >> 10;
+    dst32[dstWordOffset + w] = y0 | (y1 << 8) | (y2 << 16) | (y3 << 24);
+  }
+}
+
 /** Copies greyscale pixels or converts RGBA pixels to BT.601 luma into `dest` at `offset`. */
 function writeLuma(
   dest: Uint8Array,
@@ -255,10 +279,20 @@ function writeLuma(
 ): void {
   if (channels === 1) {
     dest.set(pixels, offset);
-  } else {
-    for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
-      dest[offset + i] = (306 * pixels[p] + 601 * pixels[p + 1] + 117 * pixels[p + 2] + 512) >> 10;
+    return;
+  }
+  let i = 0;
+  if (IS_LITTLE_ENDIAN && (pixels.byteOffset & 3) === 0 && ((dest.byteOffset + offset) & 3) === 0) {
+    const words = pixelCount >>> 2;
+    if (words > 0) {
+      const src32 = new Uint32Array(pixels.buffer, pixels.byteOffset, pixelCount);
+      const dst32 = new Uint32Array(dest.buffer, dest.byteOffset + offset, words);
+      writeRgbaRowPacked(dst32, 0, src32, 0, words);
+      i = words << 2;
     }
+  }
+  for (let p = i * 4; i < pixelCount; i++, p += 4) {
+    dest[offset + i] = (306 * pixels[p] + 601 * pixels[p + 1] + 117 * pixels[p + 2] + 512) >> 10;
   }
 }
 
@@ -298,13 +332,22 @@ function writeCroppedLuma(
       const from = (top + y) * srcWidth + left;
       dest.set(pixels.subarray(from, from + cropWidth), offset + y * cropWidth);
     }
-  } else {
+    return;
+  }
+  if (IS_LITTLE_ENDIAN && (pixels.byteOffset & 3) === 0 && ((dest.byteOffset + offset) & 3) === 0 && (cropWidth & 3) === 0) {
+    const rowWords = cropWidth >>> 2;
+    const src32 = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >>> 2);
+    const dst32 = new Uint32Array(dest.buffer, dest.byteOffset + offset, rowWords * cropHeight);
     for (let y = 0; y < cropHeight; y++) {
-      let p = ((top + y) * srcWidth + left) * 4;
-      let d = offset + y * cropWidth;
-      for (let x = 0; x < cropWidth; x++, p += 4, d++) {
-        dest[d] = (306 * pixels[p] + 601 * pixels[p + 1] + 117 * pixels[p + 2] + 512) >> 10;
-      }
+      writeRgbaRowPacked(dst32, y * rowWords, src32, (top + y) * srcWidth + left, rowWords);
+    }
+    return;
+  }
+  for (let y = 0; y < cropHeight; y++) {
+    let p = ((top + y) * srcWidth + left) * 4;
+    let d = offset + y * cropWidth;
+    for (let x = 0; x < cropWidth; x++, p += 4, d++) {
+      dest[d] = (306 * pixels[p] + 601 * pixels[p + 1] + 117 * pixels[p + 2] + 512) >> 10;
     }
   }
 }
