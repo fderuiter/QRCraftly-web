@@ -373,6 +373,29 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(planRun({ eventName: 'merge_group', isDraft: '', changedFiles: ['src/App.tsx'] }).slowTests).toBe(false);
   });
 
+  it('runs static validation only on push events to main', () => {
+    const expected = {
+      runChecks: true,
+      dependencyReview: false,
+      codeChanged: false,
+      unitTests: false,
+      wasmReproducible: false,
+      slowTests: false,
+      e2e: 'none',
+      lighthouse: 'none',
+    };
+
+    expect(planRun({ eventName: 'push' })).toEqual(expected);
+    expect(
+      planRun({
+        eventName: 'push',
+        headRef: 'release/v1.2.0',
+        labels: '["full-e2e"]',
+        changedFiles: ['src/App.tsx', 'crates/modem/src/lib.rs'],
+      }),
+    ).toEqual(expected);
+  });
+
   it('runs the PR tier on a manual run unless full is asked for', () => {
     expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'false' })).toMatchObject({ dependencyReview: false, e2e: 'pr' });
     expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'true' })).toMatchObject({ dependencyReview: false, e2e: 'full' });
@@ -383,6 +406,7 @@ describe('scripts/ci/ci_plan.js', () => {
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['README.md'] }).dependencyReview).toBe(true);
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', changedFiles: ['src/App.tsx'] }).dependencyReview).toBe(true);
     expect(planRun({ eventName: 'pull_request', isDraft: 'false', headRef: 'release/v1.2.0', changedFiles: ['package.json'] }).dependencyReview).toBe(true);
+    expect(planRun({ eventName: 'push' }).dependencyReview).toBe(false);
     expect(planRun({ eventName: 'merge_group', changedFiles: ['src/App.tsx'] }).dependencyReview).toBe(false);
     expect(planRun({ eventName: 'schedule', headSha: SHA, lastNightlySha: '' }).dependencyReview).toBe(false);
     expect(planRun({ eventName: 'workflow_dispatch', fullInput: 'false' }).dependencyReview).toBe(false);
@@ -577,6 +601,26 @@ describe('scripts/ci/ci_plan.js CLI diff classification', () => {
     expect(missingBase).toMatchObject({
       wasm_reproducible: 'true',
       slow_tests: 'true',
+    });
+  });
+
+  it('plans a static-only tier on push events via CLI', () => {
+    const plan = runCiPlanOnBranch(
+      'push-static-only',
+      repo => {
+        writeFile(repo, 'src/App.tsx', 'export const App = () => "pushed";\n');
+      },
+      { EVENT_NAME: 'push', BASE_REF: '', HEAD_REF: '' },
+    );
+    expect(plan).toEqual({
+      run_checks: 'true',
+      dependency_review: 'false',
+      code_changed: 'false',
+      unit_tests: 'false',
+      wasm_reproducible: 'false',
+      slow_tests: 'false',
+      e2e: 'none',
+      lighthouse: 'none',
     });
   });
 });
