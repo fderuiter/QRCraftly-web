@@ -25,7 +25,16 @@
  * call {@link createQrReader} on an instance.
  */
 import { ECC_LEVELS, type EccLevel } from '@/packages/core/ecc';
-import { WASM_STATUS, WasmModuleError, compileWasmUrl, instantiateWasm, type WasmInstance, wasmModuleUrl } from '@/packages/wasm-runtime';
+import {
+  WASM_STATUS,
+  WasmModuleError,
+  compileWasmUrl,
+  createWasmSingletonLoader,
+  instantiateWasm,
+  isFatalWasmError,
+  type WasmInstance,
+  wasmModuleUrl,
+} from '@/packages/wasm-runtime';
 import { decodeSegments, type QrReadSegment } from './text';
 
 /** The module's URL in a build: Vite emits the file as an asset next to the bundle. */
@@ -437,14 +446,38 @@ export function createQrReader(instance: WasmInstance): QrReader {
   };
 }
 
-function shouldResetReader(error: unknown): boolean {
-  if (error instanceof WebAssembly.RuntimeError) {
-    return true;
-  }
-  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
-}
-
-let loading: Promise<QrReader> | null = null;
+const readerLoader = createWasmSingletonLoader<QrReader>((invalidate) =>
+  compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'))
+    .then(instantiateWasm)
+    .then((instance): QrReader => {
+      const reader = createQrReader(instance);
+      const resetOnFatal = (error: unknown): never => {
+        if (isFatalWasmError(error)) {
+          invalidate();
+        }
+        throw error;
+      };
+      return {
+        read(pixels, width, height, options) {
+          try {
+            return reader.read(pixels, width, height, options);
+          } catch (error: unknown) {
+            return resetOnFatal(error);
+          }
+        },
+        readTracked(pixels, width, height, tiles) {
+          try {
+            return reader.readTracked(pixels, width, height, tiles);
+          } catch (error: unknown) {
+            return resetOnFatal(error);
+          }
+        },
+      };
+    })
+    .catch((error: unknown) => {
+      throw error instanceof WasmModuleError ? error : new WasmModuleError('compile', 'The QR reader did not load.', { cause: error });
+    }),
+);
 
 /**
  * Loads the reader once per page or worker. A failed load is not kept, and a
@@ -452,41 +485,5 @@ let loading: Promise<QrReader> | null = null;
  * fresh WebAssembly instance.
  */
 export function loadQrReader(): Promise<QrReader> {
-  if (!loading) {
-    const pending: Promise<QrReader> = compileWasmUrl(wasmModuleUrl(QR_DECODE_WASM_URL, 'qr-decode.wasm'))
-      .then(instantiateWasm)
-      .then((instance): QrReader => {
-        const reader = createQrReader(instance);
-        const resetOnFatal = (error: unknown): never => {
-          if (shouldResetReader(error) && loading === pending) {
-            loading = null;
-          }
-          throw error;
-        };
-        return {
-          read(pixels, width, height, options) {
-            try {
-              return reader.read(pixels, width, height, options);
-            } catch (error: unknown) {
-              return resetOnFatal(error);
-            }
-          },
-          readTracked(pixels, width, height, tiles) {
-            try {
-              return reader.readTracked(pixels, width, height, tiles);
-            } catch (error: unknown) {
-              return resetOnFatal(error);
-            }
-          },
-        };
-      })
-      .catch((error: unknown) => {
-        if (loading === pending) {
-          loading = null;
-        }
-        throw error instanceof WasmModuleError ? error : new WasmModuleError('compile', 'The QR reader did not load.', { cause: error });
-      });
-    loading = pending;
-  }
-  return loading;
+  return readerLoader.load();
 }

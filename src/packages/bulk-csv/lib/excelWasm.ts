@@ -18,10 +18,11 @@
 
 import {
   WASM_STATUS,
-  WasmModuleError,
   checkStatus,
   compileWasmUrl,
+  createWasmSingletonLoader,
   instantiateWasm,
+  isFatalWasmError,
   type WasmInstance,
   wasmModuleUrl,
 } from '@/packages/wasm-runtime';
@@ -31,30 +32,17 @@ const MULTIPLE_SHEETS = 5;
 
 const EXCEL_PARSE_WASM_URL = new URL('../../../wasm/excel-parse.wasm', import.meta.url);
 
-let loadedInstance: Promise<WasmInstance> | null = null;
-
-function shouldResetInstance(error: unknown): boolean {
-  if (error instanceof WebAssembly.RuntimeError) {
-    return true;
-  }
-  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
+interface LoadedExcelParser {
+  instance: WasmInstance;
+  invalidate: () => boolean;
 }
 
 /** Loads the parser once. A failed load is forgotten, so the next file can retry. */
-function getExcelParserPromise(): Promise<WasmInstance> {
-  if (loadedInstance === null) {
-    const pending = compileWasmUrl(wasmModuleUrl(EXCEL_PARSE_WASM_URL, 'excel-parse.wasm'))
-      .then((mod) => instantiateWasm(mod))
-      .catch((error: unknown) => {
-        if (loadedInstance === pending) {
-          loadedInstance = null;
-        }
-        throw error;
-      });
-    loadedInstance = pending;
-  }
-  return loadedInstance;
-}
+const excelParserLoader = createWasmSingletonLoader<LoadedExcelParser>((invalidate) =>
+  compileWasmUrl(wasmModuleUrl(EXCEL_PARSE_WASM_URL, 'excel-parse.wasm'))
+    .then((mod) => instantiateWasm(mod))
+    .then((instance) => ({ instance, invalidate })),
+);
 
 /**
  * Parses Excel files (.xlsx) using our Rust WebAssembly kernel
@@ -62,8 +50,7 @@ function getExcelParserPromise(): Promise<WasmInstance> {
  * @throws {CsvParseError} when the spreadsheet exceeds the parser's cell or output-size budget.
  */
 export async function parseExcelToCsv(fileBytes: Uint8Array, singleSheet = false): Promise<string> {
-  const instancePromise = getExcelParserPromise();
-  const instance = await instancePromise;
+  const { instance, invalidate } = await excelParserLoader.load();
 
   try {
     return instance.withBytes(fileBytes, (inPtr, inLen) => {
@@ -106,8 +93,8 @@ export async function parseExcelToCsv(fileBytes: Uint8Array, singleSheet = false
       }
     });
   } catch (error: unknown) {
-    if (shouldResetInstance(error) && loadedInstance === instancePromise) {
-      loadedInstance = null;
+    if (isFatalWasmError(error)) {
+      invalidate();
     }
     throw error;
   }

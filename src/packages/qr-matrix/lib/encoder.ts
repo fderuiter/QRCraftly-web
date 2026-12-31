@@ -27,7 +27,16 @@
  */
 import { ECC_LEVELS, type EccLevel } from '@/packages/core/ecc';
 import { concatBytes } from '@/packages/core/encoding';
-import { WASM_STATUS, WasmModuleError, compileWasmUrl, instantiateWasm, type WasmInstance, wasmModuleUrl } from '@/packages/wasm-runtime';
+import {
+  WASM_STATUS,
+  WasmModuleError,
+  compileWasmUrl,
+  createWasmSingletonLoader,
+  instantiateWasm,
+  isFatalWasmError,
+  type WasmInstance,
+  wasmModuleUrl,
+} from '@/packages/wasm-runtime';
 import type { QRErrorCorrectionLevel, QRModules } from '@/packages/core/types';
 
 /** The module's URL in a build: Vite emits the file as an asset next to the bundle. */
@@ -234,14 +243,28 @@ export function createQrEncoder(instance: WasmInstance): QrSymbolEncoder {
   };
 }
 
-function shouldResetEncoder(error: unknown): boolean {
-  if (error instanceof WebAssembly.RuntimeError) {
-    return true;
-  }
-  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
-}
-
-let loading: Promise<QrSymbolEncoder> | null = null;
+const encoderLoader = createWasmSingletonLoader<QrSymbolEncoder>((invalidate) =>
+  compileWasmUrl(wasmModuleUrl(QR_ENCODE_WASM_URL, 'qr-encode.wasm'))
+    .then(instantiateWasm)
+    .then((instance): QrSymbolEncoder => {
+      const encoder = createQrEncoder(instance);
+      return {
+        create(value, options) {
+          try {
+            return encoder.create(value, options);
+          } catch (error: unknown) {
+            if (isFatalWasmError(error)) {
+              invalidate();
+            }
+            throw error;
+          }
+        },
+      };
+    })
+    .catch((error: unknown) => {
+      throw error instanceof WasmModuleError ? error : new WasmModuleError('compile', 'The QR encoder did not load.', { cause: error });
+    }),
+);
 
 /**
  * Loads the encoder once per page or worker. A failed load is not kept, and a
@@ -249,31 +272,5 @@ let loading: Promise<QrSymbolEncoder> | null = null;
  * fresh WebAssembly instance.
  */
 export function loadQrEncoder(): Promise<QrSymbolEncoder> {
-  if (!loading) {
-    const pending: Promise<QrSymbolEncoder> = compileWasmUrl(wasmModuleUrl(QR_ENCODE_WASM_URL, 'qr-encode.wasm'))
-      .then(instantiateWasm)
-      .then((instance): QrSymbolEncoder => {
-        const encoder = createQrEncoder(instance);
-        return {
-          create(value, options) {
-            try {
-              return encoder.create(value, options);
-            } catch (error: unknown) {
-              if (shouldResetEncoder(error) && loading === pending) {
-                loading = null;
-              }
-              throw error;
-            }
-          },
-        };
-      })
-      .catch((error: unknown) => {
-        if (loading === pending) {
-          loading = null;
-        }
-        throw error instanceof WasmModuleError ? error : new WasmModuleError('compile', 'The QR encoder did not load.', { cause: error });
-      });
-    loading = pending;
-  }
-  return loading;
+  return encoderLoader.load();
 }

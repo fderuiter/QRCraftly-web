@@ -225,6 +225,73 @@ function isTrap(error: unknown): boolean {
   return error instanceof WebAssembly.RuntimeError;
 }
 
+/**
+ * Returns true when an error indicates a trapped or memory-corrupted WebAssembly
+ * instance that should be discarded and reloaded rather than reused.
+ * @param error - The thrown value to inspect.
+ * @returns Whether the cached instance should be evicted.
+ */
+export function isFatalWasmError(error: unknown): boolean {
+  if (isTrap(error)) {
+    return true;
+  }
+  return error instanceof WasmModuleError && (error.kind === 'trap' || error.kind === 'memory');
+}
+
+/** Handle for a cached singleton WebAssembly loader. */
+export interface WasmSingletonLoader<T, A extends unknown[] = []> {
+  /** Loads the singleton once and caches the promise until invalidated or reset. */
+  load: (...args: A) => Promise<T>;
+  /** Clears any cached load promise so the next {@link load} call starts fresh. For tests. */
+  reset: () => void;
+}
+
+/**
+ * Caches a single WebAssembly load promise, clears failed loads so later calls
+ * can retry, and hands `factory` a stale-safe `invalidate` callback that clears
+ * the cache only when that load is still the active one.
+ * @param factory - Creates the singleton instance and receives a stale-safe invalidator.
+ * @returns A loader handle with `load` and `reset`.
+ */
+export function createWasmSingletonLoader<T, A extends unknown[] = []>(
+  factory: (invalidate: () => boolean, ...args: A) => Promise<T>,
+): WasmSingletonLoader<T, A> {
+  let pending: Promise<T> | null = null;
+
+  const load = (...args: A): Promise<T> => {
+    if (pending !== null) {
+      return pending;
+    }
+    let current: Promise<T> | null = null;
+    const invalidate = (): boolean => {
+      if (current === null || pending !== current) {
+        return false;
+      }
+      pending = null;
+      return true;
+    };
+    let created: Promise<T>;
+    try {
+      created = factory(invalidate, ...args);
+    } catch (error: unknown) {
+      return Promise.reject(error);
+    }
+    const run = created.catch((error: unknown) => {
+      invalidate();
+      throw error;
+    });
+    current = run;
+    pending = run;
+    return run;
+  };
+
+  const reset = (): void => {
+    pending = null;
+  };
+
+  return { load, reset };
+}
+
 /** One instantiated module with typed helpers around its memory and exports. */
 export class WasmInstance {
   readonly memory: WebAssembly.Memory;

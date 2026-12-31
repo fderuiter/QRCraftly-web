@@ -4,7 +4,7 @@ Shared TypeScript loader and ABI bridge for QRCraftly's in-house Rust WebAssembl
 
 ## Entry points
 
-- `index.ts`: `compileWasmUrl`, `compileWasmBytes`, `compileWasmFileSync`, `wasmModuleUrl`, `clearWasmCache`, `instantiateWasm`, `instantiateWasmSync`, `WasmInstance`, `WasmModuleError`, `checkStatus`, `resolveSameOrigin`, `ABI_VERSION`, and `WASM_STATUS`.
+- `index.ts`: `compileWasmUrl`, `compileWasmBytes`, `compileWasmFileSync`, `wasmModuleUrl`, `clearWasmCache`, `instantiateWasm`, `instantiateWasmSync`, `WasmInstance`, `WasmModuleError`, `isFatalWasmError`, `createWasmSingletonLoader`, `WasmSingletonLoader`, `checkStatus`, `resolveSameOrigin`, `ABI_VERSION`, and `WASM_STATUS`.
 
 ## Boundary rules
 
