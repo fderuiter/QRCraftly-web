@@ -23,7 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { readStartupFiles } from '../../scripts/check-bundle-size.js';
+import { MAX_SW_WARM_PRECACHE_ENTRIES, readStartupFiles } from '../../scripts/check-bundle-size.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const DIST_DIR = path.join(ROOT, 'dist/client');
@@ -147,6 +147,24 @@ describe('Built service worker', () => {
     expect([...warmUrls].some((url) => url.includes('worker-matrix-'))).toBe(true);
     expect([...warmUrls].some((url) => url.includes('worker-maze-'))).toBe(false);
     expect([...coreUrls].some((url) => url.includes('worker-maze-'))).toBe(false);
+
+    // Warm worker shared modules stay consolidated into a single worker-shared chunk so
+    // GENERATOR_WARM_ASSETS maintains entry headroom below MAX_SW_WARM_PRECACHE_ENTRIES
+    // without pulling in file-transfer chunks or WASM modules.
+    expect(warmUrls.size).toBeLessThan(MAX_SW_WARM_PRECACHE_ENTRIES);
+    const warmChunks = [...warmUrls].filter((url) => url.startsWith('/assets/chunks/') && url.endsWith('.js'));
+    expect(warmChunks).toHaveLength(1);
+    expect(warmChunks[0]).toMatch(/^\/assets\/chunks\/worker-shared\.[\w-]+\.js$/);
+    expect([...warmUrls].some((url) => /(?:session|prism-fec|fountain-bcur)/.test(url))).toBe(false);
+
+    // Each warm worker entry imports at most one static shared chunk on startup.
+    const warmWorkerEntries = [...warmUrls].filter((url) => /^\/assets\/(?:worker-|imageResizeWorker-)[^/]+\.js$/.test(url));
+    expect(warmWorkerEntries.length).toBeGreaterThanOrEqual(2);
+    for (const workerUrl of warmWorkerEntries) {
+      const source = readBuilt(workerUrl.replace(/^\//, ''));
+      const staticChunkImports = [...source.matchAll(/(?:from|import)\s*["'](\.\/chunks\/[^"']+\.js)["']/g)].map((m) => m[1]);
+      expect(staticChunkImports.length).toBeLessThanOrEqual(1);
+    }
 
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/manifest.json'), 'utf8')) as { icons: Array<{ src: string }> };
     expect(manifest.icons.length).toBeGreaterThan(0);
