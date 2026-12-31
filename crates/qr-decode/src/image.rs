@@ -230,11 +230,12 @@ impl Luma {
     }
 }
 
-/// Dark (1) and light (0) pixels, with the threshold each pixel was cut at.
-pub struct Binary {
+/// Lazy view of dark and light pixels over a borrowed greyscale frame,
+/// with the threshold each pixel is cut at.
+pub struct Binary<'a> {
     pub width: usize,
     pub height: usize,
-    pub bits: Vec<u8>,
+    luma: LumaView<'a>,
     inverted: bool,
     thresholds: Thresholds,
 }
@@ -247,12 +248,19 @@ enum Thresholds {
 const BLOCK_SHIFT: usize = 3;
 const BLOCK: usize = 1 << BLOCK_SHIFT;
 /// Below this spread a block is treated as flat (all light or all dark).
-const MIN_CONTRAST: u8 = 24;
+pub(crate) const MIN_CONTRAST: u8 = 24;
 
-impl Binary {
+impl<'a> Binary<'a> {
     #[inline]
     pub fn get(&self, x: usize, y: usize) -> bool {
-        (self.bits[y * self.width + x] != 0) ^ self.inverted
+        let v = self.luma.data[y * self.width + x];
+        let dark = match &self.thresholds {
+            Thresholds::Global(t) => v < *t,
+            Thresholds::Blocks { columns, levels } => {
+                v <= levels[(y >> BLOCK_SHIFT) * *columns + (x >> BLOCK_SHIFT)]
+            }
+        };
+        dark ^ self.inverted
     }
 
     /// `get` for signed coordinates; anything outside the frame is light.
@@ -263,6 +271,32 @@ impl Binary {
             && (x as usize) < self.width
             && (y as usize) < self.height
             && self.get(x as usize, y as usize)
+    }
+
+    /// Visits every pixel `(x, dark)` along row `y` in 8-pixel chunks, hoisting
+    /// threshold lookup and polarity out of the inner pixel loop.
+    #[inline]
+    pub fn scan_row(&self, y: usize, mut f: impl FnMut(usize, bool)) {
+        let row = &self.luma.data[y * self.width..(y + 1) * self.width];
+        let inverted = self.inverted;
+        match &self.thresholds {
+            Thresholds::Global(t) => {
+                let t = *t;
+                for (x, &v) in row.iter().enumerate() {
+                    f(x, (v < t) ^ inverted);
+                }
+            }
+            Thresholds::Blocks { columns, levels } => {
+                let row_t = &levels[(y >> BLOCK_SHIFT) * *columns..][..*columns];
+                let mut x = 0;
+                for (chunk, &t) in row.chunks(BLOCK).zip(row_t) {
+                    for &v in chunk {
+                        f(x, (v <= t) ^ inverted);
+                        x += 1;
+                    }
+                }
+            }
+        }
     }
 
     /// The level a pixel was compared against.
@@ -281,16 +315,40 @@ impl Binary {
         self.inverted = !self.inverted;
     }
 
-    /// Local thresholds, falling back to a global one for frames under 40 pixels a side.
-    pub fn hybrid(luma: LumaView<'_>) -> Binary {
+    /// Local thresholds, falling back to a global one for frames under 40 pixels a side
+    /// or frames whose blocks are all flat.
+    pub fn hybrid(luma: LumaView<'a>) -> Binary<'a> {
+        Self::try_hybrid(luma).unwrap_or_else(|| Binary::global(luma))
+    }
+
+    /// Local thresholds, returning `None` when every 8 x 8 block is flat (or when a
+    /// frame under 40 pixels a side has total brightness spread at most `MIN_CONTRAST`).
+    pub fn try_hybrid(luma: LumaView<'a>) -> Option<Binary<'a>> {
+        Self::try_hybrid_with_spread(luma).0
+    }
+
+    /// Like [`Binary::try_hybrid`], also returning the overall brightness spread
+    /// (`global_max - global_min`) so callers can skip fallback passes on flat frames.
+    pub(crate) fn try_hybrid_with_spread(luma: LumaView<'a>) -> (Option<Binary<'a>>, u8) {
         let (w, h) = (luma.width, luma.height);
         if w < 5 * BLOCK || h < 5 * BLOCK {
-            return Binary::global(luma);
+            let (mut min, mut max) = (255u8, 0u8);
+            for &v in luma.data {
+                min = min.min(v);
+                max = max.max(v);
+            }
+            let spread = max.saturating_sub(min);
+            if spread <= MIN_CONTRAST {
+                return (None, spread);
+            }
+            return (Some(Binary::global(luma)), spread);
         }
         let columns = w.div_ceil(BLOCK);
         let rows = h.div_ceil(BLOCK);
         let mut black = vec![0u8; columns * rows];
         let mut flat = vec![false; columns * rows];
+        let mut any_contrast = false;
+        let (mut global_min, mut global_max) = (255u8, 0u8);
         for by in 0..rows {
             let y0 = (by * BLOCK).min(h - BLOCK);
             for bx in 0..columns {
@@ -303,6 +361,8 @@ impl Binary {
                         max = max.max(v);
                     }
                 }
+                global_min = global_min.min(min);
+                global_max = global_max.max(max);
                 let mut level = (sum >> (2 * BLOCK_SHIFT)) as u8;
                 if max - min <= MIN_CONTRAST {
                     flat[by * columns + bx] = true;
@@ -318,9 +378,15 @@ impl Binary {
                             level = neighbours as u8;
                         }
                     }
+                } else {
+                    any_contrast = true;
                 }
                 black[by * columns + bx] = level;
             }
+        }
+        let spread = global_max.saturating_sub(global_min);
+        if !any_contrast {
+            return (None, spread);
         }
         // Each block's threshold is the average level of the 5 x 5 blocks
         // around it, counting only blocks with contrast when there are any: a
@@ -402,34 +468,21 @@ impl Binary {
                 levels[by * columns..(by + 1) * columns].copy_from_slice(&row_levels);
             }
         }
-        // Write thresholded bits in row-major order across each row.
-        let mut bits = vec![0u8; w * h];
-        for y in 0..h {
-            let row_t = &levels[(y >> BLOCK_SHIFT) * columns..][..columns];
-            let luma_row = &luma.data[y * w..y * w + w];
-            let bits_row = &mut bits[y * w..y * w + w];
-            for ((b_chunk, l_chunk), &t) in bits_row
-                .chunks_mut(BLOCK)
-                .zip(luma_row.chunks(BLOCK))
-                .zip(row_t)
-            {
-                for (b, &v) in b_chunk.iter_mut().zip(l_chunk) {
-                    *b = u8::from(v <= t);
-                }
-            }
-        }
-        Binary {
-            width: w,
-            height: h,
-            bits,
-            inverted: false,
-            thresholds: Thresholds::Blocks { columns, levels },
-        }
+        (
+            Some(Binary {
+                width: w,
+                height: h,
+                luma,
+                inverted: false,
+                thresholds: Thresholds::Blocks { columns, levels },
+            }),
+            spread,
+        )
     }
 
     /// One threshold for the whole frame, from the valley between the two
     /// strongest peaks of a 32-bucket brightness histogram.
-    pub fn global(luma: LumaView<'_>) -> Binary {
+    pub fn global(luma: LumaView<'a>) -> Binary<'a> {
         let buckets = histogram(luma.data);
         let t = valley(&buckets).unwrap_or(128);
         threshold_global(luma, t)
@@ -437,7 +490,7 @@ impl Binary {
 
     /// Like [`Binary::global`], but returns `None` when the brightness histogram
     /// is unimodal (`valley` finds no distinct second peak).
-    pub fn try_global(luma: LumaView<'_>) -> Option<Binary> {
+    pub fn try_global(luma: LumaView<'a>) -> Option<Binary<'a>> {
         let buckets = histogram(luma.data);
         let t = valley(&buckets)?;
         Some(threshold_global(luma, t))
@@ -452,12 +505,11 @@ fn histogram(data: &[u8]) -> [u32; 32] {
     buckets
 }
 
-fn threshold_global(luma: LumaView<'_>, t: u8) -> Binary {
-    let bits = luma.data.iter().map(|&v| u8::from(v < t)).collect();
+fn threshold_global(luma: LumaView<'_>, t: u8) -> Binary<'_> {
     Binary {
         width: luma.width,
         height: luma.height,
-        bits,
+        luma,
         inverted: false,
         thresholds: Thresholds::Global(t),
     }
@@ -727,10 +779,14 @@ mod tests {
             });
             let (ref_levels, ref_bits) = reference_hybrid(luma.as_view());
             let bin = Binary::hybrid(luma.as_view());
-            assert_eq!(bin.bits, ref_bits, "bits mismatch for {w}x{h}");
             let columns = w.div_ceil(BLOCK);
             for y in 0..h {
                 for x in 0..w {
+                    assert_eq!(
+                        u8::from(bin.get(x, y)),
+                        ref_bits[y * w + x],
+                        "bits mismatch for {w}x{h} at {x},{y}"
+                    );
                     let expected_t = ref_levels[(y >> BLOCK_SHIFT) * columns + (x >> BLOCK_SHIFT)];
                     assert_eq!(
                         bin.threshold(x, y),
@@ -743,23 +799,93 @@ mod tests {
     }
 
     #[test]
-    fn invert_toggles_polarity_without_mutating_bits() {
+    fn invert_toggles_polarity_lazily() {
         let luma = frame(48, 48, |x, _| if x < 24 { 20 } else { 230 });
         let mut bin = Binary::hybrid(luma.as_view());
-        let before_bits = bin.bits.clone();
         let dark_left = bin.get(4, 4);
         let light_right = bin.get(40, 4);
         assert!(dark_left);
         assert!(!light_right);
 
         bin.invert();
-        assert_eq!(bin.bits, before_bits, "invert must not mutate bits");
         assert_eq!(bin.get(4, 4), !dark_left);
         assert_eq!(bin.get(40, 4), !light_right);
 
         bin.invert();
-        assert_eq!(bin.bits, before_bits);
         assert_eq!(bin.get(4, 4), dark_left);
         assert_eq!(bin.get(40, 4), light_right);
+    }
+
+    #[test]
+    fn try_hybrid_exits_early_on_flat_frames() {
+        // Uniform blank frame: all blocks flat and global spread is 0.
+        let blank = frame(64, 64, |_, _| 180);
+        let (bin, spread) = Binary::try_hybrid_with_spread(blank.as_view());
+        assert!(bin.is_none());
+        assert_eq!(spread, 0);
+        assert!(Binary::try_hybrid(blank.as_view()).is_none());
+
+        // Low-contrast noise with total spread <= MIN_CONTRAST (24).
+        let low_noise = frame(64, 64, |x, y| 120 + ((x * 5 + y * 7) % 25) as u8);
+        let (bin, spread) = Binary::try_hybrid_with_spread(low_noise.as_view());
+        assert!(bin.is_none());
+        assert!(spread <= MIN_CONTRAST);
+
+        // Small frame (< 40px) with spread <= MIN_CONTRAST also exits early.
+        let small_flat = frame(24, 24, |x, _| 100 + (x % 10) as u8);
+        let (bin, spread) = Binary::try_hybrid_with_spread(small_flat.as_view());
+        assert!(bin.is_none());
+        assert!(spread <= MIN_CONTRAST);
+
+        // Gentle gradient where every 8x8 block is flat (<= 24 spread per block),
+        // but overall frame spread exceeds MIN_CONTRAST so global fallback can still run.
+        let gradient = frame(128, 64, |x, _| (x * 2) as u8);
+        let (bin, spread) = Binary::try_hybrid_with_spread(gradient.as_view());
+        assert!(bin.is_none());
+        assert!(spread > MIN_CONTRAST);
+    }
+
+    #[test]
+    fn scan_row_matches_get_for_hybrid_global_and_inverted() {
+        // Hybrid (Blocks) uses `v <= t`; Global uses `v < t`.
+        let luma = frame(45, 45, |x, y| {
+            if (x / 6 + y / 6) % 2 == 0 {
+                (x * 3) as u8
+            } else {
+                128 + ((x * 5 + y * 3) % 120) as u8
+            }
+        });
+        let mut hybrid = Binary::hybrid(luma.as_view());
+        for inverted in [false, true] {
+            if inverted {
+                hybrid.invert();
+            }
+            for y in 0..luma.height {
+                let mut seen = 0;
+                hybrid.scan_row(y, |x, dark| {
+                    assert_eq!(x, seen);
+                    assert_eq!(dark, hybrid.get(x, y), "hybrid mismatch at {x},{y}");
+                    seen += 1;
+                });
+                assert_eq!(seen, luma.width);
+            }
+        }
+
+        // Global boundary check: pixel == threshold must be light (false) before invert.
+        let mut global = threshold_global(luma.as_view(), 128);
+        for inverted in [false, true] {
+            if inverted {
+                global.invert();
+            }
+            for y in 0..luma.height {
+                let mut seen = 0;
+                global.scan_row(y, |x, dark| {
+                    assert_eq!(x, seen);
+                    assert_eq!(dark, global.get(x, y), "global mismatch at {x},{y}");
+                    seen += 1;
+                });
+                assert_eq!(seen, luma.width);
+            }
+        }
     }
 }

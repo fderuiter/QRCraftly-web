@@ -153,7 +153,7 @@ fn triple(finders: &[Finder], idx: [usize; 3], min: f32, max: f32, d2: [f32; 3])
 
 /// Length of the dark-light-dark run from (x0, y0) toward (x1, y1): from a
 /// finder's centre to its outer edge. `None` when the line leaves the frame first.
-fn run_toward(img: &Binary, x0: i32, y0: i32, x1: i32, y1: i32) -> Option<f32> {
+fn run_toward(img: &Binary<'_>, x0: i32, y0: i32, x1: i32, y1: i32) -> Option<f32> {
     // Bresenham, stepping along the longer axis.
     let steep = (y1 - y0).abs() > (x1 - x0).abs();
     let (x0, y0, x1, y1) = if steep {
@@ -201,7 +201,7 @@ fn run_toward(img: &Binary, x0: i32, y0: i32, x1: i32, y1: i32) -> Option<f32> {
 }
 
 /// A finder's full width (seven modules) measured toward another point and back.
-fn finder_width(img: &Binary, from: &Finder, to_x: f32, to_y: f32) -> Option<f32> {
+fn finder_width(img: &Binary<'_>, from: &Finder, to_x: f32, to_y: f32) -> Option<f32> {
     let (fx, fy) = (from.x as i32, from.y as i32);
     let (tx, ty) = (to_x as i32, to_y as i32);
     let forward = run_toward(img, fx, fy, tx, ty)?;
@@ -243,7 +243,7 @@ pub struct Widths {
 }
 
 impl Widths {
-    fn measure(img: &Binary, t: &Triple) -> Widths {
+    fn measure(img: &Binary<'_>, t: &Triple) -> Widths {
         let (tl, tr, bl) = (&t.top_left, &t.top_right, &t.bottom_left);
         Widths {
             tl_tr: finder_width(img, tl, tr.x, tr.y),
@@ -276,7 +276,7 @@ fn module_size(t: &Triple, widths: &Widths) -> f32 {
 
 /// The module size, candidate symbol sizes (the likeliest first) and the
 /// finder widths they came from.
-pub fn dimensions(img: &Binary, t: &Triple) -> (f32, Vec<usize>, Widths) {
+pub fn dimensions(img: &Binary<'_>, t: &Triple) -> (f32, Vec<usize>, Widths) {
     let widths = Widths::measure(img, t);
     let module = module_size(t, &widths);
     let across = (t.top_left.distance(&t.top_right) + t.top_left.distance(&t.bottom_left)) / 2.0;
@@ -311,7 +311,13 @@ fn alignment_ratio(c: &[u32; 3], module: f32) -> bool {
 
 /// Alignment pattern centres within `allowance` modules of (ex, ey), nearest
 /// first, with hits from neighbouring rows of one pattern merged.
-fn find_alignments(img: &Binary, module: f32, ex: f32, ey: f32, allowance: f32) -> Vec<(f32, f32)> {
+fn find_alignments(
+    img: &Binary<'_>,
+    module: f32,
+    ex: f32,
+    ey: f32,
+    allowance: f32,
+) -> Vec<(f32, f32)> {
     let mut found: Vec<(f32, f32)> = Vec::new();
     let reach = allowance * module;
     let (w, h) = (img.width as f32, img.height as f32);
@@ -357,7 +363,7 @@ fn find_alignments(img: &Binary, module: f32, ex: f32, ey: f32, allowance: f32) 
 
 /// Confirms an alignment hit down its column; returns the centre.
 fn check_alignment(
-    img: &Binary,
+    img: &Binary<'_>,
     module: f32,
     c: &[u32; 3],
     end: usize,
@@ -488,7 +494,7 @@ pub const MAX_ALIGNMENTS: usize = 3;
 /// side may be, likeliest first. A data pattern can sit nearer the estimate
 /// than the real one, so several are kept.
 pub fn alignments(
-    img: &Binary,
+    img: &Binary<'_>,
     t: &Triple,
     module: f32,
     size: usize,
@@ -559,7 +565,7 @@ pub fn place(
 /// the whole grid. Noise matches about half; a real code nearly all. The
 /// pattern is symmetric, so a mirrored code scores the same. Stops as soon as
 /// the misses settle it.
-pub fn timing_passes(img: &Binary, p: &Placement, percent: usize) -> bool {
+pub fn timing_passes(img: &Binary<'_>, p: &Placement, percent: usize) -> bool {
     let n = p.size;
     let total = 2 * n.saturating_sub(16);
     // Fewer than `percent` match exactly when more than this many miss.
@@ -584,7 +590,7 @@ pub fn timing_passes(img: &Binary, p: &Placement, percent: usize) -> bool {
 pub(crate) const WEAK_MARGIN: i32 = 12;
 
 /// Samples every module centre. `None` when the grid runs off the frame.
-pub fn sample(img: &Binary, luma: LumaView<'_>, p: &Placement) -> Option<Grid> {
+pub fn sample(img: &Binary<'_>, luma: LumaView<'_>, p: &Placement) -> Option<Grid> {
     let n = p.size;
     let (w, h) = (img.width as f32, img.height as f32);
     let mut bits = vec![0u8; n * n];
