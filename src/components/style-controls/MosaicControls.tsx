@@ -16,13 +16,14 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import React, { useRef } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { RangeInput } from '../ui/RangeInput';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { type QRConfig, QRErrorCorrectionLevel, type MosaicMode } from '@/packages/core/types';
 import { Grid3x3, LayoutGrid, Upload, X } from 'lucide-react';
+import { useFileDrop } from '../../hooks/useFileDrop';
 import { useImageUpload } from '../../hooks/useImageUpload';
 import { useRestoreFocus } from '../../hooks/useRestoreFocus';
 import { IMAGE_UPLOAD_LIMITS } from '@/packages/core/security';
@@ -39,6 +40,8 @@ interface MosaicControlsProps {
   onChange: (updates: Partial<QRConfig>) => void;
 }
 
+const ACCEPT_FORMATS = IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.join(',');
+
 const MOSAIC_MODES: { id: MosaicMode; label: string; hint: string; icon: typeof Grid3x3 }[] = [
   { id: 'halftone', label: 'Halftone', hint: 'More image detail', icon: Grid3x3 },
   { id: 'tiles', label: 'Tiles', hint: 'Bolder, scans further', icon: LayoutGrid },
@@ -53,21 +56,28 @@ const MOSAIC_MODES: { id: MosaicMode; label: string; hint: string; icon: typeof 
  * @returns The MosaicControls component.
  */
 export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange }) => {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
   const removeButtonRef = useRef<HTMLButtonElement>(null);
-  const { error, handleUpload, setError } = useImageUpload();
+  const { error, handleFile, setError } = useImageUpload();
   const mode = config.mosaicMode ?? DEFAULT_MOSAIC_OPTIONS.mode;
   const contrast = config.mosaicContrast ?? DEFAULT_MOSAIC_OPTIONS.contrast;
   const hasImage = Boolean(config.mosaicImageUrl);
 
+  const onMosaicFiles = useCallback(
+    (files: File[]) => {
+      // High error correction leaves the most room for the logo and for print damage.
+      handleFile(files[0], (dataUrl) => onChange({ mosaicImageUrl: dataUrl, errorCorrectionLevel: QRErrorCorrectionLevel.H }));
+    },
+    [handleFile, onChange]
+  );
+
+  const { isDragging, inputRef: fileInputRef, dropProps, inputProps } = useFileDrop({
+    accept: ACCEPT_FORMATS,
+    onFiles: onMosaicFiles,
+  });
+
   useRestoreFocus(removeButtonRef, hasImage, { fromRef: fileInputRef });
   useRestoreFocus(uploadButtonRef, !hasImage, { fromRef: fileInputRef });
-
-  const handleMosaicUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    // High error correction leaves the most room for the logo and for print damage.
-    handleUpload(e, (dataUrl) => onChange({ mosaicImageUrl: dataUrl, errorCorrectionLevel: QRErrorCorrectionLevel.H }));
-  };
 
   return (
     <div>
@@ -91,7 +101,9 @@ export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange
           ref={uploadButtonRef}
           id="mosaic-upload-button"
           variant="dropzone"
+          data-dragover={isDragging || undefined}
           onClick={() => fileInputRef.current?.click()}
+          {...dropProps}
           aria-describedby={combineIds('mosaic-upload-help', error && 'mosaic-upload-error')}
         >
           <Upload className="mb-2 size-5" aria-hidden="true" />
@@ -102,58 +114,65 @@ export const MosaicControls: React.FC<MosaicControlsProps> = ({ config, onChange
           {error && <span id="mosaic-upload-error" role="alert" className="mt-2 text-xs text-danger">{error}</span>}
         </Button>
       ) : (
-        <Card variant="control" className="space-y-5">
-          <div className="flex items-center gap-4">
-            <img src={config.mosaicImageUrl} alt="Mosaic design" width={48} height={48} className="size-12 rounded-md border border-line object-cover shadow-sm" />
-            <p className="flex-1 text-xs text-fg-muted">
-              Error correction is set to High. Check the scan badge before you print.
-            </p>
-          </div>
+        <div
+          {...dropProps}
+          data-dragover={isDragging || undefined}
+          className="rounded-xl transition-colors data-dragover:ring-2 data-dragover:ring-accent"
+        >
+          <Card variant="control" className="space-y-5">
+            <div className="space-y-2">
+              <div className="flex items-center gap-4">
+                <img src={config.mosaicImageUrl} alt="Mosaic design" width={48} height={48} className="size-12 rounded-md border border-line object-cover shadow-sm" />
+                <p className="flex-1 text-xs text-fg-muted">
+                  Error correction is set to High. Check the scan badge before you print.
+                </p>
+              </div>
+              {error && <p id="mosaic-upload-error" role="alert" className="text-xs text-danger">{error}</p>}
+            </div>
 
-          <div>
-            <span id="mosaic-layout-label" className="mb-2 block text-xs font-medium text-fg-muted">
-              Mosaic Layout
-            </span>
-            <SegmentedControl<MosaicMode>
-              appearance="tiles"
-              kind="radiogroup"
-              labelledBy="mosaic-layout-label"
-              className="grid-cols-2"
-              value={mode}
-              onChange={(mosaicMode) => onChange({ mosaicMode })}
-              options={MOSAIC_MODES.map((option) => ({
-                value: option.id,
-                label: (
-                  <>
-                    <option.icon className="size-4" aria-hidden="true" />
-                    <span className="font-medium">{option.label}</span>
-                    <span className="text-xs">{option.hint}</span>
-                  </>
-                ),
-              }))}
+            <div>
+              <span id="mosaic-layout-label" className="mb-2 block text-xs font-medium text-fg-muted">
+                Mosaic Layout
+              </span>
+              <SegmentedControl<MosaicMode>
+                appearance="tiles"
+                kind="radiogroup"
+                labelledBy="mosaic-layout-label"
+                className="grid-cols-2"
+                value={mode}
+                onChange={(mosaicMode) => onChange({ mosaicMode })}
+                options={MOSAIC_MODES.map((option) => ({
+                  value: option.id,
+                  label: (
+                    <>
+                      <option.icon className="size-4" aria-hidden="true" />
+                      <span className="font-medium">{option.label}</span>
+                      <span className="text-xs">{option.hint}</span>
+                    </>
+                  ),
+                }))}
+              />
+            </div>
+
+            <RangeInput
+              id="mosaic-contrast"
+              label="Scan Contrast"
+              min={0}
+              max={1}
+              step={0.05}
+              value={contrast}
+              onChange={(val) => onChange({ mosaicContrast: val })}
+              formatValue={(val) => `${Math.round(val * 100)}%`}
             />
-          </div>
-
-          <RangeInput
-            id="mosaic-contrast"
-            label="Scan Contrast"
-            min={0}
-            max={1}
-            step={0.05}
-            value={contrast}
-            onChange={(val) => onChange({ mosaicContrast: val })}
-            formatValue={(val) => `${Math.round(val * 100)}%`}
-          />
-        </Card>
+          </Card>
+        </div>
       )}
       <input
         id="mosaic-file-input"
         ref={fileInputRef}
-        type="file"
-        accept={IMAGE_UPLOAD_LIMITS.SUPPORTED_IMAGE_FORMATS.join(',')}
+        {...inputProps}
         className="hidden"
         aria-label="Upload mosaic design"
-        onChange={handleMosaicUpload}
       />
     </div>
   );

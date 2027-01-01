@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useRef, type ChangeEvent } from 'react';
+import { useCallback, useRef, type ChangeEvent } from 'react';
 import {
   parseCsv,
   decodeCsvBytes,
@@ -71,74 +71,84 @@ export function useBulkCsvFileLoader({
   // Each pick takes the next id; a load that finishes after a newer pick is dropped (#1587).
   const loadIdRef = useRef(0);
 
-  const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const input = e.target;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-    const loadId = ++loadIdRef.current;
-    const isCurrentLoad = () => loadId === loadIdRef.current;
+  const handleFile = useCallback(
+    async (file: File) => {
+      const loadId = ++loadIdRef.current;
+      const isCurrentLoad = () => loadId === loadIdRef.current;
 
-    if (file.size > MAX_BULK_CSV_CHARS) {
-      addToast({
-        type: 'error',
-        message: `${file.name} is too large. The limit is ${MAX_BULK_CSV_CHARS / (1024 * 1024)} MB.`,
-        duration: 5000,
-      });
-      return;
-    }
-
-    if (/\.xls$/i.test(file.name) || file.type === 'application/vnd.ms-excel') {
-      addToast({
-        type: 'error',
-        message: 'Legacy .xls files are not supported. Please save your spreadsheet as .xlsx or .csv.',
-        duration: 5000,
-      });
-      return;
-    }
-
-    try {
-      const isExcel =
-        /\.xlsx$/i.test(file.name) ||
-        file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
-      let content: string;
-      if (isExcel) {
-        const arrayBuffer = await file.arrayBuffer();
-        if (!isCurrentLoad()) return;
-        const { parseExcelToCsv } = await import('@/packages/bulk-csv');
-        if (!isCurrentLoad()) return;
-        content = await parseExcelToCsv(new Uint8Array(arrayBuffer));
-        if (!isCurrentLoad()) return;
-        if (!content || content.trim() === '') {
-          addToast({ type: 'error', message: `Could not read ${file.name}. Choose the file again.`, duration: 5000 });
-          return;
-        }
-      } else {
-        const arrayBuffer = await file.arrayBuffer();
-        if (!isCurrentLoad()) return;
-        content = decodeCsvBytes(new Uint8Array(arrayBuffer));
-      }
-
-      onChange(
-        hasContactMapping
-          ? { csvContent: content, fileName: file.name, contactMapping: undefined }
-          : { csvContent: content, fileName: file.name }
-      );
-      addToast({ type: 'success', message: `Loaded ${file.name}.`, duration: 3000 });
-    } catch (err) {
-      if (!isCurrentLoad()) return;
-      if (err instanceof CsvParseError) {
+      if (file.size > MAX_BULK_CSV_CHARS) {
         addToast({
           type: 'error',
-          message: `${file.name} is too large to import. Split it into a smaller file and try again.`,
+          message: `${file.name} is too large. The limit is ${MAX_BULK_CSV_CHARS / (1024 * 1024)} MB.`,
           duration: 5000,
         });
         return;
       }
-      addToast({ type: 'error', message: `Could not read ${file.name}. Choose the file again.`, duration: 5000 });
-    }
-  };
 
-  return { handleFileUpload };
+      if (/\.xls$/i.test(file.name) || file.type === 'application/vnd.ms-excel') {
+        addToast({
+          type: 'error',
+          message: 'Legacy .xls files are not supported. Please save your spreadsheet as .xlsx or .csv.',
+          duration: 5000,
+        });
+        return;
+      }
+
+      try {
+        const isExcel =
+          /\.xlsx$/i.test(file.name) ||
+          file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+        let content: string;
+        if (isExcel) {
+          const arrayBuffer = await file.arrayBuffer();
+          if (!isCurrentLoad()) return;
+          const { parseExcelToCsv } = await import('@/packages/bulk-csv');
+          if (!isCurrentLoad()) return;
+          content = await parseExcelToCsv(new Uint8Array(arrayBuffer));
+          if (!isCurrentLoad()) return;
+          if (!content || content.trim() === '') {
+            addToast({ type: 'error', message: `Could not read ${file.name}. Choose the file again.`, duration: 5000 });
+            return;
+          }
+        } else {
+          const arrayBuffer = await file.arrayBuffer();
+          if (!isCurrentLoad()) return;
+          content = decodeCsvBytes(new Uint8Array(arrayBuffer));
+        }
+
+        onChange(
+          hasContactMapping
+            ? { csvContent: content, fileName: file.name, contactMapping: undefined }
+            : { csvContent: content, fileName: file.name }
+        );
+        addToast({ type: 'success', message: `Loaded ${file.name}.`, duration: 3000 });
+      } catch (err) {
+        if (!isCurrentLoad()) return;
+        if (err instanceof CsvParseError) {
+          addToast({
+            type: 'error',
+            message: `${file.name} is too large to import. Split it into a smaller file and try again.`,
+            duration: 5000,
+          });
+          return;
+        }
+        addToast({ type: 'error', message: `Could not read ${file.name}. Choose the file again.`, duration: 5000 });
+      }
+    },
+    [hasContactMapping, onChange, addToast]
+  );
+
+  const handleFileUpload = useCallback(
+    async (e: ChangeEvent<HTMLInputElement>) => {
+      const input = e.target;
+      const file = input.files?.[0];
+      input.value = '';
+      if (!file) return;
+      await handleFile(file);
+    },
+    [handleFile]
+  );
+
+  return { handleFile, handleFileUpload };
 }

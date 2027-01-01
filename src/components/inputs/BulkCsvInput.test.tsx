@@ -337,4 +337,164 @@ describe('BulkCsvInput Component', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear CSV' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Choose File' })).toHaveFocus());
   });
+
+  it('accepts dropped CSV files on the empty dropzone, toggles data-dragover, and stops propagation', async () => {
+    const onChange = vi.fn();
+    renderWithToasts(<BulkCsvInput data={initialData} onChange={onChange} />);
+
+    const dropzone = screen.getByText('Upload CSV, TXT, or Excel File').parentElement;
+    expect(dropzone).not.toBeNull();
+    const csv = 'URL,Name\nhttps://example.com/1,Dropped';
+    const file = new File([csv], 'dropped.csv', { type: 'text/csv' });
+
+    const dragOverEvent = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverEvent, 'dataTransfer', { value: { dropEffect: '', types: ['Files'], files: [file] } });
+    const windowDragOverSpy = vi.fn();
+    window.addEventListener('dragover', windowDragOverSpy);
+    try {
+      fireEvent(dropzone!, dragOverEvent);
+      expect(dragOverEvent.defaultPrevented).toBe(true);
+      expect(windowDragOverSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('dragover', windowDragOverSpy);
+    }
+    expect(dropzone).toHaveAttribute('data-dragover', 'true');
+
+    fireEvent.dragLeave(dropzone!, { relatedTarget: document.body });
+    expect(dropzone).not.toHaveAttribute('data-dragover');
+
+    const dragOverAgain = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverAgain, 'dataTransfer', { value: { dropEffect: '', types: ['Files'], files: [file] } });
+    fireEvent(dropzone!, dragOverAgain);
+    expect(dropzone).toHaveAttribute('data-dragover', 'true');
+
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', { value: { types: ['Files'], files: [file] } });
+    const windowDropSpy = vi.fn();
+    window.addEventListener('drop', windowDropSpy);
+    try {
+      fireEvent(dropzone!, dropEvent);
+      expect(dropEvent.defaultPrevented).toBe(true);
+      expect(windowDropSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('drop', windowDropSpy);
+    }
+
+    expect(dropzone).not.toHaveAttribute('data-dragover');
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith({ csvContent: csv, fileName: 'dropped.csv' });
+    });
+    expect(await screen.findByText('Loaded dropped.csv.')).toBeInTheDocument();
+  });
+
+  it('accepts replacement drops on the loaded card and stops propagation', async () => {
+    const onChange = vi.fn();
+    const initialCsv = 'URL,Name\nhttps://example.com/1,Initial';
+    renderWithToasts(
+      <BulkCsvInput
+        data={{ ...initialData, csvContent: initialCsv, fileName: 'initial.csv', payloadColumn: 'URL', filenameColumn: 'Name' }}
+        onChange={onChange}
+      />
+    );
+
+    const loadedCard = screen.getByRole('button', { name: 'Change File' }).parentElement?.parentElement;
+    expect(loadedCard).not.toBeNull();
+    const replacementCsv = 'URL,Name\nhttps://example.com/2,Replaced';
+    const replacementFile = new File([replacementCsv], 'replacement.csv', { type: 'text/csv' });
+
+    const dragOverEvent = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverEvent, 'dataTransfer', {
+      value: { dropEffect: '', types: ['Files'], files: [replacementFile] },
+    });
+    fireEvent(loadedCard!, dragOverEvent);
+    expect(dragOverEvent.defaultPrevented).toBe(true);
+    expect(loadedCard).toHaveAttribute('data-dragover', 'true');
+
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', { value: { types: ['Files'], files: [replacementFile] } });
+    const windowDropSpy = vi.fn();
+    window.addEventListener('drop', windowDropSpy);
+    try {
+      fireEvent(loadedCard!, dropEvent);
+      expect(dropEvent.defaultPrevented).toBe(true);
+      expect(windowDropSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('drop', windowDropSpy);
+    }
+
+    expect(loadedCard).not.toHaveAttribute('data-dragover');
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith({ csvContent: replacementCsv, fileName: 'replacement.csv' });
+    });
+  });
+
+  it('ignores drops while batch generation is active while still stopping propagation', async () => {
+    let resolveSvg!: (svg: string) => void;
+    vi.spyOn(qrExport, 'generateQRSvg').mockImplementation(
+      () => new Promise<string>((resolve) => { resolveSvg = resolve; })
+    );
+    const onChange = vi.fn();
+    const initialCsv = 'URL,Name\nhttps://example.com/1,Active';
+    renderWithToasts(
+      <BulkCsvInput
+        data={{
+          ...initialData,
+          csvContent: initialCsv,
+          fileName: 'active.csv',
+          payloadColumn: 'URL',
+          filenameColumn: 'Name',
+          exportFormat: 'svg',
+        }}
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Batch' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    onChange.mockClear();
+
+    const loadedCard = screen.getByRole('button', { name: 'Change File', hidden: true }).parentElement?.parentElement;
+    expect(loadedCard).not.toBeNull();
+    const ignoredFile = new File(['URL,Name\nhttps://example.com/2,Ignored'], 'ignored.csv', { type: 'text/csv' });
+
+    const dragOverEvent = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverEvent, 'dataTransfer', {
+      value: { dropEffect: '', types: ['Files'], files: [ignoredFile] },
+    });
+    const windowDragOverSpy = vi.fn();
+    window.addEventListener('dragover', windowDragOverSpy);
+    try {
+      fireEvent(loadedCard!, dragOverEvent);
+      expect(dragOverEvent.defaultPrevented).toBe(true);
+      expect(windowDragOverSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('dragover', windowDragOverSpy);
+    }
+    expect(loadedCard).not.toHaveAttribute('data-dragover');
+
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', { value: { types: ['Files'], files: [ignoredFile] } });
+    const windowDropSpy = vi.fn();
+    window.addEventListener('drop', windowDropSpy);
+    try {
+      fireEvent(loadedCard!, dropEvent);
+      expect(dropEvent.defaultPrevented).toBe(true);
+      expect(windowDropSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('drop', windowDropSpy);
+    }
+
+    expect(onChange).not.toHaveBeenCalled();
+
+    act(() => {
+      resolveSvg('<svg />');
+    });
+    await waitFor(() => {
+      expect(downloadManager.triggerFileDownload).toHaveBeenCalledWith(
+        expect.any(Uint8Array),
+        'active-qrcodes.zip',
+        'application/zip'
+      );
+    });
+  });
 });

@@ -106,4 +106,106 @@ describe('MosaicControls', () => {
     await user.click(removeButton);
     await waitFor(() => expect(screen.getByRole('button', { name: /upload mosaic design/i })).toHaveFocus());
   });
+
+  it('accepts dropped images on the empty dropzone, toggles data-dragover, and stops propagation', async () => {
+    vi.spyOn(imageResizeHelper, 'isOffThreadSupported').mockReturnValue(false);
+    vi.spyOn(imageResizeHelper, 'processImageOnMainThread').mockResolvedValue('data:image/png;base64,dropped');
+
+    render(<MosaicControls config={base} onChange={onChange} />);
+    const dropzone = screen.getByRole('button', { name: /upload mosaic design/i });
+    const file = new File(['img'], 'dropped.png', { type: 'image/png' });
+
+    const dragOverEvent = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverEvent, 'dataTransfer', { value: { dropEffect: '', types: ['Files'], files: [file] } });
+    const windowDragOverSpy = vi.fn();
+    window.addEventListener('dragover', windowDragOverSpy);
+    try {
+      fireEvent(dropzone, dragOverEvent);
+      expect(dragOverEvent.defaultPrevented).toBe(true);
+      expect(windowDragOverSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('dragover', windowDragOverSpy);
+    }
+    expect(dropzone).toHaveAttribute('data-dragover', 'true');
+
+    fireEvent.dragLeave(dropzone, { relatedTarget: document.body });
+    expect(dropzone).not.toHaveAttribute('data-dragover');
+
+    const dragOverAgain = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverAgain, 'dataTransfer', { value: { dropEffect: '', types: ['Files'], files: [file] } });
+    fireEvent(dropzone, dragOverAgain);
+    expect(dropzone).toHaveAttribute('data-dragover', 'true');
+
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', { value: { types: ['Files'], files: [file] } });
+    const windowDropSpy = vi.fn();
+    window.addEventListener('drop', windowDropSpy);
+    try {
+      fireEvent(dropzone, dropEvent);
+      expect(dropEvent.defaultPrevented).toBe(true);
+      expect(windowDropSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('drop', windowDropSpy);
+    }
+
+    expect(dropzone).not.toHaveAttribute('data-dragover');
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith({
+        mosaicImageUrl: 'data:image/png;base64,dropped',
+        errorCorrectionLevel: QRErrorCorrectionLevel.H,
+      });
+    });
+  });
+
+  it('accepts replacement drops on the loaded card and stops propagation', async () => {
+    vi.spyOn(imageResizeHelper, 'isOffThreadSupported').mockReturnValue(false);
+    vi.spyOn(imageResizeHelper, 'processImageOnMainThread').mockResolvedValue('data:image/png;base64,replaced');
+
+    render(<MosaicControls config={withImage} onChange={onChange} />);
+    const cardWrapper = screen.getByAltText('Mosaic design').closest('.space-y-5')?.parentElement;
+    expect(cardWrapper).not.toBeNull();
+    const file = new File(['img'], 'replacement.png', { type: 'image/png' });
+
+    const dragOverEvent = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragOverEvent, 'dataTransfer', { value: { dropEffect: '', types: ['Files'], files: [file] } });
+    fireEvent(cardWrapper!, dragOverEvent);
+    expect(dragOverEvent.defaultPrevented).toBe(true);
+    expect(cardWrapper).toHaveAttribute('data-dragover', 'true');
+
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', { value: { types: ['Files'], files: [file] } });
+    const windowDropSpy = vi.fn();
+    window.addEventListener('drop', windowDropSpy);
+    try {
+      fireEvent(cardWrapper!, dropEvent);
+      expect(dropEvent.defaultPrevented).toBe(true);
+      expect(windowDropSpy).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('drop', windowDropSpy);
+    }
+
+    expect(cardWrapper).not.toHaveAttribute('data-dragover');
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith({
+        mosaicImageUrl: 'data:image/png;base64,replaced',
+        errorCorrectionLevel: QRErrorCorrectionLevel.H,
+      });
+    });
+  });
+
+  it('shows validation error feedback when an invalid file is dropped onto the loaded card', async () => {
+    const { container } = render(<MosaicControls config={withImage} onChange={onChange} />);
+    const cardWrapper = screen.getByAltText('Mosaic design').closest('.space-y-5')?.parentElement;
+    expect(cardWrapper).not.toBeNull();
+
+    const invalidFile = new File(['not an image'], 'notes.txt', { type: 'text/plain' });
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', { value: { types: ['Files'], files: [invalidFile] } });
+    fireEvent(cardWrapper!, dropEvent);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveAttribute('id', 'mosaic-upload-error');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useMemo, useRef, type FC } from 'react';
+import { useCallback, useMemo, useRef, type FC } from 'react';
 import { previewRow, getBulkCsvTemplate, categorizeCsvRows, isContactContentType, type BulkContentType } from '@/packages/bulk-csv';
 import { describeViolation, type BulkCsvData } from '@/packages/qr-payload/core';
 import { type QRConfig, QRType } from '@/packages/core/types';
@@ -24,6 +24,7 @@ import { registerGeneratorContract, validateConfigWithRegistry } from '@/package
 import { VCardContract } from '@/packages/qr-payload/vcard';
 import { useQRStoreSelector } from '@/context/QRContext';
 import { useRestoreFocus } from '@/hooks/useRestoreFocus';
+import { useFileDrop } from '@/hooks/useFileDrop';
 import { useBulkCsvExport } from '@/hooks/useBulkCsvExport';
 import { useBulkCsvFileLoader, parseBulkCsvContent, CSV_DELIMITER_NAMES } from '@/hooks/useBulkCsvFileLoader';
 import { triggerFileDownload } from '@/utils/downloadManager';
@@ -43,6 +44,9 @@ export interface BulkCsvInputProps {
   onChange: (updates: Partial<BulkCsvData>) => void;
 }
 
+const BULK_CSV_ACCEPT =
+  '.csv, .txt, .xlsx, text/csv, text/plain, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 const isExportFormat = (v: string): v is BulkCsvData['exportFormat'] => v === 'png' || v === 'svg' || v === 'eps' || v === 'pdf';
 const isContentType = (v: string): v is BulkContentType => v === 'link' || v === 'text' || v === 'vcard' || v === 'contact';
 
@@ -60,14 +64,9 @@ export const BulkCsvInput: FC<BulkCsvInputProps> = ({ data, onChange }) => {
   const currentConfig = useQRStoreSelector((state) => state.config);
   const { addToast } = useToast();
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const chooseFileButtonRef = useRef<HTMLButtonElement>(null);
   const changeFileButtonRef = useRef<HTMLButtonElement>(null);
-  const chooseFile = () => fileInputRef.current?.click();
   const hasCsv = Boolean(data.csvContent);
-
-  useRestoreFocus(changeFileButtonRef, hasCsv, { fromRef: fileInputRef });
-  useRestoreFocus(chooseFileButtonRef, !hasCsv, { fromRef: fileInputRef });
 
   const outcome = useMemo(() => parseBulkCsvContent(data.csvContent), [data.csvContent]);
   const columns = useMemo(() => outcome.table?.headers ?? [], [outcome]);
@@ -106,7 +105,7 @@ export const BulkCsvInput: FC<BulkCsvInputProps> = ({ data, onChange }) => {
       ? (preflightReport.invalidDetails.find((d) => d.rowNumber === preview.rowNumber && d.category === 'unsafe') ?? null)
       : null;
 
-  const { handleFileUpload } = useBulkCsvFileLoader({
+  const { handleFile } = useBulkCsvFileLoader({
     hasContactMapping: data.contactMapping !== undefined,
     onChange,
     addToast,
@@ -129,6 +128,24 @@ export const BulkCsvInput: FC<BulkCsvInputProps> = ({ data, onChange }) => {
     validateRowConfig,
     addToast,
   });
+
+  const onBulkFiles = useCallback(
+    (files: File[]) => {
+      void handleFile(files[0]);
+    },
+    [handleFile]
+  );
+
+  const { isDragging, inputRef: fileInputRef, dropProps, inputProps } = useFileDrop({
+    accept: BULK_CSV_ACCEPT,
+    disabled: exportState.isGenerating,
+    onFiles: onBulkFiles,
+  });
+
+  const chooseFile = () => fileInputRef.current?.click();
+
+  useRestoreFocus(changeFileButtonRef, hasCsv, { fromRef: fileInputRef });
+  useRestoreFocus(chooseFileButtonRef, !hasCsv, { fromRef: fileInputRef });
 
   const buttonText = exportState.isGenerating
     ? 'Generating ZIP…'
@@ -162,15 +179,13 @@ export const BulkCsvInput: FC<BulkCsvInputProps> = ({ data, onChange }) => {
       {/* One picker for both buttons; it stays out of the tab order, so focus lands on a visible button. */}
       <input
         ref={fileInputRef}
-        type="file"
+        {...inputProps}
         aria-label={data.csvContent ? 'Change CSV, TXT, or Excel file' : 'Upload CSV, TXT, or Excel file'}
-        accept=".csv, .txt, .xlsx, text/csv, text/plain, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         className="sr-only"
         tabIndex={-1}
-        onChange={handleFileUpload}
       />
       {!data.csvContent ? (
-        <BulkCsvDropZone>
+        <BulkCsvDropZone isDragging={isDragging} dropProps={dropProps}>
           <div className="mt-5 w-full max-w-xs text-left">{renderContentTypeSelect('h-10')}</div>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <Button ref={chooseFileButtonRef} type="button" variant="primary" size="md" onClick={chooseFile} className="flex h-10 items-center gap-2">
@@ -184,7 +199,11 @@ export const BulkCsvInput: FC<BulkCsvInputProps> = ({ data, onChange }) => {
           </div>
         </BulkCsvDropZone>
       ) : (
-        <div className="space-y-4 rounded-xl border border-line bg-surface p-5 shadow-xs">
+        <div
+          {...dropProps}
+          data-dragover={isDragging || undefined}
+          className="space-y-4 rounded-xl border border-line bg-surface p-5 shadow-xs transition-colors data-dragover:border-accent data-dragover:ring-2 data-dragover:ring-accent"
+        >
           <div className="flex items-center justify-between border-b border-line-subtle pb-3">
             <div className="flex items-center gap-3">
               <FileSpreadsheet className="size-5 text-accent" aria-hidden="true" />
