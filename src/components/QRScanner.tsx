@@ -72,13 +72,17 @@ export const QRScanner: React.FC<QRScannerProps> = ({
   const scanRequestIdRef = useRef(0);
   const continuousModeRef = useRef(continuousMode);
   const mountedRef = useRef(true);
+  const scannerRootRef = useRef<HTMLDivElement>(null);
   const scannerInputRef = useRef<HTMLDivElement>(null);
   const onScanSuccessRef = useRef(onScanSuccess);
 
-  useRestoreFocus(
-    () => scannerInputRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]') ?? null,
+  const resolveScannerFocusTarget = () =>
     result === null
-  );
+      ? (scannerInputRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]') ?? null)
+      : (scannerRootRef.current?.querySelector<HTMLElement>('#scan-result-title') ?? null);
+
+  useRestoreFocus(resolveScannerFocusTarget, result === null);
+  useRestoreFocus(resolveScannerFocusTarget, history.length === 0);
   useEffect(() => {
     onScanSuccessRef.current = onScanSuccess;
   });
@@ -296,7 +300,12 @@ export const QRScanner: React.FC<QRScannerProps> = ({
   else if (frameStatus === 'pass') statusLine = 'Hold steady';
 
   return (
-    <div className="relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface" {...dropHandlers} data-testid="qr-scanner">
+    <div
+      ref={scannerRootRef}
+      className="relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface"
+      {...dropHandlers}
+      data-testid="qr-scanner"
+    >
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>

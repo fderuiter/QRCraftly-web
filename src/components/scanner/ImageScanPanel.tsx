@@ -2,6 +2,7 @@ import React, { useId, useRef } from 'react';
 import { Copy, FileImage, RefreshCw, Upload } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Disclosure } from '../ui/Disclosure';
+import { useRestoreFocus } from '@/hooks/useRestoreFocus';
 import type { ImageBatchSummary, ImageQueueProgress } from './useImageScan';
 
 interface ImageScanPanelProps {
@@ -39,6 +40,9 @@ export function ImageScanPanel({
   const imageTitleId = `${ids}-image-title`;
   const imageHelpId = `${ids}-image-help`;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const chooseImageButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useRestoreFocus(chooseImageButtonRef, !fileProcessing);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
@@ -81,7 +85,12 @@ export function ImageScanPanel({
         Choose one or more photos or screenshots, paste with Ctrl+V or ⌘V, or drop them anywhere on the scanner. Nothing leaves this device.
       </p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button variant="primary" onClick={() => fileInputRef.current?.click()} aria-describedby={hasErrorAlert ? fileErrorId : undefined}>
+        <Button
+          ref={chooseImageButtonRef}
+          variant="primary"
+          onClick={() => fileInputRef.current?.click()}
+          aria-describedby={hasErrorAlert ? fileErrorId : undefined}
+        >
           <Upload className="size-4" aria-hidden="true" />
           Choose image
         </Button>
