@@ -121,12 +121,30 @@ function resolveRouteUrl(domain: string, id: string): string {
 }
 
 /**
+ * Resolves the default build date for RFC 9116 `security.txt` expiration. Honors `SOURCE_DATE_EPOCH`
+ * (integer epoch seconds) when set, and otherwise truncates the current UTC timestamp to midnight
+ * (`YYYY-MM-DDT00:00:00Z`) so consecutive builds on the same day emit byte-identical output.
+ * @returns Deterministic default build date.
+ */
+function resolveDefaultBuildDate(): Date {
+  const epochRaw = process.env.SOURCE_DATE_EPOCH?.trim();
+  if (epochRaw && /^\d+$/.test(epochRaw)) {
+    return new Date(Number(epochRaw) * 1000);
+  }
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+/**
  * Formats an RFC 3339 UTC expiration timestamp `days` after `buildDate` for RFC 9116 `security.txt`.
  * @param buildDate - Reference build timestamp.
  * @param days - Number of days until expiration (defaults to 180).
  * @returns UTC timestamp in `YYYY-MM-DDTHH:MM:SSZ` format.
  */
-export function formatSecurityTxtExpires(buildDate: Date = new Date(), days: number = SECURITY_EXPIRY_DAYS): string {
+export function formatSecurityTxtExpires(
+  buildDate: Date = resolveDefaultBuildDate(),
+  days: number = SECURITY_EXPIRY_DAYS,
+): string {
   const expiresAt = new Date(buildDate.getTime() + days * MS_PER_DAY);
   return expiresAt.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
@@ -137,7 +155,7 @@ export function formatSecurityTxtExpires(buildDate: Date = new Date(), days: num
  * @returns Plain-text RFC 9116 security.txt content with LF line endings.
  */
 export function buildSecurityTxt({
-  buildDate = new Date(),
+  buildDate = resolveDefaultBuildDate(),
   domain = resolvedDomain,
 }: {
   buildDate?: Date;
@@ -243,7 +261,7 @@ export function buildLlmsTxt({ domain = resolvedDomain }: { domain?: string } = 
  */
 export function generateDiscoveryFiles({
   distDir = DIST_DIR,
-  buildDate = new Date(),
+  buildDate = resolveDefaultBuildDate(),
   domain = resolvedDomain,
 }: {
   distDir?: string;
