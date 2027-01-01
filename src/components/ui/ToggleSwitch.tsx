@@ -19,11 +19,19 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
   onChange,
   srLabel = false,
   labelClassName,
+  disabled,
   ...rest
 }) => {
+  const isDisabled = Boolean(disabled) || rest['aria-disabled'] === true || rest['aria-disabled'] === 'true';
+
   return (
     <div className="flex items-center">
-      <label htmlFor={id} className="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center">
+      <label
+        htmlFor={id}
+        className={`inline-flex min-h-6 min-w-6 items-center justify-center ${
+          isDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+        }`}
+      >
         {srLabel && <span className="sr-only">{label}</span>}
         <input
           id={id}
@@ -31,6 +39,7 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
           role="switch"
           className="peer sr-only"
           checked={checked}
+          disabled={disabled}
           onChange={(e) => onChange(e.target.checked)}
           {...rest}
         />

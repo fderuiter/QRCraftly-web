@@ -121,4 +121,108 @@ describe('ToggleSwitch Component', () => {
     const track = container.querySelector('.rounded-full');
     expect(track).toHaveClass('relative');
   });
+
+  it('applies disabled cursor and opacity classes when disabled is true', () => {
+    render(
+      <ToggleSwitch
+        id="test-toggle-disabled"
+        label="Disabled Feature"
+        checked={false}
+        disabled={true}
+        onChange={() => {}}
+      />
+    );
+
+    const toggle = screen.getByRole('switch', { name: /Disabled Feature/i });
+    const label = toggle.closest('label');
+    expect(toggle).toBeDisabled();
+    expect(label).toHaveClass('cursor-not-allowed', 'opacity-50');
+    expect(label).not.toHaveClass('cursor-pointer');
+  });
+
+  it('applies pointer cursor and omits disabled classes when disabled is false', () => {
+    render(
+      <ToggleSwitch
+        id="test-toggle-enabled"
+        label="Enabled Feature"
+        checked={false}
+        disabled={false}
+        onChange={() => {}}
+      />
+    );
+
+    const toggle = screen.getByRole('switch', { name: /Enabled Feature/i });
+    const label = toggle.closest('label');
+    expect(toggle).toBeEnabled();
+    expect(label).toHaveClass('cursor-pointer');
+    expect(label).not.toHaveClass('cursor-not-allowed', 'opacity-50');
+  });
+
+  it('applies disabled cursor and opacity classes when aria-disabled is true', () => {
+    const { rerender } = render(
+      <ToggleSwitch
+        id="test-toggle-aria-disabled"
+        label="Aria Disabled Feature"
+        checked={false}
+        aria-disabled="true"
+        onChange={() => {}}
+      />
+    );
+
+    const toggle = screen.getByRole('switch', { name: /Aria Disabled Feature/i });
+    const label = toggle.closest('label');
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    expect(label).toHaveClass('cursor-not-allowed', 'opacity-50');
+    expect(label).not.toHaveClass('cursor-pointer');
+
+    rerender(
+      <ToggleSwitch
+        id="test-toggle-aria-disabled"
+        label="Aria Disabled Feature"
+        checked={false}
+        aria-disabled="false"
+        onChange={() => {}}
+      />
+    );
+
+    expect(label).toHaveClass('cursor-pointer');
+    expect(label).not.toHaveClass('cursor-not-allowed', 'opacity-50');
+  });
+
+  it('preserves target sizing and applies disabled classes when srLabel and disabled are true', () => {
+    render(
+      <ToggleSwitch
+        id="test-toggle-sr-disabled"
+        label="Disabled Screen Reader Feature"
+        srLabel={true}
+        disabled={true}
+        checked={false}
+        onChange={() => {}}
+      />
+    );
+
+    const toggle = screen.getByRole('switch', { name: /Disabled Screen Reader Feature/i });
+    const label = toggle.closest('label');
+    expect(toggle).toBeDisabled();
+    expect(label).toHaveClass('min-h-6', 'min-w-6', 'items-center', 'justify-center', 'cursor-not-allowed', 'opacity-50');
+    expect(label).not.toHaveClass('cursor-pointer');
+  });
+
+  it('suppresses click changes when disabled is true', async () => {
+    const user = userEvent.setup();
+    const mockOnChange = vi.fn();
+    render(
+      <ToggleSwitch
+        id="test-toggle-disabled-click"
+        label="Locked Feature"
+        checked={false}
+        disabled={true}
+        onChange={mockOnChange}
+      />
+    );
+
+    const toggle = screen.getByRole('switch', { name: /Locked Feature/i });
+    await user.click(toggle);
+    expect(mockOnChange).not.toHaveBeenCalled();
+  });
 });
