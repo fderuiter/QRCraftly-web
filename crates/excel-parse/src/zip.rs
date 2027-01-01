@@ -19,7 +19,7 @@
 //! Plain Rust PKZip archive parser supporting STORED (0) and DEFLATE (8) compression.
 
 extern crate alloc;
-use super::inflate::{decompress_deflate, MAX_UNCOMPRESSED_SIZE};
+use super::inflate::{decompress_deflate, InflateError, MAX_UNCOMPRESSED_SIZE};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ops::ControlFlow;
@@ -28,6 +28,16 @@ use core::ops::ControlFlow;
 pub struct ZipFileEntry {
     pub name: String,
     pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZipError {
+    /// Decompression exceeded the total [`MAX_UNCOMPRESSED_SIZE`] budget.
+    BudgetExceeded,
+    /// Central Directory contains duplicate local offsets or overlapping compressed spans.
+    AliasedEntries,
+    /// Input is not a valid or usable ZIP archive.
+    InvalidArchive,
 }
 
 fn get_u16_le(data: &[u8], offset: usize) -> Option<u16> {
@@ -112,17 +122,24 @@ impl ZipEntryCollector {
         kind: EntryKind,
         method: u16,
         comp_data: &[u8],
-    ) -> ControlFlow<()> {
+    ) -> Result<ControlFlow<()>, ZipError> {
         let file_bytes = match method {
             0 => {
                 if comp_data.len() > self.remaining_budget {
-                    return ControlFlow::Break(());
+                    return Err(ZipError::BudgetExceeded);
                 }
                 comp_data.to_vec()
             }
             8 => match decompress_deflate(comp_data, self.remaining_budget) {
-                Some(b) => b,
-                None => return ControlFlow::Continue(()),
+                Ok(b) => b,
+                Err(InflateError::BudgetExceeded { produced }) => {
+                    self.remaining_budget = self.remaining_budget.saturating_sub(produced);
+                    return Err(ZipError::BudgetExceeded);
+                }
+                Err(InflateError::CorruptStream { produced }) => {
+                    self.remaining_budget = self.remaining_budget.saturating_sub(produced);
+                    return Ok(ControlFlow::Continue(()));
+                }
             },
             _ => Vec::new(),
         };
@@ -146,9 +163,9 @@ impl ZipEntryCollector {
         }
 
         if self.has_sheet1 && self.has_shared_strings {
-            ControlFlow::Break(())
+            Ok(ControlFlow::Break(()))
         } else {
-            ControlFlow::Continue(())
+            Ok(ControlFlow::Continue(()))
         }
     }
 
@@ -157,16 +174,45 @@ impl ZipEntryCollector {
     }
 }
 
-pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
+fn record_local_offset(seen_offsets: &mut Vec<usize>, offset: usize) -> Result<(), ZipError> {
+    match seen_offsets.binary_search(&offset) {
+        Ok(_) => Err(ZipError::AliasedEntries),
+        Err(idx) => {
+            seen_offsets.insert(idx, offset);
+            Ok(())
+        }
+    }
+}
+
+fn record_compressed_span(
+    seen_spans: &mut Vec<(usize, usize)>,
+    start: usize,
+    end: usize,
+) -> Result<(), ZipError> {
+    if start >= end {
+        return Ok(());
+    }
+    let idx = seen_spans.partition_point(|&(s, _)| s < start);
+    if idx > 0 && seen_spans[idx - 1].1 > start {
+        return Err(ZipError::AliasedEntries);
+    }
+    if idx < seen_spans.len() && seen_spans[idx].0 < end {
+        return Err(ZipError::AliasedEntries);
+    }
+    seen_spans.insert(idx, (start, end));
+    Ok(())
+}
+
+pub fn parse_zip(data: &[u8]) -> Result<Vec<ZipFileEntry>, ZipError> {
     if data.len() < 22 {
-        return None;
+        return Err(ZipError::InvalidArchive);
     }
 
-    // 1. Try Central Directory parsing first
-    if let Some((cd_entries, _)) = parse_zip_central_dir(data, false) {
-        if !cd_entries.is_empty() {
-            return Some(cd_entries);
-        }
+    // 1. Try Central Directory parsing first; do not fall back on budget or alias failures.
+    match parse_zip_central_dir(data, false) {
+        Ok((cd_entries, _)) if !cd_entries.is_empty() => return Ok(cd_entries),
+        Err(err @ (ZipError::BudgetExceeded | ZipError::AliasedEntries)) => return Err(err),
+        Ok(_) | Err(ZipError::InvalidArchive) => {}
     }
 
     // 2. Fallback: sequential local headers scan
@@ -234,7 +280,7 @@ pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
                 None => break,
             };
 
-            if collector.collect(name, kind, method, comp_data).is_break() {
+            if collector.collect(name, kind, method, comp_data)?.is_break() {
                 break;
             }
 
@@ -249,15 +295,15 @@ pub fn parse_zip(data: &[u8]) -> Option<Vec<ZipFileEntry>> {
 
     let entries = collector.into_entries();
     if entries.is_empty() {
-        None
+        Err(ZipError::InvalidArchive)
     } else {
-        Some(entries)
+        Ok(entries)
     }
 }
 
 /// Strict Excel imports use the central directory to check the sheet count before accepting
 /// a worksheet. The permissive Bulk CSV path can still read old files without a directory.
-pub fn parse_xlsx_zip(data: &[u8]) -> Option<(Vec<ZipFileEntry>, usize)> {
+pub fn parse_xlsx_zip(data: &[u8]) -> Result<(Vec<ZipFileEntry>, usize), ZipError> {
     parse_zip_central_dir(data, true)
 }
 
@@ -266,15 +312,21 @@ fn is_xlsx_sheet_part(name: &str, folder: &str) -> bool {
         .is_some_and(|part| !part.contains('/') && part.ends_with(".xml"))
 }
 
-fn parse_zip_central_dir(data: &[u8], strict: bool) -> Option<(Vec<ZipFileEntry>, usize)> {
+fn parse_zip_central_dir(
+    data: &[u8],
+    strict: bool,
+) -> Result<(Vec<ZipFileEntry>, usize), ZipError> {
     if data.len() < 22 {
-        return None;
+        return Err(ZipError::InvalidArchive);
     }
 
     // Find End of Central Directory record (PK\x05\x06)
     let max_search = data.len().min(65557);
-    let search_start = data.len().checked_sub(max_search)?;
-    let search_end = data.len().checked_sub(22)?;
+    let search_start = data
+        .len()
+        .checked_sub(max_search)
+        .ok_or(ZipError::InvalidArchive)?;
+    let search_end = data.len().checked_sub(22).ok_or(ZipError::InvalidArchive)?;
     let mut eocd_pos = None;
 
     for i in (search_start..=search_end).rev() {
@@ -288,20 +340,33 @@ fn parse_zip_central_dir(data: &[u8], strict: bool) -> Option<(Vec<ZipFileEntry>
         }
     }
 
-    let eocd = eocd_pos?;
-    let cd_count = get_u16_le(data, eocd.checked_add(10)?)? as usize;
-    let cd_size = get_u32_le(data, eocd.checked_add(12)?)? as usize;
-    let cd_offset = get_u32_le(data, eocd.checked_add(16)?)? as usize;
+    let eocd = eocd_pos.ok_or(ZipError::InvalidArchive)?;
+    let cd_count = eocd
+        .checked_add(10)
+        .and_then(|o| get_u16_le(data, o))
+        .ok_or(ZipError::InvalidArchive)? as usize;
+    let cd_size = eocd
+        .checked_add(12)
+        .and_then(|o| get_u32_le(data, o))
+        .ok_or(ZipError::InvalidArchive)? as usize;
+    let cd_offset = eocd
+        .checked_add(16)
+        .and_then(|o| get_u32_le(data, o))
+        .ok_or(ZipError::InvalidArchive)? as usize;
 
-    if cd_offset.checked_add(cd_size)? > data.len() {
-        return None;
+    let cd_end = cd_offset
+        .checked_add(cd_size)
+        .ok_or(ZipError::InvalidArchive)?;
+    if cd_end > data.len() {
+        return Err(ZipError::InvalidArchive);
     }
 
     let mut collector = ZipEntryCollector::with_capacity(cd_count.min(1024));
+    let mut seen_offsets = Vec::new();
+    let mut seen_spans = Vec::new();
     let mut cd_pos = cd_offset;
     let mut sheet_count = 0;
     let mut has_workbook = false;
-    let cd_end = cd_offset.checked_add(cd_size)?;
 
     for _ in 0..cd_count {
         let cd_sig_end = match cd_pos.checked_add(4) {
@@ -310,33 +375,80 @@ fn parse_zip_central_dir(data: &[u8], strict: bool) -> Option<(Vec<ZipFileEntry>
         };
         if data.get(cd_pos..cd_sig_end) != Some(b"PK\x01\x02") {
             if strict {
-                return None;
+                return Err(ZipError::InvalidArchive);
             }
             break;
         }
 
-        let method = get_u16_le(data, cd_pos.checked_add(10)?)?;
-        let comp_size = get_u32_le(data, cd_pos.checked_add(20)?)? as usize;
-        let fn_len = get_u16_le(data, cd_pos.checked_add(28)?)? as usize;
-        let extra_len = get_u16_le(data, cd_pos.checked_add(30)?)? as usize;
-        let comment_len = get_u16_le(data, cd_pos.checked_add(32)?)? as usize;
-        let local_offset = get_u32_le(data, cd_pos.checked_add(42)?)? as usize;
+        let method = cd_pos
+            .checked_add(10)
+            .and_then(|o| get_u16_le(data, o))
+            .ok_or(ZipError::InvalidArchive)?;
+        let comp_size = cd_pos
+            .checked_add(20)
+            .and_then(|o| get_u32_le(data, o))
+            .ok_or(ZipError::InvalidArchive)? as usize;
+        let fn_len = cd_pos
+            .checked_add(28)
+            .and_then(|o| get_u16_le(data, o))
+            .ok_or(ZipError::InvalidArchive)? as usize;
+        let extra_len = cd_pos
+            .checked_add(30)
+            .and_then(|o| get_u16_le(data, o))
+            .ok_or(ZipError::InvalidArchive)? as usize;
+        let comment_len = cd_pos
+            .checked_add(32)
+            .and_then(|o| get_u16_le(data, o))
+            .ok_or(ZipError::InvalidArchive)? as usize;
+        let local_offset = cd_pos
+            .checked_add(42)
+            .and_then(|o| get_u32_le(data, o))
+            .ok_or(ZipError::InvalidArchive)? as usize;
 
-        let name_start = cd_pos.checked_add(46)?;
-        let name_end = name_start.checked_add(fn_len)?;
-        let name_bytes = data.get(name_start..name_end)?;
+        let name_start = cd_pos.checked_add(46).ok_or(ZipError::InvalidArchive)?;
+        let name_end = name_start
+            .checked_add(fn_len)
+            .ok_or(ZipError::InvalidArchive)?;
+        let name_bytes = data
+            .get(name_start..name_end)
+            .ok_or(ZipError::InvalidArchive)?;
         let name = String::from_utf8_lossy(name_bytes).into_owned();
 
         let advance = 46usize
-            .checked_add(fn_len)?
-            .checked_add(extra_len)?
-            .checked_add(comment_len)?;
-        cd_pos = cd_pos.checked_add(advance)?;
+            .checked_add(fn_len)
+            .and_then(|n| n.checked_add(extra_len))
+            .and_then(|n| n.checked_add(comment_len))
+            .ok_or(ZipError::InvalidArchive)?;
+        cd_pos = cd_pos
+            .checked_add(advance)
+            .ok_or(ZipError::InvalidArchive)?;
+
+        if strict && cd_pos > cd_end {
+            return Err(ZipError::InvalidArchive);
+        }
+
+        record_local_offset(&mut seen_offsets, local_offset)?;
+
+        let local_span = local_offset
+            .checked_add(4)
+            .filter(|&sig_end| data.get(local_offset..sig_end) == Some(b"PK\x03\x04"))
+            .and_then(|_| {
+                let loc_fn_len = get_u16_le(data, local_offset.checked_add(26)?)? as usize;
+                let loc_extra_len = get_u16_le(data, local_offset.checked_add(28)?)? as usize;
+                let data_start = local_offset
+                    .checked_add(30)?
+                    .checked_add(loc_fn_len)?
+                    .checked_add(loc_extra_len)?;
+                let comp_end = data_start.checked_add(comp_size)?;
+                let comp_data = data.get(data_start..comp_end)?;
+                Some((data_start, comp_end, comp_data))
+            });
+
+        if let Some((data_start, comp_end, _)) = local_span {
+            record_compressed_span(&mut seen_spans, data_start, comp_end)?;
+        }
 
         if strict {
-            if cd_pos > cd_end {
-                return None;
-            }
             has_workbook |= name == "xl/workbook.xml";
             let worksheet = is_xlsx_sheet_part(&name, "xl/worksheets/");
             if worksheet || is_xlsx_sheet_part(&name, "xl/chartsheets/") {
@@ -351,34 +463,25 @@ fn parse_zip_central_dir(data: &[u8], strict: bool) -> Option<(Vec<ZipFileEntry>
             continue;
         };
 
-        // Read from local header
-        let loc_sig_end = match local_offset.checked_add(4) {
-            Some(e) => e,
-            None => continue,
-        };
-        if data.get(local_offset..loc_sig_end) != Some(b"PK\x03\x04") {
+        let Some((_, _, comp_data)) = local_span else {
+            let has_sig = local_offset
+                .checked_add(4)
+                .is_some_and(|sig_end| data.get(local_offset..sig_end) == Some(b"PK\x03\x04"));
+            if has_sig {
+                return Err(ZipError::InvalidArchive);
+            }
             continue;
-        }
+        };
 
-        let loc_fn_len = get_u16_le(data, local_offset.checked_add(26)?)? as usize;
-        let loc_extra_len = get_u16_le(data, local_offset.checked_add(28)?)? as usize;
-        let data_start = local_offset
-            .checked_add(30)?
-            .checked_add(loc_fn_len)?
-            .checked_add(loc_extra_len)?;
-
-        let comp_end = data_start.checked_add(comp_size)?;
-        let comp_data = data.get(data_start..comp_end)?;
-
-        if collector.collect(name, kind, method, comp_data).is_break() && !strict {
+        if collector.collect(name, kind, method, comp_data)?.is_break() && !strict {
             break;
         }
     }
 
     if strict && (!has_workbook || cd_pos != cd_end) {
-        return None;
+        return Err(ZipError::InvalidArchive);
     }
-    Some((collector.into_entries(), sheet_count))
+    Ok((collector.into_entries(), sheet_count))
 }
 
 #[cfg(test)]
@@ -395,13 +498,13 @@ mod tests {
         malformed.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0x7F]); // cd_offset out of bounds
         malformed.extend_from_slice(&[0u8; 2]); // comment len
 
-        assert!(parse_zip(&malformed).is_none());
+        assert_eq!(parse_zip(&malformed).unwrap_err(), ZipError::InvalidArchive);
     }
 
     #[test]
     fn truncated_zip_returns_none() {
         let truncated = b"PK\x03\x04\x0a\x00";
-        assert!(parse_zip(truncated).is_none());
+        assert_eq!(parse_zip(truncated).unwrap_err(), ZipError::InvalidArchive);
     }
 
     #[test]
@@ -569,7 +672,7 @@ mod tests {
     #[test]
     fn stored_budget_overflow_breaks_immediately_on_both_paths() {
         // First entry consumes almost the whole budget; second entry exceeds remaining budget
-        // and must break immediately without being pushed or allowing a third small entry.
+        // and must fail closed immediately without allowing a third small entry.
         let near_budget = alloc::vec![b'a'; MAX_UNCOMPRESSED_SIZE - 4];
         let overflow = b"12345"; // 5 > 4 remaining
         let small_tail = b"<ok/>";
@@ -581,10 +684,7 @@ mod tests {
         ];
 
         for zip in [build_cd_zip(entries), build_local_only_zip(entries)] {
-            let parsed = parse_zip(&zip).expect("first entry within budget should be returned");
-            assert_eq!(parsed.len(), 1);
-            assert_eq!(parsed[0].name, "xl/sharedStrings.xml");
-            assert_eq!(parsed[0].data.len(), MAX_UNCOMPRESSED_SIZE - 4);
+            assert_eq!(parse_zip(&zip).unwrap_err(), ZipError::BudgetExceeded);
         }
     }
 
@@ -618,5 +718,186 @@ mod tests {
             assert_eq!(parsed[0].name, "xl/worksheets/sheet1.xml");
             assert!(parsed[0].data.is_empty());
         }
+    }
+
+    /// Builds a tiny fixed-Huffman DEFLATE stream that expands to `1 + repeat_258 * 258` `'a'`
+    /// bytes. When `corrupt_tail` is true, appends a reserved block type (`BTYPE=11`) instead of
+    /// ending the stream so decompression fails after producing those bytes.
+    fn build_repeated_a_deflate(repeat_258: usize, corrupt_tail: bool) -> Vec<u8> {
+        struct BitWriter {
+            bytes: Vec<u8>,
+            buf: u32,
+            bits: u8,
+        }
+        impl BitWriter {
+            fn new() -> Self {
+                Self {
+                    bytes: Vec::new(),
+                    buf: 0,
+                    bits: 0,
+                }
+            }
+            fn push_bits_lsb(&mut self, val: u32, count: u8) {
+                self.buf |= val << self.bits;
+                self.bits += count;
+                while self.bits >= 8 {
+                    self.bytes.push((self.buf & 0xFF) as u8);
+                    self.buf >>= 8;
+                    self.bits -= 8;
+                }
+            }
+            fn push_huffman_msb(&mut self, code: u16, len: u8) {
+                for shift in (0..len).rev() {
+                    let bit = u32::from((code >> shift) & 1);
+                    self.push_bits_lsb(bit, 1);
+                }
+            }
+            fn finish(mut self) -> Vec<u8> {
+                if self.bits > 0 {
+                    self.bytes.push((self.buf & 0xFF) as u8);
+                }
+                self.bytes
+            }
+        }
+
+        let mut w = BitWriter::new();
+        // BFINAL = 0 if corrupt_tail follows, else 1; BTYPE = 01 (fixed Huffman)
+        w.push_bits_lsb(u32::from(!corrupt_tail), 1);
+        w.push_bits_lsb(0b01, 2);
+        // Literal 'a' (97): 8-bit fixed Huffman code = 48 + 97 = 145
+        w.push_huffman_msb(145, 8);
+        // Repeat length 258 (sym 285 -> 8-bit code 197) at distance 1 (sym 0 -> 5-bit code 0)
+        for _ in 0..repeat_258 {
+            w.push_huffman_msb(197, 8);
+            w.push_huffman_msb(0, 5);
+        }
+        // End-of-block symbol 256 (7-bit code 0)
+        w.push_huffman_msb(0, 7);
+        if corrupt_tail {
+            // Next block: BFINAL=1, BTYPE=11 (reserved/corrupt)
+            w.push_bits_lsb(1, 1);
+            w.push_bits_lsb(0b11, 2);
+        }
+        w.finish()
+    }
+
+    fn append_cd_entry(
+        zip: &mut Vec<u8>,
+        name: &str,
+        method: u16,
+        comp_len: usize,
+        loc_off: usize,
+    ) {
+        zip.extend_from_slice(b"PK\x01\x02");
+        zip.extend_from_slice(&[20, 0, 20, 0]);
+        zip.extend_from_slice(&[0, 0]);
+        zip.extend_from_slice(&method.to_le_bytes());
+        zip.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+        zip.extend_from_slice(&(comp_len as u32).to_le_bytes());
+        zip.extend_from_slice(&(comp_len as u32).to_le_bytes());
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&[0; 12]);
+        zip.extend_from_slice(&(loc_off as u32).to_le_bytes());
+        zip.extend_from_slice(name.as_bytes());
+    }
+
+    fn append_eocd(zip: &mut Vec<u8>, count: usize, cd_start: usize) {
+        let cd_size = zip.len() - cd_start;
+        zip.extend_from_slice(b"PK\x05\x06");
+        zip.extend_from_slice(&[0, 0, 0, 0]);
+        zip.extend_from_slice(&(count as u16).to_le_bytes());
+        zip.extend_from_slice(&(count as u16).to_le_bytes());
+        zip.extend_from_slice(&(cd_size as u32).to_le_bytes());
+        zip.extend_from_slice(&(cd_start as u32).to_le_bytes());
+        zip.extend_from_slice(&[0, 0]);
+    }
+
+    #[test]
+    fn rejects_duplicate_local_offsets_in_both_modes_without_local_fallback() {
+        let mut zip = Vec::new();
+        let off_wb = append_local_entry(&mut zip, "xl/workbook.xml", 0, b"<workbook/>", 11);
+        let off_sheet =
+            append_local_entry(&mut zip, "xl/worksheets/sheet1.xml", 0, b"<sheet1/>", 9);
+
+        let cd_start = zip.len();
+        append_cd_entry(&mut zip, "xl/workbook.xml", 0, 11, off_wb);
+        append_cd_entry(&mut zip, "xl/worksheets/sheet1.xml", 0, 9, off_sheet);
+        // Duplicate local_offset pointing to the same sheet1 entry
+        append_cd_entry(&mut zip, "xl/worksheets/sheet2.xml", 0, 9, off_sheet);
+        append_eocd(&mut zip, 3, cd_start);
+
+        assert_eq!(parse_zip(&zip).unwrap_err(), ZipError::AliasedEntries);
+        assert_eq!(parse_xlsx_zip(&zip).unwrap_err(), ZipError::AliasedEntries);
+    }
+
+    #[test]
+    fn rejects_overlapping_compressed_spans_in_both_modes() {
+        let mut zip = Vec::new();
+        let off_wb = append_local_entry(&mut zip, "xl/workbook.xml", 0, b"<workbook/>", 11);
+        let off_sheet1 =
+            append_local_entry(&mut zip, "xl/worksheets/sheet1.xml", 0, b"<sheet1/>", 9);
+        let off_sheet2 =
+            append_local_entry(&mut zip, "xl/worksheets/sheet2.xml", 0, b"<sheet2/>", 9);
+
+        // Claim sheet1's compressed span reaches across sheet2's local header and payload
+        let overlapping_len = zip.len() - (off_sheet1 + 30 + "xl/worksheets/sheet1.xml".len());
+
+        let cd_start = zip.len();
+        append_cd_entry(&mut zip, "xl/workbook.xml", 0, 11, off_wb);
+        append_cd_entry(
+            &mut zip,
+            "xl/worksheets/sheet1.xml",
+            0,
+            overlapping_len,
+            off_sheet1,
+        );
+        append_cd_entry(&mut zip, "xl/worksheets/sheet2.xml", 0, 9, off_sheet2);
+        append_eocd(&mut zip, 3, cd_start);
+
+        assert_eq!(parse_zip(&zip).unwrap_err(), ZipError::AliasedEntries);
+        assert_eq!(parse_xlsx_zip(&zip).unwrap_err(), ZipError::AliasedEntries);
+    }
+
+    #[test]
+    fn repeated_failing_deflate_streams_deduct_budget_and_abort() {
+        // Each failing stream produces ~16 MiB before hitting a corrupt tail.
+        // 5 distinct entries = ~80 MiB > 64 MiB total budget, so the 5th must abort with BudgetExceeded.
+        let repeat_16_mib = (16 * 1024 * 1024) / 258;
+        let failing_stream = build_repeated_a_deflate(repeat_16_mib, true);
+        assert!(failing_stream.len() < 200 * 1024);
+
+        let entries: &[(&str, u16, &[u8])] = &[
+            ("xl/workbook.xml", 0, b"<workbook/>"),
+            ("xl/worksheets/sheet1.xml", 8, &failing_stream),
+            ("xl/worksheets/sheet2.xml", 8, &failing_stream),
+            ("xl/worksheets/sheet3.xml", 8, &failing_stream),
+            ("xl/worksheets/sheet4.xml", 8, &failing_stream),
+            ("xl/worksheets/sheet5.xml", 8, &failing_stream),
+            ("xl/worksheets/sheet6.xml", 0, b"<sheet6/>"),
+        ];
+
+        let zip = build_cd_zip(entries);
+        assert_eq!(parse_zip(&zip).unwrap_err(), ZipError::BudgetExceeded);
+        assert_eq!(parse_xlsx_zip(&zip).unwrap_err(), ZipError::BudgetExceeded);
+    }
+
+    #[test]
+    fn strict_mode_aborts_immediately_on_budget_overflow_and_permissive_does_not_fallback() {
+        // Single stream exceeding 64 MiB (> MAX_UNCOMPRESSED_SIZE)
+        let repeat_over_64_mib = (MAX_UNCOMPRESSED_SIZE / 258) + 2;
+        let oversized_stream = build_repeated_a_deflate(repeat_over_64_mib, false);
+        assert!(oversized_stream.len() < 1024 * 1024);
+
+        let entries: &[(&str, u16, &[u8])] = &[
+            ("xl/workbook.xml", 0, b"<workbook/>"),
+            ("xl/worksheets/sheet1.xml", 8, &oversized_stream),
+            ("xl/worksheets/sheet2.xml", 0, b"<sheet2/>"),
+        ];
+
+        let zip = build_cd_zip(entries);
+        // Permissive mode must NOT fall back to local headers to return sheet2.xml
+        assert_eq!(parse_zip(&zip).unwrap_err(), ZipError::BudgetExceeded);
+        // Strict mode must abort immediately with BudgetExceeded instead of continuing
+        assert_eq!(parse_xlsx_zip(&zip).unwrap_err(), ZipError::BudgetExceeded);
     }
 }

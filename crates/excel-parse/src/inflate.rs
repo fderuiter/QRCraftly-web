@@ -165,26 +165,60 @@ static CODE_ORDER: [usize; 19] = [
 
 pub const MAX_UNCOMPRESSED_SIZE: usize = 64 * 1024 * 1024;
 
-pub fn decompress_deflate(input: &[u8], max_size: usize) -> Option<Vec<u8>> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InflateError {
+    /// Decompression would exceed the caller-supplied `max_size` budget.
+    BudgetExceeded { produced: usize },
+    /// Input DEFLATE stream is malformed or truncated.
+    CorruptStream { produced: usize },
+}
+
+impl InflateError {
+    pub const fn produced(self) -> usize {
+        match self {
+            Self::BudgetExceeded { produced } | Self::CorruptStream { produced } => produced,
+        }
+    }
+}
+
+pub fn decompress_deflate(input: &[u8], max_size: usize) -> Result<Vec<u8>, InflateError> {
     let mut reader = BitReader::new(input);
     let mut out = Vec::new();
 
     loop {
-        let bfinal = reader.read_bits(1)?;
-        let btype = reader.read_bits(2)?;
+        let bfinal = reader.read_bits(1).ok_or(InflateError::CorruptStream {
+            produced: out.len(),
+        })?;
+        let btype = reader.read_bits(2).ok_or(InflateError::CorruptStream {
+            produced: out.len(),
+        })?;
 
         match btype {
             0 => {
                 reader.align_byte();
-                let len = reader.read_bits(16)? as usize;
-                let nlen = reader.read_bits(16)? as usize;
+                let len = reader.read_bits(16).ok_or(InflateError::CorruptStream {
+                    produced: out.len(),
+                })? as usize;
+                let nlen = reader.read_bits(16).ok_or(InflateError::CorruptStream {
+                    produced: out.len(),
+                })? as usize;
                 if (len ^ 0xFFFF) != nlen {
-                    return None;
+                    return Err(InflateError::CorruptStream {
+                        produced: out.len(),
+                    });
                 }
-                if out.len().checked_add(len)? > max_size {
-                    return None;
+                if out
+                    .len()
+                    .checked_add(len)
+                    .is_none_or(|total| total > max_size)
+                {
+                    return Err(InflateError::BudgetExceeded {
+                        produced: out.len(),
+                    });
                 }
-                let bytes = reader.read_bytes(len)?;
+                let bytes = reader.read_bytes(len).ok_or(InflateError::CorruptStream {
+                    produced: out.len(),
+                })?;
                 out.extend_from_slice(bytes);
             }
             1 => {
@@ -193,62 +227,127 @@ pub fn decompress_deflate(input: &[u8], max_size: usize) -> Option<Vec<u8>> {
                 lit_lens[144..256].fill(9);
                 lit_lens[256..280].fill(7);
                 lit_lens[280..288].fill(8);
-                let lit_table = HuffmanTable::from_lengths(&lit_lens)?;
+                let lit_table =
+                    HuffmanTable::from_lengths(&lit_lens).ok_or(InflateError::CorruptStream {
+                        produced: out.len(),
+                    })?;
 
                 let dist_lens = [5u8; 32];
-                let dist_table = HuffmanTable::from_lengths(&dist_lens)?;
+                let dist_table =
+                    HuffmanTable::from_lengths(&dist_lens).ok_or(InflateError::CorruptStream {
+                        produced: out.len(),
+                    })?;
 
                 decode_block(&mut reader, &lit_table, &dist_table, &mut out, max_size)?;
             }
             2 => {
-                let hlit = (reader.read_bits(5)? + 257) as usize;
-                let hdist = (reader.read_bits(5)? + 1) as usize;
-                let hclen = (reader.read_bits(4)? + 4) as usize;
+                let hlit = (reader.read_bits(5).ok_or(InflateError::CorruptStream {
+                    produced: out.len(),
+                })? + 257) as usize;
+                let hdist = (reader.read_bits(5).ok_or(InflateError::CorruptStream {
+                    produced: out.len(),
+                })? + 1) as usize;
+                let hclen = (reader.read_bits(4).ok_or(InflateError::CorruptStream {
+                    produced: out.len(),
+                })? + 4) as usize;
 
                 let mut code_lens = [0u8; 19];
-                for i in 0..hclen {
-                    code_lens[CODE_ORDER[i]] = reader.read_bits(3)? as u8;
+                for &idx in CODE_ORDER.iter().take(hclen) {
+                    code_lens[idx] = reader.read_bits(3).ok_or(InflateError::CorruptStream {
+                        produced: out.len(),
+                    })? as u8;
                 }
-                let code_table = HuffmanTable::from_lengths(&code_lens)?;
+                let code_table =
+                    HuffmanTable::from_lengths(&code_lens).ok_or(InflateError::CorruptStream {
+                        produced: out.len(),
+                    })?;
 
                 let total = hlit + hdist;
                 let mut combined_lens = Vec::with_capacity(total);
                 while combined_lens.len() < total {
-                    let sym = code_table.decode(&mut reader)?;
+                    let sym =
+                        code_table
+                            .decode(&mut reader)
+                            .ok_or(InflateError::CorruptStream {
+                                produced: out.len(),
+                            })?;
                     match sym {
                         0..=15 => combined_lens.push(sym as u8),
                         16 => {
-                            let last = *combined_lens.last()?;
-                            let rep = (reader.read_bits(2)? + 3) as usize;
-                            if combined_lens.len().checked_add(rep)? > total {
-                                return None;
+                            let last =
+                                *combined_lens.last().ok_or(InflateError::CorruptStream {
+                                    produced: out.len(),
+                                })?;
+                            let rep = (reader.read_bits(2).ok_or(InflateError::CorruptStream {
+                                produced: out.len(),
+                            })? + 3) as usize;
+                            if combined_lens
+                                .len()
+                                .checked_add(rep)
+                                .is_none_or(|len| len > total)
+                            {
+                                return Err(InflateError::CorruptStream {
+                                    produced: out.len(),
+                                });
                             }
                             combined_lens.resize(combined_lens.len() + rep, last);
                         }
                         17 => {
-                            let rep = (reader.read_bits(3)? + 3) as usize;
-                            if combined_lens.len().checked_add(rep)? > total {
-                                return None;
+                            let rep = (reader.read_bits(3).ok_or(InflateError::CorruptStream {
+                                produced: out.len(),
+                            })? + 3) as usize;
+                            if combined_lens
+                                .len()
+                                .checked_add(rep)
+                                .is_none_or(|len| len > total)
+                            {
+                                return Err(InflateError::CorruptStream {
+                                    produced: out.len(),
+                                });
                             }
                             combined_lens.resize(combined_lens.len() + rep, 0);
                         }
                         18 => {
-                            let rep = (reader.read_bits(7)? + 11) as usize;
-                            if combined_lens.len().checked_add(rep)? > total {
-                                return None;
+                            let rep = (reader.read_bits(7).ok_or(InflateError::CorruptStream {
+                                produced: out.len(),
+                            })? + 11) as usize;
+                            if combined_lens
+                                .len()
+                                .checked_add(rep)
+                                .is_none_or(|len| len > total)
+                            {
+                                return Err(InflateError::CorruptStream {
+                                    produced: out.len(),
+                                });
                             }
                             combined_lens.resize(combined_lens.len() + rep, 0);
                         }
-                        _ => return None,
+                        _ => {
+                            return Err(InflateError::CorruptStream {
+                                produced: out.len(),
+                            })
+                        }
                     }
                 }
 
-                let lit_table = HuffmanTable::from_lengths(&combined_lens[..hlit])?;
-                let dist_table = HuffmanTable::from_lengths(&combined_lens[hlit..])?;
+                let lit_table = HuffmanTable::from_lengths(&combined_lens[..hlit]).ok_or(
+                    InflateError::CorruptStream {
+                        produced: out.len(),
+                    },
+                )?;
+                let dist_table = HuffmanTable::from_lengths(&combined_lens[hlit..]).ok_or(
+                    InflateError::CorruptStream {
+                        produced: out.len(),
+                    },
+                )?;
 
                 decode_block(&mut reader, &lit_table, &dist_table, &mut out, max_size)?;
             }
-            _ => return None,
+            _ => {
+                return Err(InflateError::CorruptStream {
+                    produced: out.len(),
+                })
+            }
         }
 
         if bfinal != 0 {
@@ -256,7 +355,7 @@ pub fn decompress_deflate(input: &[u8], max_size: usize) -> Option<Vec<u8>> {
         }
     }
 
-    Some(out)
+    Ok(out)
 }
 
 fn decode_block(
@@ -265,15 +364,23 @@ fn decode_block(
     dist_table: &HuffmanTable,
     out: &mut Vec<u8>,
     max_size: usize,
-) -> Option<()> {
+) -> Result<(), InflateError> {
     loop {
         if out.len() > max_size {
-            return None;
+            return Err(InflateError::BudgetExceeded {
+                produced: out.len(),
+            });
         }
-        let sym = lit_table.decode(reader)?;
+        let sym = lit_table
+            .decode(reader)
+            .ok_or(InflateError::CorruptStream {
+                produced: out.len(),
+            })?;
         if sym < 256 {
             if out.len() >= max_size {
-                return None;
+                return Err(InflateError::BudgetExceeded {
+                    produced: out.len(),
+                });
             }
             out.push(sym as u8);
         } else if sym == 256 {
@@ -281,36 +388,60 @@ fn decode_block(
         } else {
             let len_idx = (sym - 257) as usize;
             if len_idx >= LENGTH_BASE.len() {
-                return None;
+                return Err(InflateError::CorruptStream {
+                    produced: out.len(),
+                });
             }
             let base_len = LENGTH_BASE[len_idx] as usize;
             let extra_bits = LENGTH_EXTRA[len_idx];
             let add_len = if extra_bits > 0 {
-                reader.read_bits(extra_bits)? as usize
+                reader
+                    .read_bits(extra_bits)
+                    .ok_or(InflateError::CorruptStream {
+                        produced: out.len(),
+                    })? as usize
             } else {
                 0
             };
             let match_len = base_len + add_len;
 
-            let dist_sym = dist_table.decode(reader)? as usize;
+            let dist_sym = dist_table
+                .decode(reader)
+                .ok_or(InflateError::CorruptStream {
+                    produced: out.len(),
+                })? as usize;
             if dist_sym >= DIST_BASE.len() {
-                return None;
+                return Err(InflateError::CorruptStream {
+                    produced: out.len(),
+                });
             }
             let base_dist = DIST_BASE[dist_sym] as usize;
             let dist_extra_bits = DIST_EXTRA[dist_sym];
             let add_dist = if dist_extra_bits > 0 {
-                reader.read_bits(dist_extra_bits)? as usize
+                reader
+                    .read_bits(dist_extra_bits)
+                    .ok_or(InflateError::CorruptStream {
+                        produced: out.len(),
+                    })? as usize
             } else {
                 0
             };
             let match_dist = base_dist + add_dist;
 
             if match_dist > out.len() {
-                return None;
+                return Err(InflateError::CorruptStream {
+                    produced: out.len(),
+                });
             }
 
-            if out.len().checked_add(match_len)? > max_size {
-                return None;
+            if out
+                .len()
+                .checked_add(match_len)
+                .is_none_or(|total| total > max_size)
+            {
+                return Err(InflateError::BudgetExceeded {
+                    produced: out.len(),
+                });
             }
 
             let start = out.len() - match_dist;
@@ -320,7 +451,7 @@ fn decode_block(
             }
         }
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -346,10 +477,55 @@ mod tests {
         ];
         input.extend_from_slice(b"123456789012345"); // 15 valid payload bytes
 
-        // With max_size=10, decompress_deflate returns None because 15 > 10
-        assert!(decompress_deflate(&input, 10).is_none());
+        // With max_size=10, decompress_deflate returns BudgetExceeded with 0 bytes produced
+        assert_eq!(
+            decompress_deflate(&input, 10),
+            Err(InflateError::BudgetExceeded { produced: 0 })
+        );
         // With max_size=20, decompress_deflate succeeds and returns 15 bytes
         assert_eq!(decompress_deflate(&input, 20).unwrap(), b"123456789012345");
+    }
+
+    #[test]
+    fn reports_exact_produced_bytes_on_budget_overflow_and_corrupt_tail() {
+        // Block 1: non-final uncompressed block producing 5 bytes ("Hello")
+        let mut two_blocks = vec![
+            0x00, // BFINAL=0, BTYPE=00
+            0x05, 0x00, // LEN=5
+            0xFA, 0xFF, // NLEN=~5
+            b'H', b'e', b'l', b'l', b'o',
+        ];
+        // Block 2: final uncompressed block claiming 10 bytes
+        two_blocks.extend_from_slice(&[0x01, 0x0A, 0x00, 0xF5, 0xFF]);
+        two_blocks.extend_from_slice(b"0123456789");
+
+        assert_eq!(
+            decompress_deflate(&two_blocks, 10),
+            Err(InflateError::BudgetExceeded { produced: 5 })
+        );
+
+        // Block 1 producing 5 bytes followed by reserved invalid block type (BTYPE=11)
+        let corrupt_tail = vec![
+            0x00, // BFINAL=0, BTYPE=00
+            0x05, 0x00, 0xFA, 0xFF, b'H', b'e', b'l', b'l', b'o',
+            0x07, // BFINAL=1, BTYPE=11 (invalid)
+        ];
+        let err = decompress_deflate(&corrupt_tail, MAX_UNCOMPRESSED_SIZE).unwrap_err();
+        assert_eq!(err, InflateError::CorruptStream { produced: 5 });
+        assert_eq!(err.produced(), 5);
+    }
+
+    #[test]
+    fn fixed_huffman_budget_overflow_distinguishes_from_corrupt_stream() {
+        let compressed: [u8; 15] = [
+            0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x22, 0xcb, 0xf3, 0x8b, 0x72, 0x52,
+            0x00,
+        ];
+        let err = decompress_deflate(&compressed, 10).unwrap_err();
+        assert!(matches!(
+            err,
+            InflateError::BudgetExceeded { produced } if produced > 0 && produced <= 10
+        ));
     }
 
     // Raw DEFLATE (no zlib header) produced by Python's zlib as a reference encoder:
