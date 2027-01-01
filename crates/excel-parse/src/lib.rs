@@ -39,7 +39,22 @@ use xml::{
     parse_shared_strings, try_format_matrix_to_csv, try_parse_sheet_xml_to_csv,
     try_parse_spreadsheetml_or_html, SheetBudgetError,
 };
-use zip::{parse_xlsx_zip, parse_zip, ZipFileEntry};
+use zip::{parse_xlsx_zip, parse_zip, ZipError, ZipFileEntry};
+
+/// Failure returned when Excel parsing exceeds limits or encounters an aliased ZIP archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExcelParseError {
+    /// Decompression or worksheet expansion exceeded parser limits.
+    BudgetExceeded,
+    /// Archive contains duplicate offsets or overlapping compressed spans.
+    BadInput,
+}
+
+impl From<SheetBudgetError> for ExcelParseError {
+    fn from(_: SheetBudgetError) -> Self {
+        Self::BudgetExceeded
+    }
+}
 
 /// Builds a slice from a pointer and length, treating a null or empty input as empty.
 ///
@@ -53,14 +68,17 @@ unsafe fn input<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     }
 }
 
-pub fn try_excel_bytes_to_csv(data: &[u8]) -> Result<Vec<u8>, SheetBudgetError> {
+pub fn try_excel_bytes_to_csv(data: &[u8]) -> Result<Vec<u8>, ExcelParseError> {
     if data.is_empty() {
         return Ok(Vec::new());
     }
 
     // 1. Try XLSX (PKZip container)
-    if let Some(zip_files) = parse_zip(data) {
-        return zip_to_csv(&zip_files);
+    match parse_zip(data) {
+        Ok(zip_files) => return Ok(zip_to_csv(&zip_files)?),
+        Err(ZipError::BudgetExceeded) => return Err(ExcelParseError::BudgetExceeded),
+        Err(ZipError::AliasedEntries) => return Err(ExcelParseError::BadInput),
+        Err(ZipError::InvalidArchive) => {}
     }
 
     // 2. Try XML Spreadsheet 2003 / HTML table format (.xls XML/HTML fallback)
@@ -73,7 +91,7 @@ pub fn try_excel_bytes_to_csv(data: &[u8]) -> Result<Vec<u8>, SheetBudgetError> 
                 || trimmed.contains("<Workbook"))
         {
             let matrix = try_parse_spreadsheetml_or_html(text)?;
-            return try_format_matrix_to_csv(&matrix).map(String::into_bytes);
+            return Ok(try_format_matrix_to_csv(&matrix).map(String::into_bytes)?);
         }
     }
 
@@ -111,9 +129,15 @@ const STATUS_MULTIPLE_SHEETS: i32 = 5;
 
 fn convert_excel(data: &[u8], single_sheet: bool) -> Result<Vec<u8>, i32> {
     if !single_sheet {
-        return try_excel_bytes_to_csv(data).map_err(|_| STATUS_DATA_TOO_LONG);
+        return try_excel_bytes_to_csv(data).map_err(|err| match err {
+            ExcelParseError::BudgetExceeded => STATUS_DATA_TOO_LONG,
+            ExcelParseError::BadInput => STATUS_BAD_INPUT,
+        });
     }
-    let (entries, count) = parse_xlsx_zip(data).ok_or(STATUS_BAD_INPUT)?;
+    let (entries, count) = parse_xlsx_zip(data).map_err(|err| match err {
+        ZipError::BudgetExceeded => STATUS_DATA_TOO_LONG,
+        ZipError::AliasedEntries | ZipError::InvalidArchive => STATUS_BAD_INPUT,
+    })?;
     if count > 1 {
         return Err(STATUS_MULTIPLE_SHEETS);
     }
@@ -532,6 +556,149 @@ mod tests {
         assert_eq!(status, STATUS_DATA_TOO_LONG);
         assert_eq!(len, 0);
         // Budget error must not linger in the LAST cache slot.
+        last::with(|slot| assert!(slot.is_none()));
+    }
+
+    #[test]
+    fn returns_bad_input_on_aliased_zip_in_both_modes() {
+        let sheet1_xml = br#"<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>"#;
+        let workbook_xml = b"<workbook/>";
+
+        let mut zip = Vec::new();
+        let append_local = |buf: &mut Vec<u8>, name: &str, content: &[u8]| -> usize {
+            let offset = buf.len();
+            buf.extend_from_slice(b"PK\x03\x04");
+            buf.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            buf.extend_from_slice(&(content.len() as u32).to_le_bytes());
+            buf.extend_from_slice(&(content.len() as u32).to_le_bytes());
+            buf.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            buf.extend_from_slice(&[0, 0]);
+            buf.extend_from_slice(name.as_bytes());
+            buf.extend_from_slice(content);
+            offset
+        };
+
+        let off_wb = append_local(&mut zip, "xl/workbook.xml", workbook_xml);
+        let off_sheet = append_local(&mut zip, "xl/worksheets/sheet1.xml", sheet1_xml);
+
+        // Two Central Directory entries aliased to the same local_offset (off_sheet)
+        let cd_start = zip.len();
+        let cd_entries = [
+            ("xl/workbook.xml", workbook_xml.len(), off_wb),
+            ("xl/worksheets/sheet1.xml", sheet1_xml.len(), off_sheet),
+            ("xl/worksheets/sheet2.xml", sheet1_xml.len(), off_sheet),
+        ];
+        for (name, len, loc_off) in &cd_entries {
+            zip.extend_from_slice(b"PK\x01\x02");
+            zip.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0]);
+            zip.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+            zip.extend_from_slice(&(*len as u32).to_le_bytes());
+            zip.extend_from_slice(&(*len as u32).to_le_bytes());
+            zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            zip.extend_from_slice(&[0; 12]);
+            zip.extend_from_slice(&(*loc_off as u32).to_le_bytes());
+            zip.extend_from_slice(name.as_bytes());
+        }
+        let cd_size = zip.len() - cd_start;
+        zip.extend_from_slice(b"PK\x05\x06");
+        zip.extend_from_slice(&[0, 0, 0, 0]);
+        zip.extend_from_slice(&(cd_entries.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&(cd_entries.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&(cd_size as u32).to_le_bytes());
+        zip.extend_from_slice(&(cd_start as u32).to_le_bytes());
+        zip.extend_from_slice(&[0, 0]);
+
+        let mut len = 99u32;
+        let permissive_status = unsafe {
+            excel_parse_to_csv(zip.as_ptr(), zip.len(), core::ptr::null_mut(), 0, &mut len)
+        };
+        assert_eq!(permissive_status, STATUS_BAD_INPUT);
+        assert_eq!(len, 0);
+
+        let mut strict_len = 99u32;
+        let strict_status = unsafe {
+            excel_parse_single_sheet(
+                zip.as_ptr(),
+                zip.len(),
+                core::ptr::null_mut(),
+                0,
+                &mut strict_len,
+            )
+        };
+        assert_eq!(strict_status, STATUS_BAD_INPUT);
+        assert_eq!(strict_len, 0);
+        last::with(|slot| assert!(slot.is_none()));
+    }
+
+    #[test]
+    fn returns_data_too_long_on_zip_budget_overflow_in_both_modes() {
+        let near_budget = alloc::vec![b'a'; inflate::MAX_UNCOMPRESSED_SIZE - 4];
+        let overflow = b"12345";
+        let workbook_xml = b"<workbook/>";
+
+        let mut zip = Vec::new();
+        let append_local = |buf: &mut Vec<u8>, name: &str, content: &[u8]| -> usize {
+            let offset = buf.len();
+            buf.extend_from_slice(b"PK\x03\x04");
+            buf.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            buf.extend_from_slice(&(content.len() as u32).to_le_bytes());
+            buf.extend_from_slice(&(content.len() as u32).to_le_bytes());
+            buf.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            buf.extend_from_slice(&[0, 0]);
+            buf.extend_from_slice(name.as_bytes());
+            buf.extend_from_slice(content);
+            offset
+        };
+
+        let off_wb = append_local(&mut zip, "xl/workbook.xml", workbook_xml);
+        let off_ss = append_local(&mut zip, "xl/sharedStrings.xml", &near_budget);
+        let off_s1 = append_local(&mut zip, "xl/worksheets/sheet1.xml", overflow);
+
+        let cd_start = zip.len();
+        let cd_entries = [
+            ("xl/workbook.xml", workbook_xml.len(), off_wb),
+            ("xl/sharedStrings.xml", near_budget.len(), off_ss),
+            ("xl/worksheets/sheet1.xml", overflow.len(), off_s1),
+        ];
+        for (name, len, loc_off) in &cd_entries {
+            zip.extend_from_slice(b"PK\x01\x02");
+            zip.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0]);
+            zip.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+            zip.extend_from_slice(&(*len as u32).to_le_bytes());
+            zip.extend_from_slice(&(*len as u32).to_le_bytes());
+            zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            zip.extend_from_slice(&[0; 12]);
+            zip.extend_from_slice(&(*loc_off as u32).to_le_bytes());
+            zip.extend_from_slice(name.as_bytes());
+        }
+        let cd_size = zip.len() - cd_start;
+        zip.extend_from_slice(b"PK\x05\x06");
+        zip.extend_from_slice(&[0, 0, 0, 0]);
+        zip.extend_from_slice(&(cd_entries.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&(cd_entries.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&(cd_size as u32).to_le_bytes());
+        zip.extend_from_slice(&(cd_start as u32).to_le_bytes());
+        zip.extend_from_slice(&[0, 0]);
+
+        let mut len = 99u32;
+        let permissive_status = unsafe {
+            excel_parse_to_csv(zip.as_ptr(), zip.len(), core::ptr::null_mut(), 0, &mut len)
+        };
+        assert_eq!(permissive_status, STATUS_DATA_TOO_LONG);
+        assert_eq!(len, 0);
+
+        let mut strict_len = 99u32;
+        let strict_status = unsafe {
+            excel_parse_single_sheet(
+                zip.as_ptr(),
+                zip.len(),
+                core::ptr::null_mut(),
+                0,
+                &mut strict_len,
+            )
+        };
+        assert_eq!(strict_status, STATUS_DATA_TOO_LONG);
+        assert_eq!(strict_len, 0);
         last::with(|slot| assert!(slot.is_none()));
     }
 }

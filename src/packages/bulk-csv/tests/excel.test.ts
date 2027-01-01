@@ -369,4 +369,187 @@ describe('Excel contact-file import', () => {
     await expect(parseExcelToCsv(workbook)).resolves.toBe('1');
     await expect(loadContactSpreadsheet(new Uint8Array([1, 2, 3]), 'bogus.xlsx')).rejects.toThrow('Could not read this workbook');
   });
+
+  it('rejects aliased local offsets and overlapping compressed spans in both permissive and strict modes', async () => {
+    const buildCdEntry = (name: string, method: number, compLen: number, uncompLen: number, localOffset: number): Uint8Array => {
+      const nameBytes = new TextEncoder().encode(name);
+      const cdEntry = new Uint8Array(46 + nameBytes.length);
+      const cdView = new DataView(cdEntry.buffer);
+      cdView.setUint32(0, 0x02014b50, true);
+      cdView.setUint16(4, 20, true);
+      cdView.setUint16(6, 20, true);
+      cdView.setUint16(10, method, true);
+      cdView.setUint32(20, compLen, true);
+      cdView.setUint32(24, uncompLen, true);
+      cdView.setUint16(28, nameBytes.length, true);
+      cdView.setUint32(42, localOffset, true);
+      cdEntry.set(nameBytes, 46);
+      return cdEntry;
+    };
+
+    const buildLocalEntry = (name: string, method: number, payload: Uint8Array): Uint8Array => {
+      const nameBytes = new TextEncoder().encode(name);
+      const local = new Uint8Array(30 + nameBytes.length + payload.length);
+      const view = new DataView(local.buffer);
+      view.setUint32(0, 0x04034b50, true);
+      view.setUint16(4, 20, true);
+      view.setUint16(8, method, true);
+      view.setUint32(18, payload.length, true);
+      view.setUint32(22, payload.length, true);
+      view.setUint16(26, nameBytes.length, true);
+      local.set(nameBytes, 30);
+      local.set(payload, 30 + nameBytes.length);
+      return local;
+    };
+
+    const concat = (parts: Uint8Array[]): Uint8Array => {
+      const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
+      let pos = 0;
+      for (const p of parts) {
+        out.set(p, pos);
+        pos += p.length;
+      }
+      return out;
+    };
+
+    const buildEocd = (count: number, cdSize: number, cdStart: number): Uint8Array => {
+      const eocd = new Uint8Array(22);
+      const view = new DataView(eocd.buffer);
+      view.setUint32(0, 0x06054b50, true);
+      view.setUint16(8, count, true);
+      view.setUint16(10, count, true);
+      view.setUint32(12, cdSize, true);
+      view.setUint32(16, cdStart, true);
+      return eocd;
+    };
+
+    const wbPayload = new TextEncoder().encode('<workbook/>');
+    const sheetPayload = new TextEncoder().encode('<worksheet><sheetData><row><c><v>1</v></c></row></sheetData></worksheet>');
+
+    // 1. Duplicate local_offset pointing two CD entries at the same local header
+    const wbLocal = buildLocalEntry('xl/workbook.xml', 0, wbPayload);
+    const sheet1Local = buildLocalEntry('xl/worksheets/sheet1.xml', 0, sheetPayload);
+    const aliasedCdStart = wbLocal.length + sheet1Local.length;
+    const aliasedCds = [
+      buildCdEntry('xl/workbook.xml', 0, wbPayload.length, wbPayload.length, 0),
+      buildCdEntry('xl/worksheets/sheet1.xml', 0, sheetPayload.length, sheetPayload.length, wbLocal.length),
+      buildCdEntry('xl/worksheets/sheet2.xml', 0, sheetPayload.length, sheetPayload.length, wbLocal.length),
+    ];
+    const aliasedCdSize = aliasedCds.reduce((sum, c) => sum + c.length, 0);
+    const aliasedZip = concat([wbLocal, sheet1Local, ...aliasedCds, buildEocd(aliasedCds.length, aliasedCdSize, aliasedCdStart)]);
+
+    await expect(parseExcelToCsv(aliasedZip, true)).rejects.toThrow(CsvParseError);
+    await expect(parseExcelToCsv(aliasedZip, false)).rejects.toThrow(WasmModuleError);
+
+    // 2. Overlapping compressed byte spans across distinct local_offsets
+    const sheet2Local = buildLocalEntry('xl/worksheets/sheet2.xml', 0, sheetPayload);
+    const overlapCdStart = wbLocal.length + sheet1Local.length + sheet2Local.length;
+    const sheet1DataStart = wbLocal.length + 30 + 'xl/worksheets/sheet1.xml'.length;
+    const overlappingLen = overlapCdStart - sheet1DataStart;
+    const overlapCds = [
+      buildCdEntry('xl/workbook.xml', 0, wbPayload.length, wbPayload.length, 0),
+      buildCdEntry('xl/worksheets/sheet1.xml', 0, overlappingLen, overlappingLen, wbLocal.length),
+      buildCdEntry('xl/worksheets/sheet2.xml', 0, sheetPayload.length, sheetPayload.length, wbLocal.length + sheet1Local.length),
+    ];
+    const overlapCdSize = overlapCds.reduce((sum, c) => sum + c.length, 0);
+    const overlapZip = concat([wbLocal, sheet1Local, sheet2Local, ...overlapCds, buildEocd(overlapCds.length, overlapCdSize, overlapCdStart)]);
+
+    await expect(parseExcelToCsv(overlapZip, true)).rejects.toThrow(CsvParseError);
+    await expect(parseExcelToCsv(overlapZip, false)).rejects.toThrow(WasmModuleError);
+  });
+
+  it('aborts fail-closed on oversized and repeated failing DEFLATE streams while preserving corrupt-entry fallback', async () => {
+    const buildRawZip = (entries: { name: string; method: number; payload: Uint8Array }[]): Uint8Array => {
+      const parts: Uint8Array[] = [];
+      const cdHeaders: Uint8Array[] = [];
+      let offset = 0;
+
+      for (const entry of entries) {
+        const nameBytes = new TextEncoder().encode(entry.name);
+        const local = new Uint8Array(30 + nameBytes.length + entry.payload.length);
+        const view = new DataView(local.buffer);
+        view.setUint32(0, 0x04034b50, true);
+        view.setUint16(4, 20, true);
+        view.setUint16(8, entry.method, true);
+        view.setUint32(18, entry.payload.length, true);
+        view.setUint32(22, entry.payload.length, true);
+        view.setUint16(26, nameBytes.length, true);
+        local.set(nameBytes, 30);
+        local.set(entry.payload, 30 + nameBytes.length);
+        parts.push(local);
+
+        const cd = new Uint8Array(46 + nameBytes.length);
+        const cdView = new DataView(cd.buffer);
+        cdView.setUint32(0, 0x02014b50, true);
+        cdView.setUint16(4, 20, true);
+        cdView.setUint16(6, 20, true);
+        cdView.setUint16(10, entry.method, true);
+        cdView.setUint32(20, entry.payload.length, true);
+        cdView.setUint32(24, entry.payload.length, true);
+        cdView.setUint16(28, nameBytes.length, true);
+        cdView.setUint32(42, offset, true);
+        cd.set(nameBytes, 46);
+        cdHeaders.push(cd);
+        offset += local.length;
+      }
+
+      const cdStart = offset;
+      let cdSize = 0;
+      for (const cd of cdHeaders) {
+        parts.push(cd);
+        cdSize += cd.length;
+      }
+      const eocd = new Uint8Array(22);
+      const eocdView = new DataView(eocd.buffer);
+      eocdView.setUint32(0, 0x06054b50, true);
+      eocdView.setUint16(8, entries.length, true);
+      eocdView.setUint16(10, entries.length, true);
+      eocdView.setUint32(12, cdSize, true);
+      eocdView.setUint32(16, cdStart, true);
+      parts.push(eocd);
+
+      const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
+      let pos = 0;
+      for (const p of parts) {
+        out.set(p, pos);
+        pos += p.length;
+      }
+      return out;
+    };
+
+    const wbBytes = new TextEncoder().encode('<workbook/>');
+    const validSheet = new TextEncoder().encode('<worksheet><sheetData><row><c><v>7</v></c></row></sheetData></worksheet>');
+
+    // 1. Single >64 MiB DEFLATE bomb aborts in both permissive and strict modes
+    const bombDeflate = new Uint8Array(deflateRawSync(new Uint8Array(65 * 1024 * 1024).fill(0x61)));
+    const bombZip = buildRawZip([
+      { name: 'xl/workbook.xml', method: 0, payload: wbBytes },
+      { name: 'xl/worksheets/sheet1.xml', method: 8, payload: bombDeflate },
+      { name: 'xl/worksheets/sheet2.xml', method: 0, payload: validSheet },
+    ]);
+    await expect(parseExcelToCsv(bombZip, false)).rejects.toThrow(CsvParseError);
+    await expect(parseExcelToCsv(bombZip, true)).rejects.toThrow(CsvParseError);
+
+    // 2. Repeated failing DEFLATE streams (~16 MiB each x 5 = ~80 MiB > 64 MiB) deduct budget and abort
+    const raw16MibDeflate = new Uint8Array(deflateRawSync(new Uint8Array(16 * 1024 * 1024).fill(0x61)));
+    const truncated16Mib = raw16MibDeflate.slice(0, raw16MibDeflate.length - 2);
+    const repeatedFailZip = buildRawZip([
+      { name: 'xl/workbook.xml', method: 0, payload: wbBytes },
+      { name: 'xl/worksheets/sheet1.xml', method: 8, payload: truncated16Mib },
+      { name: 'xl/worksheets/sheet2.xml', method: 8, payload: truncated16Mib },
+      { name: 'xl/worksheets/sheet3.xml', method: 8, payload: truncated16Mib },
+      { name: 'xl/worksheets/sheet4.xml', method: 8, payload: truncated16Mib },
+      { name: 'xl/worksheets/sheet5.xml', method: 8, payload: truncated16Mib },
+      { name: 'xl/worksheets/sheet6.xml', method: 0, payload: validSheet },
+    ]);
+    await expect(parseExcelToCsv(repeatedFailZip, false)).rejects.toThrow(CsvParseError);
+    await expect(parseExcelToCsv(repeatedFailZip, true)).rejects.toThrow(CsvParseError);
+
+    // 3. Corrupt DEFLATE entry with remaining budget skips cleanly to the valid fallback sheet
+    const fallbackZip = buildRawZip([
+      { name: 'xl/worksheets/sheet1.xml', method: 8, payload: new Uint8Array([0xff, 0xff, 0xff, 0xff]) },
+      { name: 'xl/worksheets/sheet2.xml', method: 0, payload: validSheet },
+    ]);
+    await expect(parseExcelToCsv(fallbackZip)).resolves.toBe('7');
+  });
 });
