@@ -18,11 +18,16 @@
 
 import React from 'react';
 import { FileSpreadsheet } from 'lucide-react';
+import type { useFileDrop } from '@/hooks/useFileDrop';
 import { MAX_BULK_CSV_ROWS } from '@/packages/qr-payload/core';
 
 interface BulkCsvDropZoneProps {
   /** The file picker, or a stand-in of the same size while the batch generator loads. */
   children: React.ReactNode;
+  /** Whether a file is currently being dragged over the drop zone. */
+  isDragging?: boolean;
+  /** Drag-and-drop event handlers from `useFileDrop`. */
+  dropProps?: ReturnType<typeof useFileDrop>['dropProps'];
 }
 
 /**
@@ -31,11 +36,17 @@ interface BulkCsvDropZoneProps {
  * of when the batch generator chunk arrives.
  * @param root0 - Component properties.
  * @param root0.children - The file picker.
+ * @param root0.isDragging - Whether a file is currently being dragged over the drop zone.
+ * @param root0.dropProps - Drag-and-drop event handlers from `useFileDrop`.
  * @returns The drop zone.
  */
-export function BulkCsvDropZone({ children }: BulkCsvDropZoneProps) {
+export function BulkCsvDropZone({ children, isDragging, dropProps }: BulkCsvDropZoneProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-line-strong bg-surface-sunken p-8 text-center">
+    <div
+      {...dropProps}
+      data-dragover={isDragging || undefined}
+      className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-line-strong bg-surface-sunken p-8 text-center transition-colors data-dragover:border-accent data-dragover:bg-accent-soft"
+    >
       <FileSpreadsheet className="size-12 text-accent" aria-hidden="true" />
       <h3 className="mt-3 text-base font-semibold text-fg">Upload CSV, TXT, or Excel File</h3>
       <p className="mt-1 text-xs text-fg-muted">
