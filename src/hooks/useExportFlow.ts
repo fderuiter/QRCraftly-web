@@ -25,7 +25,8 @@ import { exportBlockReason, exportDecision, type ExportAction, type ExportBlockR
 import { FORMAT_LABELS, clampSize, type DownloadFormat } from '@/components/exportFormats';
 import { useToast } from '@/components/ui/Toast';
 import { previewFailureMessage, type PreviewFailure } from '@/utils/previewFailure';
-import { useQRDownload, BLOCKED_EXPORT_MESSAGE, type AssetOptions, type ExportFormat } from './useQRDownload';
+import { BLOCKED_EXPORT_MESSAGE, type AssetOptions, type ExportFormat } from './exportMeta';
+import { useCapabilities } from './useCapabilities';
 import { warmScanCheck } from '@/packages/scannability/scan';
 import type { HealthScore } from './useScannability';
 
@@ -37,6 +38,23 @@ const lastDownload: { format: DownloadFormat; size: number } = { format: 'png', 
 
 /** How long a finished export shows its check mark. */
 const DONE_MS = 2000;
+
+let cachedExportRunner: typeof import('./useQRDownload').exportQRAsset | null = null;
+let pendingExportRunner: Promise<typeof import('./useQRDownload').exportQRAsset> | null = null;
+
+function loadExportRunner(): Promise<typeof import('./useQRDownload').exportQRAsset> {
+  if (cachedExportRunner) return Promise.resolve(cachedExportRunner);
+  pendingExportRunner ??= import('./useQRDownload')
+    .then(({ exportQRAsset }) => {
+      cachedExportRunner = exportQRAsset;
+      return exportQRAsset;
+    })
+    .catch((err: unknown) => {
+      pendingExportRunner = null;
+      throw err;
+    });
+  return pendingExportRunner;
+}
 
 /**
  * Suggests a file name from the QR type and a harmless hint from the content: the host of
@@ -95,9 +113,19 @@ export function useExportFlow({
   health,
 }: ExportFlowInput) {
   const { addToast } = useToast();
-  const { exportAsset: runExport } = useQRDownload(effectiveConfig, {
-    warmScan: !isEmpty && !refused && !isDefaultBaseline,
-  });
+  const { canSaveFilePicker, canShare } = useCapabilities();
+  const warmScan = !isEmpty && !refused && !isDefaultBaseline;
+
+  useEffect(() => {
+    if (!warmScan) return;
+    const load = () => void warmScanCheck().catch(() => undefined);
+    if (typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(load, { timeout: 5000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const handle = window.setTimeout(load, 2000);
+    return () => window.clearTimeout(handle);
+  }, [warmScan]);
 
   const warmedBaselineRef = useRef(false);
   const warmExportCheck = useCallback(() => {
@@ -123,7 +151,8 @@ export function useExportFlow({
   const exportAsset = useCallback(async (format: ExportFormat, options?: AssetOptions) => {
     setInFlight((current) => new Set(current).add(format));
     try {
-      return await runExport(format, options);
+      const runExport = cachedExportRunner ?? (await loadExportRunner());
+      return await runExport(effectiveConfig, format, options, { canSaveFilePicker, canShare });
     } finally {
       setInFlight((current) => {
         const next = new Set(current);
@@ -131,7 +160,7 @@ export function useExportFlow({
         return next;
       });
     }
-  }, [runExport]);
+  }, [effectiveConfig, canSaveFilePicker, canShare]);
   const isBusy = useCallback((format: ExportFormat) => inFlight.has(format), [inFlight]);
   // The export that just finished: its button shows a check and the status region says so.
   const [done, setDone] = useState<{ format: ExportFormat; message: string } | null>(null);

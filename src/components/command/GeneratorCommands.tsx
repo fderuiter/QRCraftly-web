@@ -1,12 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { CircleHelp, Command as CommandIcon, Keyboard } from 'lucide-react';
 import { useQRStore } from '@/context/QRContext';
-import { Button, ButtonLink } from '@/components/ui/Button';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/components/ui/Toast';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import { useLatestSelection } from '@/hooks/useLatestSelection';
-import { usesCommandKey, useGeneratorShortcuts } from './useGeneratorShortcuts';
+import { useGeneratorShortcuts } from './useGeneratorShortcuts';
+import {
+  GeneratorCommandTriggers,
+  usesCommandKey,
+  type GeneratorCommandPanel,
+} from './GeneratorHeaderActions';
 import type { buildCommands, Command, GeneratorActions } from './commands';
 import type { StyleFileResult } from '@/utils/styleFile';
 
@@ -16,91 +18,8 @@ const loadPalette = () => import('./CommandPalette');
 const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.CommandPalette })));
 const ShortcutHelp = lazy(() => loadPalette().then((m) => ({ default: m.ShortcutHelp })));
 
-/** Which generator command dialog is open, if any. */
-export type GeneratorCommandPanel = 'closed' | 'palette' | 'help';
-
-interface GeneratorCommandTriggersProps {
-  /** Opens the command palette. */
-  onOpenPalette: () => void;
-  /** Opens the keyboard shortcuts dialog. */
-  onOpenShortcuts: () => void;
-}
-
-/**
- * Visible header controls for the generator command palette (with a platform-aware shortcut
- * tooltip) and the keyboard shortcuts dialog. Renders without eagerly importing
- * `CommandPalette.tsx` or `commands.ts`.
- * @internal
- * @param props - Trigger callbacks.
- * @param props.onOpenPalette - Opens the command palette.
- * @param props.onOpenShortcuts - Opens the keyboard shortcuts dialog.
- * @returns The header trigger controls.
- */
-export function GeneratorCommandTriggers({ onOpenPalette, onOpenShortcuts }: GeneratorCommandTriggersProps) {
-  // Start with the non-Apple label on SSR/initial hydration so macOS clients do not mismatch.
-  const [isMac, setIsMac] = useState(false);
-  useEffect(() => {
-    setIsMac(usesCommandKey());
-  }, []);
-
-  const modLabel = isMac ? '⌘' : 'Ctrl';
-  const paletteShortcut = isMac ? 'Meta+K' : 'Control+K';
-  const helpShortcut = isMac ? 'Meta+/' : 'Control+/';
-
-  return (
-    <>
-      <Tooltip content={`Commands (${modLabel}+K)`} side="bottom">
-        <Button
-          variant="icon"
-          iconOnly
-          size="sm"
-          shape="round"
-          onClick={onOpenPalette}
-          aria-label="Commands"
-          aria-keyshortcuts={paletteShortcut}
-        >
-          <CommandIcon className="size-4" aria-hidden="true" />
-        </Button>
-      </Tooltip>
-      <span className="hidden sm:inline-flex">
-        <Tooltip content={`Keyboard shortcuts (${modLabel}+/)`} side="bottom">
-          <Button
-            variant="icon"
-            iconOnly
-            size="sm"
-            shape="round"
-            onClick={onOpenShortcuts}
-            aria-label="Keyboard shortcuts"
-            aria-keyshortcuts={helpShortcut}
-          >
-            <Keyboard className="size-4" aria-hidden="true" />
-          </Button>
-        </Tooltip>
-      </span>
-    </>
-  );
-}
-
-/**
- * Shared workspace header actions (command palette, keyboard shortcuts, and "How to use" jump link)
- * for single-code and bulk CSV generator workspaces.
- * @param props - Trigger callbacks.
- * @param props.onOpenPalette - Opens the command palette.
- * @param props.onOpenShortcuts - Opens the keyboard shortcuts dialog.
- * @returns The header action controls.
- */
-export function GeneratorHeaderActions({ onOpenPalette, onOpenShortcuts }: GeneratorCommandTriggersProps) {
-  return (
-    <>
-      <GeneratorCommandTriggers onOpenPalette={onOpenPalette} onOpenShortcuts={onOpenShortcuts} />
-      <Tooltip content="How to use" side="bottom">
-        <ButtonLink href="#content-section" variant="icon" iconOnly size="lg" shape="round" aria-label="How to use">
-          <CircleHelp className="size-5" aria-hidden="true" />
-        </ButtonLink>
-      </Tooltip>
-    </>
-  );
-}
+/** @internal */
+export { GeneratorCommandTriggers, type GeneratorCommandPanel };
 
 interface GeneratorCommandsProps {
   /** Export actions of the generator. */
@@ -111,6 +30,16 @@ interface GeneratorCommandsProps {
   panel?: GeneratorCommandPanel;
   /** Optional callback when the active panel changes. */
   onPanelChange?: (next: GeneratorCommandPanel) => void;
+  /** Dropped files captured before the command chunk finished loading. */
+  initialDropFiles?: File[] | null;
+  /** Clears `initialDropFiles` once processed. */
+  onConsumeDropFiles?: () => void;
+  /** Undo/redo shortcut captured before the command chunk finished loading. */
+  initialHistoryAction?: 'undo' | 'redo' | null;
+  /** Clears `initialHistoryAction` once processed. */
+  onConsumeHistoryAction?: () => void;
+  /** Notifies the deferred wrapper once `GeneratorCommands` has mounted its own listeners. */
+  onMount?: () => void;
 }
 
 /**
@@ -122,9 +51,24 @@ interface GeneratorCommandsProps {
  * @param props.onDownload - The Download button's action.
  * @param props.panel - Optional controlled panel state.
  * @param props.onPanelChange - Optional controlled panel state setter.
+ * @param props.initialDropFiles - Dropped files captured before mount.
+ * @param props.onConsumeDropFiles - Callback to clear consumed drop files.
+ * @param props.initialHistoryAction - Undo/redo shortcut captured before mount.
+ * @param props.onConsumeHistoryAction - Callback to clear consumed history action.
+ * @param props.onMount - Callback fired once listeners are attached.
  * @returns The panels and the hidden file input.
  */
-export function GeneratorCommands({ actions, onDownload, panel: controlledPanel, onPanelChange }: GeneratorCommandsProps) {
+export function GeneratorCommands({
+  actions,
+  onDownload,
+  panel: controlledPanel,
+  onPanelChange,
+  initialDropFiles,
+  onConsumeDropFiles,
+  initialHistoryAction,
+  onConsumeHistoryAction,
+  onMount,
+}: GeneratorCommandsProps) {
   const store = useQRStore();
   const { addToast } = useToast();
   const notifyUndo = useUndoToast();
@@ -185,6 +129,32 @@ export function GeneratorCommands({ actions, onDownload, panel: controlledPanel,
     paletteOpen: panel === 'palette',
   });
 
+  const handleDroppedFiles = useCallback(
+    (files: readonly File[]) => {
+      const file = files.find((f) => /\.json$/i.test(f.name));
+      if (file) void applyStyleFile(file);
+      else addToast({ type: 'info', message: 'Drop a .qrcraftly.json style file to load a style.', duration: 5000 });
+    },
+    [applyStyleFile, addToast],
+  );
+
+  useEffect(() => {
+    onMount?.();
+  }, [onMount]);
+
+  useEffect(() => {
+    if (!initialHistoryAction) return;
+    if (initialHistoryAction === 'undo') void store.undo();
+    else void store.redo();
+    onConsumeHistoryAction?.();
+  }, [initialHistoryAction, store, onConsumeHistoryAction]);
+
+  useEffect(() => {
+    if (!initialDropFiles) return;
+    handleDroppedFiles(initialDropFiles);
+    onConsumeDropFiles?.();
+  }, [initialDropFiles, handleDroppedFiles, onConsumeDropFiles]);
+
   // A style file dropped anywhere on the page. Zones that handle their own drops (the logo
   // upload) mark the event as handled first and are left alone.
   useEffect(() => {
@@ -197,9 +167,7 @@ export function GeneratorCommands({ actions, onDownload, panel: controlledPanel,
     const onDrop = (event: DragEvent) => {
       if (event.defaultPrevented || !hasFiles(event)) return;
       event.preventDefault();
-      const file = Array.from(event.dataTransfer?.files ?? []).find((f) => /\.json$/i.test(f.name));
-      if (file) void applyStyleFile(file);
-      else addToast({ type: 'info', message: 'Drop a .qrcraftly.json style file to load a style.', duration: 5000 });
+      handleDroppedFiles(Array.from(event.dataTransfer?.files ?? []));
     };
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('drop', onDrop);
@@ -207,7 +175,7 @@ export function GeneratorCommands({ actions, onDownload, panel: controlledPanel,
       window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('drop', onDrop);
     };
-  }, [applyStyleFile, addToast]);
+  }, [handleDroppedFiles]);
 
   const close = useCallback(() => setPanel('closed'), [setPanel]);
   const [commands, setCommands] = useState<Command[]>([]);

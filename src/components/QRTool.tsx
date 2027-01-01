@@ -20,7 +20,7 @@ import React, { Suspense, useRef, useCallback, useState } from 'react';
 import type { QRConfig } from '@/packages/core/types';
 import type { DownloadFormat } from './exportFormats';
 import { useExportFlow } from '@/hooks/useExportFlow';
-import { getJpegFlatteningMatte, isExportBackgroundTransparent } from '@/hooks/useQRDownload';
+import { getJpegFlatteningMatte, isExportBackgroundTransparent } from '@/hooks/exportMeta';
 import { useGeneratorPreview } from '@/hooks/useGeneratorPreview';
 import { QRProvider, useQRStore, useQRStoreSelector } from '@/context/QRContext';
 import { useCapabilities } from '@/hooks/useCapabilities';
@@ -31,7 +31,8 @@ import type { ScanFix } from '@/packages/scannability/policy';
 import { fixPatch, resetPatch } from './generator/decisions';
 import { PreviewCard } from './generator/PreviewCard';
 import { ExportBar } from './generator/ExportBar';
-import { GeneratorCommands, GeneratorHeaderActions, type GeneratorCommandPanel } from './command/GeneratorCommands';
+import { GeneratorHeaderActions, type GeneratorCommandPanel } from './command/GeneratorHeaderActions';
+import { DeferredGeneratorCommands } from './command/DeferredGeneratorCommands';
 import { useIsDesktopWorkspace } from '@/hooks/useIsDesktopWorkspace';
 import { useUndoToast } from '@/hooks/useUndoToast';
 import { useTextEntryFocus } from '@/hooks/useTextEntryFocus';
@@ -166,7 +167,7 @@ function QRToolInner({ title, toolId = 'index' }: { title?: string, toolId?: str
           <WalletDialog isOpen onClose={flow.wallet.close} config={config} filename={flow.options.filename} />
         </Suspense>
       )}
-      <GeneratorCommands
+      <DeferredGeneratorCommands
         actions={commandActions}
         onDownload={() => flow.run('download')}
         panel={commandPanel}

@@ -1,32 +1,22 @@
-import { getPublicDomain } from "@/packages/core/site";
 import type { ComponentType } from "react";
-import {
-  CryptoNetwork,
-  SocialPlatform,
-  CalendarProvider,
-  type UrlData,
-  type TextData,
-  type EmailData,
-  type VCardData,
-  type PhoneData,
-  type SmsData,
-  type PaymentData,
-  type EventData,
-  type LocationData,
-  type MeetingData,
-  type SocialData,
-  type BulkCsvData,
-} from "@/packages/qr-payload/core";
-import { QRType, WifiEncryption, type WifiData } from "@/packages/core/types";
+import { QRType } from "@/packages/core/types";
 import { UrlContract, TextContract } from "@/packages/qr-payload/contracts";
 import { findBlockingViolation } from "./linkViolations";
 import { getInputRuntime } from "./inputRuntimes";
+import {
+  INPUT_INITIAL_STATES,
+  registerFallbackInputComponentResolver,
+  type InputDataMap,
+  type InputProps,
+} from "./inputInitialStates";
 
 import { UrlInput } from "./UrlInput";
 import { LazyPaymentInput } from "./LazyPaymentInput";
 import { LazyEventInput } from "./LazyEventInput";
 import { LazyBulkCsvInput } from "./LazyBulkCsvInput";
 import { createLazyInput, createSkeletonPlaceholder } from "./createLazyInput";
+
+export type { InputDataMap, InputProps };
 
 const SINGLE_FIELD_PLACEHOLDER = createSkeletonPlaceholder(["h-10 w-full rounded-lg"]);
 const TEXT_PLACEHOLDER = createSkeletonPlaceholder(["h-32 w-full rounded-lg"]);
@@ -115,28 +105,6 @@ const LazySocialInput = createLazyInput<InputProps<typeof QRType.SOCIAL>>(
   "LazySocialInput"
 );
 
-export type InputDataMap = {
-  [QRType.URL]: UrlData;
-  [QRType.TEXT]: TextData;
-  [QRType.WIFI]: WifiData;
-  [QRType.EVENT]: EventData;
-  [QRType.EMAIL]: EmailData;
-  [QRType.VCARD]: VCardData;
-  [QRType.PHONE]: PhoneData;
-  [QRType.SMS]: SmsData;
-  [QRType.PAYMENT]: PaymentData;
-  [QRType.LOCATION]: LocationData;
-  [QRType.MEETING]: MeetingData;
-  [QRType.SOCIAL]: SocialData;
-  [QRType.BULK_CSV]: BulkCsvData;
-};
-
-/** Props every input component takes: the form data for its type and a patch callback. */
-export interface InputProps<K extends QRType> {
-  data: InputDataMap[K];
-  onChange: (updates: Partial<InputDataMap[K]>) => void;
-}
-
 /** One QR type's input: its form, starting state, refusal check and payload conversion. */
 export interface InputEntry<K extends QRType> {
   Component: ComponentType<InputProps<K>>;
@@ -162,8 +130,8 @@ export type Registry = {
 function createDeferredEntry<K extends QRType>(
   type: K,
   Component: ComponentType<InputProps<K>>,
-  initialState: InputDataMap[K],
 ): InputEntry<K> {
+  const initialState = INPUT_INITIAL_STATES[type];
   return {
     Component,
     initialState,
@@ -177,9 +145,7 @@ function createDeferredEntry<K extends QRType>(
 export const INPUT_REGISTRY: Registry = {
   [QRType.URL]: {
     Component: UrlInput,
-    initialState: {
-      url: getPublicDomain(),
-    },
+    initialState: INPUT_INITIAL_STATES[QRType.URL],
     validate: (data) => findBlockingViolation(QRType.URL, data),
     construct: UrlContract.construct,
     hydrate: UrlContract.hydrate,
@@ -187,89 +153,26 @@ export const INPUT_REGISTRY: Registry = {
   },
   [QRType.TEXT]: {
     Component: LazyTextInput,
-    initialState: {
-      text: "",
-    },
+    initialState: INPUT_INITIAL_STATES[QRType.TEXT],
     validate: (data) => findBlockingViolation(QRType.TEXT, data),
     construct: TextContract.construct,
     hydrate: TextContract.hydrate,
     canHydrate: TextContract.matches,
   },
-  [QRType.WIFI]: createDeferredEntry(QRType.WIFI, LazyWifiInput, {
-    ssid: "",
-    password: "",
-    encryption: WifiEncryption.WPA,
-    hidden: false,
-    eapIdentity: "",
-  }),
-  [QRType.EVENT]: createDeferredEntry(QRType.EVENT, LazyEventInput, {
-    title: "",
-    startDate: "",
-    endDate: "",
-    timezone: "",
-    location: "",
-    description: "",
-    provider: CalendarProvider.ICAL,
-  }),
-  [QRType.EMAIL]: createDeferredEntry(QRType.EMAIL, LazyEmailInput, {
-    email: "",
-    cc: "",
-    bcc: "",
-    subject: "",
-    body: "",
-  }),
-  [QRType.VCARD]: createDeferredEntry(QRType.VCARD, LazyVCardInput, {
-    version: "3.0",
-    firstName: "",
-    lastName: "",
-    organization: "",
-    title: "",
-    phone: "",
-    workPhone: "",
-    homePhone: "",
-    fax: "",
-    note: "",
-    email: "",
-    website: "",
-    street: "",
-    city: "",
-    state: "",
-    zip: "",
-    country: "",
-  }),
-  [QRType.PHONE]: createDeferredEntry(QRType.PHONE, LazyPhoneInput, {
-    number: "",
-  }),
-  [QRType.SMS]: createDeferredEntry(QRType.SMS, LazySmsInput, {
-    number: "",
-    message: "",
-  }),
-  [QRType.PAYMENT]: createDeferredEntry(QRType.PAYMENT, LazyPaymentInput, {
-    network: CryptoNetwork.BITCOIN,
-    address: "",
-    iban: "",
-    amount: "",
-    label: "",
-  }),
-  [QRType.LOCATION]: createDeferredEntry(QRType.LOCATION, LazyLocationInput, {
-    latitude: "",
-    longitude: "",
-    format: "maps_url",
-  }),
-  [QRType.MEETING]: createDeferredEntry(QRType.MEETING, LazyMeetingInput, {
-    url: "",
-  }),
-  [QRType.SOCIAL]: createDeferredEntry(QRType.SOCIAL, LazySocialInput, {
-    platform: SocialPlatform.INSTAGRAM,
-    handle: "",
-  }),
-  [QRType.BULK_CSV]: createDeferredEntry(QRType.BULK_CSV, LazyBulkCsvInput, {
-    csvContent: "",
-    payloadColumn: "",
-    filenameColumn: "",
-    exportFormat: "png",
-  }),
+  [QRType.WIFI]: createDeferredEntry(QRType.WIFI, LazyWifiInput),
+  [QRType.EVENT]: createDeferredEntry(QRType.EVENT, LazyEventInput),
+  [QRType.EMAIL]: createDeferredEntry(QRType.EMAIL, LazyEmailInput),
+  [QRType.VCARD]: createDeferredEntry(QRType.VCARD, LazyVCardInput),
+  [QRType.PHONE]: createDeferredEntry(QRType.PHONE, LazyPhoneInput),
+  [QRType.SMS]: createDeferredEntry(QRType.SMS, LazySmsInput),
+  [QRType.PAYMENT]: createDeferredEntry(QRType.PAYMENT, LazyPaymentInput),
+  [QRType.LOCATION]: createDeferredEntry(QRType.LOCATION, LazyLocationInput),
+  [QRType.MEETING]: createDeferredEntry(QRType.MEETING, LazyMeetingInput),
+  [QRType.SOCIAL]: createDeferredEntry(QRType.SOCIAL, LazySocialInput),
+  [QRType.BULK_CSV]: createDeferredEntry(QRType.BULK_CSV, LazyBulkCsvInput),
 };
+
+registerFallbackInputComponentResolver((type) => INPUT_REGISTRY[type].Component);
 
 /** The payload string for a type's form data. */
 export const constructInput = <K extends QRType>(type: K, data: InputDataMap[K]): string => INPUT_REGISTRY[type].construct(data);

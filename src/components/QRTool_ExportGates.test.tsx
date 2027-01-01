@@ -144,7 +144,7 @@ describe('QRTool export gates', () => {
   describe('a refused field never leaves the old code exportable (#1279)', () => {
     it('blanks the preview and turns exports off until the field is fixed', async () => {
       renderTool({ type: QRType.WIFI, value: '' });
-      const ssid = screen.getByLabelText('Network Name (SSID)');
+      const ssid = await screen.findByLabelText('Network Name (SSID)');
       const password = screen.getByLabelText('Password');
 
       fireEvent.change(ssid, { target: { value: 'HomeNet' } });
