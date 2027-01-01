@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type ComponentType } from 'react';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRType } from '@/packages/core/types';
 import type { ScanFix } from '@/packages/scannability/policy';
@@ -30,11 +30,12 @@ import { GeneratorModeSwitcher } from './GeneratorModeSwitcher';
 import { PreviewCard } from './generator/PreviewCard';
 import { fixPatch, resetPatch } from './generator/decisions';
 import {
-  GeneratorCommands,
   GeneratorHeaderActions,
   type GeneratorCommandPanel,
-} from './command/GeneratorCommands';
-import { useInputLogic } from './inputs/useInputLogic';
+} from './command/GeneratorHeaderActions';
+import { DeferredGeneratorCommands } from './command/DeferredGeneratorCommands';
+import type { InputProps } from './inputs/inputInitialStates';
+import { PresetInputComponent, useInputLogic, type EagerInputOverride } from './inputs/useInputLogic';
 import StyleControls from './StyleControls';
 import { SidebarContent } from './SidebarContent';
 import { Alert } from './ui/Alert';
@@ -113,6 +114,8 @@ export interface BulkCsvWorkspaceProps {
   title?: string;
   /** Tool identifier passed to `SidebarContent`. */
   toolId?: string;
+  /** Single lazy input component supplied by the `/bulk-csv-qr-code/` route so `INPUT_REGISTRY` stays out of startup. */
+  inputComponent?: ComponentType<InputProps<typeof QRType.BULK_CSV>>;
 }
 
 function BulkCsvWorkspaceInner({
@@ -193,7 +196,7 @@ function BulkCsvWorkspaceInner({
           />
         }
       />
-      <GeneratorCommands
+      <DeferredGeneratorCommands
         actions={commandActions}
         panel={commandPanel}
         onPanelChange={setCommandPanel}
@@ -218,10 +221,18 @@ function BulkCsvWorkspaceInner({
 export function BulkCsvWorkspace({
   title = 'Bulk QR Code Generator from CSV',
   toolId = 'bulk-csv-qr-code',
+  inputComponent,
 }: BulkCsvWorkspaceProps) {
+  const presetInput = useMemo<EagerInputOverride | null>(
+    () => (inputComponent ? { type: QRType.BULK_CSV, Component: inputComponent } : null),
+    [inputComponent],
+  );
+
   return (
-    <QRProvider initialConfig={BULK_CSV_INITIAL_CONFIG} retainAppearance>
-      <BulkCsvWorkspaceInner title={title} toolId={toolId} />
-    </QRProvider>
+    <PresetInputComponent.Provider value={presetInput}>
+      <QRProvider initialConfig={BULK_CSV_INITIAL_CONFIG} retainAppearance>
+        <BulkCsvWorkspaceInner title={title} toolId={toolId} />
+      </QRProvider>
+    </PresetInputComponent.Provider>
   );
 }

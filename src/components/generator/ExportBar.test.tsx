@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import { useRef } from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from '../../../tests/utils/axe';
@@ -32,7 +32,7 @@ const exportAsset = vi.hoisted(() => vi.fn());
 const warmScanCheckMock = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('@/hooks/useQRDownload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/useQRDownload')>()),
-  useQRDownload: () => ({ exportAsset }),
+  exportQRAsset: (_config: QRConfig, format: string, options?: unknown) => exportAsset(format, options),
 }));
 vi.mock('@/packages/scannability/scan', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/packages/scannability/scan')>()),
@@ -90,6 +90,7 @@ describe('ExportBar', () => {
     renderBar();
     await userEvent.click(downloadButton());
     expect(downloadButton()).toHaveAttribute('aria-busy', 'true');
+    await waitFor(() => expect(exportAsset).toHaveBeenCalledTimes(1));
     await act(async () => finish({ success: true, format: 'png' }));
     expect(downloadButton()).not.toHaveAttribute('aria-busy', 'true');
   });

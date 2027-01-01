@@ -45,7 +45,7 @@ vi.mock('./QRCanvas', () => ({
 const exportAsset = vi.fn();
 vi.mock('@/hooks/useQRDownload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/useQRDownload')>()),
-  useQRDownload: () => ({ exportAsset }),
+  exportQRAsset: (_config: unknown, format: string, options?: unknown) => exportAsset(format, options),
 }));
 
 describe('QRTool with sample fallback empty state', () => {

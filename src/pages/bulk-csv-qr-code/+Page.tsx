@@ -17,6 +17,7 @@
 */
 
 import { BulkCsvWorkspace } from '@/components/BulkCsvWorkspace';
+import { LazyBulkCsvInput } from '@/components/inputs/LazyBulkCsvInput';
 import { bulkCsvInputRuntime } from '@/components/inputs/bulkCsvRuntime';
 import { registerInputRuntime } from '@/components/inputs/inputRuntimes';
 import { PageCopyContext } from '@/data/copy/PageCopyContext';
@@ -38,7 +39,11 @@ export default function Page() {
         Need contact files?{' '}
         <a href="/spreadsheet-to-vcf" className={editorialLinkClasses('inline')}>Convert a spreadsheet to contact files</a>.
       </p>
-      <BulkCsvWorkspace title="Bulk QR Code Generator from CSV" toolId="bulk-csv-qr-code" />
+      <BulkCsvWorkspace
+        title="Bulk QR Code Generator from CSV"
+        toolId="bulk-csv-qr-code"
+        inputComponent={LazyBulkCsvInput}
+      />
     </PageCopyContext.Provider>
   );
 }

@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import React from 'react';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { QRType, type QRConfig } from '@/packages/core/types';
@@ -25,11 +25,10 @@ import { SCAN_VALIDATION_ERROR, type ExportStatus } from './useQRDownload';
 import { useExportFlow, type ExportFlowInput } from './useExportFlow';
 
 const exportAsset = vi.hoisted(() => vi.fn());
-const useQRDownloadMock = vi.hoisted(() => vi.fn(() => ({ exportAsset })));
 const warmScanCheckMock = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('./useQRDownload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useQRDownload')>()),
-  useQRDownload: useQRDownloadMock,
+  exportQRAsset: (_config: QRConfig, format: string, options?: unknown) => exportAsset(format, options),
 }));
 vi.mock('@/packages/scannability/scan', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/packages/scannability/scan')>()),
@@ -56,7 +55,6 @@ describe('useExportFlow', () => {
   beforeEach(() => {
     exportAsset.mockReset();
     exportAsset.mockImplementation(async (format: string) => ({ success: true, format }));
-    useQRDownloadMock.mockClear();
     warmScanCheckMock.mockReset();
     warmScanCheckMock.mockResolvedValue(undefined);
   });
@@ -145,6 +143,7 @@ describe('useExportFlow', () => {
     const { result } = renderFlow();
     act(() => result.current.run('copy'));
     expect(result.current.status.isBusy('clipboard')).toBe(true);
+    await waitFor(() => expect(exportAsset).toHaveBeenCalledTimes(1));
     await act(async () => finish({ success: true, format: 'clipboard' }));
     expect(result.current.status.isBusy('clipboard')).toBe(false);
   });
@@ -160,6 +159,7 @@ describe('useExportFlow', () => {
     act(() => result.current.run('download'));
     expect(result.current.status.isBusy('clipboard')).toBe(true);
     expect(result.current.status.isBusy('png')).toBe(true);
+    await waitFor(() => expect(exportAsset).toHaveBeenCalledTimes(2));
     await act(async () => finishCopy({ success: true, format: 'clipboard' }));
     expect(result.current.status.isBusy('clipboard')).toBe(false);
     expect(result.current.status.isBusy('png')).toBe(true);
@@ -176,6 +176,7 @@ describe('useExportFlow', () => {
     const { result } = renderFlow();
     act(() => result.current.run('copy'));
     act(() => result.current.run('download'));
+    await waitFor(() => expect(exportAsset).toHaveBeenCalledTimes(2));
     await act(async () => finishDownload({ success: true, format: 'png' }));
     expect(result.current.status.isBusy('png')).toBe(false);
     expect(result.current.status.isBusy('clipboard')).toBe(true);
@@ -196,12 +197,21 @@ describe('useExportFlow', () => {
   });
 
   it('disables idle warmScan on default baseline and warms once on demand via warmExportCheck', () => {
+    vi.useFakeTimers();
     const { result } = renderFlow({ config: DEFAULT_CONFIG, effectiveConfig: DEFAULT_CONFIG, isDefaultBaseline: true });
-    expect(useQRDownloadMock).toHaveBeenLastCalledWith(DEFAULT_CONFIG, { warmScan: false });
+    act(() => vi.advanceTimersByTime(6000));
     expect(warmScanCheckMock).not.toHaveBeenCalled();
 
     act(() => result.current.warmExportCheck());
     act(() => result.current.warmExportCheck());
+    expect(warmScanCheckMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('warms the scan check when idle for non-baseline content', () => {
+    vi.useFakeTimers();
+    renderFlow();
+    expect(warmScanCheckMock).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(2000));
     expect(warmScanCheckMock).toHaveBeenCalledTimes(1);
   });
 });

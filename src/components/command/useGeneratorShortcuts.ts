@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { usesCommandKey } from './GeneratorHeaderActions';
 
 /** What the generator shortcuts can trigger. */
 export interface ShortcutHandlers {
@@ -16,22 +17,6 @@ export interface ShortcutHandlers {
 }
 
 const TEXT_ENTRY = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
-
-function getPlatformHint(): string {
-  if (typeof navigator === 'undefined') return '';
-  if ('userAgentData' in navigator) {
-    const uad = navigator.userAgentData;
-    if (typeof uad === 'object' && uad !== null && 'platform' in uad && typeof uad.platform === 'string' && uad.platform.length > 0) {
-      return uad.platform;
-    }
-  }
-  return navigator.userAgent;
-}
-
-/** Whether the shortcut modifier is the Command key (Apple platforms) rather than Ctrl. */
-export function usesCommandKey(): boolean {
-  return /Mac|iPhone|iPad/i.test(getPlatformHint());
-}
 
 /**
  * Generator keyboard shortcuts: Ctrl/Cmd+K palette, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z (or

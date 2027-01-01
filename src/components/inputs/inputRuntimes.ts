@@ -78,69 +78,6 @@ export function getInputRuntime<K extends QRType>(type: K): InputRuntime<K> | un
   return Object.prototype.hasOwnProperty.call(registeredRuntimes, type) ? registeredRuntimes[type] : undefined;
 }
 
-async function importRuntimeForType(type: QRType): Promise<void> {
-  switch (type) {
-    case QRType.URL:
-    case QRType.TEXT:
-      return;
-    case QRType.WIFI: {
-      const { wifiInputRuntime } = await import('./WifiInput');
-      registerInputRuntime(wifiInputRuntime);
-      return;
-    }
-    case QRType.EMAIL: {
-      const { emailInputRuntime } = await import('./EmailInput');
-      registerInputRuntime(emailInputRuntime);
-      return;
-    }
-    case QRType.VCARD: {
-      const { vcardInputRuntime } = await import('./VCardInput');
-      registerInputRuntime(vcardInputRuntime);
-      return;
-    }
-    case QRType.PHONE: {
-      const { phoneInputRuntime } = await import('./PhoneInput');
-      registerInputRuntime(phoneInputRuntime);
-      return;
-    }
-    case QRType.SMS: {
-      const { smsInputRuntime } = await import('./SmsInput');
-      registerInputRuntime(smsInputRuntime);
-      return;
-    }
-    case QRType.PAYMENT: {
-      const { paymentInputRuntime } = await import('./paymentRuntime');
-      registerInputRuntime(paymentInputRuntime);
-      return;
-    }
-    case QRType.EVENT: {
-      const { eventInputRuntime } = await import('./eventRuntime');
-      registerInputRuntime(eventInputRuntime);
-      return;
-    }
-    case QRType.LOCATION: {
-      const { locationInputRuntime } = await import('./LocationInput');
-      registerInputRuntime(locationInputRuntime);
-      return;
-    }
-    case QRType.MEETING: {
-      const { meetingInputRuntime } = await import('./MeetingInput');
-      registerInputRuntime(meetingInputRuntime);
-      return;
-    }
-    case QRType.SOCIAL: {
-      const { socialInputRuntime } = await import('./SocialInput');
-      registerInputRuntime(socialInputRuntime);
-      return;
-    }
-    case QRType.BULK_CSV: {
-      const { bulkCsvInputRuntime } = await import('./bulkCsvRuntime');
-      registerInputRuntime(bulkCsvInputRuntime);
-      return;
-    }
-  }
-}
-
 /**
  * Loads and registers the input runtime (payload contract + form validator) for `type`
  * on demand. Deduplicates concurrent loads for the same type.
@@ -154,10 +91,15 @@ export async function loadInputRuntime<K extends QRType>(type: K): Promise<Input
 
   let load = pendingRuntimeLoads[type];
   if (!load) {
-    load = importRuntimeForType(type).catch((err: unknown) => {
-      delete pendingRuntimeLoads[type];
-      throw err;
-    });
+    load = import('./inputRuntimeLoader')
+      .then(({ importRuntimeForType }) => importRuntimeForType(type))
+      .then((runtime) => {
+        if (runtime) registerInputRuntime(runtime);
+      })
+      .catch((err: unknown) => {
+        delete pendingRuntimeLoads[type];
+        throw err;
+      });
     pendingRuntimeLoads[type] = load;
   }
 

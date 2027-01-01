@@ -19,10 +19,30 @@
 import { createContext, useContext, useState, useRef, useEffect, type ElementType } from "react";
 import { type QRConfig, QRType } from "@/packages/core/types";
 import type { SocialPlatform } from "@/packages/qr-payload/core";
-import { INPUT_REGISTRY, constructInput, hydrateInput, validateInput, type InputDataMap, type InputProps } from "./InputRegistry";
+import {
+  INPUT_INITIAL_STATES,
+  getFallbackInputComponent,
+  type InputDataMap,
+  type InputProps,
+} from "./inputInitialStates";
 import { getInputRuntime, loadInputRuntime, registerInputRuntime, type AnyInputRuntime } from "./inputRuntimes";
+import { UrlInput } from "./UrlInput";
+import { createSkeletonPlaceholder } from "./createLazyInput";
 import { usePresetLogoPlacement } from "./usePresetLogoPlacement";
 import { getRetainedInputStates, setRetainedInputStates, type InputStates } from "./retainedDrafts";
+
+const FALLBACK_INPUT_PLACEHOLDER = createSkeletonPlaceholder(["h-10 w-full rounded-lg"]);
+
+const validateForType = <K extends QRType>(type: K, data: InputDataMap[K]): string | null =>
+  getInputRuntime(type)?.validate(data) ?? null;
+
+const constructForType = <K extends QRType>(type: K, data: InputDataMap[K]): string =>
+  getInputRuntime(type)?.contract.construct(data) ?? "";
+
+const hydrateForType = <K extends QRType>(type: K, raw: string): InputDataMap[K] | null => {
+  const runtime = getInputRuntime(type);
+  return runtime?.contract.matches(raw) ? runtime.contract.hydrate(raw) : null;
+};
 
 /** Quiet time in milliseconds that ends a burst of typing; a burst is written when it pauses. */
 const COMMIT_DELAY_MS = 100;
@@ -51,9 +71,9 @@ const withState = <K extends QRType>(states: InputStates, type: K, data: InputDa
 const defaultStateFor = <K extends QRType>(type: K, presetSocialPlatform: SocialPlatform | null): InputDataMap[K] => {
   const presetStates =
     presetSocialPlatform !== null
-      ? withState({}, QRType.SOCIAL, { ...INPUT_REGISTRY[QRType.SOCIAL].initialState, platform: presetSocialPlatform })
+      ? withState({}, QRType.SOCIAL, { ...INPUT_INITIAL_STATES[QRType.SOCIAL], platform: presetSocialPlatform })
       : {};
-  return presetStates[type] ?? INPUT_REGISTRY[type].initialState;
+  return presetStates[type] ?? INPUT_INITIAL_STATES[type];
 };
 
 /** A type's form data, or its starting state when the form has not been touched. */
@@ -84,6 +104,24 @@ export function useInputLogic(
     registerInputRuntime(presetInput.runtime);
   }
   const [runtimeVersion, setRuntimeVersion] = useState(0);
+  const [registryVersion, setRegistryVersion] = useState(0);
+  const hasPresetComponent = presetInput?.type === config.type && Boolean(presetInput.Component);
+  const needsFallbackRegistry =
+    !hasPresetComponent && config.type !== QRType.URL && getFallbackInputComponent(config.type) === undefined;
+
+  // Load the fallback input registry only on type mismatch (switching types or editing a scanned code).
+  useEffect(() => {
+    if (!needsFallbackRegistry) return;
+    let active = true;
+    void import("./InputRegistry").then(() => {
+      if (active) {
+        setRegistryVersion((v) => v + 1);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [needsFallbackRegistry]);
   // Load the type's co-located payload contract and form validator on demand when switching
   // types or editing a scanned code of another type in place.
   useEffect(() => {
@@ -106,7 +144,7 @@ export function useInputLogic(
     for (const key of Object.values(QRType)) {
       if (key === QRType.SOCIAL && presetSocialPlatform !== null && retainedSocial?.platform !== presetSocialPlatform) {
         states = withState(states, QRType.SOCIAL, {
-          ...INPUT_REGISTRY[QRType.SOCIAL].initialState,
+          ...INPUT_INITIAL_STATES[QRType.SOCIAL],
           platform: presetSocialPlatform,
         });
         continue;
@@ -117,7 +155,7 @@ export function useInputLogic(
       } else if (key === config.type && config.value) {
         // Initial config values (e.g. from the URL or defaults) are reflected in the inputs.
         try {
-          const hydrated = hydrateInput(key, config.value);
+          const hydrated = hydrateForType(key, config.value);
           if (hydrated) states = withState(states, key, hydrated);
         } catch (e) {
           console.warn(`Failed to hydrate state for ${key}`, e);
@@ -154,9 +192,9 @@ export function useInputLogic(
     const currentLocalState = stateFor(latestInputStates.current, config.type, presetSocialPlatform);
     if (prevType !== config.type) {
       // A form kept from an earlier visit to this type may still hold a refused value.
-      onRefusedChangeRef.current?.(validateInput(config.type, currentLocalState) !== null);
+      onRefusedChangeRef.current?.(validateForType(config.type, currentLocalState) !== null);
     }
-    const currentConstructed = constructInput(config.type, currentLocalState);
+    const currentConstructed = constructForType(config.type, currentLocalState);
 
     if (currentConstructed !== config.value) {
       if (timeoutRef.current) {
@@ -198,7 +236,7 @@ export function useInputLogic(
       // The form now shows the new content, which was never refused.
       onRefusedChangeRef.current?.(false);
       try {
-        const hydrated = hydrateInput(config.type, config.value);
+        const hydrated = hydrateForType(config.type, config.value);
         if (hydrated) {
           updateStateForType(config.type, hydrated);
           setRetainedInputStates(withState(getRetainedInputStates(), config.type, hydrated));
@@ -240,9 +278,9 @@ export function useInputLogic(
       timeoutRef.current = null;
       pendingCommitRef.current = null;
       const applyCommit = () => {
-        const valid = validateInput(type, newData) === null;
+        const valid = validateForType(type, newData) === null;
         if (valid) {
-          onChange({ value: constructInput(type, newData) });
+          onChange({ value: constructForType(type, newData) });
         }
         // A refused value is not written, so the store keeps the last accepted content; the
         // flag stops the preview and exports using it until the field is fixed (#1279).
@@ -280,11 +318,15 @@ export function useInputLogic(
     commit();
   };
 
+  const resolvedComponent: ElementType =
+    presetInput?.type === config.type && presetInput.Component
+      ? presetInput.Component
+      : config.type === QRType.URL
+        ? UrlInput
+        : (registryVersion >= 0 ? getFallbackInputComponent(config.type) : undefined) ?? FALLBACK_INPUT_PLACEHOLDER;
+
   return {
-    InputComponent:
-      presetInput?.type === config.type && presetInput.Component
-        ? presetInput.Component
-        : INPUT_REGISTRY[config.type].Component,
+    InputComponent: resolvedComponent,
     inputProps: {
       data: stateFor(inputStates, config.type, presetSocialPlatform),
       onChange: (updates) => handleInputChange(config.type, updates),
