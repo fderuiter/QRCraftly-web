@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { Button } from './Button';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import type { FocusTarget } from '../../hooks/useRestoreFocus';
 import { usePresence } from '../../hooks/usePresence';
 
 interface ModalProps {
@@ -37,6 +38,11 @@ interface ModalProps {
    * Accessible name of the close button.
    */
   closeLabel?: string;
+  /**
+   * Optional fallback element ref or resolver to focus when closing if the
+   * element that opened the modal is no longer connected or focusable.
+   */
+  fallbackFocusTarget?: FocusTarget;
 }
 
 const SIZE_CLASSES = {
@@ -72,6 +78,7 @@ const SIZE_CLASSES = {
  * @param root0.dismissOnBackdropClick Whether clicking on the backdrop should close the modal.
  * @param root0.size Compact (`md`) or large (`lg`, full screen on phones).
  * @param root0.closeLabel Accessible name of the close button.
+ * @param root0.fallbackFocusTarget Optional fallback element ref or resolver to focus when closing if the trigger is detached.
  * @returns The rendered modal element or null.
  */
 export const Modal: React.FC<ModalProps> = ({ 
@@ -82,6 +89,7 @@ export const Modal: React.FC<ModalProps> = ({
   dismissOnBackdropClick = false,
   size = 'md',
   closeLabel = 'Close modal',
+  fallbackFocusTarget,
 }) => {
   const sizeClasses = SIZE_CLASSES[size];
   const containerRef = useRef<HTMLDivElement>(null);
@@ -97,7 +105,7 @@ export const Modal: React.FC<ModalProps> = ({
   const { mounted: present, closing } = usePresence(isOpen);
 
   useScrollLock(isOpen);
-  useFocusTrap(containerRef, isOpen && mounted);
+  useFocusTrap(containerRef, isOpen && mounted, fallbackFocusTarget);
 
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {

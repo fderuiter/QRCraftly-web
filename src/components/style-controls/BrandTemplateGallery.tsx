@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { BookmarkPlus, Download, Upload, Trash2, Edit3, Check, Sparkles, RefreshCw } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { BookmarkPlus, Download, Upload, Trash2, Edit3, Check, Sparkles, RefreshCw, X } from 'lucide-react';
 import type { BrandTemplate } from '../../types';
 import { hasCustomEyeColor } from '@/packages/core/config';
 import type { QRConfig } from '@/packages/core/types';
@@ -19,12 +19,14 @@ import {
   MAX_CUSTOM_TEMPLATES,
   MAX_TEMPLATE_FILE_BYTES,
 } from '../../utils/brandTemplateManager';
+import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Tooltip } from '../ui/Tooltip';
 import { Modal } from '../ui/Modal';
+import { TextAreaField } from '../ui/FormFields';
 import { TextField } from '../ui/TextField';
 import { useUndoToast } from '../../hooks/useUndoToast';
 
@@ -54,19 +56,47 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
 
   // Feedback banner state
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Focus fallback refs for delete confirmation
+  const saveTemplateButtonRef = useRef<HTMLButtonElement>(null);
+  const cardActionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingDeleteFocusIdRef = useRef<string | null>(null);
 
   const [storageAvailable, setStorageAvailable] = useState(true);
+
+  const clearFeedbackTimer = () => {
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     setStorageAvailable(isTemplateStorageAvailable());
     setCustomTemplates(getStoredTemplates());
   }, []);
 
+  useEffect(() => {
+    return () => {
+      clearFeedbackTimer();
+    };
+  }, []);
+
+  const dismissFeedback = () => {
+    clearFeedbackTimer();
+    setFeedback(null);
+  };
+
   const showFeedback = (text: string, type: 'success' | 'error' = 'success') => {
+    clearFeedbackTimer();
     setFeedback({ text, type });
-    setTimeout(() => {
-      setFeedback(null);
-    }, 4000);
+    if (type === 'success') {
+      feedbackTimerRef.current = setTimeout(() => {
+        feedbackTimerRef.current = null;
+        setFeedback(null);
+      }, 4000);
+    }
   };
 
   const handleApply = (template: BrandTemplate) => {
@@ -134,18 +164,43 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
     showFeedback(`Updated "${template.name}" with the current style.`);
   };
 
+  const handleOpenDeleteModal = (template: BrandTemplate) => {
+    pendingDeleteFocusIdRef.current = null;
+    setDeleteTarget(template);
+  };
+
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
     const target = deleteTarget;
+    const deletedIndex = customTemplates.findIndex((item) => item.id === target.id);
     const success = deleteCustomTemplate(target.id);
-    setDeleteTarget(null);
     if (success) {
-      setCustomTemplates(getStoredTemplates());
+      const remaining = getStoredTemplates();
+      if (remaining.length > 0) {
+        const nextIndex = deletedIndex >= 0 ? Math.min(deletedIndex, remaining.length - 1) : 0;
+        pendingDeleteFocusIdRef.current = remaining[nextIndex]?.id ?? null;
+      } else {
+        pendingDeleteFocusIdRef.current = null;
+      }
+      setCustomTemplates(remaining);
       if (selectedId === target.id) setSelectedId(null);
       showFeedback(`Deleted "${target.name}".`);
     } else {
+      pendingDeleteFocusIdRef.current = null;
       showFeedback(TEMPLATE_STORAGE_ERROR, 'error');
     }
+    setDeleteTarget(null);
+  };
+
+  const resolveDeleteFallbackFocus = (): HTMLElement | null => {
+    const targetId = pendingDeleteFocusIdRef.current;
+    if (targetId) {
+      const cardAction = cardActionRefs.current.get(targetId);
+      if (cardAction?.isConnected) {
+        return cardAction;
+      }
+    }
+    return saveTemplateButtonRef.current;
   };
 
   const handleExport = (template: BrandTemplate) => {
@@ -208,6 +263,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
       {/* Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle pb-3">
         <Button
+          ref={saveTemplateButtonRef}
           variant="primary"
           size="sm"
           onClick={handleOpenSaveModal}
@@ -228,15 +284,29 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
 
       {/* Feedback Banner */}
       {feedback && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`rounded-lg px-3 py-2 text-sm font-medium ${
-            feedback.type === 'error' ? 'bg-danger-soft text-danger' : 'bg-accent-soft text-accent-strong'
-          }`}
-        >
-          {feedback.text}
-        </div>
+        feedback.type === 'error' ? (
+          <Alert variant="error" role="alert" onDismiss={dismissFeedback}>
+            {feedback.text}
+          </Alert>
+        ) : (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-2 rounded-lg border border-accent-line bg-accent-soft px-3 py-2 text-sm font-medium text-accent-strong"
+          >
+            <span className="flex-1">{feedback.text}</span>
+            <Button
+              variant="ghost"
+              iconOnly
+              size="sm"
+              onClick={dismissFeedback}
+              className="-mt-1 -mr-1 ml-auto shrink-0"
+              aria-label="Dismiss status message"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        )
       )}
 
       {/* Tab Switcher */}
@@ -334,6 +404,17 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
               {/* Card Bottom: Actions */}
               <div className="mt-3 flex items-center justify-between border-t border-line-subtle pt-2">
                 <Button
+                  ref={
+                    !template.isPrebuilt
+                      ? (el) => {
+                          if (el) {
+                            cardActionRefs.current.set(template.id, el);
+                          } else {
+                            cardActionRefs.current.delete(template.id);
+                          }
+                        }
+                      : undefined
+                  }
                   variant="secondary"
                   size="sm"
                   onClick={() => handleApply(template)}
@@ -387,7 +468,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
                           variant="danger"
                           iconOnly
                           size="sm"
-                          onClick={() => setDeleteTarget(template)}
+                          onClick={() => handleOpenDeleteModal(template)}
                           aria-label={`Delete ${template.name}`}
                         >
                           <Trash2 className="size-4" aria-hidden="true" />
@@ -443,20 +524,15 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
             required
           />
 
-          <div>
-            <label htmlFor="template-description-input" className="mb-1 block text-xs font-medium text-fg-soft">
-              Description (Optional)
-            </label>
-            <textarea
-              id="template-description-input"
-              className="w-full rounded-xl border border-line bg-surface-raised p-2.5 text-xs text-fg transition-colors focus:border-accent focus:outline-hidden"
-              rows={2}
-              placeholder="e.g. Official brand colors for marketing campaigns"
-              value={saveDescription}
-              onChange={(e) => setSaveDescription(e.target.value)}
-              maxLength={200}
-            />
-          </div>
+          <TextAreaField
+            id="template-description-input"
+            label="Description (Optional)"
+            rows={2}
+            placeholder="e.g. Official brand colors for marketing campaigns"
+            value={saveDescription}
+            onChange={(e) => setSaveDescription(e.target.value)}
+            maxLength={200}
+          />
 
           {saveError && (
             <p className="text-xs font-medium text-danger" role="alert">
@@ -513,6 +589,7 @@ export const BrandTemplateGallery: React.FC<BrandTemplateGalleryProps> = ({ conf
         onClose={() => setDeleteTarget(null)}
         title="Delete brand template?"
         closeLabel="Close delete confirmation"
+        fallbackFocusTarget={resolveDeleteFallbackFocus}
       >
         <div className="space-y-4">
           <p className="text-sm text-fg-muted">

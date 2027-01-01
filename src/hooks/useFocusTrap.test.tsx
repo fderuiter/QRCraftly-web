@@ -307,4 +307,102 @@ describe('useFocusTrap', () => {
     flush();
     expect(document.activeElement).toBe(footerBtn);
   });
+
+  it('restores focus to fallbackFocusTarget ref when the initiating element is detached', () => {
+    const { opener, other, flush } = setup();
+    const fallbackRef = { current: other };
+
+    function TrapWithFallback({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active, fallbackRef);
+      return (
+        <div ref={ref}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapWithFallback active />);
+    flush();
+    expect(document.activeElement?.textContent).toBe('Inside');
+
+    // Detach the initiating trigger before closing
+    opener.remove();
+    rerender(<TrapWithFallback active={false} />);
+    flush();
+
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('restores focus to fallbackFocusTarget resolver when the initiating element is detached', () => {
+    const { opener, other, flush } = setup();
+
+    function TrapWithResolver({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active, () => other);
+      return (
+        <div ref={ref}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapWithResolver active />);
+    flush();
+
+    opener.remove();
+    rerender(<TrapWithResolver active={false} />);
+    flush();
+
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('keeps restoring focus to connected initiating element even when fallbackFocusTarget is provided', () => {
+    const { opener, other, flush } = setup();
+
+    function TrapWithFallback({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active, () => other);
+      return (
+        <div ref={ref}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapWithFallback active />);
+    flush();
+
+    rerender(<TrapWithFallback active={false} />);
+    flush();
+
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('does not steal focus when another element outside the trap was already focused before closing', () => {
+    const { opener, other, flush } = setup();
+    const fallback = document.createElement('button');
+    fallback.textContent = 'Fallback';
+    document.body.append(fallback);
+
+    function TrapWithFallback({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active, () => fallback);
+      return (
+        <div ref={ref}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapWithFallback active />);
+    flush();
+
+    opener.remove();
+    other.focus();
+    rerender(<TrapWithFallback active={false} />);
+    flush();
+
+    expect(document.activeElement).toBe(other);
+  });
 });

@@ -1,6 +1,38 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
+import type { FocusTarget } from './useRestoreFocus';
 
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function resolveFocusTarget(target: FocusTarget | undefined): HTMLElement | null {
+  if (!target) return null;
+  return typeof target === 'function' ? target() : target.current;
+}
+
+function canRestoreFocus(element: HTMLElement | null): element is HTMLElement {
+  if (!element || !element.isConnected || typeof element.focus !== 'function') {
+    return false;
+  }
+  if (element.matches(':disabled')) {
+    return false;
+  }
+  if (element.inert || element.closest('[inert]') !== null) {
+    return false;
+  }
+  if (element.hidden || element.closest('[hidden]') !== null) {
+    return false;
+  }
+  return true;
+}
+
+function shouldRestoreFocus(active: Element | null, container: HTMLElement): boolean {
+  return (
+    active === null ||
+    active === document.body ||
+    active === document.documentElement ||
+    container.contains(active) ||
+    !active.isConnected
+  );
+}
 
 /**
  * Determines whether a candidate focusable element is visible and interactive.
@@ -58,11 +90,23 @@ function isFocusableVisible(element: HTMLElement, container: HTMLElement): boole
  * Hook to trap keyboard focus within a container element.
  * Handles auto-focusing the first interactive element upon opening,
  * trapping focus during Tab / Shift+Tab navigation, and
- * restoring focus to the initiating element upon dismissal.
+ * restoring focus to the initiating element (or an optional fallback target
+ * if the initiating element was detached or is no longer focusable) upon dismissal.
  * @param containerRef Ref pointing to the modal container element.
  * @param isActive Boolean indicating if the focus trap is active.
+ * @param fallbackFocusTarget Optional ref or resolver returning a fallback element to focus when the initiating element is detached or unfocusable.
  */
-export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, isActive: boolean) {
+export function useFocusTrap(
+  containerRef: RefObject<HTMLElement | null>,
+  isActive: boolean,
+  fallbackFocusTarget?: FocusTarget
+) {
+  const fallbackTargetRef = useRef<FocusTarget | undefined>(fallbackFocusTarget);
+
+  useEffect(() => {
+    fallbackTargetRef.current = fallbackFocusTarget;
+  });
+
   useEffect(() => {
     if (!isActive) return;
 
@@ -143,17 +187,28 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, isActi
     return () => {
       cancelAnimationFrame(rafId);
       document.removeEventListener('keydown', handleKeyDown);
-      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
-        // Retry once after paint for browsers that drop the first call, but never take focus
-        // back from an element another component focused on purpose in the meantime.
-        requestAnimationFrame(() => {
-          const active = document.activeElement;
-          if (active === null || active === document.body || container.contains(active)) {
-            previouslyFocused.focus();
-          }
-        });
+
+      const resolveRestoreTarget = (): HTMLElement | null => {
+        if (canRestoreFocus(previouslyFocused)) {
+          return previouslyFocused;
+        }
+        const fallback = resolveFocusTarget(fallbackTargetRef.current);
+        return canRestoreFocus(fallback) ? fallback : null;
+      };
+
+      if (shouldRestoreFocus(document.activeElement, container)) {
+        const target = resolveRestoreTarget();
+        target?.focus();
       }
+
+      // Retry once after paint for browsers that drop the first call, but never take focus
+      // back from an element another component focused on purpose in the meantime.
+      requestAnimationFrame(() => {
+        if (shouldRestoreFocus(document.activeElement, container)) {
+          const target = resolveRestoreTarget();
+          target?.focus();
+        }
+      });
     };
   }, [containerRef, isActive]);
 }
