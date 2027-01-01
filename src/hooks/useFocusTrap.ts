@@ -114,6 +114,26 @@ export function useFocusTrap(
     if (!container) return;
 
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let pendingFocusRafId: number | null = null;
+
+    const cancelPendingFocus = () => {
+      if (pendingFocusRafId !== null) {
+        cancelAnimationFrame(pendingFocusRafId);
+        pendingFocusRafId = null;
+      }
+    };
+
+    const scheduleFocusRetry = (fn: () => void) => {
+      cancelPendingFocus();
+      pendingFocusRafId = requestAnimationFrame(() => {
+        pendingFocusRafId = null;
+        fn();
+      });
+    };
+
+    const handleFocusIn = () => {
+      cancelPendingFocus();
+    };
 
     // Direct keyboard focus to the first interactive element inside the modal upon opening
     const focusFirst = () => {
@@ -128,7 +148,7 @@ export function useFocusTrap(
     };
 
     focusFirst();
-    const rafId = requestAnimationFrame(focusFirst);
+    scheduleFocusRetry(focusFirst);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
@@ -162,8 +182,9 @@ export function useFocusTrap(
             prevEl.focus();
           }
         };
+        cancelPendingFocus();
         focusPrev();
-        requestAnimationFrame(focusPrev);
+        scheduleFocusRetry(focusPrev);
       } else {
         const focusNext = () => {
           if (currentIndex >= 0 && currentIndex < currentFocusables.length - 1) {
@@ -177,16 +198,19 @@ export function useFocusTrap(
             nextEl.focus();
           }
         };
+        cancelPendingFocus();
         focusNext();
-        requestAnimationFrame(focusNext);
+        scheduleFocusRetry(focusNext);
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('focusin', handleFocusIn);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      cancelPendingFocus();
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('focusin', handleFocusIn);
 
       const resolveRestoreTarget = (): HTMLElement | null => {
         if (canRestoreFocus(previouslyFocused)) {
