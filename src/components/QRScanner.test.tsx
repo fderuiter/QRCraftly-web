@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { QRScanner, clearScanHistory, formatScanHistoryCsv, escapeCsvField } from './QRScanner';
+import { Modal } from './ui/Modal';
 import { describeScan } from './scanner/describeScan';
 import * as downloadManager from '@/utils/downloadManager';
 import { useQrScanner, type UseQrScannerOptions } from '@/packages/optical-scanner/client';
@@ -1711,6 +1712,240 @@ describe('QRScanner Component', () => {
         if (originalShare) Object.defineProperty(navigator, 'share', originalShare);
         else Reflect.deleteProperty(navigator, 'share');
       }
+    });
+  });
+
+  describe('Focus restoration on Clear history and Cancel', () => {
+    it('restores focus to the active Camera or Image radio when Clear history is activated in scanner view', async () => {
+      const { rememberScan } = await import('./scanner/scanHistory');
+      rememberScan(describeScan('https://example.com/camera-history'));
+
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      await settle();
+
+      const clearBtnCamera = screen.getByRole('button', { name: 'Clear history' });
+      clearBtnCamera.focus();
+      expect(clearBtnCamera).toHaveFocus();
+
+      await act(async () => {
+        fireEvent.click(clearBtnCamera);
+      });
+
+      expect(screen.queryByText(/Recent scans in this tab/)).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Camera' })).toHaveFocus();
+      expect(await axe(container)).toHaveNoViolations();
+
+      // Switch to Image mode, populate history again, and confirm Clear history focuses the Image radio.
+      fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+      await decode('https://example.com/image-history');
+      fireEvent.click(screen.getByRole('button', { name: /scan another/i }));
+
+      const clearBtnImage = screen.getByRole('button', { name: 'Clear history' });
+      clearBtnImage.focus();
+      expect(clearBtnImage).toHaveFocus();
+
+      await act(async () => {
+        fireEvent.click(clearBtnImage);
+      });
+
+      expect(screen.queryByText(/Recent scans in this tab/)).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Image' })).toHaveFocus();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('restores focus to #scan-result-title when Clear history is activated while ScanResultSheet is open', async () => {
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      await settle();
+
+      await decode('https://example.com/result-open');
+      const resultHeading = screen.getByRole('heading', { name: 'QR code found' });
+      expect(resultHeading).toHaveAttribute('id', 'scan-result-title');
+      expect(resultHeading).toHaveFocus();
+
+      const clearBtn = screen.getByRole('button', { name: 'Clear history' });
+      clearBtn.focus();
+      expect(clearBtn).toHaveFocus();
+
+      await act(async () => {
+        fireEvent.click(clearBtn);
+      });
+
+      expect(screen.queryByText(/Recent scans in this tab/)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'QR code found' })).toHaveFocus();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('restores focus to Choose image when Cancel is activated or a batch finishes while Cancel holds focus', async () => {
+      let callCount = 0;
+      let releaseSecond: (() => void) | null = null;
+      globalThis.mockWorkerControl.setInterceptor((msg, worker) => {
+        callCount += 1;
+        const current = callCount;
+        if (current === 1) {
+          setTimeout(() => {
+            worker.dispatchMessage({
+              status: 'pass',
+              sequenceId: msg.sequenceId,
+              decodedData: 'https://example.com/batch-focus-1',
+              buffer: msg.buffer || new ArrayBuffer(0),
+            });
+          }, 0);
+          return;
+        }
+        releaseSecond = () => {
+          worker.dispatchMessage({
+            status: 'pass',
+            sequenceId: msg.sequenceId,
+            decodedData: `https://example.com/batch-focus-${current}`,
+            buffer: msg.buffer || new ArrayBuffer(0),
+          });
+        };
+      });
+
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+
+      const batchFiles = [
+        new File(['png'], 'first.png', { type: 'image/png' }),
+        new File(['png'], 'second.png', { type: 'image/png' }),
+      ];
+
+      // 1. Focus Cancel and activate it during an active image batch.
+      fireEvent.drop(screen.getByTestId('qr-scanner'), { dataTransfer: { files: batchFiles } });
+
+      await waitFor(() => {
+        expect(screen.getByText('Processing image 2 of 2...')).toBeInTheDocument();
+      });
+
+      const cancelButton = screen.getByRole('button', { name: 'Cancel' });
+      cancelButton.focus();
+      expect(cancelButton).toHaveFocus();
+
+      fireEvent.click(cancelButton);
+
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Choose image' })).toHaveFocus();
+      expect(await axe(container)).toHaveNoViolations();
+
+      // 2. Start another batch, focus Cancel, and let the final image finish decoding.
+      callCount = 0;
+      releaseSecond = null;
+      fireEvent.drop(screen.getByTestId('qr-scanner'), { dataTransfer: { files: batchFiles } });
+
+      await waitFor(() => {
+        expect(screen.getByText('Processing image 2 of 2...')).toBeInTheDocument();
+      });
+
+      const cancelDuringFinish = screen.getByRole('button', { name: 'Cancel' });
+      cancelDuringFinish.focus();
+      expect(cancelDuringFinish).toHaveFocus();
+
+      await act(async () => {
+        releaseSecond?.();
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('image-batch-summary')).toHaveTextContent('Decoded 2 of 2 images');
+      });
+      expect(screen.getByRole('button', { name: 'Choose image' })).toHaveFocus();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('preserves ScanResultSheet auto-focus when a single-image scan completes', async () => {
+      globalThis.mockWorkerControl.setInterceptor((msg, worker) => {
+        setTimeout(() => {
+          worker.dispatchMessage({
+            status: 'pass',
+            sequenceId: msg.sequenceId,
+            decodedData: 'https://example.com/single-image-focus',
+            buffer: msg.buffer || new ArrayBuffer(0),
+          });
+        }, 0);
+      });
+
+      const { container } = render(<QRScanner onScanSuccess={mockOnScanSuccess} />);
+      fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+
+      const file = new File(['png'], 'single.png', { type: 'image/png' });
+      await act(async () => {
+        fireEvent.drop(screen.getByTestId('qr-scanner'), { dataTransfer: { files: [file] } });
+      });
+
+      const heading = await screen.findByRole('heading', { name: 'QR code found' });
+      expect(heading).toHaveFocus();
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('keeps focus inside the open Modal dialog when Clear history and Cancel are activated', async () => {
+      let callCount = 0;
+      globalThis.mockWorkerControl.setInterceptor((msg, worker) => {
+        callCount += 1;
+        if (callCount === 1) {
+          setTimeout(() => {
+            worker.dispatchMessage({
+              status: 'pass',
+              sequenceId: msg.sequenceId,
+              decodedData: 'https://example.com/modal-batch-1',
+              buffer: msg.buffer || new ArrayBuffer(0),
+            });
+          }, 0);
+        }
+      });
+
+      render(
+        <Modal isOpen onClose={vi.fn()} title="Scan a QR code" size="lg" closeLabel="Close scanner">
+          <QRScanner onScanSuccess={mockOnScanSuccess} />
+        </Modal>
+      );
+      await settle();
+
+      const dialog = screen.getByRole('dialog');
+      expect(dialog).toBeInTheDocument();
+
+      // 1. Cancel an active image batch inside the modal -> focus lands on Choose image inside dialog.
+      fireEvent.click(screen.getByRole('radio', { name: 'Image' }));
+      const files = [
+        new File(['png'], 'first.png', { type: 'image/png' }),
+        new File(['png'], 'second.png', { type: 'image/png' }),
+      ];
+      fireEvent.drop(screen.getByTestId('qr-scanner'), { dataTransfer: { files } });
+
+      await waitFor(() => {
+        expect(screen.getByText('Processing image 2 of 2...')).toBeInTheDocument();
+      });
+
+      const cancelButton = screen.getByRole('button', { name: 'Cancel' });
+      cancelButton.focus();
+      expect(cancelButton).toHaveFocus();
+      fireEvent.click(cancelButton);
+
+      const chooseImageButton = screen.getByRole('button', { name: 'Choose image' });
+      expect(chooseImageButton).toHaveFocus();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+
+      // 2. Clear history in scanner view inside the modal -> focus lands on Image radio inside dialog.
+      const clearScannerBtn = screen.getByRole('button', { name: 'Clear history' });
+      clearScannerBtn.focus();
+      expect(clearScannerBtn).toHaveFocus();
+      await act(async () => {
+        fireEvent.click(clearScannerBtn);
+      });
+
+      expect(screen.getByRole('radio', { name: 'Image' })).toHaveFocus();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+
+      // 3. Clear history while ScanResultSheet is open inside the modal -> focus lands on #scan-result-title inside dialog.
+      await decode('https://example.com/modal-result');
+      const clearResultBtn = screen.getByRole('button', { name: 'Clear history' });
+      clearResultBtn.focus();
+      expect(clearResultBtn).toHaveFocus();
+      await act(async () => {
+        fireEvent.click(clearResultBtn);
+      });
+
+      expect(screen.getByRole('heading', { name: 'QR code found' })).toHaveFocus();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(await axe(dialog)).toHaveNoViolations();
     });
   });
 });
