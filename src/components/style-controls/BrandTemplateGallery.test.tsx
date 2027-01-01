@@ -1,5 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { axe } from '../../../tests/utils/axe';
 import { BrandTemplateGallery } from './BrandTemplateGallery';
 import { DEFAULT_CONFIG } from '@/packages/core/config';
 import { EyeShape } from '@/packages/core/types';
@@ -12,6 +13,11 @@ describe('BrandTemplateGallery Component', () => {
   beforeEach(() => {
     localStorage.clear();
     mockOnChange.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('renders pre-built gallery presets by default', () => {
@@ -157,7 +163,7 @@ describe('BrandTemplateGallery Component', () => {
       fireEvent.change(fileInput!);
 
       expect(readAsTextSpy).not.toHaveBeenCalled();
-      expect(screen.getByRole('status')).toHaveTextContent(/too large/i);
+      expect(screen.getByRole('alert')).toHaveTextContent(/too large/i);
       expect(localStorage.getItem(BRAND_TEMPLATES_STORAGE_KEY)).toBeNull();
     } finally {
       clickSpy.mockRestore();
@@ -258,5 +264,155 @@ describe('BrandTemplateGallery Component', () => {
     expect(stored[0].config.bgColor).toBe('#fef2f2');
     expect(stored[0].config.eyeFrameShape).toBeUndefined();
     expect(screen.getByRole('status')).toHaveTextContent(/Updated "Acme Corporate Teal"/);
+  });
+
+  it('moves focus to the next card, previous card, and finally Save as template when deleting custom templates', async () => {
+    saveCustomTemplate('First Template', undefined, { ...DEFAULT_CONFIG, fgColor: '#111111' });
+    saveCustomTemplate('Second Template', undefined, { ...DEFAULT_CONFIG, fgColor: '#222222' });
+    saveCustomTemplate('Third Template', undefined, { ...DEFAULT_CONFIG, fgColor: '#333333' });
+
+    render(<BrandTemplateGallery config={DEFAULT_CONFIG} onChange={mockOnChange} />);
+    fireEvent.click(screen.getByRole('tab', { name: /my templates/i }));
+
+    // 1. Delete the first card -> focus moves to the next surviving card ("Second Template")
+    const deleteFirstBtn = screen.getByRole('button', { name: 'Delete First Template' });
+    deleteFirstBtn.focus();
+    fireEvent.click(deleteFirstBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete template' }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Apply Second Template template' }));
+    });
+    expect(document.activeElement).not.toBe(document.body);
+
+    // 2. Delete the last card ("Third Template") -> focus moves to the previous surviving card ("Second Template")
+    const deleteThirdBtn = screen.getByRole('button', { name: 'Delete Third Template' });
+    deleteThirdBtn.focus();
+    fireEvent.click(deleteThirdBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete template' }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Apply Second Template template' }));
+    });
+    expect(document.activeElement).not.toBe(document.body);
+
+    // 3. Delete the sole remaining card ("Second Template") -> focus moves to "Save as template"
+    const deleteSecondBtn = screen.getByRole('button', { name: 'Delete Second Template' });
+    deleteSecondBtn.focus();
+    fireEvent.click(deleteSecondBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete template' }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save as template' }));
+    });
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('renders malformed JSON import errors in a persistent inline role="alert" with manual dismiss', async () => {
+    vi.useFakeTimers();
+    let fileInput: HTMLInputElement | null = null;
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      if (this.type === 'file') {
+        fileInput = this;
+      }
+    });
+    vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (this: FileReader) {
+      if (this.onload) {
+        this.onload({ target: { result: '{not valid json' } } as ProgressEvent<FileReader>);
+      }
+    });
+
+    render(<BrandTemplateGallery config={DEFAULT_CONFIG} onChange={mockOnChange} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import JSON' }));
+    const file = new File(['{not valid json'], 'broken.json', { type: 'application/json' });
+    Object.defineProperty(fileInput!, 'files', { value: [file], configurable: true });
+    fireEvent.change(fileInput!);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/could not parse json file/i);
+
+    // Remains visible past 10 seconds with no auto-dismiss
+    act(() => {
+      vi.advanceTimersByTime(12_000);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not parse json file/i);
+
+    // Explicit dismiss button removes the alert
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss alert' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('cancels an active success timer when an error occurs within 2 seconds so the error stays visible', () => {
+    vi.useFakeTimers();
+    let fileInput: HTMLInputElement | null = null;
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      if (this.type === 'file') {
+        fileInput = this;
+      }
+    });
+
+    render(<BrandTemplateGallery config={DEFAULT_CONFIG} onChange={mockOnChange} />);
+
+    // 1. Trigger a success banner (starts 4s auto-dismiss timer)
+    fireEvent.click(screen.getAllByRole('button', { name: /apply/i })[0]);
+    expect(screen.getByRole('status')).toHaveTextContent(/applied the/i);
+
+    // 2. Advance 2 seconds, then trigger an error (oversized file)
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import JSON' }));
+    const oversizedFile = new File([' '.repeat(MAX_TEMPLATE_FILE_BYTES + 1)], 'huge.json', { type: 'application/json' });
+    Object.defineProperty(fileInput!, 'files', { value: [oversizedFile], configurable: true });
+    fireEvent.change(fileInput!);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/too large/i);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // 3. Advance well past the original 4s timer and past 10s -> error alert must still be visible
+    act(() => {
+      vi.advanceTimersByTime(12_000);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/too large/i);
+  });
+
+  it('allows manually dismissing the success status banner and auto-dismisses it after 4 seconds', () => {
+    vi.useFakeTimers();
+    render(<BrandTemplateGallery config={DEFAULT_CONFIG} onChange={mockOnChange} />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /apply/i })[0]);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    // Manual dismiss
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss status message' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // Trigger again and verify 4s auto-dismiss
+    fireEvent.click(screen.getAllByRole('button', { name: /apply/i })[0]);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('renders the Save Brand Template modal with accessible TextAreaField and passes axe checks', async () => {
+    const { container } = render(
+      <main>
+        <BrandTemplateGallery config={DEFAULT_CONFIG} onChange={mockOnChange} />
+      </main>
+    );
+
+    expect(await axe(container)).toHaveNoViolations();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save as template' }));
+    const descriptionField = screen.getByLabelText('Description (Optional)');
+    expect(descriptionField.tagName).toBe('TEXTAREA');
+    expect(descriptionField).toHaveAttribute('rows', '2');
+    expect(descriptionField).toHaveAttribute('maxlength', '200');
+    expect(descriptionField).toHaveAttribute('placeholder', 'e.g. Official brand colors for marketing campaigns');
+
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 });

@@ -401,4 +401,63 @@ describe('Modal Component Accessibility and Behavior', () => {
 
     expect(handleClose).not.toHaveBeenCalled();
   });
+
+  it('focuses fallbackFocusTarget when the modal trigger is detached on close', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Trigger';
+    const fallback = document.createElement('button');
+    fallback.textContent = 'Fallback';
+    document.body.append(trigger, fallback);
+    trigger.focus();
+
+    const { rerender } = render(
+      <Modal isOpen={true} onClose={() => {}} title="Confirm Delete" fallbackFocusTarget={() => fallback}>
+        <button type="button">Confirm</button>
+      </Modal>
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(document.activeElement).not.toBe(trigger);
+
+    trigger.remove();
+    rerender(
+      <Modal isOpen={false} onClose={() => {}} title="Confirm Delete" fallbackFocusTarget={() => fallback}>
+        <button type="button">Confirm</button>
+      </Modal>
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(document.activeElement).toBe(fallback);
+
+    fallback.remove();
+  });
+
+  it('restores focus to a connected trigger even when fallbackFocusTarget is provided', async () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Trigger';
+    const fallback = document.createElement('button');
+    fallback.textContent = 'Fallback';
+    document.body.append(trigger, fallback);
+    trigger.focus();
+
+    const { rerender } = render(
+      <Modal isOpen={true} onClose={() => {}} title="Confirm Delete" fallbackFocusTarget={() => fallback}>
+        <button type="button">Confirm</button>
+      </Modal>
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    rerender(
+      <Modal isOpen={false} onClose={() => {}} title="Confirm Delete" fallbackFocusTarget={() => fallback}>
+        <button type="button">Confirm</button>
+      </Modal>
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.remove();
+    fallback.remove();
+  });
 });

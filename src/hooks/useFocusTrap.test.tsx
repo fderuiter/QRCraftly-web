@@ -20,20 +20,38 @@ describe('useFocusTrap', () => {
   });
 
   function setup() {
-    const frames: FrameRequestCallback[] = [];
+    let nextFrameId = 1;
+    const frames = new Map<number, FrameRequestCallback>();
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
-      frames.push(cb);
-      return frames.length;
+      const id = nextFrameId++;
+      frames.set(id, cb);
+      return id;
     });
-    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      frames.delete(id);
+    });
     const opener = document.createElement('button');
     opener.textContent = 'Opener';
     const other = document.createElement('button');
     other.textContent = 'Other';
     document.body.append(opener, other);
     opener.focus();
-    const flush = () => act(() => frames.splice(0).forEach((cb) => cb(0)));
-    return { opener, other, flush };
+    const flush = () =>
+      act(() => {
+        const pending = Array.from(frames.values());
+        frames.clear();
+        pending.forEach((cb) => cb(0));
+      });
+    const flushNext = () =>
+      act(() => {
+        const first = frames.entries().next();
+        if (!first.done) {
+          const [id, cb] = first.value;
+          frames.delete(id);
+          cb(0);
+        }
+      });
+    return { opener, other, flush, flushNext };
   }
 
   it('returns focus to the element focused before it opened', () => {
@@ -306,5 +324,207 @@ describe('useFocusTrap', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     flush();
     expect(document.activeElement).toBe(footerBtn);
+  });
+
+  it('restores focus to fallbackFocusTarget ref when the initiating element is detached', () => {
+    const { opener, other, flush } = setup();
+    const fallbackRef = { current: other };
+
+    function TrapWithFallback({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active, fallbackRef);
+      return (
+        <div ref={ref}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapWithFallback active />);
+    flush();
+    expect(document.activeElement?.textContent).toBe('Inside');
+
+    // Detach the initiating trigger before closing
+    opener.remove();
+    rerender(<TrapWithFallback active={false} />);
+    flush();
+
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('restores focus to fallbackFocusTarget resolver when the initiating element is detached', () => {
+    const { opener, other, flush } = setup();
+
+    function TrapWithResolver({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active, () => other);
+      return (
+        <div ref={ref}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapWithResolver active />);
+    flush();
+
+    opener.remove();
+    rerender(<TrapWithResolver active={false} />);
+    flush();
+
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('keeps restoring focus to connected initiating element even when fallbackFocusTarget is provided', () => {
+    const { opener, other, flush } = setup();
+
+    function TrapWithFallback({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active, () => other);
+      return (
+        <div ref={ref}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapWithFallback active />);
+    flush();
+
+    rerender(<TrapWithFallback active={false} />);
+    flush();
+
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('does not steal focus when another element outside the trap was already focused before closing', () => {
+    const { opener, other, flush } = setup();
+    const fallback = document.createElement('button');
+    fallback.textContent = 'Fallback';
+    document.body.append(fallback);
+
+    function TrapWithFallback({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active, () => fallback);
+      return (
+        <div ref={ref}>
+          <button type="button">Inside</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapWithFallback active />);
+    flush();
+
+    opener.remove();
+    other.focus();
+    rerender(<TrapWithFallback active={false} />);
+    flush();
+
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('cancels superseded Tab rAF retries so earlier Tab presses do not overwrite later focus', () => {
+    const { flush, flushNext } = setup();
+
+    function TrapAccordion({ active, isOpen }: { active: boolean; isOpen: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active);
+      return (
+        <div ref={ref}>
+          <button type="button" data-testid="close-btn">Close</button>
+          <button type="button" data-testid="accordion-trigger">Advanced Settings</button>
+          <div hidden={!isOpen}>
+            <button type="button" data-testid="opt1">Option 1</button>
+          </div>
+          <button type="button" data-testid="submit-btn">Submit</button>
+        </div>
+      );
+    }
+
+    const { getByTestId, rerender } = render(<TrapAccordion active isOpen={false} />);
+    flush();
+
+    const closeBtn = getByTestId('close-btn');
+    const accordionTrigger = getByTestId('accordion-trigger');
+    const submitBtn = getByTestId('submit-btn');
+
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Rapid Tab sequence within a single frame before earlier rAF retries fire
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(accordionTrigger);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(submitBtn);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Expand accordion, focus trigger, and Tab into revealed Option 1
+    rerender(<TrapAccordion active isOpen={true} />);
+    const opt1 = getByTestId('opt1');
+    accordionTrigger.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(opt1);
+
+    // Flushing the next frame must NOT revert focus back to accordionTrigger
+    flushNext();
+    expect(document.activeElement).toBe(opt1);
+  });
+
+  it('cancels pending Tab rAF retries when another element receives focus before the frame fires', () => {
+    const { flush } = setup();
+
+    function TrapThreeButtons({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active);
+      return (
+        <div ref={ref}>
+          <button type="button" data-testid="b1">Button 1</button>
+          <button type="button" data-testid="b2">Button 2</button>
+          <button type="button" data-testid="b3">Button 3</button>
+        </div>
+      );
+    }
+
+    const { getByTestId } = render(<TrapThreeButtons active />);
+    flush();
+
+    const b2 = getByTestId('b2');
+    const b3 = getByTestId('b3');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(b2);
+
+    // Explicit focus move (such as clicking another control) cancels the pending Tab retry
+    b3.focus();
+    flush();
+    expect(document.activeElement).toBe(b3);
+  });
+
+  it('cancels pending Tab rAF retries on cleanup so closing does not pull focus back inside', () => {
+    const { other, flush } = setup();
+
+    function TrapTwoButtons({ active }: { active: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(ref, active);
+      return (
+        <div ref={ref}>
+          <button type="button" data-testid="b1">Button 1</button>
+          <button type="button" data-testid="b2">Button 2</button>
+        </div>
+      );
+    }
+
+    const { rerender } = render(<TrapTwoButtons active />);
+    flush();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    rerender(<TrapTwoButtons active={false} />);
+    other.focus();
+    flush();
+
+    expect(document.activeElement).toBe(other);
   });
 });
