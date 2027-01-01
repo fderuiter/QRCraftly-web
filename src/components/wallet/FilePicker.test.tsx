@@ -18,6 +18,7 @@
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { axe } from '../../../tests/utils/axe';
 import { FilePicker, MAX_WALLET_FILE_BYTES, MAX_WALLET_FILES, type PickedFile } from './FilePicker';
 
 /** A promise the test settles by hand, so a read can finish after a newer one. */
@@ -70,7 +71,7 @@ function renderPicker(
 }
 
 function pick(files: File[]) {
-  fireEvent.change(screen.getByLabelText(KEY_INPUT), { target: { files } });
+  fireEvent.change(screen.getByLabelText(KEY_INPUT, { selector: 'input' }), { target: { files } });
 }
 
 describe('FilePicker latest pick wins (#1705)', () => {
@@ -235,5 +236,61 @@ describe('FilePicker file size and count limits', () => {
     await waitFor(() => expect(onPick).toHaveBeenCalledTimes(1));
     expect(onPick.mock.calls[0][0].map((file) => file.name)).toEqual(['a.pem', 'b.pem']);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('FilePicker accessibility', () => {
+  it('exposes distinct button accessible names with Label in Name, hint descriptions, unique IDs, and hidden file inputs', async () => {
+    const onPick = vi.fn<(files: PickedFile[]) => void>();
+    const { container } = render(
+      <div>
+        <FilePicker
+          label="Certificates"
+          hint="Certificate hint text"
+          accept=".cer,.pem"
+          multiple
+          files={[]}
+          onPick={onPick}
+        />
+        <FilePicker
+          label="Private key"
+          hint="Private key hint text"
+          accept=".pem"
+          files={[{ name: 'key.pem', bytes: new Uint8Array([1, 2, 3]) }]}
+          onPick={onPick}
+        />
+      </div>
+    );
+
+    const certButton = screen.getByRole('button', { name: 'Choose files Certificates' });
+    const keyButton = screen.getByRole('button', { name: 'Choose file Private key' });
+    expect(certButton).toHaveAccessibleDescription('Certificate hint text');
+    expect(keyButton).toHaveAccessibleDescription('Private key hint text');
+
+    const certInput = screen.getByLabelText('Certificates', { selector: 'input' });
+    const keyInput = screen.getByLabelText('Private key', { selector: 'input' });
+    expect(certInput).toHaveAttribute('aria-hidden', 'true');
+    expect(certInput).toHaveAttribute('tabindex', '-1');
+    expect(keyInput).toHaveAttribute('aria-hidden', 'true');
+    expect(keyInput).toHaveAttribute('tabindex', '-1');
+
+    const idElements = Array.from(container.querySelectorAll('[id]'));
+    const ids = idElements.map((el) => el.id);
+    expect(ids.length).toBe(8);
+    expect(new Set(ids).size).toBe(8);
+    expect(screen.getByText('None chosen')).toHaveAttribute('id');
+    expect(screen.getByText('key.pem')).toHaveAttribute('id');
+
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no axe violations in error state', async () => {
+    const oversized = new File([new Uint8Array(MAX_WALLET_FILE_BYTES + 1)], 'huge.pem', { type: 'application/x-pem-file' });
+    const onPick = vi.fn<(files: PickedFile[]) => void>();
+    const { container } = renderPicker(false, onPick);
+
+    pick([oversized]);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/larger than 256 KB/i);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

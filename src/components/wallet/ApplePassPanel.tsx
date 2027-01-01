@@ -117,14 +117,16 @@ export default function ApplePassPanel({ config, title, subtitle, filename }: Ap
           {error}
         </Alert>
       )}
-      {signer && (
-        <p className="flex items-start gap-2 text-sm text-fg-soft" data-testid="apple-pass-ready">
-          <BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
-          <span>
-            Ready to sign as {signer.passTypeIdentifier} (team {signer.teamIdentifier}), valid until {signer.expires.toISOString().slice(0, 10)}.
-          </span>
-        </p>
-      )}
+      <div role="status" aria-live="polite" className="empty:m-0">
+        {signer && (
+          <p className="flex items-start gap-2 text-sm text-fg-soft" data-testid="apple-pass-ready">
+            <BadgeCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+            <span>
+              Ready to sign as {signer.passTypeIdentifier} (team {signer.teamIdentifier}), valid until {signer.expires.toISOString().slice(0, 10)}.
+            </span>
+          </p>
+        )}
+      </div>
       <Button variant="primary" fullWidth onClick={onDownload} loading={busy} disabled={!signer}>
         <Download className="size-4" aria-hidden="true" />
         Download Apple Wallet pass

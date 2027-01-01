@@ -49,7 +49,7 @@ function open() {
 }
 
 function pick(label: string, ...files: File[]) {
-  fireEvent.change(screen.getByLabelText(label), { target: { files } });
+  fireEvent.change(screen.getByLabelText(label, { selector: 'input' }), { target: { files } });
 }
 
 describe('ApplePassPanel (#1410)', () => {
@@ -59,14 +59,27 @@ describe('ApplePassPanel (#1410)', () => {
     mocks.download.mockReset();
   });
 
-  it('has no axe violations, loads the files and downloads a signed pass', async () => {
+  it('has no axe violations, exposes accessible picker controls and live status, loads files, and downloads a signed pass', async () => {
     const { container } = open();
     expect(await axe(container)).toHaveNoViolations();
     expect(screen.getByRole('button', { name: 'Download Apple Wallet pass' })).toBeDisabled();
 
+    const certButton = screen.getByRole('button', { name: 'Choose files Certificates' });
+    const keyButton = screen.getByRole('button', { name: 'Choose file Private key' });
+    expect(certButton).toHaveAccessibleDescription(/Pass Type ID certificate and Apple's WWDR intermediate/);
+    expect(keyButton).toHaveAccessibleDescription(/PEM key without a password/);
+
+    const statusRegion = screen.getByRole('status');
+    expect(statusRegion).toHaveAttribute('aria-live', 'polite');
+    expect(statusRegion).toBeEmptyDOMElement();
+
     pick('Certificates', new File(['cert'], 'pass.cer'), new File(['wwdr'], 'AppleWWDRCAG4.cer'));
     pick('Private key', new File(['key text'], 'key.pem'));
-    expect(await screen.findByTestId('apple-pass-ready')).toHaveTextContent('pass.com.example.menu (team ABCDE12345), valid until 2027-01-02');
+    const readyMessage = await screen.findByTestId('apple-pass-ready');
+    expect(readyMessage).toHaveTextContent('pass.com.example.menu (team ABCDE12345), valid until 2027-01-02');
+    expect(statusRegion).toContainElement(readyMessage);
+    expect(await axe(container)).toHaveNoViolations();
+
     const [keys] = mocks.createPassSigner.mock.calls.at(-1)!;
     expect(keys.certificateFiles).toHaveLength(2);
     expect(keys.privateKeyPem).toBe('key text');
@@ -79,14 +92,15 @@ describe('ApplePassPanel (#1410)', () => {
     expect(input.images['icon.png']).toBeDefined();
   });
 
-  it('says what is wrong with the files', async () => {
+  it('says what is wrong with the files and has no axe violations in error state', async () => {
     const { WalletPassError } = await import('@/packages/wallet-pass');
     mocks.createPassSigner.mockRejectedValue(new WalletPassError('This private key does not belong to the certificate.'));
-    open();
+    const { container } = open();
     pick('Certificates', new File(['cert'], 'pass.pem'));
     pick('Private key', new File(['other'], 'other.pem'));
     expect(await screen.findByText('This private key does not belong to the certificate.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download Apple Wallet pass' })).toBeDisabled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('waits for both kinds of file before loading them', () => {

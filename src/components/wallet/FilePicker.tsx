@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { FileKey2 } from 'lucide-react';
 import { MAX_WALLET_FILE_BYTES } from '@/packages/wallet-pass';
 import { Button } from '../ui/Button';
@@ -83,7 +83,7 @@ const readAll = (chosen: File[], maxFileBytes: number): Promise<PickedFile[]> =>
  * always belong to the same pick (#1705). A pick that cannot be read or exceeds the size or count
  * limits keeps the files chosen before.
  * @param props - Component properties.
- * @param props.label - Visible label, also the input's accessible name.
+ * @param props.label - Visible label, also referenced by the button's accessible name.
  * @param props.hint - Help text under the label.
  * @param props.accept - File types the picker offers.
  * @param props.multiple - Whether several files can be chosen at once.
@@ -106,21 +106,39 @@ export function FilePicker({
   const input = useRef<HTMLInputElement>(null);
   const selection = useLatestSelection();
   const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
+  const buttonTextId = `${id}-button-text`;
+  const summaryId = `${id}-summary`;
   return (
     <div className="space-y-1">
-      <p className="text-sm font-medium text-fg-soft">{label}</p>
-      <p className="text-xs text-fg-muted">{hint}</p>
+      <p id={labelId} className="text-sm font-medium text-fg-soft">
+        {label}
+      </p>
+      <p id={hintId} className="text-xs text-fg-muted">
+        {hint}
+      </p>
       <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => input.current?.click()}>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-labelledby={`${buttonTextId} ${labelId}`}
+          aria-describedby={hintId}
+          onClick={() => input.current?.click()}
+        >
           <FileKey2 className="size-4" aria-hidden="true" />
-          Choose {multiple ? 'files' : 'file'}
+          <span id={buttonTextId}>Choose {multiple ? 'files' : 'file'}</span>
         </Button>
-        <span className="truncate text-xs text-fg-muted">{files.length ? files.map((file) => file.name).join(', ') : 'None chosen'}</span>
+        <span id={summaryId} className="truncate text-xs text-fg-muted">
+          {files.length ? files.map((file) => file.name).join(', ') : 'None chosen'}
+        </span>
       </div>
       <input
         ref={input}
         type="file"
         aria-label={label}
+        aria-hidden="true"
         accept={accept}
         multiple={multiple}
         className="sr-only"
