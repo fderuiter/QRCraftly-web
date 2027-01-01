@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { build, type Plugin, type PluginOption, type ResolvedConfig, type Rollup } from 'vite';
@@ -34,6 +35,14 @@ const ES_WORKER_RE =
   /\bnew\s+Worker\(\s*(new\s+URL\(\s*(?:'([^']+)'|"([^"]+)")\s*,\s*import\.meta\.url\s*\))\s*,\s*\{\s*type\s*:\s*(?:'module'|"module")\s*,?\s*\}\s*\)/g;
 
 /**
+ * Locale-independent lexicographical comparator matching `LC_ALL=C sort`.
+ * @param a - First string.
+ * @param b - Second string.
+ * @returns Negative if `a < b`, positive if `a > b`, zero if equal.
+ */
+const compareLex = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
  * Converts a path to POSIX forward slashes for platform-invariant map keys and Rollup file names.
  * @param value - File path or Rollup file name.
  * @returns Path using `/` separators.
@@ -41,13 +50,42 @@ const ES_WORKER_RE =
 const toPosix = (value: string): string => value.replace(/\\/g, '/');
 
 /**
+ * Resolves a file path to its real native path when it exists on disk, or an absolute path
+ * otherwise, so symlinks do not cause path mismatches.
+ * @param filePath - File path to normalize.
+ * @returns Native canonical file path.
+ */
+const canonicalFsPath = (filePath: string): string =>
+  fs.existsSync(filePath) ? fs.realpathSync(filePath) : path.resolve(filePath);
+
+/**
  * Resolves a file path to its canonical POSIX form so Rollup facade module IDs match collected
  * worker entry paths regardless of symlinks or OS path separators.
  * @param filePath - Absolute file path.
  * @returns Canonical POSIX path.
  */
-const canonicalPath = (filePath: string): string =>
-  toPosix(fs.existsSync(filePath) ? fs.realpathSync(filePath) : filePath);
+const canonicalPath = (filePath: string): string => toPosix(canonicalFsPath(filePath));
+
+/**
+ * Computes a project-root-relative POSIX path so different checkout directories (e.g. GitHub
+ * Actions vs Cloudflare Workers Builds) produce identical keys and hashes.
+ * @param filePath - Absolute worker entry path.
+ * @param rootDir - Resolved Vite project root directory.
+ * @returns Relative POSIX path from `rootDir`.
+ */
+const toRelativePosixPath = (filePath: string, rootDir: string): string =>
+  toPosix(path.relative(canonicalFsPath(rootDir), canonicalFsPath(filePath)));
+
+/**
+ * Derives a deterministic placeholder token from a worker entry's project-root-relative POSIX
+ * path so token values never depend on async `transform()` call order or checkout location.
+ * @param relativePosixPath - Project-root-relative POSIX path of the worker entry.
+ * @returns Deterministic placeholder token string.
+ */
+const workerPlaceholderToken = (relativePosixPath: string): string => {
+  const digest = crypto.createHash('sha256').update(relativePosixPath).digest('hex').slice(0, 16);
+  return `__QRCRAFTLY_SHARED_WORKER_${digest}__`;
+};
 
 /**
  * Shared warm-worker modules consolidated into a single `worker-shared` chunk so warm workers
@@ -76,6 +114,11 @@ const workerNoDomPreload = (): Plugin => ({
   },
 });
 
+interface WorkerEntryRecord {
+  relativePath: string;
+  token: string;
+}
+
 /**
  * Build-only Vite plugin that compiles all ES module worker entries referenced by the client build
  * in a single multi-entry Rollup pass. This lets Rollup share common worker chunks across workers
@@ -90,7 +133,7 @@ const workerNoDomPreload = (): Plugin => ({
 export function sharedWorkerBundle(options: SharedWorkerBundleOptions = {}): Plugin {
   let resolvedConfig: ResolvedConfig | null = null;
   let isSsr = false;
-  const workerEntries = new Map<string, string>();
+  const workerEntries = new Map<string, WorkerEntryRecord>();
 
   const isClientBuild = (consumer?: string): boolean => {
     if (isSsr) return false;
@@ -116,6 +159,7 @@ export function sharedWorkerBundle(options: SharedWorkerBundleOptions = {}): Plu
       if (!code.includes('new Worker') || !code.includes('import.meta.url')) return null;
 
       const cleanId = id.split('?')[0];
+      const rootDir = resolvedConfig?.root ?? process.cwd();
       let changed = false;
 
       const transformed = code.replace(
@@ -124,14 +168,19 @@ export function sharedWorkerBundle(options: SharedWorkerBundleOptions = {}): Plu
           const specifier = singleSpec ?? doubleSpec;
           if (!specifier || !specifier.startsWith('.')) return fullMatch;
 
-          const resolved = canonicalPath(path.resolve(path.dirname(cleanId), specifier));
-          let token = workerEntries.get(resolved);
-          if (!token) {
-            token = `__QRCRAFTLY_SHARED_WORKER_${workerEntries.size}__`;
-            workerEntries.set(resolved, token);
+          const resolvedFsPath = canonicalFsPath(path.resolve(path.dirname(cleanId), specifier));
+          const resolved = toPosix(resolvedFsPath);
+          let entry = workerEntries.get(resolved);
+          if (!entry) {
+            const relativePath = toRelativePosixPath(resolvedFsPath, rootDir);
+            entry = {
+              relativePath,
+              token: workerPlaceholderToken(relativePath),
+            };
+            workerEntries.set(resolved, entry);
           }
           changed = true;
-          return fullMatch.replace(urlExpr, JSON.stringify(token));
+          return fullMatch.replace(urlExpr, JSON.stringify(entry.token));
         },
       );
 
@@ -142,7 +191,10 @@ export function sharedWorkerBundle(options: SharedWorkerBundleOptions = {}): Plu
         return;
       }
 
-      const entryPaths = [...workerEntries.keys()];
+      const sortedEntries = [...workerEntries.entries()].sort(
+        ([entryPathA, a], [entryPathB, b]) => compareLex(a.relativePath, b.relativePath) || compareLex(entryPathA, entryPathB),
+      );
+      const entryPaths = sortedEntries.map(([entryPath]) => entryPath);
       const buildResult = await build({
         configFile: false,
         root: resolvedConfig.root,
@@ -194,25 +246,31 @@ export function sharedWorkerBundle(options: SharedWorkerBundleOptions = {}): Plu
           ? [buildResult]
           : [];
 
+      const emittedItems = outputs
+        .flatMap((output) =>
+          output.output.map((item) => ({
+            fileName: toPosix(item.fileName),
+            item,
+          })),
+        )
+        .sort((a, b) => compareLex(a.fileName, b.fileName));
+
       const emittedEntryByPath = new Map<string, string>();
-      for (const output of outputs) {
-        for (const item of output.output) {
-          const fileName = toPosix(item.fileName);
-          if (item.type === 'chunk') {
-            if (item.isEntry && item.facadeModuleId) {
-              emittedEntryByPath.set(canonicalPath(item.facadeModuleId), fileName);
-            }
-            if (!(fileName in bundle)) {
-              this.emitFile({ type: 'asset', fileName, source: item.code });
-            }
-          } else if (!(fileName in bundle)) {
-            this.emitFile({ type: 'asset', fileName, source: item.source });
+      for (const { fileName, item } of emittedItems) {
+        if (item.type === 'chunk') {
+          if (item.isEntry && item.facadeModuleId) {
+            emittedEntryByPath.set(canonicalPath(item.facadeModuleId), fileName);
           }
+          if (!(fileName in bundle)) {
+            this.emitFile({ type: 'asset', fileName, source: item.code });
+          }
+        } else if (!(fileName in bundle)) {
+          this.emitFile({ type: 'asset', fileName, source: item.source });
         }
       }
 
       const tokenReplacements: Array<[string, string]> = [];
-      for (const [entryPath, token] of workerEntries) {
+      for (const [entryPath, { token }] of sortedEntries) {
         const emittedFile = emittedEntryByPath.get(entryPath);
         if (!emittedFile) {
           this.error(`[shared-worker-bundle] Missing emitted worker entry for ${entryPath}`);
@@ -220,7 +278,10 @@ export function sharedWorkerBundle(options: SharedWorkerBundleOptions = {}): Plu
         tokenReplacements.push([token, `new URL(${JSON.stringify(`/${emittedFile}`)},import.meta.url)`]);
       }
 
-      for (const item of Object.values(bundle)) {
+      const sortedBundleEntries = Object.entries(bundle).sort(([fileA], [fileB]) =>
+        compareLex(toPosix(fileA), toPosix(fileB)),
+      );
+      for (const [, item] of sortedBundleEntries) {
         if (item.type !== 'chunk') continue;
         let code = item.code;
         let modified = false;

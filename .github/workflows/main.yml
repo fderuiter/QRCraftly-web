@@ -291,6 +291,16 @@ jobs:
       - name: Test Build Output
         run: pnpm run test:build
 
+      - name: Verify Build Reproducibility
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          node scripts/ci/generate_asset_manifest.js --dist dist/client --output "$tmp_dir/manifest-1.sha256"
+          pnpm run build
+          node scripts/ci/generate_asset_manifest.js --dist dist/client --output "$tmp_dir/manifest-2.sha256"
+          diff -u "$tmp_dir/manifest-1.sha256" "$tmp_dir/manifest-2.sha256"
+
       - name: Generate Resource Quota Report
         if: github.event_name == 'pull_request'
         run: node scripts/resource-quota-report.js
