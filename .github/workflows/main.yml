@@ -30,7 +30,7 @@ permissions:
 
 # Cancel superseded runs on the same PR or main push, while keeping merge_group, schedule, and workflow_dispatch non-cancellable
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
