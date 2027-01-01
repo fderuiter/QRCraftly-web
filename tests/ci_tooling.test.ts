@@ -590,16 +590,22 @@ describe('runner queue hygiene', () => {
     expect(jobBlock('conventional-title', '.github/workflows/pr-title.yml')).toContain("if: github.event.action != 'closed'");
   });
 
-  it('keeps main.yml merge_group, schedule, and workflow_dispatch runs non-cancellable while cancelling superseded PR and push runs', () => {
+  it('namespaces main.yml concurrency by event and PR number while keeping merge_group, schedule, and workflow_dispatch non-cancellable', () => {
     const mainWorkflow = read('.github/workflows/main.yml');
+    expect(mainWorkflow).toContain(
+      'group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}'
+    );
     expect(mainWorkflow).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}");
     expect(jobBlock('plan')).toContain("if: github.event.action != 'closed'");
     expect(jobBlock('ci')).toContain("if: ${{ !cancelled() && github.event.action != 'closed' }}");
   });
 
-  it('cancels in-flight CodeQL runs when a pull request closes without starting a runner', () => {
+  it('namespaces CodeQL concurrency by event and PR number and cancels in-flight PR runs on close without starting a runner', () => {
     const codeql = read('.github/workflows/codeql.yml');
     expect(codeql).toMatch(/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, synchronize, reopened, closed\]/);
+    expect(codeql).toContain(
+      'group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}'
+    );
     expect(codeql).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     expect(jobBlock('analyze', '.github/workflows/codeql.yml')).toContain("if: github.event.action != 'closed'");
   });
