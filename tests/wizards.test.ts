@@ -88,6 +88,46 @@ describe('Interactive DX Wizards', () => {
     expect(invalidNode24).toContain('Detected pnpm 10.30.0 does not satisfy package.json engines');
   }, 30000);
 
+  it('setup-local-dev.sh reports optional semgrep and shellcheck availability without failing Node-only setups', () => {
+    const bashBinary = resolveBash();
+    const runWizardWithPath = (includeScanners: boolean): string => {
+      const tmpBin = fs.mkdtempSync(path.join(os.tmpdir(), 'wizard-scanners-'));
+      try {
+        fs.writeFileSync(path.join(tmpBin, 'node'), '#!/bin/sh\necho "v22.22.2"\n', { mode: 0o755 });
+        fs.writeFileSync(
+          path.join(tmpBin, 'pnpm'),
+          '#!/bin/sh\nif [ "${1:-}" = "-v" ]; then echo "11.1.3"; fi\nexit 0\n',
+          { mode: 0o755 },
+        );
+        if (includeScanners) {
+          fs.writeFileSync(path.join(tmpBin, 'semgrep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+          fs.writeFileSync(path.join(tmpBin, 'shellcheck'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+        }
+        return execFile(bashBinary, ['-c', 'PATH="$1"; . scripts/wizards/setup-local-dev.sh', '_', tmpBin], {
+          cwd: repoRoot,
+          input: '\n\n\nn\n',
+        });
+      } finally {
+        fs.rmSync(tmpBin, { recursive: true, force: true });
+      }
+    };
+
+    const nodeOnlyOutput = runWizardWithPath(false);
+    expect(nodeOnlyOutput).toContain('✓ Setup complete');
+    expect(nodeOnlyOutput).toContain("Optional: 'semgrep' is not on PATH");
+    expect(nodeOnlyOutput).toContain('pip install --require-hashes -r requirements.txt');
+    expect(nodeOnlyOutput).toContain("Optional: 'shellcheck' is not on PATH");
+    expect(nodeOnlyOutput).toContain('brew install shellcheck');
+    expect(nodeOnlyOutput).not.toContain('still to do by hand:');
+
+    const fullParityOutput = runWizardWithPath(true);
+    expect(fullParityOutput).toContain('✓ Setup complete');
+    expect(fullParityOutput).toContain('✓ Detected semgrep on PATH');
+    expect(fullParityOutput).toContain('✓ Detected shellcheck on PATH');
+    expect(fullParityOutput).not.toContain("Optional: 'semgrep' is not on PATH");
+    expect(fullParityOutput).not.toContain("Optional: 'shellcheck' is not on PATH");
+  }, 30000);
+
   const wizardFiles = ['setup-cloudflare.sh', 'setup-github-ci.sh', 'setup-local-dev.sh'];
 
   wizardFiles.forEach(file => {

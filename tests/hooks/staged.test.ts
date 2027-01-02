@@ -488,7 +488,7 @@ describe('scripts/hooks/staged.config.js', () => {
     const semgrepSastRule = stagedRules.find((r) => r.name === 'Semgrep SAST');
     expect(semgrepSastRule).toBeDefined();
     expect(semgrepSastRule?.commands.map((c) => [c.run.join(' '), c.files !== false])).toEqual([
-      ['node scripts/hooks/semgrep.js --staged', true],
+      ['node scripts/hooks/semgrep.js --staged --warn-missing', true],
     ]);
     for (const file of ['src/App.tsx', 'scripts/lint.js', 'tests/hooks/gate.test.ts']) {
       expect(semgrepSastRule?.match(file), `Semgrep SAST should match ${file}`).toBe(true);
@@ -499,7 +499,7 @@ describe('scripts/hooks/staged.config.js', () => {
 
     expectStaticRule(
       'Semgrep rules',
-      'node scripts/hooks/semgrep.js --test',
+      'node scripts/hooks/semgrep.js --test --warn-missing',
       ['semgrep.yml', 'tests/semgrep/semgrep.tsx'],
       ['src/App.tsx', 'README.md'],
     );
@@ -523,11 +523,11 @@ describe('scripts/hooks/staged.config.js', () => {
     );
   });
 
-  it('runs the ShellCheck wrapper on CI scripts, wizard scripts, and git hooks', () => {
+  it('runs the ShellCheck wrapper with --warn-missing on CI scripts, wizard scripts, and git hooks', () => {
     const shellRule = stagedRules.find((rule) => rule.name === 'Shell scripts and git hooks');
     expect(shellRule).toBeDefined();
     expect(shellRule?.commands.map((c) => [c.run.join(' '), c.files !== false])).toEqual([
-      ['node scripts/hooks/shellcheck.js', true],
+      ['node scripts/hooks/shellcheck.js --warn-missing', true],
     ]);
     for (const file of ['scripts/ci/check.sh', 'scripts/wizards/setup-local-dev.sh', '.githooks/pre-commit', '.githooks/pre-push']) {
       expect(shellRule?.match(file), `should match ${file}`).toBe(true);

@@ -267,6 +267,20 @@ else
   SKIPPED+=("Install pnpm >=11.1.3 (run 'corepack enable')")
 fi
 
+if command -v semgrep >/dev/null 2>&1; then
+  say "✓ Detected semgrep on PATH (local SAST hooks will run automatically)"
+else
+  note "Optional: 'semgrep' is not on PATH. Local git hooks will warn and continue; CI still enforces Semgrep."
+  note "  For local parity, install pinned Python tools: pip install --require-hashes -r requirements.txt (Python 3.11+ virtualenv recommended)."
+fi
+
+if command -v shellcheck >/dev/null 2>&1; then
+  say "✓ Detected shellcheck on PATH (local ShellCheck hooks will run automatically)"
+else
+  note "Optional: 'shellcheck' is not on PATH. Local git hooks will warn and continue; CI still enforces ShellCheck."
+  note "  For local parity, install via 'brew install shellcheck' (macOS), 'sudo apt-get install shellcheck' (Debian/Ubuntu), or 'winget install koalaman.shellcheck' (Windows)."
+fi
+
 pause "Press Enter to proceed to dependency installation."
 
 # ── Stage 2: Dependencies & Git Hooks ───────────────────────────────────────

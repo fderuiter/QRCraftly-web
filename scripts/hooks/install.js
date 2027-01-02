@@ -27,6 +27,21 @@ export function isCi(env) {
 }
 
 /**
+ * Tells whether a missing external scanner binary should warn and exit 0 locally.
+ * Advisory mode applies only when explicitly requested (`warnMissing`) and neither
+ * `CI` nor `STRICT_HOOKS` is set to a truthy value.
+ *
+ * @param {boolean} warnMissing
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {boolean}
+ */
+export function shouldWarnMissing(warnMissing, env) {
+  const strict = (env.STRICT_HOOKS ?? '').trim().toLowerCase();
+  const isStrict = strict !== '' && strict !== '0' && strict !== 'false';
+  return warnMissing && !isCi(env) && !isStrict;
+}
+
+/**
  * Installs the hooks in a directory.
  *
  * @param {{ cwd: string, env?: NodeJS.ProcessEnv }} options

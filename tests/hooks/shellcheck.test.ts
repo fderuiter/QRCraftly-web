@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { spawnBinary } from '../../scripts/utils/execHelper.js';
-import { discoverShellcheckFiles, isShellcheckTarget, runShellcheck } from '../../scripts/hooks/shellcheck.js';
+import { discoverShellcheckFiles, isShellcheckTarget, parseShellcheckArgs, runShellcheck } from '../../scripts/hooks/shellcheck.js';
 
 type SpawnResult = ReturnType<typeof spawnBinary>;
 
@@ -62,6 +62,73 @@ describe('scripts/hooks/shellcheck.js', () => {
     expect(code).toBe(1);
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0]?.[0]).toContain('permission denied');
+  });
+
+  it('warns and returns 0 on ENOENT in local advisory mode when CI and STRICT_HOOKS are unset or false', () => {
+    const enoent = Object.assign(new Error('spawnSync shellcheck ENOENT'), { code: 'ENOENT' });
+    const spawn = vi.fn(() => spawnResult({ status: null, error: enoent }));
+    const warn = vi.fn();
+    const error = vi.fn();
+
+    const code = runShellcheck(['.githooks/pre-commit'], {
+      spawn,
+      warn,
+      error,
+      warnMissing: true,
+      env: { CI: 'false', STRICT_HOOKS: '0' },
+    });
+
+    expect(code).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn.mock.calls[0]?.[0]).toContain("'shellcheck' is not installed");
+    expect(warn.mock.calls[0]?.[0]).toContain('STRICT_HOOKS=1');
+    expect(warn.mock.calls[0]?.[0]).toContain('brew install shellcheck');
+  });
+
+  it('fails closed on ENOENT in advisory mode when CI=true or STRICT_HOOKS=1, and in explicit --all mode', () => {
+    const enoent = Object.assign(new Error('spawnSync shellcheck ENOENT'), { code: 'ENOENT' });
+    const spawn = vi.fn(() => spawnResult({ status: null, error: enoent }));
+    const warn = vi.fn();
+    const error = vi.fn();
+
+    expect(runShellcheck(['.githooks/pre-commit'], { spawn, warn, error, warnMissing: true, env: { CI: 'true' } })).toBe(1);
+    expect(runShellcheck(['.githooks/pre-commit'], { spawn, warn, error, warnMissing: true, env: { STRICT_HOOKS: '1' } })).toBe(1);
+    expect(runShellcheck(['.githooks/pre-commit'], { spawn, warn, error, env: {} })).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(3);
+  });
+
+  it('still fails non-zero on non-ENOENT spawn errors and scanner findings even in advisory mode', () => {
+    const eacces = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    const spawnErr = vi.fn(() => spawnResult({ status: null, error: eacces }));
+    const warn = vi.fn();
+    const error = vi.fn();
+
+    expect(runShellcheck(['.githooks/pre-commit'], { spawn: spawnErr, warn, error, warnMissing: true, env: {} })).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(1);
+
+    const spawnFinding = vi.fn(() => spawnResult({ status: 1 }));
+    expect(runShellcheck(['.githooks/pre-commit'], { spawn: spawnFinding, warn, error, warnMissing: true, env: {} })).toBe(1);
+  });
+
+  it('parses CLI --all, --warn-missing, and file arguments', () => {
+    expect(parseShellcheckArgs(['--all', '--warn-missing'])).toEqual({
+      all: true,
+      warnMissing: true,
+      files: [],
+    });
+    expect(parseShellcheckArgs(['--warn-missing', '.githooks/pre-commit'])).toEqual({
+      all: false,
+      warnMissing: true,
+      files: ['.githooks/pre-commit'],
+    });
+    expect(parseShellcheckArgs(['--all'])).toEqual({
+      all: true,
+      warnMissing: false,
+      files: [],
+    });
   });
 
   it('matches and discovers shell scripts and git hooks for --all mode', () => {

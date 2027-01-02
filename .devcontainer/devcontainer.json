@@ -10,9 +10,16 @@
       "version": "1.97.0",
       "profile": "minimal",
       "targets": "wasm32-unknown-unknown"
+    },
+    "ghcr.io/devcontainers/features/python:1@sha256:3ef2d12f8b479739b5975db7029250302b9b695c31103b8d409978fa27e9fbb5": {
+      "version": "3.11",
+      "installTools": false
     }
   },
-  "postCreateCommand": "pnpm install",
+  "remoteEnv": {
+    "PATH": "/opt/qrcraftly-venv/bin:${containerEnv:PATH}"
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck && sudo rm -rf /var/lib/apt/lists/* && sudo mkdir -p /opt/qrcraftly-venv && sudo chown \"$(id -u):$(id -g)\" /opt/qrcraftly-venv && python3 -m venv /opt/qrcraftly-venv && /opt/qrcraftly-venv/bin/pip install --require-hashes -r requirements.txt && pnpm install",
   "customizations": {
     "vscode": {
       "extensions": [
