@@ -52,6 +52,9 @@ test.describe('Accessibility Suite', () => {
         await accordion.click();
       }
     }
+
+    // Wait for lazy-loaded accordion panels (such as AdvancedControls) to mount before scanning.
+    await expect(page.getByText('Error Correction Level')).toBeVisible();
     
     // Run scan on expanded state
     const expandedScan = await runAccessibilityScan(page);
