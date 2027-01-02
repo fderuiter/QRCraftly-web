@@ -20,7 +20,11 @@ export const MAPPING = {
   // src/types.ts only defines visual BrandTemplate interfaces, not security or compliance contracts.
   'src/types.ts': 'src/components/inputs/README.md',
   'src/packages/core/types.ts': ['docs/SECURITY.md', 'docs/public/COMPLIANCE.md', 'src/components/inputs/README.md'],
-  'src/packages/qr-payload/lib/types.ts': ['docs/SECURITY.md', 'src/components/inputs/README.md'],
+  'src/packages/qr-payload/lib/types.ts': ['docs/SECURITY.md', 'docs/public/COMPLIANCE.md', 'src/components/inputs/README.md'],
+  'src/packages/wallet-pass/lib/google.ts': 'docs/public/COMPLIANCE.md',
+  'src/packages/wallet-pass/lib/pkpass.ts': 'docs/public/COMPLIANCE.md',
+  'src/packages/bulk-csv/contactFiles.ts': 'docs/public/COMPLIANCE.md',
+  'crates/Cargo.toml': 'docs/public/COMPLIANCE.md',
   'semgrep.yml': ['docs/SECURITY.md', 'docs/public/COMPLIANCE.md'],
   // colors.json holds the palette values behind the design tokens and QR presets; only the style guide documents them.
   'src/colors.json': 'docs/public/STYLE_GUIDE.md',

@@ -5,6 +5,7 @@ import {
   extractPrePushProductionKnipCommand,
   extractReleaseSha256SumsAssets,
   extractSelfHostingExampleTags,
+  verifyComplianceDoc,
   verifyDocConstants,
   verifyGuardrailDocs,
   verifyReadmeAndProductBundleLimits,
@@ -417,5 +418,34 @@ describe('Automated Unit Test Verification for Centralized Constants', () => {
         expect.objectContaining({ message: expect.stringContaining('Missing air-gapped download step') }),
       ]),
     );
+  });
+
+  it('verifies Google Wallet URL, SocialPlatform coverage, and spreadsheet formats in docs/public/COMPLIANCE.md', () => {
+    const complianceContent = readFileSync(join(import.meta.dirname, '../docs/public/COMPLIANCE.md'), 'utf8');
+    expect(verifyComplianceDoc(complianceContent)).toEqual([]);
+
+    const withoutWalletUrl = complianceContent.replaceAll('https://pay.google.com/gp/v/save/', 'https://example.invalid/');
+    expect(verifyComplianceDoc(withoutWalletUrl)).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/COMPLIANCE.md',
+        message: expect.stringContaining('https://pay.google.com/gp/v/save/'),
+      }),
+    ]);
+
+    const withoutBluesky = complianceContent.replaceAll(/Bluesky/gi, 'OtherPlatform');
+    expect(verifyComplianceDoc(withoutBluesky)).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/COMPLIANCE.md',
+        message: expect.stringContaining('bluesky'),
+      }),
+    ]);
+
+    const withoutXlsx = complianceContent.replaceAll(/\.xlsx/gi, '.ods');
+    expect(verifyComplianceDoc(withoutXlsx)).toEqual([
+      expect.objectContaining({
+        file: 'docs/public/COMPLIANCE.md',
+        message: expect.stringContaining('.xlsx'),
+      }),
+    ]);
   });
 });
