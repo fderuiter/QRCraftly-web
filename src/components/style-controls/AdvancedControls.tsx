@@ -29,12 +29,10 @@ export const AdvancedControls: React.FC<AdvancedControlsProps> = ({ config, onCh
           onChange={(errorCorrectionLevel) => onChange({ errorCorrectionLevel })}
           options={LEVELS.map((level) => ({
             value: level.id,
-            ariaLabel: `Set error correction level to ${level.label}`,
-            describedBy: `ecc-desc-${level.id}`,
             label: (
               <>
-                <span>{level.label}</span>
-                <span id={`ecc-desc-${level.id}`} className="text-xs font-normal text-fg-muted">
+                <span>{level.label}</span>{' '}
+                <span className="text-xs font-normal text-fg-muted">
                   {level.desc}
                 </span>
               </>

@@ -2,10 +2,12 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
   MIN_SELF_HOSTING_RELEASE_VERSION,
+  extractDeclaredFoundrySwitches,
   extractPrePushProductionKnipCommand,
   extractReleaseSha256SumsAssets,
   extractSelfHostingExampleTags,
   verifyDocConstants,
+  verifyFoundryScorecard,
   verifyGuardrailDocs,
   verifyReadmeAndProductBundleLimits,
   verifyReadmeUploadLimits,
@@ -15,6 +17,7 @@ import {
   verifySelfHostingReleaseVersion,
   verifySelfHostingSha256SumsParity,
 } from '../scripts/verify_doc_constants';
+import { foundryDefines } from '../scripts/utils/rustWorkspace.js';
 import { SYSTEM_LIMITS } from '../src/packages/scannability';
 import { IMAGE_UPLOAD_LIMITS } from '../src/packages/core/security';
 import {
@@ -417,5 +420,43 @@ describe('Automated Unit Test Verification for Centralized Constants', () => {
         expect.objectContaining({ message: expect.stringContaining('Missing air-gapped download step') }),
       ]),
     );
+  });
+
+  it('verifies docs/FOUNDRY.md scorecard stages against foundryDefines() defaults', () => {
+    const foundryMdContent = readFileSync(join(import.meta.dirname, '../docs/FOUNDRY.md'), 'utf8');
+    const viteEnvContent = readFileSync(join(import.meta.dirname, '../src/vite-env.d.ts'), 'utf8');
+    const declaredSwitches = extractDeclaredFoundrySwitches(viteEnvContent);
+
+    expect(declaredSwitches.has('__FOUNDRY_FOUNTAIN_BCUR__')).toBe(true);
+    expect(verifyFoundryScorecard(foundryMdContent, foundryDefines({}), declaredSwitches)).toEqual([]);
+
+    // Drift: fountain-bcur marked Shipped while its switch defaults to "js".
+    const jsDefaultDefines = { ...foundryDefines({}), __FOUNDRY_FOUNTAIN_BCUR__: '"js"' };
+    expect(verifyFoundryScorecard(foundryMdContent, jsDefaultDefines, declaredSwitches)).toEqual([
+      expect.objectContaining({
+        file: 'docs/FOUNDRY.md',
+        message: expect.stringContaining('fountain-bcur'),
+      }),
+    ]);
+
+    // Drift: any module marked Cutover while its switch defaults to "js".
+    const cutoverDriftMd = foundryMdContent.replace(
+      '| `prism-fec` ([#1176](https://github.com/fderuiter/QRCraftly-web/issues/1176))   | the LT fountain code (in-house TypeScript)                                                                                                                  | Built ([ADR 0037](./adr/0037-prism-outer-code-lt-over-ldpc-precode.md)); the transfer sends with it as an opt-in preview ([ADR 0038](./adr/0038-prism-manifest-v2-outer-code-opt-in.md))                                    | 10 KB       |',
+      '| `prism-fec` ([#1176](https://github.com/fderuiter/QRCraftly-web/issues/1176))   | the LT fountain code (in-house TypeScript)                                                                                                                  | Cutover: defaults to WebAssembly | 10 KB |',
+    );
+    expect(verifyFoundryScorecard(cutoverDriftMd, foundryDefines({}), declaredSwitches)).toEqual([
+      expect.objectContaining({
+        file: 'docs/FOUNDRY.md',
+        message: expect.stringContaining('prism-fec'),
+      }),
+    ]);
+
+    // Fail closed if the Rust modules table cannot be parsed.
+    expect(verifyFoundryScorecard('# Empty Foundry doc\n', foundryDefines({}), declaredSwitches)).toEqual([
+      expect.objectContaining({
+        file: 'docs/FOUNDRY.md',
+        message: expect.stringContaining('Missing "### Rust modules" scorecard table rows'),
+      }),
+    ]);
   });
 });

@@ -23,16 +23,20 @@ const syncModule = getFountainBcurModuleSync();
 let gf2WasmInstance: WasmInstance | null = syncModule ? instantiateWasmSync(syncModule) : null;
 let gf2WasmPromise: Promise<WasmInstance> | null = null;
 
-function ensureGf2WasmInstance(): Promise<WasmInstance> {
+function ensureGf2WasmInstance(): Promise<WasmInstance | null> {
+  if (typeof __FOUNDRY_FOUNTAIN_BCUR__ === 'undefined' || __FOUNDRY_FOUNTAIN_BCUR__ !== 'wasm') {
+    return Promise.resolve(null);
+  }
   if (gf2WasmInstance) return Promise.resolve(gf2WasmInstance);
-  return (gf2WasmPromise ??= loadFountainBcurModule().then((m) => {
-    gf2WasmInstance = instantiateWasmSync(m);
-    return gf2WasmInstance;
-  }));
-}
-
-if (typeof __FOUNDRY_FOUNTAIN_BCUR__ !== 'undefined' && __FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
-  void ensureGf2WasmInstance();
+  return (gf2WasmPromise ??= loadFountainBcurModule()
+    .then((m) => {
+      gf2WasmInstance = instantiateWasmSync(m);
+      return gf2WasmInstance;
+    })
+    .catch((error: unknown) => {
+      gf2WasmPromise = null;
+      throw error;
+    }));
 }
 
 /**
@@ -71,7 +75,12 @@ export function solveGF2(equations: GF2Equation[], unknowns: number[], blockSize
   if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
     if (!gf2WasmInstance) {
       const syncModule = getFountainBcurModuleSync();
-      if (syncModule) gf2WasmInstance = instantiateWasmSync(syncModule);
+      if (syncModule) {
+        gf2WasmInstance = instantiateWasmSync(syncModule);
+      } else {
+        // Warm the shared module on first solve; until it loads, or if it cannot, solveGF2 runs in JavaScript.
+        ensureGf2WasmInstance().catch(() => undefined);
+      }
     }
     if (gf2WasmInstance) {
       return solveGF2Wasm(gf2WasmInstance, equations, unknowns, blockSize);

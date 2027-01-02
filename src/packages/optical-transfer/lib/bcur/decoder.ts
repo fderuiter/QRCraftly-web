@@ -24,11 +24,6 @@ import { MAX_BCUR_FRAGMENTS, MAX_RECEIVE_MESSAGE_BYTES } from '../limits';
 import { FragmentChooser } from './schedule';
 import { decodeUrPart, parseUr, type BcUrPart } from './uri';
 
-if (typeof __FOUNDRY_FOUNTAIN_BCUR__ !== 'undefined' && __FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
-  // Warm the shared module; until it loads, or if it cannot, the decoder runs in JavaScript.
-  loadFountainBcurModule().catch(() => undefined);
-}
-
 export { MAX_BCUR_FRAGMENTS };
 /** Mixed parts held while waiting for more data. */
 const MAX_PENDING_PARTS = 4096;
@@ -127,6 +122,9 @@ export class BcUrDecoder {
     const module = getFountainBcurModuleSync();
     if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm' && module) {
       this.wasmDecoder = new WasmBcUrDecoder(module);
+    } else if (typeof __FOUNDRY_FOUNTAIN_BCUR__ !== 'undefined' && __FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
+      // Warm the shared module on first decoder use; until it loads, or if it cannot, the decoder runs in JavaScript.
+      loadFountainBcurModule().catch(() => undefined);
     }
   }
 
@@ -137,8 +135,10 @@ export class BcUrDecoder {
    */
   public ingest(text: string): BcUrIngest {
     if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
-      const module = this.wasmDecoder ? null : getFountainBcurModuleSync();
-      if (module) this.wasmDecoder = new WasmBcUrDecoder(module);
+      if (!this.wasmDecoder && !this.type && !this.chooser && !this.done) {
+        const module = getFountainBcurModuleSync();
+        if (module) this.wasmDecoder = new WasmBcUrDecoder(module);
+      }
       if (this.wasmDecoder) {
         return this.wasmDecoder.ingest(text);
       }
