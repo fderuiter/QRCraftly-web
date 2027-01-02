@@ -513,6 +513,7 @@ describe('audit_markdown', () => {
           crates: sampleCrates,
           rustMdContent: 'Lists `qr-encode` and `modem`, but omits the core library.',
           securityMdContent: 'Modules: `qr-encode` and `modem`.',
+          complianceMdContent: 'Modules: `qr-encode` and `modem`.',
           foundryMdContent: 'Modules: `qr-encode` and `modem`.',
           readmeContent: 'Modules: `qr-encode` and `modem`.',
         });
@@ -525,13 +526,14 @@ describe('audit_markdown', () => {
       }
     });
 
-    it('flags a missing cdylib WASM module in docs/SECURITY.md, docs/FOUNDRY.md, or README.md', () => {
+    it('flags a missing cdylib WASM module in docs/SECURITY.md, docs/public/COMPLIANCE.md, docs/FOUNDRY.md, or README.md', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         const hasCoverageErrors = checkRustCrateDocCoverage({
           crates: sampleCrates,
           rustMdContent: 'Crates: `qrcraftly-core`, `qr-encode`, `modem`.',
           securityMdContent: 'Modules: `qr-encode` only.',
+          complianceMdContent: 'Modules: `qr-encode` only.',
           foundryMdContent: 'Modules: `modem` only.',
           // optical-modem must not satisfy the standalone `modem` module check.
           readmeContent: 'Packages: `optical-modem`. Modules: `qr-encode`.',
@@ -539,6 +541,7 @@ describe('audit_markdown', () => {
         expect(hasCoverageErrors).toBe(true);
         const messages = errorSpy.mock.calls.map(call => String(call[0])).join('\n');
         expect(messages).toContain("Error in docs/SECURITY.md: Missing WebAssembly module 'modem' in docs/SECURITY.md.");
+        expect(messages).toContain("Error in docs/public/COMPLIANCE.md: Missing WebAssembly module 'modem' in docs/public/COMPLIANCE.md.");
         expect(messages).toContain("Error in docs/FOUNDRY.md: Missing WebAssembly module 'qr-encode' in docs/FOUNDRY.md.");
         expect(messages).toContain("Error in README.md: Missing WebAssembly module 'modem' in README.md.");
         expect(messages).toContain(`Fix: ${REMEDIATION_HINTS.rustCrateCoverage}`);

@@ -1,12 +1,13 @@
 /**
- * Verifies that documented limits, guardrail settings, and release versions in
- * README.md, product.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md,
- * docs/RUST.md, AGENTS.md, and CONTRIBUTING.md match the canonical TypeScript,
- * package.json, config, hook, and build-script constants.
+ * Verifies that documented limits, guardrail settings, compliance disclosures,
+ * and release versions in README.md, product.md, docs/public/COMPLIANCE.md,
+ * docs/public/SCALING.md, docs/public/SELF_HOSTING.md, docs/RUST.md, AGENTS.md,
+ * and CONTRIBUTING.md match the canonical TypeScript, package.json, config,
+ * hook, and build-script constants.
  *
  * Run via `pnpm run docs:lint` (and therefore `static-validation`) as well as
  * `tests/constants.test.ts` so docs-only PRs still fail CI if a documented limit,
- * guardrail flag, or release tag drifts from code.
+ * guardrail flag, compliance disclosure, or release tag drifts from code.
  *
  * Usage: node --import ./scripts/utils/register-ts.js scripts/verify_doc_constants.ts
  */
@@ -14,6 +15,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SYSTEM_LIMITS } from '../src/packages/scannability';
 import { IMAGE_UPLOAD_LIMITS } from '../src/packages/core/security';
+import { SocialPlatform } from '../src/packages/qr-payload/core';
+import { GOOGLE_SAVE_URL } from '../src/packages/wallet-pass/lib/google';
 import {
   MAX_GZIPPED_SIZE_KB,
   MAX_PAGE_FIRST_LOAD_KB,
@@ -701,12 +704,80 @@ export function verifyGuardrailDocs(
   return issues;
 }
 
+const CONTACT_SPREADSHEET_EXTENSIONS = ['.xlsx', '.csv', '.txt'] as const;
+
+function isWordChar(ch: string): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 95 // _
+  );
+}
+
+function containsTokenCaseInsensitive(text: string, token: string): boolean {
+  const lowerText = text.toLowerCase();
+  const lowerToken = token.toLowerCase();
+  let index = lowerText.indexOf(lowerToken);
+  while (index !== -1) {
+    const before = index > 0 ? lowerText[index - 1] ?? '' : '';
+    const after = index + lowerToken.length < lowerText.length ? lowerText[index + lowerToken.length] ?? '' : '';
+    if (!isWordChar(before) && !isWordChar(after)) {
+      return true;
+    }
+    index = lowerText.indexOf(lowerToken, index + 1);
+  }
+  return false;
+}
+
+/**
+ * Verifies that docs/public/COMPLIANCE.md documents the Google Wallet transfer URL,
+ * every SocialPlatform entry, and .xlsx, .csv, and .txt contact spreadsheet support.
+ */
+export function verifyComplianceDoc(complianceContent: string): DocConstantIssue[] {
+  const issues: DocConstantIssue[] = [];
+  const file = 'docs/public/COMPLIANCE.md';
+
+  if (!complianceContent.includes(GOOGLE_SAVE_URL)) {
+    issues.push({
+      file,
+      message: `Missing Google Wallet transfer URL "${GOOGLE_SAVE_URL}".`,
+      hint: `Document the opt-in Google Wallet transfer URL (${GOOGLE_SAVE_URL}) in ${file} to match GOOGLE_SAVE_URL in src/packages/wallet-pass/lib/google.ts.`,
+    });
+  }
+
+  for (const platform of Object.values(SocialPlatform)) {
+    if (!containsTokenCaseInsensitive(complianceContent, platform)) {
+      issues.push({
+        file,
+        message: `Missing SocialPlatform entry "${platform}".`,
+        hint: `Document "${platform}" in ${file} so all entries in SocialPlatform (src/packages/qr-payload/lib/types.ts) are covered.`,
+      });
+    }
+  }
+
+  for (const extension of CONTACT_SPREADSHEET_EXTENSIONS) {
+    if (!containsTokenCaseInsensitive(complianceContent, extension)) {
+      issues.push({
+        file,
+        message: `Missing contact spreadsheet format "${extension}".`,
+        hint: `Document "${extension}" spreadsheet support in ${file} to match src/packages/bulk-csv/contactFiles.ts.`,
+      });
+    }
+  }
+
+  return issues;
+}
+
 /**
  * Runs all documentation constant checks against the given repository root.
  */
 export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocConstantIssue[] {
   const readmeContent = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const productContent = fs.readFileSync(path.join(repoRoot, 'product.md'), 'utf8');
+  const complianceContent = fs.readFileSync(path.join(repoRoot, 'docs/public/COMPLIANCE.md'), 'utf8');
   const scalingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SCALING.md'), 'utf8');
   const selfHostingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SELF_HOSTING.md'), 'utf8');
   const releaseWorkflowContent = fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8');
@@ -720,6 +791,7 @@ export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocCon
 
   return [
     ...verifyReadmeUploadLimits(readmeContent),
+    ...verifyComplianceDoc(complianceContent),
     ...verifyScalingBundleLimits(scalingContent),
     ...verifyReadmeAndProductBundleLimits(readmeContent, productContent),
     ...verifySelfHostingReleaseVersion(selfHostingContent, packageJsonVersion),
@@ -740,6 +812,6 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === import.meta.filename
     process.exit(1);
   }
   console.log(
-    '[doc-constants] Documented constants in README.md, product.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md, docs/RUST.md, AGENTS.md, and CONTRIBUTING.md pass.',
+    '[doc-constants] Documented constants in README.md, product.md, docs/public/COMPLIANCE.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md, docs/RUST.md, AGENTS.md, and CONTRIBUTING.md pass.',
   );
 }

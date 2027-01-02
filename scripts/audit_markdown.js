@@ -99,7 +99,7 @@ export const REMEDIATION_HINTS = {
   unmatchedBacktick: 'Balance single-backtick spans (`code`) in src/data/guides.ts; use a { type: "code" } block for multi-line snippets.',
   dangerousUrl: 'Use safe https:// or site-relative /... links; dangerous schemes (javascript:, data:, vbscript:, file:) are forbidden.',
   packageCoverage: 'Document every directory in src/packages/ (marking optical-modem experimental) and every subpath in src/packages/core/ in both docs/public/INTEGRATION.md and developer-integration-guide in src/data/guides.ts.',
-  rustCrateCoverage: 'Document every Rust workspace crate from crates/Cargo.toml in docs/RUST.md, and document every cdylib WebAssembly module in docs/SECURITY.md, docs/FOUNDRY.md, and README.md.',
+  rustCrateCoverage: 'Document every Rust workspace crate from crates/Cargo.toml in docs/RUST.md, and document every cdylib WebAssembly module in docs/SECURITY.md, docs/public/COMPLIANCE.md, docs/FOUNDRY.md, and README.md.',
   orphanPublicDoc: 'Add at least one inbound Markdown link from README.md to every publish-approved document in docs/public/.',
   moduleReadmeCoverage: 'Add a non-empty README.md in every Rust crate directory under crates/ and every TypeScript package directory under src/packages/.',
   deepLinkReadme: 'Add a non-empty README.md in the target directory referenced by subpath or getRepositoryTreeUrl, or point the deep link at a documented directory.',
@@ -973,12 +973,14 @@ function containsCrateToken(text, token) {
 
 /**
  * Verifies that every Rust workspace crate in `crates/Cargo.toml` appears in `docs/RUST.md` and
- * every `cdylib` WebAssembly module appears in `docs/SECURITY.md`, `docs/FOUNDRY.md`, and `README.md`.
+ * every `cdylib` WebAssembly module appears in `docs/SECURITY.md`, `docs/public/COMPLIANCE.md`,
+ * `docs/FOUNDRY.md`, and `README.md`.
  * Reads `crates/Cargo.toml` through `scripts/utils/rustWorkspace.js` without requiring Rust.
  * @param {{
  *   crates?: Array<{ name: string, isModule: boolean }> | null,
  *   rustMdContent?: string | null,
  *   securityMdContent?: string | null,
+ *   complianceMdContent?: string | null,
  *   foundryMdContent?: string | null,
  *   readmeContent?: string | null
  * }} [options] Optional overrides for tests.
@@ -989,6 +991,7 @@ export function checkRustCrateDocCoverage(options = {}) {
     crates = null,
     rustMdContent = null,
     securityMdContent = null,
+    complianceMdContent = null,
     foundryMdContent = null,
     readmeContent = null,
   } = options;
@@ -1000,16 +1003,19 @@ export function checkRustCrateDocCoverage(options = {}) {
 
   const rustFile = 'docs/RUST.md';
   const securityFile = 'docs/SECURITY.md';
+  const complianceFile = 'docs/public/COMPLIANCE.md';
   const foundryFile = 'docs/FOUNDRY.md';
   const readmeFile = 'README.md';
 
   const rustText = rustMdContent !== null ? rustMdContent : getParsedFile(rustFile).content;
   const securityText = securityMdContent !== null ? securityMdContent : getParsedFile(securityFile).content;
+  const complianceText = complianceMdContent !== null ? complianceMdContent : getParsedFile(complianceFile).content;
   const foundryText = foundryMdContent !== null ? foundryMdContent : getParsedFile(foundryFile).content;
   const readmeText = readmeContent !== null ? readmeContent : getParsedFile(readmeFile).content;
 
   const wasmDocTargets = [
     [securityFile, securityText],
+    [complianceFile, complianceText],
     [foundryFile, foundryText],
     [readmeFile, readmeText],
   ];

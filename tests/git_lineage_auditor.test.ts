@@ -221,6 +221,47 @@ describe('Local Git-Diff Lineage Auditor', () => {
       const hasSecurityMissing = missing.some(m => m.codeFile === 'src/packages/core/security.ts');
       expect(hasSecurityMissing).toBe(false);
     });
+
+    it('maps compliance-relevant wallet, spreadsheet, social-type, and Rust workspace files to docs/public/COMPLIANCE.md', () => {
+      expect(MAPPING['src/packages/qr-payload/lib/types.ts']).toEqual([
+        'docs/SECURITY.md',
+        'docs/public/COMPLIANCE.md',
+        'src/components/inputs/README.md',
+      ]);
+      expect(MAPPING['src/packages/wallet-pass/lib/google.ts']).toBe('docs/public/COMPLIANCE.md');
+      expect(MAPPING['src/packages/wallet-pass/lib/pkpass.ts']).toBe('docs/public/COMPLIANCE.md');
+      expect(MAPPING['src/packages/bulk-csv/contactFiles.ts']).toBe('docs/public/COMPLIANCE.md');
+      expect(MAPPING['crates/Cargo.toml']).toBe('docs/public/COMPLIANCE.md');
+
+      const complianceFiles = [
+        'src/packages/wallet-pass/lib/google.ts',
+        'src/packages/wallet-pass/lib/pkpass.ts',
+        'src/packages/bulk-csv/contactFiles.ts',
+        'crates/Cargo.toml',
+      ];
+      for (const codeFile of complianceFiles) {
+        expect(checkLineage(new Set([codeFile]))).toEqual([
+          { codeFile, docFile: 'docs/public/COMPLIANCE.md' },
+        ]);
+        expect(checkLineage(new Set([codeFile, 'docs/public/COMPLIANCE.md']))).toEqual([]);
+        expect(BROAD_ADVISORY_FILES.has(codeFile)).toBe(false);
+      }
+
+      expect(checkLineage(new Set(['src/packages/qr-payload/lib/types.ts']))).toContainEqual({
+        codeFile: 'src/packages/qr-payload/lib/types.ts',
+        docFile: 'docs/public/COMPLIANCE.md',
+      });
+      expect(
+        checkLineage(
+          new Set([
+            'src/packages/qr-payload/lib/types.ts',
+            'docs/SECURITY.md',
+            'docs/public/COMPLIANCE.md',
+            'src/components/inputs/README.md',
+          ]),
+        ),
+      ).toEqual([]);
+    });
   });
 
   describe('Command-Line Arguments Parsing', () => {
