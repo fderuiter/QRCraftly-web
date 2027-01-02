@@ -135,8 +135,10 @@ export class BcUrDecoder {
    */
   public ingest(text: string): BcUrIngest {
     if (__FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
-      const module = this.wasmDecoder ? null : getFountainBcurModuleSync();
-      if (module) this.wasmDecoder = new WasmBcUrDecoder(module);
+      if (!this.wasmDecoder && !this.type && !this.chooser && !this.done) {
+        const module = getFountainBcurModuleSync();
+        if (module) this.wasmDecoder = new WasmBcUrDecoder(module);
+      }
       if (this.wasmDecoder) {
         return this.wasmDecoder.ingest(text);
       }
