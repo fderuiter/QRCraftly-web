@@ -136,7 +136,7 @@ export default [
     commands: [
       {
         label: 'Semgrep',
-        run: ['node', 'scripts/hooks/semgrep.js', '--staged'],
+        run: ['node', 'scripts/hooks/semgrep.js', '--staged', '--warn-missing'],
       },
     ],
   },
@@ -146,7 +146,7 @@ export default [
     commands: [
       {
         label: 'Semgrep rule tests',
-        run: ['node', 'scripts/hooks/semgrep.js', '--test'],
+        run: ['node', 'scripts/hooks/semgrep.js', '--test', '--warn-missing'],
         files: false,
       },
     ],
@@ -194,7 +194,7 @@ export default [
     commands: [
       {
         label: 'ShellCheck',
-        run: ['node', 'scripts/hooks/shellcheck.js'],
+        run: ['node', 'scripts/hooks/shellcheck.js', '--warn-missing'],
       },
     ],
   },

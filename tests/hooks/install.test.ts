@@ -132,6 +132,8 @@ describe('.githooks/pre-push', () => {
     expect(hook).toContain('pnpm exec knip --production');
     expect(hook).toContain('pnpm run validate:duplication');
     expect(hook).toContain('pnpm run typecheck');
+    expect(hook).toContain('node scripts/hooks/semgrep.js --check --warn-missing');
+    expect(hook).toContain('node scripts/hooks/shellcheck.js --all --warn-missing');
     expect(hook).toContain('pnpm test --run');
   });
 
