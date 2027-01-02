@@ -27,6 +27,9 @@ import { gzipSync } from 'node:zlib';
 import { compileWasmBytes, instantiateWasm, type WasmInstance } from '../../src/packages/wasm-runtime/index';
 import { UNCOMMITTED_MODULES, committedModuleNames, isModemRequired } from '../../scripts/utils/rustWorkspace.js';
 import { qrEncoder } from '../fixtures/qrEncoder';
+import { BcUrEncoder } from '../../src/packages/optical-transfer/lib/bcur/encoder';
+import { FountainEncoder } from '../../src/packages/optical-transfer/lib/fountain/encoder';
+import { solveGF2Wasm } from '../../src/packages/optical-transfer/lib/fountain/wasmKernel';
 import { decodeRequest, prepareDecode, renderGrid } from './qrDecodeModule';
 
 const WASM_DIR = path.resolve(import.meta.dirname, '../../src/wasm');
@@ -129,6 +132,20 @@ export const BENCH_CALLS: Record<string, WasmBenchCall[]> = {
       },
     },
   ],
+  'fountain-bcur': [
+    {
+      name: 'solve GF(2) 16x16 system (64 B blocks)',
+      prepare: (instance) => prepareFountainGf2Solve(instance),
+    },
+    {
+      name: 'FountainDecoder ingest & finalize (K 16, 64 B)',
+      prepare: (instance) => prepareFountainDecode(instance),
+    },
+    {
+      name: 'BcUrDecoder ingest multipart UR (4 parts)',
+      prepare: (instance) => prepareBcUrDecode(instance),
+    },
+  ],
   modem: [
     {
       name: 'sample P4 grid (160 x 72 cells, 640x360)',
@@ -203,6 +220,65 @@ function prepareFecDecode(instance: WasmInstance, k: number): () => void {
     }
     if (solve(decoder) === 0) throw new Error('the bench block did not decode');
     free(decoder);
+  };
+}
+
+/** A 16x16 full-rank GF(2) elimination over 64-byte blocks (crates/fountain-bcur). */
+function prepareFountainGf2Solve(instance: WasmInstance): () => void {
+  const n = 16;
+  const blockSize = 64;
+  const unknowns = Array.from({ length: n }, (_, i) => i);
+  const equations = Array.from({ length: n }, (_, i) => ({
+    columns: i < n - 1 ? [i, i + 1] : [n - 1],
+    data: new Uint8Array(blockSize).map((_, b) => (i * 29 + b * 7 + 3) & 0xff),
+  }));
+  return () => {
+    const res = solveGF2Wasm(instance, equations, unknowns, blockSize);
+    if (res.rank !== n) throw new Error('the GF(2) bench system did not reach full rank');
+  };
+}
+
+/** A whole LT fountain decode of 16 blocks of 64 bytes (crates/fountain-bcur). */
+function prepareFountainDecode(instance: WasmInstance): () => void {
+  const message = new Uint8Array(16 * 64).map((_, i) => (i * 31 + 17) & 0xff);
+  const encoder = new FountainEncoder(message, { blockSize: 64 });
+  const droplets = Array.from({ length: encoder.k }, (_, i) => encoder.nextDroplet(i + 1));
+  const create = instance.fn('fountain_decoder_new');
+  const ingest = instance.fn('fountain_decoder_ingest_droplet');
+  const finalize = instance.fn('fountain_decoder_finalize');
+  const free = instance.fn('fountain_decoder_free');
+  const ptrs = droplets.map((droplet) => {
+    const ptr = instance.alloc(droplet.data.length);
+    instance.write(ptr, droplet.data);
+    return { seq: droplet.seq, ptr, len: droplet.data.length };
+  });
+  return () => {
+    const handle = create(encoder.k, message.length, encoder.checksum >>> 0, encoder.blockSize) >>> 0;
+    for (const d of ptrs) ingest(handle, d.seq >>> 0, d.ptr, d.len);
+    if ((finalize(handle) >>> 0) === 0) throw new Error('the fountain bench did not finalize');
+    free(handle);
+  };
+}
+
+/** A 4-part BC-UR stream decode to completion (crates/fountain-bcur). */
+function prepareBcUrDecode(instance: WasmInstance): () => void {
+  const payload = new Uint8Array(160).map((_, i) => (i * 37 + 11) & 0xff);
+  const encoder = BcUrEncoder.forBytes(payload, 40);
+  const textEncoder = new TextEncoder();
+  const parts = Array.from({ length: encoder.fragmentCount }, () => {
+    const bytes = textEncoder.encode(encoder.nextPart());
+    const ptr = instance.alloc(bytes.length);
+    instance.write(ptr, bytes);
+    return { ptr, len: bytes.length };
+  });
+  const handle = instance.fn('bcur_decoder_new')() >>> 0;
+  const ingest = instance.fn('bcur_decoder_ingest_str');
+  const reset = instance.fn('bcur_decoder_reset');
+  return () => {
+    reset(handle);
+    let status = 0;
+    for (const p of parts) status = ingest(handle, p.ptr, p.len);
+    if (status !== 2) throw new Error('the BC-UR bench did not complete');
   };
 }
 

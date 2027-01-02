@@ -23,11 +23,6 @@ import { solveGF2, type GF2Equation } from './gf2';
 import { getFountainBcurModuleSync, loadFountainBcurModule, WasmFountainDecoder } from './wasmKernel';
 import { LARGE_BLOCK_COUNT } from '../limits';
 
-if (typeof __FOUNDRY_FOUNTAIN_BCUR__ !== 'undefined' && __FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
-  // Warm the shared module; until it loads, or if it cannot, the decoder runs in JavaScript.
-  loadFountainBcurModule().catch(() => undefined);
-}
-
 interface PendingEquation {
   neighbors: Set<number>;
   data: Uint8Array;
@@ -94,6 +89,13 @@ export class FountainDecoder {
   private droplets = 0;
   private equationsSinceElimination = 0;
   private eliminationRuns = 0;
+
+  constructor() {
+    if (typeof __FOUNDRY_FOUNTAIN_BCUR__ !== 'undefined' && __FOUNDRY_FOUNTAIN_BCUR__ === 'wasm') {
+      // Warm the shared module on first decoder use; until it loads, or if it cannot, the decoder runs in JavaScript.
+      loadFountainBcurModule().catch(() => undefined);
+    }
+  }
 
   /**
    * Returns current decoding progress percentage (0 - 100) based on solved blocks.

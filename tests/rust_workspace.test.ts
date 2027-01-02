@@ -394,14 +394,24 @@ describe('Foundry canary switches', () => {
     expect(committedModuleNames()).toContain('selftest');
   });
 
-  it('defines every module as "js" unless its switch says "wasm"', () => {
-    expect(foundryDefines({}, ['selftest', 'qr-decode'])).toEqual({
+  it('defines non-cutover modules as "js" by default and fountain-bcur as "wasm" with explicit overrides', () => {
+    expect(foundryDefines({}, ['selftest', 'qr-decode', 'fountain-bcur'])).toEqual({
       __FOUNDRY_SELFTEST__: '"js"',
       __FOUNDRY_QR_DECODE__: '"js"',
+      __FOUNDRY_FOUNTAIN_BCUR__: '"wasm"',
     });
-    expect(foundryDefines({ FOUNDRY_QR_DECODE: 'wasm', FOUNDRY_SELFTEST: 'js' }, ['selftest', 'qr-decode'])).toEqual({
+    expect(
+      foundryDefines(
+        { FOUNDRY_QR_DECODE: 'wasm', FOUNDRY_SELFTEST: 'js', FOUNDRY_FOUNTAIN_BCUR: 'js' },
+        ['selftest', 'qr-decode', 'fountain-bcur'],
+      ),
+    ).toEqual({
       __FOUNDRY_SELFTEST__: '"js"',
       __FOUNDRY_QR_DECODE__: '"wasm"',
+      __FOUNDRY_FOUNTAIN_BCUR__: '"js"',
+    });
+    expect(foundryDefines({ FOUNDRY_FOUNTAIN_BCUR: 'wasm' }, ['fountain-bcur'])).toEqual({
+      __FOUNDRY_FOUNTAIN_BCUR__: '"wasm"',
     });
   });
 

@@ -22,7 +22,7 @@ import {
   checkWasmModuleBudgets,
 } from './check-bundle-size.js';
 import { compareVersions, parseTagVersion } from './release_engine.js';
-import { UNCOMMITTED_MODULES } from './utils/rustWorkspace.js';
+import { UNCOMMITTED_MODULES, foundryDefines, foundrySwitchName } from './utils/rustWorkspace.js';
 
 const DEFAULT_REPO_ROOT = path.join(import.meta.dirname, '..');
 
@@ -702,6 +702,95 @@ export function verifyGuardrailDocs(
 }
 
 /**
+ * Extracts every declared `__FOUNDRY_<MODULE>__` build-time switch constant from `src/vite-env.d.ts`.
+ */
+export function extractDeclaredFoundrySwitches(viteEnvContent: string): Set<string> {
+  const declared = new Set<string>();
+  for (const match of viteEnvContent.matchAll(/\bdeclare\s+const\s+(__FOUNDRY_[A-Z0-9_]+__)\s*:/g)) {
+    if (match[1]) declared.add(match[1]);
+  }
+  return declared;
+}
+
+/**
+ * Parses the `### Rust modules` scorecard table in `docs/FOUNDRY.md` into a map of
+ * module name to stage description.
+ */
+export function parseFoundryScorecardRows(foundryMdContent: string): Map<string, string> {
+  const rows = new Map<string, string>();
+  let inRustModulesSection = false;
+  for (const line of foundryMdContent.split(/\r?\n/)) {
+    if (/^###\s+Rust modules\b/i.test(line)) {
+      inRustModulesSection = true;
+      continue;
+    }
+    if (inRustModulesSection && /^##?#?\s+/.test(line)) {
+      break;
+    }
+    if (!inRustModulesSection) continue;
+
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) continue;
+    const cells = trimmed
+      .slice(1, -1)
+      .split('|')
+      .map((cell) => cell.trim());
+    if (cells.length < 4) continue;
+    const match = /^`([a-z0-9_-]+)`/.exec(cells[0] ?? '');
+    if (match && match[1]) {
+      rows.set(match[1], cells[2] ?? '');
+    }
+  }
+  return rows;
+}
+
+/**
+ * Verifies that `docs/FOUNDRY.md` Rust module stage labels agree with `foundryDefines()` defaults:
+ * any module marked `Cutover`, or marked `Shipped` (excluding test fixtures) while gated by a
+ * declared `__FOUNDRY_<MODULE>__` switch, must default to `"wasm"` rather than `"js"`.
+ */
+export function verifyFoundryScorecard(
+  foundryMdContent: string,
+  defaultDefines: Record<string, string> = foundryDefines({}),
+  declaredSwitches?: Set<string>,
+): DocConstantIssue[] {
+  const issues: DocConstantIssue[] = [];
+  const file = 'docs/FOUNDRY.md';
+  const rows = parseFoundryScorecardRows(foundryMdContent);
+
+  if (rows.size === 0) {
+    issues.push({
+      file,
+      message: 'Missing "### Rust modules" scorecard table rows.',
+      hint: `Ensure ${file} contains the "### Rust modules" Markdown table listing each Rust module and its stage.`,
+    });
+    return issues;
+  }
+
+  for (const [moduleName, stage] of rows) {
+    const isCutover = /^Cutover\b/i.test(stage);
+    const isProductionShipped = /^Shipped\b/i.test(stage) && !/\btest fixture\b/i.test(stage);
+    if (!isCutover && !isProductionShipped) continue;
+
+    const defineKey = `__${foundrySwitchName(moduleName)}__`;
+    if (!isCutover && declaredSwitches && !declaredSwitches.has(defineKey)) {
+      continue;
+    }
+
+    const defaultValue = defaultDefines[defineKey];
+    if (defaultValue !== '"wasm"') {
+      issues.push({
+        file,
+        message: `Foundry scorecard marks "${moduleName}" as "${stage}", but foundryDefines() defaults ${defineKey} to ${defaultValue ?? 'undefined'} instead of "wasm".`,
+        hint: `Add "${moduleName}" to FOUNDRY_WASM_DEFAULT_MODULES in scripts/utils/rustWorkspace.js or update its Stage in ${file}.`,
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
  * Runs all documentation constant checks against the given repository root.
  */
 export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocConstantIssue[] {
@@ -711,12 +800,15 @@ export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocCon
   const selfHostingContent = fs.readFileSync(path.join(repoRoot, 'docs/public/SELF_HOSTING.md'), 'utf8');
   const releaseWorkflowContent = fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8');
   const rustMdContent = fs.readFileSync(path.join(repoRoot, 'docs/RUST.md'), 'utf8');
+  const foundryMdContent = fs.readFileSync(path.join(repoRoot, 'docs/FOUNDRY.md'), 'utf8');
+  const viteEnvContent = fs.readFileSync(path.join(repoRoot, 'src/vite-env.d.ts'), 'utf8');
   const agentsMdContent = fs.readFileSync(path.join(repoRoot, 'AGENTS.md'), 'utf8');
   const contributingMdContent = fs.readFileSync(path.join(repoRoot, 'CONTRIBUTING.md'), 'utf8');
   const prePushContent = fs.readFileSync(path.join(repoRoot, '.githooks/pre-push'), 'utf8');
   const packageJsonVersion = readPackageJsonVersion(repoRoot);
   const jscpdThreshold = readJscpdThreshold(repoRoot);
   const wasmReport = checkWasmModuleBudgets(path.join(repoRoot, 'src/wasm'));
+  const declaredFoundrySwitches = extractDeclaredFoundrySwitches(viteEnvContent);
 
   return [
     ...verifyReadmeUploadLimits(readmeContent),
@@ -727,6 +819,7 @@ export function verifyDocConstants(repoRoot: string = DEFAULT_REPO_ROOT): DocCon
     ...verifyRustWasmDocs(rustMdContent, wasmReport),
     ...verifyReadmeWasmRange(readmeContent, wasmReport),
     ...verifyGuardrailDocs(agentsMdContent, contributingMdContent, jscpdThreshold, prePushContent),
+    ...verifyFoundryScorecard(foundryMdContent, foundryDefines({}), declaredFoundrySwitches),
   ];
 }
 
@@ -740,6 +833,6 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === import.meta.filename
     process.exit(1);
   }
   console.log(
-    '[doc-constants] Documented constants in README.md, product.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md, docs/RUST.md, AGENTS.md, and CONTRIBUTING.md pass.',
+    '[doc-constants] Documented constants in README.md, product.md, docs/public/SCALING.md, docs/public/SELF_HOSTING.md, docs/RUST.md, docs/FOUNDRY.md, AGENTS.md, and CONTRIBUTING.md pass.',
   );
 }

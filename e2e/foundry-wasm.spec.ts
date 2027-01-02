@@ -27,6 +27,7 @@ import { isModemRequired } from '../scripts/utils/rustWorkspace.js';
 import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
+import { runFountainBcurBattery, FOUNTAIN_BCUR_BATTERY_SHA256 } from '../tests/foundry/fountainBcurBattery';
 import { runModemBattery, MODEM_BATTERY_SHA256 } from '../tests/foundry/modemBattery';
 import { runOpticalSimBattery, OPTICAL_SIM_BATTERY_SHA256 } from '../tests/foundry/opticalSimBattery';
 import { decodePrismFecJob, makePrismFecJob, runPrismFecBattery, PRISM_FEC_BATTERY_SHA256 } from '../tests/foundry/prismFecBattery';
@@ -51,6 +52,7 @@ const BATTERIES = [
   { module: 'prism-fec', battery: runPrismFecBattery, sha256: PRISM_FEC_BATTERY_SHA256 },
   { module: 'modem', battery: runModemBattery, sha256: MODEM_BATTERY_SHA256 },
   { module: 'optical-sim', battery: runOpticalSimBattery, sha256: OPTICAL_SIM_BATTERY_SHA256 },
+  { module: 'fountain-bcur', battery: runFountainBcurBattery, sha256: FOUNTAIN_BCUR_BATTERY_SHA256 },
 ];
 
 for (const { module: name, battery, sha256 } of BATTERIES) {

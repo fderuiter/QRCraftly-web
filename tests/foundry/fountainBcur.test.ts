@@ -16,6 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { solveGF2, type GF2Equation } from '@/packages/optical-transfer/lib/fountain/gf2';
 import { FountainDecoder, MAX_PENDING_EQUATIONS, maxReceivedSeqNumbers } from '@/packages/optical-transfer/lib/fountain/decoder';
@@ -23,10 +24,12 @@ import { FountainEncoder } from '@/packages/optical-transfer/lib/fountain/encode
 import { BcUrDecoder } from '@/packages/optical-transfer/lib/bcur/decoder';
 import { BcUrEncoder } from '@/packages/optical-transfer/lib/bcur/encoder';
 import {
+  committedModuleBytes,
   loadCommittedModule,
   runDifferential,
   seededBytes,
 } from './differential';
+import { FOUNTAIN_BCUR_BATTERY_SHA256, runFountainBcurBattery } from './fountainBcurBattery';
 import {
   solveGF2Wasm,
   WasmFountainDecoder,
@@ -293,6 +296,9 @@ describe('fountain-bcur WebAssembly kernel', () => {
   });
 
   it('allocates only the active runtime tables when FOUNDRY_FOUNTAIN_BCUR is wasm', async () => {
+    const expectedRuntime = process.env.FOUNDRY_FOUNTAIN_BCUR === 'js' ? 'js' : 'wasm';
+    expect(__FOUNDRY_FOUNTAIN_BCUR__).toBe(expectedRuntime);
+
     await loadFountainBcurModule();
     const decoder = new FountainDecoder();
     const payload = new Uint8Array(8).fill(1);
@@ -314,5 +320,15 @@ describe('fountain-bcur WebAssembly kernel', () => {
     decoder.reset();
     expect(Reflect.get(decoder, 'wasmDecoder')).toBeNull();
     expect(Reflect.get(decoder, 'receivedSeqNumbers')).toBeNull();
+  });
+});
+
+describe('the fountain-bcur battery', () => {
+  it('gives the pinned output in Node, the reference every browser engine is compared with', async () => {
+    const instance = await WebAssembly.instantiate(committedModuleBytes('fountain-bcur'), {});
+    const digest = createHash('sha256').update(runFountainBcurBattery(instance.instance.exports)).digest('hex');
+    // A change to the module that alters this hash changes its behaviour. If that is intended,
+    // update FOUNTAIN_BCUR_BATTERY_SHA256 in tests/foundry/fountainBcurBattery.ts.
+    expect(digest).toBe(FOUNTAIN_BCUR_BATTERY_SHA256);
   });
 });

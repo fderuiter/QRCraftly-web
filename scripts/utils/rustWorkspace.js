@@ -137,10 +137,17 @@ export function foundrySwitchName(moduleName) {
 }
 
 /**
+ * Modules whose Foundry canary switch defaults to `"wasm"` (Cutover / Shipped stage, ADR 0033).
+ * Setting `FOUNDRY_<MODULE>=js` at build time still overrides the default for emergency rollback.
+ */
+export const FOUNDRY_WASM_DEFAULT_MODULES = new Set(['fountain-bcur']);
+
+/**
  * Vite `define` entries for the Foundry canary switches (ADR 0033): one `__FOUNDRY_<MODULE>__`
- * constant per committed module, `"wasm"` when the build sets `FOUNDRY_<MODULE>=wasm` and `"js"`
- * otherwise. Code picks an implementation with it, so the bundler drops the other one. A switch
- * with any other value, or one naming no module, fails the build.
+ * constant per committed module. Modules in {@link FOUNDRY_WASM_DEFAULT_MODULES} default to `"wasm"`
+ * unless the build sets `FOUNDRY_<MODULE>=js`; all other modules default to `"js"` unless the build
+ * sets `FOUNDRY_<MODULE>=wasm`. Code picks an implementation with it, so the bundler drops the other
+ * one. A switch with any other value, or one naming no module, fails the build.
  * @param {Record<string, string | undefined>} [env]
  * @param {string[]} [modules]
  * @returns {Record<string, string>}
@@ -157,6 +164,10 @@ export function foundryDefines(env = process.env, modules = committedModuleNames
     }
   }
   return Object.fromEntries(
-    [...switches.keys()].map(key => [`__${key}__`, JSON.stringify(env[key] === 'wasm' ? 'wasm' : 'js')])
+    [...switches.entries()].map(([key, name]) => {
+      const defaultMode = FOUNDRY_WASM_DEFAULT_MODULES.has(name) ? 'wasm' : 'js';
+      const resolved = env[key] ?? defaultMode;
+      return [`__${key}__`, JSON.stringify(resolved)];
+    })
   );
 }
